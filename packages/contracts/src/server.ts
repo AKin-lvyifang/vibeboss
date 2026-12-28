@@ -245,6 +245,7 @@ export const ServerProviderVersionAdvisoryStatus = Schema.Literals([
 export type ServerProviderVersionAdvisoryStatus = typeof ServerProviderVersionAdvisoryStatus.Type;
 
 export const ServerProviderVersionAdvisory = Schema.Struct({
+  installationId: Schema.optionalKey(TrimmedNonEmptyString),
   status: ServerProviderVersionAdvisoryStatus,
   currentVersion: Schema.NullOr(TrimmedNonEmptyString),
   latestVersion: Schema.NullOr(TrimmedNonEmptyString),
@@ -1204,6 +1205,9 @@ export const ServerFeatureFlags = Schema.Struct({
 export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 
 export const ServerConfig = Schema.Struct({
+  vibebossPlanUsage: Schema.optionalKey(Schema.Boolean),
+  vibebossQoderUsage: Schema.optionalKey(Schema.Boolean),
+  vibebossArkInstalled: Schema.optionalKey(Schema.Boolean),
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
   cwd: TrimmedNonEmptyString,
@@ -1727,7 +1731,7 @@ export const ServerProviderUpdatedPayload = Schema.Struct({
   acpPresets: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
-        id: Schema.Literals(["trae", "workbuddy", "deepseek"]),
+        id: Schema.Literals(["trae", "workbuddy", "deepseek", "qoder-cn"]),
         installed: Schema.Boolean,
       }),
     ),

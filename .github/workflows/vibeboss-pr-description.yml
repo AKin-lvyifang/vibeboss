@@ -1,0 +1,34 @@
+# VibeBoss: PR 说明要按模板写全五节，缺标题或留空就不通过。标题清单和 .github/pull_request_template.md 保持一致。
+# 判断写在 .github/scripts/vibeboss-pr-description.py，只查有没有写，不判断写得好不好。发版和合并上游的 PR 有自己的格式，不查。
+name: VibeBoss PR 说明检查
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: vibeboss-pr-description-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: PR 说明检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: 检查 PR 说明
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 .github/scripts/vibeboss-pr-description.py check

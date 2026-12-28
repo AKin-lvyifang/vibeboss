@@ -2,6 +2,7 @@
 import * as Electron from "electron";
 import { getLocale, msg } from "gt-i18n";
 
+import { createBrowserWindow } from "../electron/ElectronWindow.ts";
 import { m } from "../i18n/messages.ts";
 import { MAC_PERMISSION_HELPER_CHANNEL } from "../ipc/channels.ts";
 
@@ -69,7 +70,7 @@ export class MacPermissionHelper {
       .find((image) => !image.isEmpty());
     if (!appIcon) throw new Error("The packaged VibeBoss icon is missing.");
     const icon = appIcon.resize({ width: 64, height: 64 });
-    const window = new Electron.BrowserWindow({
+    const window = createBrowserWindow({
       width: 560,
       height: 140,
       show: false,

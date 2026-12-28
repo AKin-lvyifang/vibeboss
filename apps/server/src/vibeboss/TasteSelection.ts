@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { isActive } from "./TasteEntries.ts";
 import { recallQuestions } from "./TastePrompts.ts";
 
-export const TURN_RECALL_BUDGET_MS = 5_000;
+export const TURN_RECALL_BUDGET_MS = 8_000;
 export const SCENE_THRESHOLD = 0.9;
 const TURN_TASK_LIMIT = 2_000;
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });

@@ -1,7 +1,8 @@
 import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
+import type { AcpCliPresetId } from "@t3tools/shared/vendorCliInstall";
 
 export interface LocalAgentSetup {
-  readonly kind: "trae" | "workbuddy" | "deepseek";
+  readonly kind: AcpCliPresetId;
   readonly installUrl: string;
   readonly signInUrl: string;
   readonly posixInstall: string;

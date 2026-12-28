@@ -6,13 +6,16 @@ import { webGhosttyHost } from "../../terminal/ghostty/host";
 import { ensureLocalApi } from "../../localApi";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { terminalThemeFromApp } from "../ThreadTerminalDrawer";
+import { cn } from "../../lib/utils";
 
 export default function ProviderAuthTerminal({
   output,
+  expanded,
   outputOffset,
   onResponse,
 }: {
   readonly output: string;
+  readonly expanded?: boolean;
   readonly outputOffset?: number | undefined;
   readonly onResponse: (response: Extract<ProviderAuthResponse, { type: "terminal" }>) => void;
 }) {
@@ -72,7 +75,10 @@ export default function ProviderAuthTerminal({
       <div
         ref={mountSurface}
         aria-label={gt`Provider sign-in terminal`}
-        className="relative h-64 overflow-hidden rounded-md border border-border"
+        className={cn(
+          "relative overflow-hidden rounded-md border border-border",
+          expanded ? "h-208 @min-[32rem]/settings-row:h-144" : "h-64",
+        )}
       />
       {error ? (
         <p role="alert" className="text-destructive">

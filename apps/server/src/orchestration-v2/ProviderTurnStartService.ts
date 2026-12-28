@@ -79,7 +79,8 @@ import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts"
 import * as KnowledgeTurn from "../vibeboss/knowledge/TurnRecall.ts";
 import * as VibeBossKnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
 import * as VibeBossProjectMemory from "../vibeboss/ProjectMemory.ts";
-import { latestCompactionId } from "../vibeboss/TasteContext.ts";
+import * as VibeBossProjectMemoryCompaction from "../vibeboss/ProjectMemoryCompaction.ts";
+import { compactionIds } from "../vibeboss/TasteContext.ts";
 import * as TasteParallel from "../vibeboss/TasteParallel.ts";
 import { GUIDE_INSTRUCTIONS, isGuide } from "../vibeboss/TastePrompts.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
@@ -96,6 +97,7 @@ import { withTurnStartLeases, withTurnStartReservation } from "../workspace/work
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
+  isClaudeProviderContinuationTurn,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import {
   backgroundCompactionApplyReason,
@@ -1644,7 +1646,12 @@ export const layer: Layer.Layer<
           : Effect.succeed(projection),
       );
       const readCompaction = yield* Effect.cached(
-        latestCompactionId(projectionStore, threadId, providerThread.id),
+        compactionIds(
+          projectionStore,
+          threadId,
+          providerThread.id,
+          providerThread.driver === CLAUDE_PROVIDER,
+        ),
       );
       const memoryRole = isDelegatedAppThread(projection.thread) ? "member" : "main";
       const memoryRoot = yield* Effect.cached(
@@ -1669,7 +1676,7 @@ export const layer: Layer.Layer<
           fullTurnRecords,
           providerMessage,
           contextBoundary,
-          readCompaction,
+          readCompaction.pipe(Effect.map((ids) => ids.completed)),
         ),
         projection,
         run,
@@ -3503,30 +3510,44 @@ export const layer: Layer.Layer<
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
           const prompt = !compact && !slashCommand && !turnInput.resume;
+          const guideNote =
+            prompt && isGuide(projection.thread.id) && run.ordinal === 1 ? GUIDE_INSTRUCTIONS : "";
+          const memoryTarget = {
+            providerThreadId: targetThread.id,
+            nativeThreadId: targetThread.nativeThreadRef?.nativeId ?? null,
+            resetRunId: targetThread.nativeMetadata?.claudeConversationResetRunId ?? null,
+            attemptId: attempt.id,
+            runId: run.id,
+          };
+          // A Claude background notification continues inside the SDK without sending message.text.
           const projectMemory =
-            prompt && projectRoot !== undefined
+            prompt &&
+            projectRoot !== undefined &&
+            !(session.driver === CLAUDE_PROVIDER && isClaudeProviderContinuationTurn(turnInput))
               ? yield* withMemoryServices(
                   VibeBossProjectMemory.promptNote({
                     root: projectRoot,
                     role: memoryRole,
+                    maxBytes: TurnMemory.availableBytes(
+                      yield* targetBudget.pipe(Effect.orElseSucceed(() => 0)),
+                      delivery.injectedBytes ?? 0,
+                      [delivery.context, sideChatContext, knowledgeNote, guideNote],
+                    ),
                     recovered: resumeFellBack,
                     first: (providerThread.firstRunOrdinal ?? run.ordinal) === run.ordinal,
                     source: `会话“${projection.thread.title}”`,
                     threadId,
                     target: {
-                      providerThreadId: targetThread.id,
-                      nativeThreadId: targetThread.nativeThreadRef?.nativeId ?? null,
-                      compactionId: yield* readCompaction.pipe(Effect.orElseSucceed(() => null)),
-                      resetRunId: targetThread.nativeMetadata?.claudeConversationResetRunId ?? null,
-                      attemptId: attempt.id,
-                      runId: run.id,
+                      ...memoryTarget,
+                      compactionId: yield* readCompaction.pipe(
+                        Effect.map((ids) => ids.project),
+                        Effect.orElseSucceed(() => null),
+                      ),
                     },
                   }),
                 )
               : undefined;
           const projectNote = projectMemory?.note ?? "";
-          const guideNote =
-            prompt && isGuide(projection.thread.id) && run.ordinal === 1 ? GUIDE_INSTRUCTIONS : "";
           const activeMemory =
             prompt &&
             !TurnMemory.skip(memoryInput) &&
@@ -3640,9 +3661,28 @@ export const layer: Layer.Layer<
               ),
             );
           });
+          const compactionContext =
+            session.driver === CLAUDE_PROVIDER
+              ? {
+                  prepareCompactionContext: VibeBossProjectMemoryCompaction.prepare({
+                    root: memoryRoot,
+                    threadId,
+                    role: memoryRole,
+                    target: memoryTarget,
+                    providerSessionId,
+                    store: projectionStore,
+                    dispatchCurrent,
+                    withMemoryServices,
+                  }),
+                }
+              : {};
           const operation =
             turnInput.resume && !prompted
-              ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
+              ? (session.resumeTurn?.({
+                  ...resumeInput,
+                  ...compactionContext,
+                  messageId: resumeMessage.messageId,
+                }) ??
                 Effect.fail(
                   new ProviderAdapter.ProviderResumeUnsupportedError({
                     driver: session.driver,
@@ -3651,6 +3691,7 @@ export const layer: Layer.Layer<
                 ))
               : start({
                   ...(prompted ? contextInput : startInput),
+                  ...compactionContext,
                   message: {
                     ...turnInput.message,
                     text,
@@ -3870,6 +3911,7 @@ export const layer: Layer.Layer<
       // Either memory can be the sole reason for the wrapper. Keep native resumes intact.
       const deliverySession =
         carriesPendingContext ||
+        session.driver === CLAUDE_PROVIDER ||
         finishKnowledge !== null ||
         TasteRecall.enabled(vibeBossServerConfig.stateDir)
           ? makeDeliverySession(session, startWithHandoffs)

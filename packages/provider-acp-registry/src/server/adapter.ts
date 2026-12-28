@@ -1,65 +1,8 @@
-import { extractClaudeSubagentUpdate, isClaudeProvisionalSubagentTool } from "./claudeAcp.ts";
-import {
-  normalizeDevinSessionUpdate,
-  normalizeDevinToolCall,
-  extractDevinSubagentUpdate,
-  devinAnswerablePermissionOptions,
-  rewriteDevinSkillMentions,
-} from "./devinAcp.ts";
-import { extractDroidElicitationForm } from "./droidAcp.ts";
-import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
-import { extractOmpElicitationForm } from "./ompAcp.ts";
-import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
-import { extractAcpSubagentSessionEvent } from "./subagentSessions.ts";
-import {
-  copilotClientCapabilitiesMeta,
-  extractCopilotSubagentUpdate,
-  isCopilotLostSessionError,
-  makeCopilotSubagentRouting,
-} from "./copilotAcp.ts";
-import { prefersHttpMcpTransport } from "./mcpTransport.ts";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
 } from "@t3tools/contracts/providerInstance";
-import { readCustomModelEntries } from "@t3tools/shared/model";
-import type { AcpRegistrySettings } from "../settings.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
-import type * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type * as EffectAcpSchema from "effect-acp/compat";
-import * as EffectAcpErrors from "effect-acp/errors";
-
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import {
-  acpRegistryLiveCatalogKey,
-  normalizeAcpRegistryCommands,
-  normalizeAcpRegistryLiveConfiguration,
-  normalizeAcpRegistryWebUrl,
-} from "./probe.ts";
-import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
-import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
-import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
-import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriver,
-  type ProviderAdapterDriverCreateInput,
-} from "@t3tools/provider-core/server/adapterDriver";
 import {
   AcpProviderCapabilities,
   makeAcpAdapter,
@@ -67,6 +10,64 @@ import {
   type AcpAdapterFlavor,
   type AcpAdapterRuntimeInput,
 } from "@t3tools/provider-acp/server/adapter";
+import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import {
+  ProviderAdapterDriverCreateError,
+  type ProviderAdapterDriver,
+  type ProviderAdapterDriverCreateInput,
+} from "@t3tools/provider-core/server/adapterDriver";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { readCustomModelEntries } from "@t3tools/shared/model";
+import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
+import type * as EffectAcpSchema from "effect-acp/compat";
+import * as EffectAcpErrors from "effect-acp/errors";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import type { AcpRegistrySettings } from "../settings.ts";
+import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
+import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
+import { isWorkBuddy, makeWorkBuddySkills } from "./VibeBossWorkBuddy.ts";
+import { extractClaudeSubagentUpdate, isClaudeProvisionalSubagentTool } from "./claudeAcp.ts";
+import {
+  copilotClientCapabilitiesMeta,
+  extractCopilotSubagentUpdate,
+  isCopilotLostSessionError,
+  makeCopilotSubagentRouting,
+} from "./copilotAcp.ts";
+import {
+  devinAnswerablePermissionOptions,
+  extractDevinSubagentUpdate,
+  normalizeDevinSessionUpdate,
+  normalizeDevinToolCall,
+  rewriteDevinSkillMentions,
+} from "./devinAcp.ts";
+import { extractDroidElicitationForm } from "./droidAcp.ts";
+import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
+import { prefersHttpMcpTransport } from "./mcpTransport.ts";
+import { extractOmpElicitationForm } from "./ompAcp.ts";
+import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
+import {
+  acpRegistryLiveCatalogKey,
+  COMMAND_ADVERTISEMENT_GRACE,
+  normalizeAcpRegistryCommands,
+  normalizeAcpRegistryLiveConfiguration,
+  normalizeAcpRegistryWebUrl,
+} from "./probe.ts";
+import { extractAcpSubagentSessionEvent } from "./subagentSessions.ts";
 
 export const ACP_REGISTRY_PROVIDER = ProviderDriverKind.make("acpRegistry");
 export const ACP_REGISTRY_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(ACP_REGISTRY_PROVIDER);
@@ -199,6 +200,9 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
   const startupKey =
     options.settings.source === "local" ? `local:${options.instanceId}` : registryAgentId;
   const isDevin = registryAgentId === "devin";
+  const workBuddySkills = isWorkBuddy(options.settings)
+    ? makeWorkBuddySkills(COMMAND_ADVERTISEMENT_GRACE)
+    : undefined;
   const isAntigravityCli =
     options.settings.source === "local" &&
     /^(?:agy|antigravity)(?:\.(?:exe|cmd|bat))?$/i.test(
@@ -346,11 +350,22 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
     ...(runtimeCoordinator === undefined
       ? {}
       : {
-          onAvailableCommandsUpdate: (commands) =>
-            runtimeCoordinator.publishAvailableCommands(
+          onAvailableCommandsUpdate: (commands, session) => {
+            const available = normalizeAcpRegistryCommands(commands, options.settings);
+            const publish = runtimeCoordinator.publishAvailableCommands(
               options.instanceId,
-              normalizeAcpRegistryCommands(commands),
-            ),
+              available,
+            );
+            return workBuddySkills
+              ? workBuddySkills.replace(session, commands).pipe(Effect.andThen(publish))
+              : publish;
+          },
+          ...(workBuddySkills
+            ? {
+                rewriteUserText: (text, turnInput, session) =>
+                  workBuddySkills.rewriteUserText(session, text, turnInput.inlineContextLength),
+              }
+            : {}),
           ...(isDevin
             ? {
                 rewriteUserText: (text) =>

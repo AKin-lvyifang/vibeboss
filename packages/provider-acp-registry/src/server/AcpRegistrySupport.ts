@@ -52,6 +52,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { registryNodeWarning } from "./VibeBossRegistryInstall.ts";
 
 const ACP_REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
@@ -2087,9 +2088,20 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
           ),
         );
       } else {
-        yield* withInstallPermit(agent.id)(
+        const installed = yield* withInstallPermit(agent.id)(
           ensureGlobalPackage(agent, distribution.kind, distribution.packageName!, hostEnvironment),
         );
+        if (installed.packageRoot) {
+          const detail = yield* registryNodeWarning(
+            agent.id,
+            fileSystem.readFileString(path.join(installed.packageRoot, "package.json")),
+            runCommand("node", ["--version"], {
+              env: hostEnvironment,
+              timeout: PACKAGE_QUERY_TIMEOUT,
+            }),
+          );
+          if (detail) return yield* new AcpRegistryError({ reason: "runner_unavailable", detail });
+        }
       }
       return {
         agentId: agent.id,

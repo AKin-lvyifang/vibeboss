@@ -1,10 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
-import {
-  errorDisplayMessage,
-  safeErrorLogAttributes,
-  thrownErrorMessage,
-} from "@t3tools/client-runtime/errors";
+import { safeErrorLogAttributes, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   buildProviderInstanceOverridePatch,
   canManageProviderAccount,
@@ -40,7 +36,6 @@ import {
   AuthSettingsWriteScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import {
   ProviderDriverKind,
   type ProviderInstanceConfig,
@@ -99,6 +94,7 @@ import {
   ConnectionStatusDot,
 } from "../ConnectionStatusDot";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { providerUpdateName } from "../ProviderUpdateLaunchNotification.logic";
 import { ProviderUpdatesAction } from "../ProviderUpdatesAction";
 import { Button } from "../ui/button";
 import {
@@ -115,13 +111,16 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { isDoubaoInstance } from "../vibeboss/DoubaoAccountRow";
+import { providerUpdateErrorMessage } from "../vibeboss/providerUpdateMessages";
 import { VibeBossProviderSteps } from "../vibeboss/VibeBossProviderSteps";
+import { acpLocalPresetForInstance } from "./acpLocalPresets";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { CodexManagedRuntimeFields, CodexSetupSection } from "./CodexSetupSection";
 import { ExpandableText } from "./ExpandableText";
 import { ImageGeneratorsSettings } from "./ImageGeneratorsSettings";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { providerClients } from "./providerDriverMeta";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import {
   buildProviderEnvironmentOptions,
@@ -130,17 +129,6 @@ import {
 } from "./ProviderSettingsPanel.logic";
 import { useSecretSources } from "./SecretSourceInput";
 import { SettingsGroup } from "./SettingsGroup";
-import { CompactIdleThreadsRow } from "./SettingsPanels";
-import {
-  backgroundActivityOverrideSettings,
-  durationToSeconds,
-  PROVIDER_HEALTH_INTERVAL_STEP_SECONDS,
-} from "./SettingsPanels.logic";
-import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
-import { UsageProviderSettings } from "./UsageProviderSettings";
-import { VibeBossLocalAgentSetup } from "./VibeBossLocalAgentSetup";
-import { acpLocalPresetForInstance } from "./acpLocalPresets";
-import { providerClients } from "./providerDriverMeta";
 import {
   PolicyTooltip,
   SettingResetButton,
@@ -149,7 +137,16 @@ import {
   SettingsSection,
   useSettingsSearchTargetId,
 } from "./settingsLayout";
+import { CompactIdleThreadsRow } from "./SettingsPanels";
+import {
+  backgroundActivityOverrideSettings,
+  durationToSeconds,
+  PROVIDER_HEALTH_INTERVAL_STEP_SECONDS,
+} from "./SettingsPanels.logic";
 import { useSearchableSetting } from "./settingsSearch";
+import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
+import { UsageProviderSettings } from "./UsageProviderSettings";
+import { VibeBossLocalAgentSetup } from "./VibeBossLocalAgentSetup";
 
 async function confirmProviderInstanceRemoval(row: ProviderInstanceRowModel): Promise<boolean> {
   const { question, consequence } = providerInstanceRemovalPrompt(row, await getMessages());
@@ -670,7 +667,7 @@ export function EnvironmentProviderSettings({
   };
 
   const runProviderUpdate = useStableCallback(
-    async (candidate: Pick<ServerProvider, "driver" | "instanceId">, targetVersion?: string) => {
+    async (candidate: ServerProvider, targetVersion?: string) => {
       if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
       // Guard re-entry with a ref; deferred state updates cannot gate dispatch.
       if (updatingInstanceIdsRef.current.has(candidate.instanceId)) {
@@ -692,10 +689,10 @@ export function EnvironmentProviderSettings({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Could not update ${{ provider: PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver }}`,
+            title: gt`Could not update ${{ provider: providerUpdateName(candidate) }}`,
             description:
               error instanceof Error
-                ? (errorDisplayMessage(error, resolveNow) ?? error.message)
+                ? (providerUpdateErrorMessage(error, resolveNow) ?? error.message)
                 : gt`The provider update command could not be started.`,
           }),
         );
@@ -1119,10 +1116,7 @@ interface ProviderInstanceRowActions {
     instanceId: ProviderInstanceId,
     action: AcpRegistryUrlAuthAction,
   ) => void;
-  readonly runProviderUpdate: (
-    candidate: Pick<ServerProvider, "driver" | "instanceId">,
-    targetVersion?: string,
-  ) => Promise<void>;
+  readonly runProviderUpdate: (candidate: ServerProvider, targetVersion?: string) => Promise<void>;
   readonly updateInstance: (
     instanceId: ProviderInstanceId,
     previous: ProviderInstanceConfig,

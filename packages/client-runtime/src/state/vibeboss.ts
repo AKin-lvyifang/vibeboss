@@ -155,6 +155,14 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:demo-arrange",
       tag: WS_METHODS.vibebossDemoArrange,
     }),
+    bailianUsageGet: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:bailian-usage-get",
+      tag: WS_METHODS.vibebossBailianUsageGet,
+    }),
+    planUsageGet: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:plan-usage-get",
+      tag: WS_METHODS.vibebossPlanUsageGet,
+    }),
     demoStatuses: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:vibeboss:demo-statuses",
       tag: WS_METHODS.vibebossDemoSubscribe,
@@ -288,6 +296,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
     archiveMemory: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:memory-archive",
       tag: WS_METHODS.vibebossMemoryArchive,
+    }),
+    deleteMemorySpec: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:memory-delete-spec",
+      tag: WS_METHODS.vibebossMemoryDeleteSpec,
     }),
     undoMemory: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:memory-undo",

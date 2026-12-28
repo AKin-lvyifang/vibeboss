@@ -1,3 +1,4 @@
+import { resolveT3McpSummaryAction } from "@t3tools/shared/t3McpToolPresentation";
 import { describe, expect, it } from "vite-plus/test";
 
 import { summarizeT3ToolCalls, type T3ToolSummaryCall } from "./t3ToolSummary.ts";
@@ -7,6 +8,11 @@ function completed(input: unknown, output?: unknown): T3ToolSummaryCall {
 }
 
 describe("summarizeT3ToolCalls", () => {
+  it("does not report reading project memory as an update", () => {
+    const action = resolveT3McpSummaryAction("mcp__t3-code__project_memory_read", {});
+    expect(summarizeT3ToolCalls(action!, [completed({})]).label).toBe("Read project memory");
+  });
+
   it("excludes failed and unfinished sends even if the provider reports completed", () => {
     const calls: T3ToolSummaryCall[] = [
       completed({ threadId: "success" }, { messageId: "ok", threadId: "success" }),

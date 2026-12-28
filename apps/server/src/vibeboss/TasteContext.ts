@@ -43,26 +43,24 @@ type Projection = Pick<
   "thread" | "runs" | "turnItems" | "attempts"
 >;
 
-export const latestCompactionId = Effect.fn("TasteContext.latestCompactionId")(function* (
+export const compactionIds = Effect.fn("TasteContext.compactionIds")(function* (
   store: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
   thread: OrchestrationV2ThreadProjection["thread"]["id"],
   providerThreadId: OrchestrationV2ProviderThread["id"],
+  includeAttempts = false,
 ) {
   const compact = (yield* store.getThreadRecords(thread, ["turnItems"], {
     turnItemTypes: ["compaction"],
-    turnItemStatuses: ["completed"],
+    ...(includeAttempts ? {} : { turnItemStatuses: ["completed"] as const }),
   })).turnItems
-    .filter(
-      (i) =>
-        i.type === "compaction" &&
-        i.status === "completed" &&
-        i.providerThreadId === providerThreadId,
-    )
+    .filter((i) => i.type === "compaction" && i.providerThreadId === providerThreadId)
     .sort(
       (a, b) =>
         b.updatedAt.epochMilliseconds - a.updatedAt.epochMilliseconds || b.id.localeCompare(a.id),
-    )[0];
-  return compact?.id ?? null;
+    );
+  const completed = compact.find((i) => i.status === "completed")?.id ?? null;
+  // Only project memory retries on a stopped or failed Claude compaction.
+  return { completed, project: includeAttempts ? (compact[0]?.id ?? null) : completed };
 });
 
 // Only the taste path reads history. The start projection itself contains mostly deferred commands.
@@ -188,7 +186,10 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
     }
   }
   const compactionId = nativeThreadId
-    ? yield* readCompaction ?? latestCompactionId(store, thread, target.id)
+    ? yield* (
+        readCompaction ??
+        compactionIds(store, thread, target.id).pipe(Effect.map((ids) => ids.completed))
+      )
     : null;
   return {
     previousUser,

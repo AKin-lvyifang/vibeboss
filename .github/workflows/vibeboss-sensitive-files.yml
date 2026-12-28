@@ -1,0 +1,59 @@
+name: VibeBoss 敏感改动提醒
+
+on:
+  workflow_run:
+    workflows: [VibeBoss PR 说明检查, VibeBoss 代码检查, VibeBoss 研发记录检查]
+    types: [completed]
+
+jobs:
+  find:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+    steps:
+      - name: 用提交号查找打开的 PR（来自 fork 的事件可能没有 PR 编号）
+        id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --paginate \
+            --jq '.[] | select(.head.sha == env.HEAD_SHA) | .number' | jq -sc '.')
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  comment:
+    needs: find
+    if: needs.find.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      matrix:
+        pr: ${{ fromJSON(needs.find.outputs.prs) }}
+    # 三个检查和连续推送共用一条评论。排队的任务启动后重新读取 PR 最新内容。
+    concurrency:
+      group: vibeboss-sensitive-files-${{ matrix.pr }}
+      cancel-in-progress: false
+    steps:
+      - name: 只检出默认分支的脚本
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }} # workflow_run 的 SHA 指向默认分支
+          persist-credentials: false
+          sparse-checkout: /.github/scripts/
+          sparse-checkout-cone-mode: false
+
+      - name: 更新敏感改动提醒
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ matrix.pr }}
+        run: python3 .github/scripts/vibeboss-sensitive-files.py

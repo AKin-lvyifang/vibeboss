@@ -475,6 +475,11 @@ export interface AcpApprovalPresentation {
   readonly prompt?: string;
 }
 
+export interface AcpCommandSession {
+  readonly runtime: AcpSessionRuntime.AcpSessionRuntime["Service"];
+  readonly sessionId: string;
+}
+
 export interface AcpAdapterFlavor {
   readonly buildAttachmentPrompt?: (input: {
     readonly text: string;
@@ -503,6 +508,7 @@ export interface AcpAdapterFlavor {
   readonly rewriteUserText?: (
     text: string,
     turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+    session: AcpCommandSession,
   ) => Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner>;
   readonly driver: ProviderDriverKind;
   readonly capabilities: OrchestrationV2ProviderCapabilities;
@@ -527,6 +533,7 @@ export interface AcpAdapterFlavor {
   readonly ignoreSessionUpdate?: (notification: EffectAcpSchema.SessionNotification) => boolean;
   readonly onAvailableCommandsUpdate?: (
     commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
+    session: AcpCommandSession,
   ) => Effect.Effect<void>;
   readonly onSessionConfigurationUpdate?: (
     configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
@@ -1233,6 +1240,14 @@ function acpMcpProcessEnvironment(
   };
 }
 
+function windowsSystemRootEnv(platform: NodeJS.Platform, environment: NodeJS.ProcessEnv) {
+  if (platform !== "win32") return [];
+  // Agents may start the bridge with only the listed variables. Windows needs SystemRoot for loopback fetch.
+  const key = Object.keys(environment).find((name) => name.toUpperCase() === "SYSTEMROOT");
+  const value = key === undefined ? undefined : environment[key];
+  return value !== undefined && value.trim().length > 0 ? [{ name: "SystemRoot", value }] : [];
+}
+
 export function acpMcpContext(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
   self: SelfInvocation,
@@ -1240,12 +1255,17 @@ export function acpMcpContext(
   deferMcpTools: boolean | "proxy" | undefined,
   callLauncher: string | undefined,
   resolveCommand: (server: string, command: string) => string = (_server, command) => command,
+  bridgeHost?: { readonly platform: NodeJS.Platform; readonly environment: NodeJS.ProcessEnv },
 ): AcpMcpContext {
   if (session === undefined) {
     return { servers: [], acpServers: [], httpServers: [] };
   }
   const exposure = mcpToolExposureMode(deferMcpTools);
   const bridgeToolExposure = exposure === "deferred-proxy" ? exposure : undefined;
+  const bridgeSystemRootEnv =
+    bridgeHost === undefined
+      ? []
+      : windowsSystemRootEnv(bridgeHost.platform, bridgeHost.environment);
   // Both lists carry them: an agent that takes VibeBoss's server over ACP or HTTP
   // gets only that list, so the user's servers would otherwise be lost.
   const userServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
@@ -1270,6 +1290,7 @@ export function acpMcpContext(
           value: server.transport.type === "http" ? server.transport.url : "",
         },
         { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+        ...bridgeSystemRootEnv,
       ],
     })),
   ];
@@ -1287,6 +1308,7 @@ export function acpMcpContext(
           ...(bridgeToolExposure === undefined
             ? []
             : [{ name: "T3_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
+          ...bridgeSystemRootEnv,
         ],
       },
       ...bridgedUserServers,
@@ -2759,6 +2781,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             flavor.deferMcpTools,
             callLauncher,
             (server, command) => commands.get(server) ?? command,
+            { platform: hostPlatform, environment: hostEnvironment },
           );
         });
   const driver = flavor.driver;
@@ -8926,7 +8949,10 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   );
                   return updated;
                 });
-                yield* flavor.onAvailableCommandsUpdate?.(advertisedCommands) ?? Effect.void;
+                yield* (
+                  flavor.onAvailableCommandsUpdate?.(advertisedCommands, { runtime, sessionId }) ??
+                  Effect.void
+                );
               }
               if (
                 notification.update.sessionUpdate === "config_option_update" ||
@@ -11363,7 +11389,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             flavor.rewriteUserText === undefined
               ? turnInput.message.text
               : yield* flavor
-                  .rewriteUserText(turnInput.message.text, turnInput)
+                  .rewriteUserText(turnInput.message.text, turnInput, { runtime, sessionId })
                   .pipe(
                     Effect.provideService(
                       ChildProcessSpawner.ChildProcessSpawner,

@@ -21,7 +21,17 @@ import { environmentPresentations } from "../../state/presentation";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
-import { type UsageAccessPrompt, UsageAccessQuestion } from "./UsageAccessDialog";
+import {
+  type PlanQuotaRefreshSignal,
+  VibeBossPlanQuotaSection,
+} from "../vibeboss/VibeBossPlanQuotaSection";
+import {
+  type UsageLimitsHeader,
+  useUsagePermissions,
+  VibeBossUsageAccessQuestion,
+  VibeBossUsageLimitsLayout,
+} from "../vibeboss/VibeBossUsagePermissions";
+import type { UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitLedger } from "./UsageLimitLedger";
 
 type ExternalUsageLink = ReturnType<typeof collectExternalUsageLinks>[number];
@@ -54,16 +64,30 @@ function ManageUsageButton({ link }: { readonly link: ExternalUsageLink }) {
 export function UsageLimitsSection({
   now: refreshedAt,
   accessPrompts,
+  renderHeader,
+  refresh,
 }: {
+  readonly renderHeader: UsageLimitsHeader;
   readonly now: number;
   readonly accessPrompts: readonly UsageAccessPrompt[];
+  readonly refresh?: PlanQuotaRefreshSignal | undefined;
 }) {
   const now = Math.max(refreshedAt, Date.parse(`${useNowMinute()}:00Z`));
-  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const all = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const permissions = useUsagePermissions(all);
+  const presentations = new Map(
+    [...all].map(([id, presentation]) => {
+      const config = presentation.serverConfig;
+      if (!config) return [id, presentation] as const;
+      const providers = config.providers.filter(
+        ({ instanceId }) => config.settings.providerInstances[instanceId]?.usageAccess !== "denied",
+      );
+      return [id, { ...presentation, serverConfig: { ...config, providers } }] as const;
+    }),
+  );
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
-
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
   const externalLinks = collectExternalUsageLinks(presentations, m);
@@ -72,10 +96,32 @@ export function UsageLimitsSection({
     quotaSources.some((source) =>
       source.quotaAccounts?.some((account) => account.windows.length > 0),
     );
-  const prompts = hasBalances ? [] : accessPrompts;
+  const hasPlans =
+    permissions.enabled.length > 0 ||
+    permissions.arkRows.some((row) => !row.onAllow) ||
+    permissions.planRows.some((row) => row.allowed);
+  const asking =
+    !hasBalances && !hasPlans && (accessPrompts.length > 0 || permissions.planPrompts.length > 0);
+  const prompts = asking
+    ? [...accessPrompts, ...permissions.planPrompts, ...permissions.upgradeRows]
+    : [];
+  const planRows = asking ? [] : permissions.planRows;
+  const arkRows = asking ? [] : permissions.arkRows;
   const notices = collectLimitNotices(presentations, m, false, prompts);
+  const empty =
+    !hasBalances &&
+    !hasPlans &&
+    planRows.length === 0 &&
+    arkRows.length === 0 &&
+    externalLinks.length === 0 &&
+    notices.length === 0;
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <VibeBossUsageLimitsLayout
+      renderHeader={renderHeader}
+      permissions={permissions}
+      asking={asking}
+      off={empty && !asking && permissions.allOff}
+    >
       {pools.map((pool) => (
         <UsageLimitLedger
           key={pool.driver}
@@ -135,12 +181,20 @@ export function UsageLimitsSection({
         </section>
       ))}
       {prompts.length > 0 ? (
-        <UsageAccessQuestion prompts={prompts} />
-      ) : !hasBalances && externalLinks.length === 0 && notices.length === 0 ? (
+        <VibeBossUsageAccessQuestion prompts={prompts} permissions={permissions} />
+      ) : empty ? (
         <p className="text-sm text-muted-foreground">{gt`No limits reported.`}</p>
       ) : null}
+      <VibeBossPlanQuotaSection
+        agents={planRows}
+        now={now}
+        environments={permissions.enabled}
+        ark={arkRows}
+        showMachine={permissions.connected.length > 1}
+        refresh={refresh}
+      />
       <LimitNotices notices={notices} />
-    </div>
+    </VibeBossUsageLimitsLayout>
   );
 }
 

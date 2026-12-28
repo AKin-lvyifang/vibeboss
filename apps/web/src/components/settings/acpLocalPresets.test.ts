@@ -1,15 +1,34 @@
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  ACP_LOCAL_PRESETS,
   acpLocalPresetCommand,
   acpLocalPresetForCommand,
   acpLocalPresetForIconKey,
   acpLocalPresetIconKey,
   matchesAcpLocalPreset,
-  ACP_LOCAL_PRESETS,
 } from "./acpLocalPresets";
+import { registryInstanceProfile } from "./VibeBossCnAgents";
 
 describe("acpLocalPresets", () => {
+  it("keeps the two Qoder sign-ins separate even when a local command retains a registry id", () => {
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const existing = { driver, config: { agentId: "qoder", distribution: "auto" } };
+    const local = {
+      ...existing,
+      config: { ...existing.config, source: "local", commandPath: "qodercn" },
+    };
+    expect(registryInstanceProfile(existing)?.token?.environmentVariable).toBe(
+      "QODER_PERSONAL_ACCESS_TOKEN",
+    );
+    expect(registryInstanceProfile(local)).toBeUndefined();
+    expect(
+      acpLocalPresetForCommand("C:\\tools\\qodercn.cmd")?.setup?.apiKey?.environmentVariable,
+    ).toBe("QODERCN_PERSONAL_ACCESS_TOKEN");
+    expect(acpLocalPresetForCommand("qoder")).toBeUndefined();
+  });
+
   it("uses the host's Doubao runtime and keeps its QR account setup", () => {
     const doubao = acpLocalPresetForCommand("doubao")!;
     const windows = acpLocalPresetCommand(doubao, "windows");
@@ -20,7 +39,10 @@ describe("acpLocalPresets", () => {
       "~/Library/Application Support/doubao_cli/app/current/doubao",
     );
     const trae = acpLocalPresetForCommand("traecli")!;
-    expect(acpLocalPresetCommand(trae, "windows")).toBe(trae.setup?.windowsInstallPath);
+    const windowsTrae = acpLocalPresetCommand(trae, "windows");
+    expect(windowsTrae).toBe("%LOCALAPPDATA%/Programs/TraeCLI/bin/traex.exe");
+    expect(acpLocalPresetForCommand(windowsTrae)).toBe(trae);
+    expect(acpLocalPresetForCommand("traecli.exe")).toBe(trae);
   });
 
   it("recognizes Doubao by executable name, wherever it is installed", () => {

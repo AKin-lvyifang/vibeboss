@@ -1,18 +1,16 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
-
 import {
   collectChannelSwitchTargets,
-  localSwitchBlockReason,
   collectServerUpdateTargets,
   describeUpdateCapsule,
   finishMachineProviders,
+  localSwitchBlockReason,
   machineProviderFailure,
-  resolveUpdateRunMachineStatus,
   resolveFleetTargetVersion,
   resolveRestoredRetry,
+  resolveUpdateRunMachineStatus,
   runUpdateEverything,
   type UpdateEverythingMachine,
   type UpdateRunMachine,
@@ -459,7 +457,7 @@ it("settles provider-only rows independently and keeps pending server work visib
   });
   const failure = machineProviderFailure([
     { status: "failed", line: "offline" },
-    { status: "updated", driver: ProviderDriverKind.make("codex"), message: null },
+    { status: "updated", countKey: "codex", message: null },
     { status: "interrupted" },
   ]);
   expect(machineProviderFailure([{ status: "interrupted" }])).toBe("Provider update interrupted");

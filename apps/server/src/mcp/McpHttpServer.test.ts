@@ -2,7 +2,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { DeviceId } from "@t3tools/contracts/device";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { PreviewTabId } from "@t3tools/contracts/preview";
@@ -34,7 +40,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- In-memory stdin for the ACP bridge.
 import * as NodeStream from "node:stream";
 import { textPdf } from "../../testkit/KnowledgePdf.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -60,6 +65,7 @@ import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import { ProjectService } from "../project/ProjectService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
@@ -86,6 +92,8 @@ import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as KnowledgeHandlers from "./toolkits/knowledge/handlers.ts";
 import { KnowledgeToolkit } from "./toolkits/knowledge/tools.ts";
+import * as ProjectMemoryHandlers from "./toolkits/memory/handlers.ts";
+import { ProjectMemoryToolkit } from "./toolkits/memory/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
@@ -93,6 +101,7 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- In-memory stdin for the ACP bridge.
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
 const environmentDescriptor = descriptorOf(environmentId, "MCP HTTP server test");
@@ -1992,6 +2001,88 @@ const connectToolSession = (token: string, exposure?: "deferred" | "deferred-pro
         ),
     };
   });
+
+it.live("keeps project memory internal and gives members read-only access", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      const support = yield* Layer.build(makeLayerMcpSupport("memory-access-"));
+      const fs = Context.get(support, FileSystem.FileSystem);
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "memory-project-" });
+      yield* Context.get(support, ProjectService).create({
+        commandId: CommandId.make("memory-test"),
+        projectId: McpToolAccessTestkit.liveThreadShell(threadId).projectId,
+        title: "Test",
+        workspaceRoot,
+      });
+      const issue = (subagent: boolean) =>
+        registry
+          .issue({
+            threadId,
+            subagent,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            capabilities: new Set(["orchestration"]),
+          })
+          .pipe(Effect.map((s) => s.config.authorizationHeader.slice("Bearer ".length)));
+      const server = McpHttpServer.layerMcpTransport(
+        McpHttpServer.toolkitRegistration(ProjectMemoryToolkit, ProjectMemoryHandlers.layer),
+      ).pipe(
+        Layer.provide(
+          Layer.succeed(McpHttpServer.McpClientAuthenticator)({
+            authenticate: (request) =>
+              Effect.succeed(
+                request.headers.authorization === "Bearer outside"
+                  ? {
+                      environmentId,
+                      requestNamespace: "outside",
+                      thread: undefined,
+                      client: { sessionId: "cli", label: "outside", access: "full-access" },
+                      capabilities: new Set(["orchestration" as const]),
+                      issuedAt: 1,
+                    }
+                  : undefined,
+              ),
+          }),
+        ),
+        Layer.provide(layerLiveThreadShell),
+        Layer.provide(Layer.succeedContext(support)),
+        Layer.provide(Layer.succeedContext(registryContext)),
+      );
+      yield* HttpRouter.serve(server, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const outside = yield* connectToolSession("outside");
+      expect(yield* outside.listed).toEqual([]);
+      const denied = yield* outside.call("project_memory_read", {});
+      expect(denied.error !== undefined || denied.result?.isError === true).toBe(true);
+      const main = yield* connectToolSession(yield* issue(false));
+      const member = yield* connectToolSession(yield* issue(true));
+      expect(yield* main.listed).not.toContain("project_memory_delete_spec");
+      expect(
+        (yield* main.call("project_memory_archive", { path: "spec/研发记录.md" })).result?.isError,
+      ).toBe(true);
+      const path = "tasks/甲.md";
+      const input = { path, state: "进行中", summary: "开始", content: "正文" };
+      expect(
+        (yield* main.call("project_memory_write", input)).result?.structuredContent,
+      ).toMatchObject({ path });
+      expect(yield* member.listed).toContain("project_memory_read");
+      expect(
+        (yield* member.call("project_memory_read", { path })).result?.structuredContent,
+      ).toMatchObject({ text: "# 甲\n进度：进行中｜开始\n正文", version: expect.any(String) });
+      expect(
+        (yield* member.call("project_memory_write", { path: "decisions.md", append: "越权" }))
+          .result?.isError,
+      ).toBe(true);
+      expect((yield* member.call("project_memory_archive", { path })).result?.isError).toBe(true);
+      expect((yield* main.call("project_memory_write", { path })).result?.isError).toBe(true);
+      expect(
+        (yield* main.call("project_memory_archive", { path })).result?.structuredContent,
+      ).toMatchObject({ path: "archive/甲.md" });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
 
 it.live(
   "restricts knowledge discovery and cached calls to the current conversation and selection",

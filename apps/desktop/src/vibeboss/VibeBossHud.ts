@@ -7,6 +7,7 @@ import * as Electron from "electron";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import { createBrowserWindow } from "../electron/ElectronWindow.ts";
 import {
   VIBEBOSS_HUD_ACTION_CHANNEL,
   VIBEBOSS_HUD_SNAPSHOT_CHANNEL,
@@ -113,7 +114,7 @@ class HudWindow {
   }
 
   private open() {
-    const window = new Electron.BrowserWindow({
+    const window = createBrowserWindow({
       ...hudBounds(Electron.screen.getPrimaryDisplay()),
       show: false,
       frame: false,

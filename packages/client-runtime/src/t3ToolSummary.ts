@@ -715,6 +715,11 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "project-memory-read":
+      label = done
+        ? resolve(msg("Read project memory"))
+        : resolve(msg("Tried to read project memory"));
+      break;
     case "project-delete": {
       const count = countEntities(projectIds);
       label = done

@@ -101,6 +101,7 @@ const DISPLAY_NAMES: Record<VendorCliInstallDriver, string> = {
   trae: "TRAE CLI",
   workbuddy: "WorkBuddy",
   deepseek: "DeepSeek Harness",
+  "qoder-cn": "Qoder CN",
 };
 const SCRIPT_TIMEOUT = "15 minutes";
 const VERSION_TIMEOUT = "30 seconds";
@@ -186,6 +187,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     trae: yield* SubscriptionRef.make(idle("trae")),
     workbuddy: yield* SubscriptionRef.make(idle("workbuddy")),
     deepseek: yield* SubscriptionRef.make(idle("deepseek")),
+    "qoder-cn": yield* SubscriptionRef.make(idle("qoder-cn")),
   } satisfies Record<VendorCliInstallDriver, SubscriptionRef.SubscriptionRef<ProviderInstallState>>;
   // The one install running per driver. While it runs, its operation is the driver's state.
   const running = new Map<
@@ -450,7 +452,11 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           if (Option.isSome(existing)) return yield* succeed(existing.value);
           yield* update({ phase: "downloading", message: `Running the ${name} installer.` });
           output = "";
-          if (driver === "deepseek" || (driver === "workbuddy" && platform !== "win32")) {
+          if (
+            driver === "deepseek" ||
+            driver === "qoder-cn" ||
+            (driver === "workbuddy" && platform !== "win32")
+          ) {
             for (const command of ["node", "npm"]) {
               if (
                 !(yield* Effect.promise(async () =>

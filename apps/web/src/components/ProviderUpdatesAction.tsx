@@ -1,27 +1,26 @@
 import { useAtomSet } from "@effect/atom-react";
-import * as Atom from "effect/reactivity/Atom";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
-import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import * as Atom from "effect/reactivity/Atom";
+import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
-import { useMessages, T, useGT } from "gt-react";
-
 import { useEnvironments, useProviderUpdateCandidates } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
   getProviderUpdateRunToastView,
+  providerUpdateName,
   type ProviderUpdateRun,
 } from "./ProviderUpdateLaunchNotification.logic";
 import { Button } from "./ui/button";
-import { stackedThreadToast, toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { stackedThreadToast, toastManager } from "./ui/toast";
 
 export const providerUpdateCheckFailedAtom = Atom.make(false).pipe(
   Atom.keepAlive,
@@ -119,8 +118,7 @@ export function useProviderUpdates() {
           candidates.map(async (candidate): Promise<ProviderUpdateRun> => ({
             environmentId,
             machineLabel: label,
-            driver: candidate.driver,
-            instanceId: candidate.instanceId,
+            provider: candidate,
             result: await updateProvider({
               environmentId,
               input: { provider: candidate.driver, instanceId: candidate.instanceId },
@@ -178,10 +176,7 @@ export function ProviderUpdatesAction() {
       }
       label={machines.map((machine) => (
         <div key={machine.environmentId}>
-          {machine.label}:{" "}
-          {machine.candidates
-            .map((candidate) => PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver)
-            .join(", ")}
+          {machine.label}: {machine.candidates.map(providerUpdateName).join(", ")}
         </div>
       ))}
     />

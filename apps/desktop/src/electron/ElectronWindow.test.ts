@@ -106,4 +106,27 @@ describe("ElectronWindow", () => {
       assert.isTrue(current._tag === "Some" && current.value === ordinary);
     }).pipe(Effect.provide(layerTest)),
   );
+
+  it.effect("skips transparent windows from both creation paths during theme updates", () =>
+    Effect.gen(function* () {
+      const windows = yield* ElectronWindow.ElectronWindow;
+      const hud = ElectronWindow.createBrowserWindow({ transparent: true });
+      const main = yield* windows.create({ titleBarOverlay: true });
+      const overlay = yield* windows.create({ transparent: true });
+      const popout = { isDestroyed: () => false } as unknown as Electron.BrowserWindow;
+      for (const window of [hud, main, overlay]) {
+        Object.assign(window, { isDestroyed: () => false });
+      }
+      getAllWindowsMock.mockReturnValue([hud, main, overlay, popout]);
+
+      const synced = new Map<Electron.BrowserWindow, boolean>();
+      yield* windows.syncAllAppearance((window, { titleBarOverlay }) =>
+        Effect.sync(() => synced.set(window, titleBarOverlay)).pipe(Effect.asVoid),
+      );
+
+      assert.strictEqual(synced.size, 2);
+      assert.isTrue(synced.get(main));
+      assert.isFalse(synced.get(popout));
+    }).pipe(Effect.provide(layerTest)),
+  );
 });

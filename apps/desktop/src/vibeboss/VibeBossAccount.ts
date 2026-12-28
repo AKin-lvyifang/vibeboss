@@ -24,6 +24,7 @@ export const makeAccount = Effect.fnUntraced(function* (
   free: Lease,
   changes: Queue.Queue<void>,
   allowed: Effect.Effect<boolean>,
+  onSignOut: Effect.Effect<void>,
 ) {
   const activity = yield* DailyActivity.DailyActivity;
   const safe = yield* ElectronSafeStorage.ElectronSafeStorage;
@@ -99,10 +100,12 @@ export const makeAccount = Effect.fnUntraced(function* (
     retryAt = 0;
     renewedAt = 0;
   };
-  const forget = Effect.gen(function* () {
+  const forget = Effect.fnUntraced(function* (reason?: "session-expired") {
     const old = session;
     reset();
+    problem = reason;
     const stopped = yield* Effect.result(free.snapshot().enabled ? free.stop : Effect.void);
+    yield* onSignOut;
     yield* fs.remove(filePath, { force: true });
     if (old) yield* FiberHandle.run(signOut, client.logout(old));
     if (Result.isFailure(stopped)) return yield* stopped.failure;
@@ -203,7 +206,7 @@ export const makeAccount = Effect.fnUntraced(function* (
       return 60000;
     }
     if (error.code === "AUTH_REQUIRED" || error.code === "ACCOUNT_DISABLED") {
-      yield* forget;
+      yield* forget("session-expired");
       return hour;
     }
     if (
@@ -360,6 +363,6 @@ export const makeAccount = Effect.fnUntraced(function* (
     startTrial,
     activate,
     cancel: Effect.suspend(() => (pending ? halt : Effect.void)),
-    logout: halt.pipe(Effect.andThen(forget)),
+    logout: halt.pipe(Effect.andThen(forget())),
   };
 });

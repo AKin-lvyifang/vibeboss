@@ -270,11 +270,15 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
               intervalSeconds: 5,
             });
           }
-          if (url.pathname.endsWith("/desktop/logout")) return reply({ ok: true });
+          if (url.pathname.endsWith("/desktop/logout")) {
+            if (site.signedOut) yield* Deferred.succeed(site.signedOut, undefined);
+            return reply({ ok: true });
+          }
           if (url.pathname === "/api/vb/status") {
             NodeAssert.ok(req.headers.authorization);
             yield* Queue.offer(checked, undefined);
             if (site.block) return yield* Effect.never;
+            if (site.statusError) return reply({ error: site.statusError }, 401);
             return reply({ ...account, serverTimeAt, email: "test@example.org" });
           }
           NodeAssert.ok(req.headers["x-vibeboss-proof"] === digest(req.body.body));
@@ -1277,7 +1281,48 @@ it.effect(
           NodeAssert.equal((yield* status).enabled, true);
           yield* send("logout");
           NodeAssert.equal((yield* status).account.state, "signed-out");
+          NodeAssert.equal((yield* status).account.problem, undefined);
         }),
+    ),
+);
+
+it.effect.each(["free", "custom"])(
+  "signing out an invalid session with an online %s tunnel",
+  (route) =>
+    withFreeTunnel({}, ({ site, connected, mobile, started, status }) =>
+      Effect.gen(function* () {
+        yield* connected;
+        if (route === "custom") {
+          yield* mobile.execute({
+            action: "enable",
+            domain: "custom.example.org",
+            token: "fixture-custom",
+          });
+          yield* Queue.take(started);
+          yield* TestClock.adjust("0 millis");
+          NodeAssert.equal((yield* status).phase, "online");
+        }
+        site.leaseWriters = yield* Queue.unbounded();
+        site.signedOut = yield* Deferred.make();
+        site.statusError = route === "free" ? "AUTH_REQUIRED" : "ACCOUNT_DISABLED";
+        yield* mobile.execute({ action: "refresh" });
+        yield* Deferred.await(site.signedOut);
+        if (route === "free") {
+          // Wait for both the stop and the release receipt to be persisted.
+          yield* Queue.take(site.leaseWriters);
+          yield* Fiber.join(yield* Queue.take(site.leaseWriters));
+        }
+        const { phase, enabled, domain, account } = yield* status;
+        NodeAssert.deepEqual(
+          { phase, enabled, domain, account },
+          {
+            phase: route === "free" ? "off" : "online",
+            enabled: route === "custom",
+            domain: route === "free" ? "" : "custom.example.org",
+            account: { state: "signed-out", refreshing: false, problem: "session-expired" },
+          },
+        );
+      }),
     ),
 );
 

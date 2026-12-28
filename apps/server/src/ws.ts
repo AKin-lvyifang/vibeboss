@@ -1,8 +1,8 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
-  AcpRegistryOperationError,
   type AcpRegistryDisableProviderInput,
   type AcpRegistryListProvidersInput,
+  AcpRegistryOperationError,
   type AcpRegistrySetProviderInput,
 } from "@t3tools/contracts/acpRegistry";
 import { AgentToolsListError } from "@t3tools/contracts/agentTools";
@@ -14,14 +14,14 @@ import {
 } from "@t3tools/contracts/assets";
 import {
   AuthAccessStreamError,
+  type AuthAccessStreamEvent,
+  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   EnvironmentAuthorizationError,
   authScopeResponse,
-  type AuthAccessStreamEvent,
-  type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import {
   AuthSessionId,
@@ -31,10 +31,10 @@ import {
   ClientSurface,
   ClientWebDeployment,
   CommandId,
-  RpcClientId,
-  ThreadId,
   type MessageId,
   type ProjectId,
+  RpcClientId,
+  ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import {
   ChatAttachmentId,
@@ -48,16 +48,16 @@ import {
 import type { EditorId, FileManagerRevealKind } from "@t3tools/contracts/editor";
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
+  type ExecutionEnvironmentCapabilities,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
-  type ExecutionEnvironmentCapabilities,
 } from "@t3tools/contracts/environment";
 import { FilesystemBrowseError, type FilesystemBrowseFailure } from "@t3tools/contracts/filesystem";
 import {
-  GitCommandError,
   type GitActionProgressEvent,
+  GitCommandError,
   type GitManagerServiceError,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
@@ -68,31 +68,31 @@ import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrat
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2Command,
   OrchestrationV2DispatchCommandError,
+  type OrchestrationV2GetArchivedShellSnapshotInput,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2SearchThreadError,
-  OrchestrationV2ThreadLaunchError,
-  type OrchestrationV2Command,
-  type OrchestrationV2GetArchivedShellSnapshotInput,
   type OrchestrationV2SearchThreadInput,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
+  OrchestrationV2ThreadLaunchError,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type { DiscoveredLocalServerList } from "@t3tools/contracts/preview";
 import {
+  type ProjectEntriesFailure,
+  type ProjectFileFailure,
+  type ProjectFileOperation,
   ProjectListEntriesError,
+  type ProjectMutation,
   ProjectMutationError,
   ProjectReadFileError,
   ProjectSearchContentsError,
   ProjectSearchEntriesError,
   ProjectWriteFileError,
-  type ProjectEntriesFailure,
-  type ProjectFileFailure,
-  type ProjectFileOperation,
-  type ProjectMutation,
 } from "@t3tools/contracts/project";
 import { ProviderUploadFeedbackError } from "@t3tools/contracts/provider";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -103,15 +103,9 @@ import {
   RelayClientInstallFailedError,
   type RelayClientInstallProgressEvent,
 } from "@t3tools/contracts/relayClient";
-import { WS_METHODS, WsRpcGroup, type RpcScopeAuthorization } from "@t3tools/contracts/rpc";
+import { type RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import type { ScheduledTaskListResult } from "@t3tools/contracts/scheduledTask";
 import {
-  compactProviderModelCapabilities,
-  serverConfigSnapshotDigest,
-  serverConfigSnapshotUnchangedEvent,
-  serverProviderCheckStamps,
-  serverProviderDeltas,
-  usageLimitSourceCheckStamps,
   type ServerConfig as ClientServerConfig,
   type CompactServerConfig,
   type ServerConfigStreamEvent,
@@ -119,13 +113,19 @@ import {
   type ServerLifecycleStreamEvent,
   type ServerProvider,
   type ServerTelemetryStatus,
+  compactProviderModelCapabilities,
+  serverConfigSnapshotDigest,
+  serverConfigSnapshotUnchangedEvent,
+  serverProviderCheckStamps,
+  serverProviderDeltas,
+  usageLimitSourceCheckStamps,
 } from "@t3tools/contracts/server";
 import {
   CLIENT_LABS_SETTING_KEYS,
+  type ServerSettings as ContractServerSettings,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   diffServerSettingsWire,
   encodeSparseServerSettings,
-  type ServerSettings as ContractServerSettings,
 } from "@t3tools/contracts/settings";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
@@ -182,7 +182,6 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as RpcServer from "effect/rpc/RpcServer";
 import * as SqlClient from "effect/sql/SqlClient";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
@@ -247,6 +246,7 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import { shellReplayFromChanges } from "./orchestration-v2/ShellChangeLog.ts";
 import {
   SHELL_EVENT_BATCH_SIZE,
+  type ShellApplicationEvent,
   applyShellStreamWireOptions,
   bufferShellLiveStream,
   coalesceShellApplicationEvents,
@@ -265,7 +265,6 @@ import {
   shouldPublishShellApplicationEvent,
   skipUnchangedThreadShells,
   toShellApplicationEvent,
-  type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
@@ -369,6 +368,7 @@ import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
+import * as ArkUsage from "./vibeboss/ArkUsage.ts";
 import * as VibeBossClaudeEgress from "./vibeboss/ClaudeEgress.ts";
 import { confirmRuleDraft } from "./vibeboss/ConfirmRuleDraft.ts";
 import { ImageGeneration } from "./vibeboss/ImageGeneration.ts";
@@ -381,6 +381,7 @@ import * as VibeBossKnowledgeText from "./vibeboss/KnowledgeText.ts";
 import * as OnboardingTeam from "./vibeboss/OnboardingTeam.ts";
 import * as VibeBossPersonalMemory from "./vibeboss/PersonalMemory.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
+import * as VibeBossPlanUsage from "./vibeboss/PlanUsage.ts";
 import * as VibeBossMemory from "./vibeboss/ProjectMemory.ts";
 import * as VibeBossMemoryTidy from "./vibeboss/ProjectMemoryTidy.ts";
 import { memoryModelAsk } from "./vibeboss/ProjectMemoryTidyWorker.ts";
@@ -412,6 +413,7 @@ import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 
 const isVibeBossError = Schema.is(VibeBossError);
 
@@ -2419,6 +2421,7 @@ export const layerServerConfigWsRpc = (options: {
       }) {
         const {
           keybindingsConfig,
+          vibebossArkInstalled,
           currentProviders,
           currentSettings,
           environment,
@@ -2427,6 +2430,7 @@ export const layerServerConfigWsRpc = (options: {
           lastEventLoopStall,
         } = yield* Effect.all(
           {
+            vibebossArkInstalled: ArkUsage.installed,
             keybindingsConfig: loadOptions.omitKeybindings
               ? Effect.succeed({ keybindings: [], issues: [] })
               : keybindings.loadConfigState,
@@ -2488,6 +2492,9 @@ export const layerServerConfigWsRpc = (options: {
           auth,
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
+          vibebossPlanUsage: true,
+          vibebossQoderUsage: true,
+          vibebossArkInstalled,
           homeDirectory: yield* HostProcess.HomeDirectory,
           keybindingsConfigPath: config.keybindingsConfigPath,
           keybindings: keybindingsConfig.keybindings,
@@ -3782,6 +3789,7 @@ const layerWsRpc = (
         });
 
         const demo = yield* VibeBossDemoStatus.make;
+        const planUsage = yield* VibeBossPlanUsage.VibeBossPlanUsage;
         const vibeBossFileSystem = yield* FileSystem.FileSystem;
         const vibeBossPath = yield* Path.Path;
         const vibeBossTextGeneration = yield* Effect.serviceOption(TextGeneration.TextGeneration);
@@ -4158,6 +4166,8 @@ const layerWsRpc = (
           [WS_METHODS.vibebossDemoSubscribe]: demo.subscribe,
           [WS_METHODS.vibebossDemoVersions]: demo.versions,
           [WS_METHODS.vibebossDemoArrange]: demo.arrange,
+          [WS_METHODS.vibebossBailianUsageGet]: (input) => planUsage.getBailian(input),
+          [WS_METHODS.vibebossPlanUsageGet]: (input) => planUsage.getSnapshot(input),
           [WS_METHODS.vibebossKnowledgeGetState]: (input) =>
             withVibeBossServices(
               VibeBossKnowledge.getState(input.paged, input.fresh).pipe(
@@ -4217,17 +4227,19 @@ const layerWsRpc = (
             withMemoryRoot(input.projectId, (root) => VibeBossMemory.readFile(root, input.path)),
           [WS_METHODS.vibebossMemoryWrite]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
-              VibeBossMemory.writeFile(
-                root,
-                { path: input.path, content: input.content },
-                { author: "user", source: "" },
-              ).pipe(Effect.andThen(memoryState(root))),
+              VibeBossMemory.writeFile(root, input, { author: "user", source: "" }).pipe(
+                Effect.andThen(memoryState(root)),
+              ),
             ),
           [WS_METHODS.vibebossMemoryArchive]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
               VibeBossMemory.archiveTask(root, input.path, { author: "user", source: "" }).pipe(
                 Effect.andThen(memoryState(root)),
               ),
+            ),
+          [WS_METHODS.vibebossMemoryDeleteSpec]: (input) =>
+            withMemoryRoot(input.projectId, (root) =>
+              VibeBossMemory.deleteSpec(root, input.path).pipe(Effect.andThen(memoryState(root))),
             ),
           [WS_METHODS.vibebossMemoryUndo]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
@@ -5941,6 +5953,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const planUsage = yield* VibeBossPlanUsage.make;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5973,6 +5986,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
+              Layer.provide(Layer.succeed(VibeBossPlanUsage.VibeBossPlanUsage, planUsage)),
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
               Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),

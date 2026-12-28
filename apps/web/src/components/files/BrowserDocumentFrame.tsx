@@ -23,6 +23,7 @@ import {
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
   readHtmlRenderLinkRequest,
+  readHtmlRenderSelection,
 } from "@t3tools/shared/htmlRender";
 import {
   isMacPlatform,
@@ -57,6 +58,7 @@ import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
+import { dispatchHtmlRenderSelection } from "~/components/vibeboss/htmlRenderSelection";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 
 /**
@@ -519,6 +521,14 @@ export function HtmlRenderDocument(props: {
     if (size !== undefined) {
       report("hasHeight");
       props.onContentHeight?.(followHeight(size.height, event.timeStamp), size);
+      return;
+    }
+    const selected = readHtmlRenderSelection(event.data);
+    if (selected !== undefined) {
+      // Only offers actions the reader still has to click, and a slow drag outlasts activation.
+      if (selected.selection === null || frame.ownerDocument.activeElement === frame) {
+        dispatchHtmlRenderSelection(frame, selected);
+      }
       return;
     }
     if (frame.ownerDocument.activeElement !== frame) return;

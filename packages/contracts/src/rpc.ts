@@ -88,6 +88,8 @@ import {
   VibeBossDemoArrangeInput,
   VibeBossDemoArrangeResult,
 } from "./vibebossDemo.ts";
+import { VibeBossBailianUsageInput, VibeBossBailianUsageSnapshot } from "./vibebossBailianUsage.ts";
+import { VibeBossPlanUsageInput, VibeBossPlanUsageSnapshot } from "./vibebossPlanUsage.ts";
 import {
   VibeBossMemoryFileContent,
   VibeBossMemoryFileInput,
@@ -721,6 +723,8 @@ export const WS_METHODS = {
   vibebossDemoSubscribe: "vibeboss.demo.subscribe",
   vibebossDemoVersions: "vibeboss.demo.versions",
   vibebossDemoArrange: "vibeboss.demo.arrange",
+  vibebossBailianUsageGet: "vibeboss.bailianUsage.get",
+  vibebossPlanUsageGet: "vibeboss.planUsage.get",
   vibebossKnowledgeGetState: "vibeboss.knowledge.getState",
   vibebossKnowledgeListDocuments: "vibeboss.knowledge.listDocuments",
   vibebossKnowledgeSaveConfig: "vibeboss.knowledge.saveConfig",
@@ -747,6 +751,7 @@ export const WS_METHODS = {
   vibebossMemoryRead: "vibeboss.memory.read",
   vibebossMemoryWrite: "vibeboss.memory.write",
   vibebossMemoryArchive: "vibeboss.memory.archive",
+  vibebossMemoryDeleteSpec: "vibeboss.memory.deleteSpec",
   vibebossMemoryUndo: "vibeboss.memory.undo",
   vibebossMemoryGetLog: "vibeboss.memory.getLog",
   vibebossMemoryTidy: "vibeboss.memory.tidy",
@@ -2445,6 +2450,18 @@ const WsVibeBossDemoArrangeRpc = Rpc.make(WS_METHODS.vibebossDemoArrange, {
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossBailianUsageGetRpc = Rpc.make(WS_METHODS.vibebossBailianUsageGet, {
+  payload: VibeBossBailianUsageInput,
+  success: VibeBossBailianUsageSnapshot,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossPlanUsageGetRpc = Rpc.make(WS_METHODS.vibebossPlanUsageGet, {
+  payload: VibeBossPlanUsageInput,
+  success: VibeBossPlanUsageSnapshot,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossKnowledgeListDocumentsRpc = Rpc.make(WS_METHODS.vibebossKnowledgeListDocuments, {
   payload: VibeBossKnowledgeListInput,
   success: VibeBossKnowledgeListResult,
@@ -2561,6 +2578,11 @@ const WsVibeBossMemoryWriteRpc = Rpc.make(WS_METHODS.vibebossMemoryWrite, {
   error: vibeBossKnowledgeError,
 });
 const WsVibeBossMemoryArchiveRpc = Rpc.make(WS_METHODS.vibebossMemoryArchive, {
+  payload: VibeBossMemoryFileInput,
+  success: VibeBossMemoryState,
+  error: vibeBossKnowledgeError,
+});
+const WsVibeBossMemoryDeleteSpecRpc = Rpc.make(WS_METHODS.vibebossMemoryDeleteSpec, {
   payload: VibeBossMemoryFileInput,
   success: VibeBossMemoryState,
   error: vibeBossKnowledgeError,
@@ -3786,6 +3808,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossDemoVersionsRpc,
   WsVibeBossDemoArrangeRpc,
   WsVibeBossDemoSubscribeRpc,
+  WsVibeBossBailianUsageGetRpc,
+  WsVibeBossPlanUsageGetRpc,
   WsVibeBossKnowledgeGetStateRpc,
   WsVibeBossKnowledgeListDocumentsRpc,
   WsVibeBossKnowledgeSaveConfigRpc,
@@ -3812,6 +3836,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossMemoryReadRpc,
   WsVibeBossMemoryWriteRpc,
   WsVibeBossMemoryArchiveRpc,
+  WsVibeBossMemoryDeleteSpecRpc,
   WsVibeBossMemoryUndoRpc,
   WsVibeBossMemoryGetLogRpc,
   WsVibeBossMemoryTidyRpc,

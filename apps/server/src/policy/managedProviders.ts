@@ -98,6 +98,8 @@ const LAUNCH_CONFIG_FIELDS = [
   "shadowHomePath",
   "commandPath",
   "commandArgs",
+  "capabilitiesCommand",
+  "maintenanceCommand",
   "serverUrl",
 ] as const;
 

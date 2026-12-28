@@ -88,7 +88,8 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { UsageAccessReads } from "../usage/UsageAccessReads";
-import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
+import { readsUsage } from "../usage/usageProviders";
+import { providerUpdateMessage } from "../vibeboss/providerUpdateMessages";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
@@ -713,18 +714,38 @@ export function ProviderInstanceCard({
     advisory: versionAdvisory,
     isReinstall,
     isUpdating,
-    progress: updateProgress,
-    problem: updateProblem,
-    restartNotice,
+    progress,
+    problem,
+    restartNotice: rawRestartNotice,
     run: versionAction,
   } = providerVersionState(liveProvider, { enabled, dispatching: isUpdateDispatching }, m);
   const updateCommand = versionAdvisory?.updateCommand ?? null;
+  const updateState = liveProvider?.updateState;
+  const updateProgress = progress ? providerUpdateMessage(progress, m) : null;
+  const updateProblem = problem ? providerUpdateMessage(problem, m) : null;
+  const restartNotice = rawRestartNotice ? providerUpdateMessage(rawRestartNotice, m) : null;
   const hasCompatibilityWarning =
     compatibility !== undefined &&
     compatibility.status !== "supported" &&
     compatibility.status !== "unknown";
   const VersionAdvisoryIcon =
     hasCompatibilityWarning || isReinstall ? AlertTriangleIcon : ArrowUpCircleIcon;
+  const availableVersion =
+    enabled && versionAdvisory && !isReinstall && !hasCompatibilityWarning
+      ? getProviderVersionLabel(liveProvider?.versionAdvisory?.latestVersion)
+      : null;
+  const updateFailed =
+    enabled &&
+    !isUpdating &&
+    updateState?.status === "failed" &&
+    liveProvider?.versionAdvisory?.status !== "current";
+  // The version takes the account label's place, so the short list line fits both.
+  const availableHeadline =
+    statusKey === "ready" && isAuthenticated
+      ? gt`Authenticated`
+      : liveProvider?.installed && liveProvider.auth.status === "unauthenticated"
+        ? gt`Not authenticated`
+        : summary.headline;
   const onRunVersionAction =
     readOnly || versionAction === null || onRunUpdate === undefined
       ? undefined
@@ -790,9 +811,6 @@ export function ProviderInstanceCard({
     onUpdate(withProviderEnabled(instance, value));
   };
 
-  const readsUsage = Object.values(PROVIDER_PRESENTATION).some(
-    (presentation) => presentation.driverKind === instance.driver,
-  );
   const updateUsageAccess = (allowed: boolean) =>
     onUpdate({ ...instance, usageAccess: allowed ? "allowed" : "denied" });
 
@@ -929,7 +947,11 @@ export function ProviderInstanceCard({
           </div>
           {onRunVersionAction ? (
             <ProviderVersionUpdateAction
-              label={versionAction?.label ?? ""}
+              label={
+                availableVersion && versionAction && !versionAction.targetVersion
+                  ? gt`Update to ${{ version: availableVersion }}`
+                  : (versionAction?.label ?? "")
+              }
               isUpdating={isUpdating}
               progress={updateProgress}
               problem={updateProblem}
@@ -1010,7 +1032,7 @@ export function ProviderInstanceCard({
                   {versionLabel}
                 </code>
               ) : null}
-              {versionAdvisoryNode}
+              {hasCompatibilityWarning || isReinstall ? versionAdvisoryNode : null}
             </span>
             <span className="mt-0.5 flex items-start gap-1.5 text-xs leading-normal text-muted-foreground/80">
               {statusDotNode && !updateProgress ? (
@@ -1024,9 +1046,13 @@ export function ProviderInstanceCard({
                 >
                   {updateProgress ? (
                     gt`Updating · ${{ progress: updateProgress }}`
+                  ) : updateFailed ? (
+                    <span className="text-warning">{gt`Update failed`}</span>
                   ) : (
                     <>
-                      {summary.headline}
+                      {availableVersion
+                        ? gt`${{ status: availableHeadline }} · Update available: ${{ version: availableVersion }}`
+                        : summary.headline}
                       {needsAttention && inlineStatusDetail ? ` · ${inlineStatusDetail}` : null}
                     </>
                   )}
@@ -1123,7 +1149,11 @@ export function ProviderInstanceCard({
       {versionAdvisory && onRunVersionAction ? (
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <ProviderVersionUpdateAction
-            label={versionAction?.label ?? ""}
+            label={
+              availableVersion && versionAction && !versionAction.targetVersion
+                ? gt`Update to ${{ version: availableVersion }}`
+                : (versionAction?.label ?? "")
+            }
             isUpdating={isUpdating}
             progress={updateProgress}
             problem={updateProblem}
@@ -1131,6 +1161,18 @@ export function ProviderInstanceCard({
             onRun={onRunVersionAction}
           />
         </div>
+      ) : updateFailed && updateProblem ? (
+        <p
+          aria-live="polite"
+          className="text-xs leading-snug text-warning [overflow-wrap:anywhere]"
+        >
+          {updateProblem}
+        </p>
+      ) : null}
+      {availableVersion && liveProvider?.versionAdvisory?.canUpdate === false ? (
+        <p className="text-xs leading-snug text-muted-foreground">
+          {gt`Update available: ${{ version: availableVersion }}. Update it manually.`}
+        </p>
       ) : null}
       {urlAuthAction && onAcceptUrlAuth ? (
         <div className="grid max-w-xl gap-1.5 pt-1 text-xs">
@@ -1220,7 +1262,7 @@ export function ProviderInstanceCard({
             </div>
           }
         />
-        {readsUsage ? (
+        {readsUsage(instance.driver) ? (
           <SettingsRow
             title={gt`Usage access`}
             description={<UsageAccessReads driver={instance.driver} />}

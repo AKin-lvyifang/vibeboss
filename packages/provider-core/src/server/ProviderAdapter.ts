@@ -666,6 +666,11 @@ export interface ProviderAdapterEnsureThreadInput {
 }
 
 export interface ProviderAdapterTurnInput {
+  /** A native hook can carry context before the matching compaction item has an id. */
+  readonly prepareCompactionContext?: (nativeThreadId: string) => Effect.Effect<{
+    readonly text: string;
+    readonly accepted: (compactionId: string, current: () => boolean) => Effect.Effect<void>;
+  } | null>;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: ThreadId;

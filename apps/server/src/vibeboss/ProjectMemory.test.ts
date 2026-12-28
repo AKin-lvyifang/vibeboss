@@ -25,11 +25,6 @@ it("accepts only the memory layout's Markdown files", () => {
   }
 });
 
-it("lets decisions only grow", () => {
-  assert.isTrue(ProjectMemory.keepsEarlierText("# 决策\n- a\n", "# 决策\n- a\n- b\n"));
-  assert.isFalse(ProjectMemory.keepsEarlierText("# 决策\n- a\n- b\n", "# 决策\n- b\n"));
-});
-
 it("maps a codex-memory folder onto the new layout", () => {
   const plan = ProjectMemory.planLegacyImport([
     { path: "current.md", content: "now" },
@@ -55,7 +50,6 @@ it("tells a member the memory is read-only and the main agent how to write it", 
     folder: "/p/.vibeboss-memory",
     role: "member",
     full: true,
-    files: ["current.md"],
     current: "正在做 HUD",
     justCreated: false,
   });
@@ -66,7 +60,6 @@ it("tells a member the memory is read-only and the main agent how to write it", 
     folder: "/p/.vibeboss-memory",
     role: "main",
     full: false,
-    files: [],
     current: null,
     justCreated: false,
   });
@@ -115,15 +108,19 @@ it.effect("creates, writes, archives and undoes, keeping later edits safe", () =
     assert.isTrue(yield* fs.exists(path.join(root, ".codex-memory", "current.md")));
 
     const by = { author: "agent" as const, source: "会话“开工”" };
-    yield* run(
-      ProjectMemory.writeFile(root, { path: "decisions.md", content: "# 决策\n- a\n" }, by),
-    );
+    yield* run(ProjectMemory.writeFile(root, { path: "decisions.md", append: "- a" }, by));
     const shrink = yield* run(
       ProjectMemory.writeFile(root, { path: "decisions.md", content: "# 决策\n" }, by),
     ).pipe(Effect.flip);
     assert.include(shrink.detail, "追加");
 
-    yield* run(ProjectMemory.writeFile(root, { path: "tasks/hud.md", content: "目标" }, by));
+    yield* run(
+      ProjectMemory.writeFile(
+        root,
+        { path: "tasks/hud.md", content: "目标", state: "进行中", summary: "开始" },
+        by,
+      ),
+    );
     const archived = yield* run(ProjectMemory.archiveTask(root, "tasks/hud.md", by));
     assert.strictEqual(archived.path, "archive/hud.md");
     assert.isFalse(yield* fs.exists(path.join(folder, "tasks", "hud.md")));
@@ -136,12 +133,19 @@ it.effect("creates, writes, archives and undoes, keeping later edits safe", () =
 
     // Undoing the archive puts the task back.
     yield* run(ProjectMemory.undo(root, state.recent[0]!.id));
-    assert.strictEqual(yield* fs.readFileString(path.join(folder, "tasks", "hud.md")), "目标");
+    assert.strictEqual(
+      yield* fs.readFileString(path.join(folder, "tasks", "hud.md")),
+      "# hud\n进度：进行中｜开始\n目标",
+    );
     assert.isFalse(yield* fs.exists(path.join(folder, "archive", "hud.md")));
 
     // An undo that would throw away a later edit is refused.
     const write = yield* run(
-      ProjectMemory.writeFile(root, { path: "current.md", content: "新现状" }, by),
+      ProjectMemory.writeFile(
+        root,
+        { path: "current.md", content: "新现状", expectedVersion: ProjectMemory.hashOf("旧现状") },
+        by,
+      ),
     );
     yield* run(
       ProjectMemory.writeFile(

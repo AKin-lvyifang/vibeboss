@@ -20,6 +20,7 @@ import {
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
@@ -47,6 +48,12 @@ export const CLAUDE_PROVIDER = ProviderDriverKind.make("claudeAgent");
 export const CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL =
   "Claude provider query ended before the turn could start.";
 export const CLAUDE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_PROVIDER);
+
+export function isClaudeProviderContinuationTurn(
+  input: ProviderAdapter.ProviderAdapterTurnInput,
+): boolean {
+  return input.message.createdBy === "agent" && input.message.creationSource === "provider";
+}
 
 export const ClaudeProviderCapabilities = {
   sessions: {

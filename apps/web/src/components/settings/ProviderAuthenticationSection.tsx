@@ -33,6 +33,9 @@ import { geminiSignInHint } from "../vibeboss/GeminiAuth";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readProviderAuthCallbackMode } from "./providerSignInRouting";
+import { VibeBossAgentKey } from "./VibeBossAgentKey";
+import { registryInstanceProfile } from "./VibeBossCnAgents";
+import { VibeBossKimiKey } from "./VibeBossKimiKey";
 
 const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
@@ -116,9 +119,12 @@ export function ProviderAuthenticationSection({
     environmentId,
     (settings) => settings.providerInstances[instanceId],
   );
+  const profile = registryInstanceProfile(instance);
   const signInHint =
     !active && !needsExternalSetup && (!signedIn || statusMessage || methodId)
-      ? geminiSignInHint(instance, auth?.methods, methodId, m)
+      ? profile
+        ? m(profile.signIn)
+        : geminiSignInHint(instance, auth?.methods, methodId, m)
       : undefined;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
@@ -191,7 +197,7 @@ export function ProviderAuthenticationSection({
     setDraft({ id: draftId, values: { ...values, [name]: value } });
   }
 
-  return (
+  const account = (
     <SettingsRow
       title={gt`Account`}
       description={
@@ -414,6 +420,7 @@ export function ProviderAuthenticationSection({
               >
                 <ProviderAuthTerminal
                   key={`${auth?.flowId}:${interaction.id}`}
+                  expanded={profile?.expandedTerminal === true}
                   output={interaction.output}
                   outputOffset={interaction.outputOffset}
                   onResponse={(response) => {
@@ -520,6 +527,24 @@ export function ProviderAuthenticationSection({
         </>
       ) : null}
     </SettingsRow>
+  );
+  if (!profile || readOnly || active || !provider.installed) return account;
+  return (
+    <>
+      {account}
+      {profile.token ? (
+        <VibeBossAgentKey
+          token
+          environmentId={environmentId}
+          instanceId={instanceId}
+          provider={provider}
+          variableName={profile.token.environmentVariable}
+          keysUrl={profile.token.url}
+        />
+      ) : profile.interactiveKey ? (
+        <VibeBossKimiKey environmentId={environmentId} instanceId={instanceId} />
+      ) : null}
+    </>
   );
 }
 

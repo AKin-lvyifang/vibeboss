@@ -1,0 +1,42 @@
+# VibeBoss: PR 说明没写全时，在 PR 下留言 @ 作者，说明缺哪几节；补全后把同一条留言改成已写全。
+# 等「VibeBoss PR 说明检查」跑完再触发，这样 fork 来的 PR 也能留言（GitHub 默认禁止公开仓库用 pull_request_target）。
+# 只运行 main 上的脚本，绝不检出或运行 PR 里的代码。
+name: VibeBoss PR 说明留言
+
+on:
+  workflow_run:
+    workflows: [VibeBoss PR 说明检查]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: vibeboss-pr-description-comment-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  comment:
+    name: PR 说明留言
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: 没写全就留言
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # fork 来的 PR，事件里不带编号，按最新提交找。
+          prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --paginate \
+            --jq '.[] | select(.head.sha == env.HEAD_SHA) | .number')
+          for pr in $prs; do
+            PR=$pr python3 .github/scripts/vibeboss-pr-description.py comment
+          done

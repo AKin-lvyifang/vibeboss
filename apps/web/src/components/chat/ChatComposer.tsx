@@ -275,8 +275,8 @@ import {
   ComposerCommandMenu,
   composerSuggestionOptionId,
 } from "./ComposerCommandMenu";
+import { ComputerFileAttachButton } from "../vibeboss/ComputerFilePicker";
 import {
-  ComposerAttachButton,
   ComposerAttachInput,
   ComposerAttachmentFileList,
   ComposerAttachmentMediaRow,
@@ -3899,6 +3899,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return inserted;
   };
   const insertComposerTextAtEndStable = useStableCallback(insertComposerTextAtEnd);
+  const referenceComputerPath = useStableCallback((path: string, draftKey: string) => {
+    if (
+      !composerMountedRef.current ||
+      hiddenThread ||
+      attachmentTargetKeyRef.current !== draftKey
+    ) {
+      return false;
+    }
+    return insertComposerTextAtEnd(`${serializeComposerFileLink(path)} `, {
+      ensureLeadingBoundary: true,
+      reservedDraftKey: draftKey,
+    });
+  });
 
   const insertComposerFolders = async (
     folders: readonly { readonly name: string; readonly path: string | null }[],
@@ -4953,7 +4966,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) : null;
   const composerAttachButton =
     showComposerAttachAction && !speechInput.freezesEditor ? (
-      <ComposerAttachButton
+      <ComputerFileAttachButton
+        key={attachmentTargetKey}
+        environmentId={hiddenThread || canPickLocalFolder ? null : environmentId}
+        initialPath={gitCwd}
+        draftKey={attachmentTargetKey}
+        onReference={referenceComputerPath}
         onOpenPicker={() => composerAttachInputRef.current?.click()}
         onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
         onAddSecret={

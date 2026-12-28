@@ -323,7 +323,8 @@ const make = Effect.gen(function* () {
     Queue.offerUnsafe(changes, undefined);
   };
   const free = yield* makeLease({ stateDir, packaged: isPackaged, run, set, recheck: notify });
-  const account = yield* makeAccount(stateDir, platform, free, changes, allowed);
+  const onSignOut = Effect.suspend(() => (saved?.enabled ? Effect.void : set("off")));
+  const account = yield* makeAccount(stateDir, platform, free, changes, allowed, onSignOut);
   const stopManaged = Effect.gen(function* () {
     if (!free.snapshot().enabled) return;
     yield* account.halt;
@@ -339,16 +340,17 @@ const make = Effect.gen(function* () {
     const lease = free.snapshot();
     const enabled = lease.enabled || !!saved?.enabled;
     const phaseValue = yield* Ref.get(phase);
+    const accountView = account.view();
     const useFree = lease.enabled || !saved || saved.preferFree;
     return {
       enabled,
       route: useFree ? ("free" as const) : ("custom" as const),
-      account: account.view(),
+      account: accountView,
       customDomain: saved?.domain ?? "",
       domain: useFree ? lease.domain : (saved?.domain ?? ""),
       localUrl,
       phase:
-        !enabled && lease.pendingRelease
+        !enabled && lease.pendingRelease && accountView.problem !== "session-expired"
           ? ("pending-release" as const)
           : phaseValue === "pending-release" && !lease.pendingRelease
             ? ("off" as const)
@@ -407,11 +409,7 @@ const make = Effect.gen(function* () {
   const change = Effect.fnUntraced(function* (command: VibeBossMobileAccessCommand) {
     if (command.action === "status") return;
     if (command.action === "cancel-login") return yield* account.cancel;
-    if (command.action === "logout") {
-      yield* account.logout;
-      if (!saved?.enabled) yield* set("off");
-      return;
-    }
+    if (command.action === "logout") return yield* account.logout;
     if (command.action === "refresh") return yield* account.refresh;
     if (command.action === "forget" || command.action === "disable") {
       if (command.action === "forget" && free.snapshot().enabled) {

@@ -1,56 +1,30 @@
 <!--
-VibeBoss：研发记录（docs/更新、docs/claude建议、.vibeboss-memory、.codex-memory）只留在你自己电脑上，不要放进 PR。
-PR 会自动检查，带上了会显示红叉，检查结果里有删除步骤，照着运行再推送一次即可。
-Private notes in those folders stay on your machine; the PR check shows how to remove them.
+每一节都要写，用大白话，让没看过代码的人也能看懂。五个标题保持原样，缺标题或留空时「PR 说明检查」会显示红叉。
+只解决一个问题。标题写成「fix(web): 新建会话不再卡顿」这样。
+研发记录（docs/更新、docs/claude建议、.vibeboss-memory、.codex-memory）只留在你自己电脑上，不要放进 PR。
+Fill in every section and keep the five headings as they are. English is fine.
 -->
 
-<!--
-Read CONTRIBUTING.md before opening a PR. Review capacity is limited, and meeting
-the requirements does not guarantee review or merging. Solve one underlying problem.
-The same requirements apply to drafts. Draft status does not defer triage or closure.
-Use a conventional commit title in plain language, such as "fix(web): new threads no longer spike CPU".
--->
+## 问题
 
-## Problem
+<!-- 谁在什么情况下遇到了什么，为什么要改。
+例：在高分屏上把字号调到最大 20px，文字还是偏小。 -->
 
-<!-- Explain the problem in a sentence or two. Include expected behavior and
-reproduction steps or environment where relevant. -->
+## 改动
 
-## Change
+<!-- 改完后用户看到或用到的有什么不同，再简单说怎么做到的。
+例：界面、输入框、代码、终端的字号上限都提到 24px，默认值不变。 -->
 
-<!-- Explain how this fixes the problem. If it spans components or clients,
-explain why those changes are needed for the same fix. Split independent fixes. -->
+## 影响范围
 
-## Surfaces
+<!-- 影响哪些页面或功能，哪些相关的地方没动、为什么。
+例：桌面和网页的设置页、对话页、文件预览。终端配色没动。 -->
 
-<!-- For each client line, say "done", or name the feature left out and the reason in
-docs/internals/18_client-parity.md that applies ("Electron pop-out", "mobile has no MCP settings page").
-The client-runtime and agents lines may say why none was needed ("rendering only", "no new capability").
-A follow-up, "deferred", "separate PR" or "N/A" is not a reason: every client ships in this PR.
-Delete this section only when the PR touches no client, contract or user-triggered capability. -->
+## 验证
 
-- Web / desktop:
-- Mobile (`apps/mobile`):
-- Nitro (`apps/mobile-nitro`, the future mobile client):
-- Shared logic in `client-runtime`:
-- Agents (MCP tool):
+<!-- 怎么操作的、看到什么结果、哪些没测。只写“测试通过”不够。
+例：字号设为 24px，把 400 行的文件滚到底，没有叠行。Windows 没测。 -->
 
-## Scope
+## 合并上游注意
 
-<!-- We accept bug fixes, not features. Link the issue that shows the bug. For a
-small fix of an obvious bug, say why it needs no issue. If a maintainer asked for
-this PR, link the request. -->
-
-## Verification
-
-<!-- Describe the focused tests or manual checks you ran and the observed results
-for the changed behavior. Ephemeral repro output or before/after captures satisfy
-verification when a narrow fix does not warrant a permanent CI test ("Tests kept: none"
-is fine). State anything you could not check. "Tests pass" alone is insufficient;
-broad repo-wide checks are not required.
-
-For UI changes, include clear before/after screenshots. Include a short recording
-when motion, timing, transitions, or interaction details are needed to demonstrate
-the change. Upload evidence to GitHub and embed or link it here. Never commit PR-only assets. -->
-
-<!-- If you used an agent, end with the model and harness that did the work. -->
+<!-- 改了哪些上游原有的文件，以后合并上游时要保留什么。没有就写“无”。 -->

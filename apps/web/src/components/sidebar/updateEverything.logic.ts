@@ -2,18 +2,15 @@ import {
   managedNightlyDeniedMessage,
   managedUpdatesDenial,
 } from "@t3tools/client-runtime/contract-labels";
+import { formatConjunctionList } from "@t3tools/client-runtime/list-format";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
-import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
-import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import type { ServerConfig } from "@t3tools/contracts/server";
+import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
-import { formatConjunctionList } from "@t3tools/client-runtime/list-format";
-import { getLocale, type M, mSource, msg, plural, part } from "gt-react";
-
+import { getLocale, mSource, msg, part, plural, type M } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import {
   resolveServerSelfUpdateCapability,
@@ -22,6 +19,8 @@ import {
 } from "~/versionSkew";
 import {
   countUpdatedProviders,
+  providerUpdateCountKey,
+  providerUpdateName,
   type ProviderUpdateRunOutcome,
 } from "../ProviderUpdateLaunchNotification.logic";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
@@ -880,7 +879,9 @@ export interface UpdateEverythingPlan {
   readonly providerMachines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
-    readonly candidates: ReadonlyArray<{ readonly driver: ProviderDriverKind }>;
+    readonly candidates: ReadonlyArray<
+      Pick<ServerProvider, "driver" | "displayName" | "versionAdvisory">
+    >;
   }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
 }
@@ -1116,11 +1117,11 @@ export function describeUpdateEverything(
       app: server.selfUpdate === "desktop-managed" ? "desktop-app" : "server",
     });
   }
-  const drivers = new Set<ProviderDriverKind>();
+  const countKeys = new Set<string>();
   for (const machine of plan.providerMachines) {
-    const providers = machine.candidates.map(({ driver }) => {
-      drivers.add(driver);
-      return PROVIDER_DISPLAY_NAMES[driver] ?? driver;
+    const providers = machine.candidates.map((candidate) => {
+      countKeys.add(providerUpdateCountKey(machine.environmentId, candidate));
+      return providerUpdateName(candidate);
     });
     update(machine.environmentId, machine.label, { providers });
   }
@@ -1128,7 +1129,7 @@ export function describeUpdateEverything(
     update(machine.environmentId, machine.label, { skipped: machine.reason });
   }
 
-  const providerCount = drivers.size;
+  const providerCount = countKeys.size;
   const summary =
     updateTargetsSentence(
       "update",
