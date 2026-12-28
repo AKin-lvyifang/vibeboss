@@ -243,6 +243,63 @@ async function setup() {
 }
 
 describe("EnvironmentProviderSettings routing", () => {
+  it.each([360, 390])(
+    "shows the installed agent's version and update actions at %ipx",
+    async (width) => {
+      await setup();
+      await page.viewport(width, 800);
+      const id = ProviderInstanceId.make("work");
+      const agent: ServerProvider = {
+        ...provider(),
+        instanceId: id,
+        driver: ProviderDriverKind.make("acpRegistry"),
+        displayName: "WorkBuddy",
+      };
+      state.settings = {
+        ...DEFAULT_UNIFIED_SETTINGS,
+        providerInstances: {
+          [id]: {
+            driver: agent.driver,
+            displayName: agent.displayName!,
+            config: { source: "local", commandPath: "/custom/codebuddy" },
+          },
+          [ProviderInstanceId.make("copilot")]: {
+            driver: ProviderDriverKind.make("githubCopilot"),
+            displayName: "GitHub Copilot",
+          },
+        },
+      };
+      await setProviders([agent]);
+      await using _screen = await render(panel({ openInstanceId: id }));
+      const navigation = page.getByRole("navigation");
+      await expect
+        .element(navigation.getByText("Authenticated · Update available: 1.1.0"))
+        .toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Update to 1.1.0" })).toBeVisible();
+      expect(navigation.getByText("GitHub Copilot").elements()).toHaveLength(0);
+      await setProviders([
+        {
+          ...agent,
+          versionAdvisory: { ...agent.versionAdvisory!, canUpdate: false, updateCommand: null },
+          updateState: {
+            status: "failed",
+            startedAt: null,
+            finishedAt: null,
+            message: "The installation is read-only.",
+            output: null,
+          },
+        },
+      ]);
+      await expect.element(navigation.getByText("Update failed")).toBeVisible();
+      await expect
+        .element(page.getByText("Update available: 1.1.0. Update it manually."))
+        .toBeVisible();
+      await expect
+        .element(page.getByText("The installation is read-only.", { exact: true }).last())
+        .toBeVisible();
+    },
+  );
+
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);

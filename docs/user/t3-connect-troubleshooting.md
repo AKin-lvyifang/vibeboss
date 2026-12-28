@@ -40,6 +40,8 @@ Confirm the host is online. Check the saved address, DNS settings, VPN and proxy
 
 ## This device cannot reach the relay
 
+If Remote Access times out, the relay itself may be slow. Wait a few minutes while VibeBoss retries.
+
 Check your connection and complete any Wi-Fi sign-in page. Try another network. If the problem affects only one network, check whether a proxy or DNS filter is blocking the relay.
 
 ## Sign-in, account, or link problems

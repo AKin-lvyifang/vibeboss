@@ -8501,5 +8501,6 @@
   "7fd0fa89dfd8cdce": "VibeBoss Wrapped 2026 を開く",
   "af39c492694e0095": "このマシンの VibeBoss を更新してください",
   "f016185f0705131e": "VibeBoss で過ごした1年。",
-  "adf926f5ead97ab5": "Remote Access を確認できません"
+  "adf926f5ead97ab5": "Remote Access を確認できません",
+  "b133f7ea144485fe": "Remote Access の応答が遅くなっているか、ネットワークでブロックされている可能性があります。数分後にもう一度お試しいただくか、別のネットワークをお試しください。"
 }

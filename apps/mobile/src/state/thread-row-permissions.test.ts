@@ -68,7 +68,7 @@ describe("createThreadRowPermissionsAtom", () => {
     registry.set(configs, new Map([[ENV_A, serverConfig({})]]));
     expect(registry.get(permissionsAtom)).toBe(initial);
 
-    // Granting operate + guest share on ENV_A updates ENV_A while preserving ENV_B's entry reference.
+    // The host grants guest sharing, but VibeBoss still hides it. ENV_B keeps its entry.
     const previousB = initial.get(ENV_B);
     registry.set(sessionA, AsyncResult.success(sessionState([AuthOrchestrationOperateScope])));
     registry.set(guestShareA, true);
@@ -80,7 +80,7 @@ describe("createThreadRowPermissionsAtom", () => {
     expect(granted.get(ENV_A)).toEqual({
       canOperateThread: true,
       triageOnly: false,
-      canShareWithGuest: true,
+      canShareWithGuest: false,
       canMoveThreads: true,
       canGroupThreads: false,
     });

@@ -264,6 +264,8 @@ const remoteAccessCopy = (source: string) =>
   "packages/client-runtime/src/accessMatrix.ts",
   "packages/client-runtime/src/accessSettings.ts",
   "packages/client-runtime/src/cloudLink.ts",
+  "packages/client-runtime/src/connection/diagnosis.ts",
+  "packages/client-runtime/src/errors/network.ts",
   "packages/client-runtime/src/environmentAccess.ts",
   "packages/client-runtime/src/state/wrapped.ts",
 ].forEach((path) => apply(path, remoteAccessCopy));

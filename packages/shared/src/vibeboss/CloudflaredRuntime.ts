@@ -184,6 +184,9 @@ function classifyRelayClientOutput(
 
 /** Edge rejection wording varies; any Unauthorized registration error counts. */
 export function isRejectedRelayClientTunnelOutput(line: string): boolean {
+  if (/\bBootstrap request failed\b.*\berror="\/v1\/bootstrap returned HTTP 401"/iu.test(line)) {
+    return true;
+  }
   return (
     /\bRegister tunnel error from server side\b/iu.test(line) &&
     /error="(?:Unauthorized:[^"]*|Failed to get tunnel|Tunnel not found|Record for tunnel not found|Invalid tunnel secret)"/iu.test(

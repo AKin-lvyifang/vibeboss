@@ -216,6 +216,14 @@ describe("searchSettings", () => {
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
 
+  it("hides guest link settings and Copilot suggestions from search", () => {
+    for (const query of ["guest links", "shared threads", "stop sharing"]) {
+      expect(searchSettings(query).map((item) => item.id)).not.toContain("shared-threads");
+      expect(searchSettings(query).map((item) => item.id)).not.toContain("guest-links");
+    }
+    expect(searchSettings("copilot").map((item) => item.id)).not.toContain("providers");
+  });
+
   it("keeps agent feedback out of maintenance searches", () => {
     expect(searchSettings("agent feedback").map((item) => item.id)).not.toContain("agent-feedback");
   });
