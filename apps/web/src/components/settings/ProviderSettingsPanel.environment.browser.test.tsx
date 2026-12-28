@@ -273,9 +273,9 @@ describe("EnvironmentProviderSettings routing", () => {
       await using _screen = await render(panel({ openInstanceId: id }));
       const navigation = page.getByRole("navigation");
       await expect
-        .element(navigation.getByText("Authenticated · Update available: 1.1.0"))
+        .element(navigation.getByText("Authenticated · Update available: v1.1.0"))
         .toBeVisible();
-      await expect.element(page.getByRole("button", { name: "Update to 1.1.0" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Update to v1.1.0" })).toBeVisible();
       expect(navigation.getByText("GitHub Copilot").elements()).toHaveLength(0);
       await setProviders([
         {
@@ -292,7 +292,7 @@ describe("EnvironmentProviderSettings routing", () => {
       ]);
       await expect.element(navigation.getByText("Update failed")).toBeVisible();
       await expect
-        .element(page.getByText("Update available: 1.1.0. Update it manually."))
+        .element(page.getByText("Update available: v1.1.0. Update it manually."))
         .toBeVisible();
       await expect
         .element(page.getByText("The installation is read-only.", { exact: true }).last())

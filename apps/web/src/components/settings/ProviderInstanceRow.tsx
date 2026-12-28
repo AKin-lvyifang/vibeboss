@@ -135,10 +135,7 @@ export function ProviderInstanceRow({
               <span className="sr-only">{summary.headline}</span>
             </>
           ) : (
-            <span
-              className={cn("min-w-0 truncate", updateFailed && "text-warning")}
-              title={version.problem ?? updateHeadline ?? undefined}
-            >
+            <span className={cn("min-w-0 truncate", updateFailed && "text-warning")}>
               {updateHeadline ?? summary.headline}
             </span>
           )}
