@@ -3282,10 +3282,14 @@ const make = Effect.gen(function* () {
     "PullRequestService.filterOptions",
   )(function* (input) {
     const { supported, explicitSources } = yield* listWorkspaceProjects(input);
-    const repositories =
+    // Worktrees of one checkout are separate projects over the same repository.
+    const repositories = [
+      ...new Map(supported.map((project) => [project.cursorKey, project])).values(),
+    ];
+    const visible =
       input.kind === "references"
-        ? supported
-        : yield* visibleRepositories(supported, input, explicitSources);
+        ? repositories
+        : yield* visibleRepositories(repositories, input, explicitSources);
     const refOf = (project: SupportedProject) => ({
       cwd: project.project.workspaceRoot,
       repository: project.repository,
@@ -3299,7 +3303,7 @@ const make = Effect.gen(function* () {
       ) => Effect.Effect<ProviderFilterOptionPage<A>, PullRequestProviderError> | undefined,
     ) =>
       Effect.forEach(
-        repositories,
+        visible,
         (project): Effect.Effect<ReadonlyArray<ProviderFilterOptionPage<A>>> => {
           const page = read(project);
           return page === undefined

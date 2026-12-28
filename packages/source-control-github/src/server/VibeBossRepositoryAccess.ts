@@ -30,7 +30,7 @@ export const make = Effect.gen(function* () {
     ({ host, owner, name }: Repository) =>
       GraphQLResolver.request({ owner, name }, resolver).pipe(
         GitHubGraphQlClient.call({ host, operation: "repositoryWriteAccess", allowReserve: false }),
-        Effect.timeout("2 seconds"),
+        Effect.timeout("5 seconds"),
         Effect.map(({ repository }) => {
           switch (repository?.viewerPermission) {
             case "ADMIN":
@@ -71,7 +71,7 @@ export const make = Effect.gen(function* () {
       );
     },
     // Bound credential lookup too, leaving time for the cache to record a slow GitHub response.
-    Effect.timeout("2100 millis"),
+    Effect.timeout("5100 millis"),
     Effect.orElseSucceed(() => null),
   );
   return {

@@ -192,6 +192,8 @@ describe("GitHubGraphQlAuth", () => {
       const pending = yield* Effect.forkChild(lookup);
       yield* Deferred.await(started);
       yield* TestClock.adjust("2 seconds");
+      expect(pending.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust("3 seconds");
       expect(yield* Fiber.join(pending)).toBeNull();
       expect(yield* lookup).toBeNull();
       expect(reads).toBe(1);
