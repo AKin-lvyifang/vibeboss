@@ -170,7 +170,12 @@ function BailianStatus({
   };
   if (canOperate && (status === "not_installed" || status === "not_authenticated")) {
     return (
-      <VibeBossBailianSetup setup={setup} install={status === "not_installed"}>
+      <VibeBossBailianSetup
+        triggerRef={setup.trigger}
+        disabled={setup.terminal !== null}
+        onStart={setup.start}
+        install={status === "not_installed"}
+      >
         {message()}
       </VibeBossBailianSetup>
     );
