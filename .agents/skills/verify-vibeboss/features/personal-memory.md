@@ -10,7 +10,7 @@
 
 ## 操作
 
-1. 按主技能体检。参考[首次启动安装引导](first-run-guide.md)隔离 HOME、PATH 和数据目录。先运行 `mkdir -p "$qa/qa-project"`，用 `node apps/server/src/bin.ts project add --base-dir "$qa/state" "$qa/qa-project"` 注册。启动前在这个临时目录设置一个启用的 OpenAI 兼容文本生成器，地址指向本机随机端口。把个人记忆的 memoryApi 设成该生成器和测试模型。用 `vp run dev --home-dir "$qa/state" --no-seed`，核对日志里的 baseDir、端口和 PID，按 test-t3-app 用独立隐私标签配对。
+1. 按主技能体检。参考[首次启动安装引导](first-run-guide.md)隔离 HOME、PATH 和数据目录。先运行 `mkdir -p "$qa/qa-project"`，用 `node apps/server/src/bin.ts project add --base-dir "$qa/state" "$qa/qa-project"` 注册。启动前在这个临时目录设置一个启用的 OpenAI 兼容文本生成器，地址指向本机随机端口。把个人记忆的 memoryApi 设成该生成器和测试模型。用 `vp run dev --home-dir "$qa/state" --no-seed`，核对日志里的 baseDir、端口和 PID，按 test-vibeboss-app 用独立隐私标签配对。
 2. 在 Replay (dev) 会话中从网页输入「我是牙医，每个周六去观鸟。」。只用 CLI 建会话时，首条消息的 createdBy 可能是 agent。再用界面发一条，确认临时 statev2.sqlite 的 orchestration_v2_projection_messages 中有 role 和 payload_json.createdBy 均为 user 的消息。不要用真实账号发消息。
 3. 模拟 API 的 /chat/completions 返回 choices[0].message.content，内容是 JSON 字符串，内层 transcription 也是 JSON 字符串。提取时按真实消息编号返回下列第一组，合并时返回第二组。先只返回各组第一项，重新生成时再返回两项。
 

@@ -401,7 +401,7 @@
   "apps/web/src/vibebossTodayReminders.browser.test.ts",
   "apps/web/src/worktreeLayoutApproval.test.ts",
   "infra/task-cache/src/Cache.test.ts",
-  "oxlint-plugin-t3code/rules/no-wall-clock-in-tests.test.ts",
+  "oxlint-plugin-vibeboss/rules/no-wall-clock-in-tests.test.ts",
   "packages/provider-cursor/src/server/CursorAgentSdk.test.ts",
   "packages/provider-cursor/src/server/CursorSdk.test.ts",
   "packages/provider-cursor/src/server/CursorSdkCatalog.test.ts",

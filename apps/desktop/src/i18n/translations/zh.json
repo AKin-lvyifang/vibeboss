@@ -144,11 +144,7 @@
   "c38ec1ad5100c82e": "需要手动更新",
   "50423d47fe8e463f": "此副本无法安装更新。请直接运行 AppImage，或在 Ubuntu 或 Debian 上安装 .deb 软件包。",
   "9836bb67559ddebc": "打开下载页面",
-  "7dee2ea817ffd57e": [
-    "另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中传入 `",
-    ["flag"],
-    "`。然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
-  ],
+  "d6dfe043aa8fc6dd": ["另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请退出另一个 VibeBoss，或运行 `", ["command"], "` 移除该服务，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"],
   "2fe1c02ff94d0443": ["VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ", ["pid"], "，端口 ", ["port"], "，版本 ", ["version"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"],
   "2cc4384c026f0668": ["VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ", ["pid"], "，端口 ", ["port"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"],
   "5090bb6f64bd88c0": "这台设备已关闭更新。",
@@ -164,11 +160,7 @@
   "56a550e8c0460f97": ["版本 ", ["version"], "。VibeBoss 会在后台重试。日志：", ["logDir"]],
   "e2e30d2b13c7c6c6": "本次启动 VibeBoss 将使用 Windows 后端，并在下次启动应用时重试 WSL。",
   "8601dc6e87145473": "正在回退到 Windows 后端，以便打开 VibeBoss。修复 WSL 发行版后，请在“设置 > 共享与访问”中重新启用 WSL 后端。",
-  "9d70e2de0af0a11c": [
-    "另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中通过 `--base-dir` 指定该服务的 VibeBoss 主目录。然后重新打开 VibeBoss。你也可以设置单独的 ",
-    ["homeVariable"],
-    "，并与正在运行的服务器配对。"
-  ],
+  "9754faeadf2fe1c0": ["另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请退出另一个 VibeBoss，或运行 `t3 service uninstall` 移除该服务，然后重新打开 VibeBoss。你也可以设置单独的 ", ["homeVariable"], "，并与正在运行的服务器配对。"],
   "b77514356818b743": [
     "另一个 VibeBoss 服务器（例如 `t3 serve`，或通过 SSH 启动的服务器）正在使用此 VibeBoss 主目录（PID ",
     ["pid"],

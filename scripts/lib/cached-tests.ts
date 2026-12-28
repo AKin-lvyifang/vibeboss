@@ -81,7 +81,7 @@ const rootConfigTestPackages = new Set([
   "evals",
   "infra/relay",
   "infra/task-cache",
-  "oxlint-plugin-t3code",
+  "oxlint-plugin-vibeboss",
   "packages/contracts",
   "packages/effect-acp",
   "packages/effect-codex-app-server",

@@ -186,7 +186,7 @@ const executeFixtureBatch = Effect.fnUntraced(function* (cases: ReadonlyArray<Ba
   const configPath = path.join(fixtureDir, ".oxlintrc.json");
   const repoRoot = path.join(import.meta.dirname, "..", "..");
   const oxlintBin = path.join(path.dirname(oxlintPackageJsonPath), "bin", "oxlint");
-  const pluginPath = path.join(repoRoot, "oxlint-plugin-t3code", "index.ts");
+  const pluginPath = path.join(repoRoot, "oxlint-plugin-vibeboss", "index.ts");
 
   const overrides: Array<{
     readonly files: ReadonlyArray<string>;

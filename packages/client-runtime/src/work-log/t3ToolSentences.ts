@@ -108,6 +108,27 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Search\nSearching\nSearched\npitfall memory",
+    {
+      detail: ({ status }) =>
+        msg`${select({ status }, { inProgress: "Searching pitfall memory", completed: "Searched pitfall memory", failed: "Failed to search pitfall memory", declined: "Declined to search pitfall memory", stopped: "Stopped searching pitfall memory", other: "Searching pitfall memory" })}`,
+    },
+  ],
+  [
+    "Update\nUpdating\nUpdated\npitfall memory",
+    {
+      detail: ({ status }) =>
+        msg`${select({ status }, { inProgress: "Updating pitfall memory", completed: "Updated pitfall memory", failed: "Failed to update pitfall memory", declined: "Declined to update pitfall memory", stopped: "Stopped updating pitfall memory", other: "Updating pitfall memory" })}`,
+    },
+  ],
+  [
+    "Read\nReading\nRead\nearlier lead rules",
+    {
+      detail: ({ status }) =>
+        msg`${select({ status }, { inProgress: "Reading earlier lead rules", completed: "Read earlier lead rules", failed: "Failed to read earlier lead rules", declined: "Declined to read earlier lead rules", stopped: "Stopped reading earlier lead rules", other: "Reading earlier lead rules" })}`,
+    },
+  ],
+  [
     "Archive\nArchiving\nArchived\na project memory task",
     {
       detail: ({ status }) =>

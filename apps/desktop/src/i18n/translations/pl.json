@@ -144,9 +144,9 @@
   "c38ec1ad5100c82e": "Wymagana ręczna aktualizacja",
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
   "9836bb67559ddebc": "Otwórz stronę pobierania",
-  "7dee2ea817ffd57e": [
-    "Inny serwer VibeBoss, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `t3 update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `t3 service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `t3 service install` z aktualnego interfejsu CLI. Użyj `npx t3@latest`, jeśli polecenie `t3` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `",
-    ["flag"],
+  "d6dfe043aa8fc6dd": [
+    "Inny serwer VibeBoss, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zamknij drugi VibeBoss albo usuń usługę poleceniem `",
+    ["command"],
     "`. Następnie otwórz VibeBoss ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
   "2fe1c02ff94d0443": [
@@ -174,10 +174,10 @@
   "56a550e8c0460f97": ["Wersja ", ["version"], ". VibeBoss spróbuje ponownie w tle. Dzienniki: ", ["logDir"]],
   "e2e30d2b13c7c6c6": "Przy tym uruchomieniu VibeBoss użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
   "8601dc6e87145473": "Przechodzimy na backend Windows, aby VibeBoss mógł się otworzyć. Po naprawieniu dystrybucji WSL włącz ponownie backend WSL w Ustawienia > Udostępnianie i dostęp.",
-  "9d70e2de0af0a11c": [
-    "Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's VibeBoss home to each command. Then reopen VibeBoss. You can also set a separate ",
+  "9754faeadf2fe1c0": [
+    "Inny serwer VibeBoss, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zamknij drugi VibeBoss albo usuń usługę poleceniem `t3 service uninstall`. Następnie otwórz VibeBoss ponownie. Możesz też ustawić oddzielne ",
     ["homeVariable"],
-    " and pair with the running server."
+    " i sparować się z uruchomionym serwerem."
   ],
   "b77514356818b743": [
     "Another VibeBoss server (for example `t3 serve`, or one started over SSH) is using this VibeBoss home (PID ",

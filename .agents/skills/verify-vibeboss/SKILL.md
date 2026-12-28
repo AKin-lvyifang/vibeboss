@@ -16,7 +16,7 @@ git rev-parse HEAD | tee -a "$proof/git.log"
 (cd apps/server && node --input-type=module < "$verify/mcp.mjs") 2>&1 | tee "$proof/mcp.log"
 ```
 
-脚本自己启动项目 MCP HTTP 服务，使用随机端口、临时令牌和只会返回成功的 probe 工具。服务就绪后才启动 stdio 子进程，测试结束自动关闭。全程不用真实数据库或账号。只做应用界面验收时，网页端按 test-t3-app 操作，macOS 原生菜单按 features/markdown-selection.md 启动隔离桌面端，子任务仅在明确要求启动独立实例时按[首次启动安装引导](features/first-run-guide.md)隔离环境。
+脚本自己启动项目 MCP HTTP 服务，使用随机端口、临时令牌和只会返回成功的 probe 工具。服务就绪后才启动 stdio 子进程，测试结束自动关闭。全程不用真实数据库或账号。只做应用界面验收时，网页端按 test-vibeboss-app 操作，macOS 原生菜单按 features/markdown-selection.md 启动隔离桌面端，子任务仅在明确要求启动独立实例时按[首次启动安装引导](features/first-run-guide.md)隔离环境。
 
 ## 2. 体检
 

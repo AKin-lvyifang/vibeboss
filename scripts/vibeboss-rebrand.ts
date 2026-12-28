@@ -3,13 +3,23 @@
 // UI copy is opt-in: changing a GT message also requires migrating its hash in every locale.
 // `--check` changes nothing and fails when any file still needs a rename (the commit hook runs it);
 // `--artifact` checks a built web directory, Electron ASAR, unpacked app, or macOS ZIP.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { copyFile, excludedCopyPath, oldProductCopy } from "./vibeboss/brandCopy.ts";
 
-const { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = NodeFS;
-const { join } = NodePath;
+const {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} = NodeFS;
+const { dirname, join } = NodePath;
 
 const artifactIndex = process.argv.indexOf("--artifact");
 const artifact = artifactIndex === -1 ? undefined : process.argv[artifactIndex + 1];
@@ -71,6 +81,11 @@ const docFiles = [
   "apps/mobile/README.md",
   "docs/user/workflows.md",
   "docs/user/t3-connect-troubleshooting.md",
+  "skills/vibeboss-workflows/SKILL.md",
+  ".agents/skills/test-vibeboss-app/SKILL.md",
+  ".agents/skills/test-vibeboss-app/agents/openai.yaml",
+  ".agents/skills/test-vibeboss-mobile/SKILL.md",
+  ".agents/skills/test-vibeboss-mobile/agents/openai.yaml",
   ".github/pull_request_template.md",
   ".github/ISSUE_TEMPLATE/bug_report.yml",
   ".github/ISSUE_TEMPLATE/config.yml",
@@ -84,6 +99,19 @@ const removedFiles = [
   "apps/web/src/onboarding",
   "apps/web/src/routes/welcome.tsx",
 ];
+// Folders and files a visitor sees near the top of the repo, renamed from upstream. Merge upstream with
+// `git -c merge.directoryRenames=true merge` so its new files land in the new folder; this moves any
+// that did not, and points references at the new name. Deep app internals keep upstream's names.
+const renamedPaths: ReadonlyArray<readonly [from: string, to: string, reference: RegExp]> = [
+  ["oxlint-plugin-t3code/", "oxlint-plugin-vibeboss/", /oxlint-plugin-t3code/g],
+  ["skills/t3-workflows/", "skills/vibeboss-workflows/", /\bt3-workflows\b(?!-)/g],
+  [".agents/skills/test-t3-app/", ".agents/skills/test-vibeboss-app/", /\btest-t3-app\b/g],
+  [".agents/skills/test-t3-mobile/", ".agents/skills/test-vibeboss-mobile/", /\btest-t3-mobile\b/g],
+  ["assets/prod/t3-black-", "assets/prod/black-", /\bt3-black-(?=web-|windows)/g],
+];
+// This file names the old paths on purpose; eval cases are recorded transcripts.
+const renamedPathReferencesKept =
+  /^(?:scripts\/vibeboss-rebrand\.ts$|evals\/mcp-tool-use\/|\.repos\/)/;
 // docs/user is upstream's guide to T3 Code. VibeBoss keeps its own telemetry page and the page a
 // server test reads; every other file a merge adds there is dropped again.
 const userDocsKept = new Set([
@@ -160,6 +188,43 @@ const apply = (path: string, transform: (text: string) => string) => {
   pending.push(path);
   if (!check) writeFileSync(path, after);
 };
+
+const git = (...args: string[]) => {
+  const result = NodeChildProcess.spawnSync("git", args, { encoding: "utf8" });
+  // `git grep` exits 1 when nothing matches.
+  if (result.error || (result.status !== 0 && !(args[0] === "grep" && result.status === 1))) {
+    throw new Error(`vibeboss-rebrand: git ${args[0]} failed: ${result.stderr}`);
+  }
+  return result.stdout.split("\0").filter(Boolean);
+};
+for (const [from, to] of renamedPaths) {
+  for (const path of git("ls-files", "-z", "--", `${from}*`)) {
+    if (!existsSync(path)) continue;
+    const target = to + path.slice(from.length);
+    pending.push(path);
+    if (check) continue;
+    if (existsSync(target)) {
+      console.error(`vibeboss-rebrand: ${path} is back; merge it into ${target} and delete it`);
+      process.exit(1);
+    }
+    mkdirSync(dirname(target), { recursive: true });
+    renameSync(path, target);
+  }
+}
+const oldPathNames = renamedPaths.flatMap(([from]) => [
+  "-e",
+  from.replace(/\/$/, "").split("/").at(-1) ?? from,
+]);
+for (const path of git("grep", "-lzIF", ...oldPathNames)) {
+  if (renamedPathReferencesKept.test(path) || !existsSync(path)) continue;
+  apply(path, (text) =>
+    renamedPaths.reduce(
+      (current, [from, to, reference]) =>
+        current.replace(reference, to.replace(/\/$/, "").split("/").at(-1) ?? from),
+      text,
+    ),
+  );
+}
 
 const walk = (dir: string) => {
   let entries: string[];
@@ -282,7 +347,9 @@ apply("packages/shared/src/cliRelease.ts", (text) =>
   ),
 );
 repoLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, repoLinks));
-docFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, rename));
+docFiles
+  .filter((path) => existsSync(path))
+  .forEach((path) => apply(path, (text) => rename(text).replaceAll("~/.t3/", "~/.vibeboss/")));
 const strayUserDocs = existsSync("docs/user")
   ? readdirSync("docs/user")
       .filter((name) => !userDocsKept.has(name))
@@ -294,6 +361,23 @@ for (const path of [...removedFiles.filter((file) => existsSync(file)), ...stray
 }
 
 let failed = false;
+// The npm package `t3` is upstream's app: running it would replace VibeBoss's own server.
+const upstreamPackageHints = git(
+  "grep",
+  "-lzE",
+  "-e",
+  "npx t3(@|[^a-z0-9-])",
+  "--",
+  "apps/desktop/src",
+  "apps/server/src/serverOwnership.ts",
+  ":!*.test.ts",
+);
+if (upstreamPackageHints.length > 0) {
+  console.error(
+    `vibeboss-rebrand: these messages tell people to run upstream's npm package; drop that step:\n${upstreamPackageHints.join("\n")}`,
+  );
+  failed = true;
+}
 if (mobileCopyIssues.length > 0) {
   console.error(
     `vibeboss-rebrand: rewrite old mobile product, file or command references in the source and translations:\n${mobileCopyIssues.join("\n")}`,
