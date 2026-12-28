@@ -1,6 +1,6 @@
 // VibeBoss: the thread details card's "Team" section (delegated child threads grouped by team
 // member) and "Deliverables" section (files a person opens, grouped by who made them).
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import type {
   EnvironmentId,
@@ -12,9 +12,10 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
+import { textDirection } from "@t3tools/shared/textDirection";
 import { extractInlineCodeSpans, extractMarkdownLinkHrefs } from "@t3tools/shared/markdownLinks";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import {
   AppWindowIcon,
   CheckIcon,
@@ -27,7 +28,8 @@ import {
   XIcon,
 } from "lucide-react";
 import * as Schema from "effect/Schema";
-import type { ReactNode } from "react";
+import { Atom } from "effect/reactivity";
+import { Fragment, type ReactNode } from "react";
 
 import { resolveInlineCodeFileLinkMeta, resolveMarkdownFileLinkMeta } from "../../markdown-links";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -37,40 +39,41 @@ import {
 } from "../../providerInstances";
 import { useEnvironmentProviders } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
-import { useQuietThreadProjection } from "../../state/entities";
+import { useQuietThreadProjection, useThreadHistory } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { shellEnvironment } from "../../state/shell";
+import { threadSubagentRecords } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { FILESYSTEM_METADATA_BATCH_LIMIT } from "@t3tools/contracts";
 import {
+  type DelegatedChild,
   type DeliverableKind,
   type TeamMember,
+  delegatedChildren,
+  delegationState,
   deliverableKind,
+  hiddenFileCount,
   isDeliverable,
   memberForDelegation,
+  roundNote,
+  roundNoteIsMissing,
+  withLoadedRounds,
 } from "../../vibebossDeliverables";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../ui/spinner";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { ThreadDetailsControl, ThreadDetailsMoreButton } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS } from "./threadDetailsPanelStyles";
+import { THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS } from "./threadDetailsPanelStyles";
 
-const RUNNING_STATUSES: ReadonlySet<OrchestrationV2Subagent["status"]> = new Set([
-  "pending",
-  "running",
-  "waiting",
-]);
 const CREATED_OPERATIONS = new Set(["add", "create", "write"]);
 
-interface Delegation {
-  readonly subagent: OrchestrationV2Subagent;
-  readonly childThreadId: ThreadId;
+interface Delegation extends DelegatedChild<OrchestrationV2Subagent> {
   readonly title: string;
 }
 
@@ -103,17 +106,60 @@ function useTeamMembers(environmentId: EnvironmentId): ReadonlyArray<TeamMember>
   return state.data?.config.members ?? [];
 }
 
-function delegationsOf(projection: ThreadStructure | null): ReadonlyArray<Delegation> {
-  return (projection?.subagents ?? []).flatMap((subagent) =>
-    subagent.origin === "app_owned" && subagent.childThreadId !== null
-      ? [{ subagent, childThreadId: subagent.childThreadId, title: subagent.title ?? "" }]
-      : [],
+// What the user opened or closed, per thread. A new round must not undo it, nor must the card
+// closing; a reload starts over.
+const openRowsAtom = Atom.family((threadKey: string) =>
+  Atom.make<Readonly<Record<string, boolean>>>({}).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`vibeboss:thread-team-open-rows:${threadKey}`),
+  ),
+);
+
+function useOpenRows(threadRef: ScopedThreadRef) {
+  const [rows, setRows] = useAtom(openRowsAtom(scopedThreadKey(threadRef)));
+  return {
+    isOpen: (row: string, initially = false) => rows[row] ?? initially,
+    setOpen: (row: string, open: boolean) => setRows((current) => ({ ...current, [row]: open })),
+  };
+}
+
+const roundsRow = (childThreadId: ThreadId) => `rounds:${childThreadId}`;
+
+/** Everything this thread delegated, one entry per child thread. */
+function useDelegatedChildren(
+  threadRef: ScopedThreadRef,
+): ReadonlyArray<DelegatedChild<OrchestrationV2Subagent>> {
+  const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
+  const history = useThreadHistory(threadRef);
+  const { isOpen } = useOpenRows(threadRef);
+  const live = projection?.subagents ?? [];
+  const missesRounds =
+    projection !== null &&
+    (history.hasMoreHistory || history.historyCursor !== null || history.gaps !== undefined);
+  const missesNotes = live.some(
+    (record) =>
+      record.childThreadId !== null &&
+      isOpen(roundsRow(record.childThreadId)) &&
+      roundNoteIsMissing(record),
+  );
+  const loaded = useEnvironmentQuery(
+    missesRounds || missesNotes
+      ? threadSubagentRecords({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId, fields: ["subagents"] },
+        })
+      : null,
+  );
+  return delegatedChildren(
+    withLoadedRounds(live, loaded.data?.subagents ?? []).filter(
+      (record) => record.origin === "app_owned",
+    ),
   );
 }
 
 /** Children of one member share a group; a child no member claims is grouped by its agent. */
 function groupDelegations(
-  delegations: ReadonlyArray<Delegation>,
+  children: ReadonlyArray<DelegatedChild<OrchestrationV2Subagent>>,
   members: ReadonlyArray<TeamMember>,
   providers: ReadonlyArray<ServerProvider>,
 ): ReadonlyArray<Group<Delegation>> {
@@ -126,8 +172,8 @@ function groupDelegations(
       items: Delegation[];
     }
   >();
-  for (const delegation of delegations) {
-    const { subagent } = delegation;
+  for (const child of children) {
+    const subagent = child.latest;
     const { member, title } = memberForDelegation(
       {
         title: subagent.title,
@@ -148,7 +194,7 @@ function groupDelegations(
       instanceId: subagent.providerInstanceId,
       items: [],
     };
-    group.items.push({ ...delegation, title });
+    group.items.push({ ...child, title });
     groups.set(key, group);
   }
   return [...groups].map(([key, group]) => ({ key, ...group }));
@@ -190,15 +236,34 @@ function AgentIcon(props: {
   );
 }
 
-function GroupHeading(props: {
+function RowChevron({ open }: { readonly open: boolean }) {
+  return (
+    <ChevronDownIcon
+      aria-hidden
+      className={cn(
+        "size-3.5 shrink-0 text-muted-foreground transition-transform",
+        !open && "-rotate-90",
+      )}
+    />
+  );
+}
+
+/** A member's row; it opens and closes what is listed under it. */
+function GroupToggle(props: {
   readonly environmentId: EnvironmentId;
   readonly driver: ProviderDriverKind | null;
   readonly instanceId: ProviderInstanceId | null;
   readonly name: string;
-  readonly meta?: ReactNode;
+  readonly meta: ReactNode;
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }) {
   return (
-    <div className={cn(THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS, "flex items-center")}>
+    <ThreadDetailsControl
+      aria-expanded={props.open}
+      onClick={props.onToggle}
+      className="active:scale-100"
+    >
       {props.driver ? (
         <AgentIcon
           environmentId={props.environmentId}
@@ -208,10 +273,9 @@ function GroupHeading(props: {
         />
       ) : null}
       <span className="min-w-0 flex-1 truncate">{props.name}</span>
-      {props.meta ? (
-        <span className="shrink-0 text-xs font-normal text-muted-foreground">{props.meta}</span>
-      ) : null}
-    </div>
+      <span className="shrink-0 text-xs font-normal text-muted-foreground">{props.meta}</span>
+      <RowChevron open={props.open} />
+    </ThreadDetailsControl>
   );
 }
 
@@ -274,12 +338,123 @@ function FoldableSection(props: {
 }
 
 function StatusIcon({ status }: { readonly status: OrchestrationV2Subagent["status"] }) {
-  if (RUNNING_STATUSES.has(status)) return <Spinner aria-hidden size="sm" tone="muted" />;
-  if (status === "completed")
-    return <CheckIcon aria-hidden className="size-3.5 text-muted-foreground" />;
-  if (status === "idle")
-    return <CircleDotIcon aria-hidden className="size-3.5 text-muted-foreground" />;
-  return <XIcon aria-hidden className="size-3.5 text-destructive" />;
+  switch (delegationState(status)) {
+    case "running":
+      return <Spinner aria-hidden size="sm" tone="muted" />;
+    case "done":
+      return <CheckIcon aria-hidden className="size-3.5 text-muted-foreground" />;
+    case "paused":
+      return <CircleDotIcon aria-hidden className="size-3.5 text-muted-foreground" />;
+    case "stopped":
+      return <XIcon aria-hidden className="size-3.5 text-destructive" />;
+  }
+}
+
+function TeamGroupSummary({ items }: { readonly items: ReadonlyArray<Delegation> }) {
+  const gt = useGT();
+  const countOf = (state: ReturnType<typeof delegationState>) =>
+    items.filter((item) => delegationState(item.current.status) === state).length;
+  const running = countOf("running");
+  const paused = countOf("paused");
+  const stopped = countOf("stopped");
+  const parts = [
+    running > 0 ? (
+      <span key="running">{gt({ context: "delegated tasks" })`${{ count: running }} running`}</span>
+    ) : null,
+    paused > 0 ? (
+      <span key="paused">{gt({ context: "delegated tasks" })`${{ count: paused }} paused`}</span>
+    ) : null,
+    stopped > 0 ? (
+      <span key="stopped" className="text-destructive">
+        {gt({ context: "delegated tasks" })`${{ count: stopped }} interrupted`}
+      </span>
+    ) : null,
+  ].filter((entry) => entry !== null);
+  if (parts.length === 0) {
+    return gt({ context: "delegated tasks" })`${{ count: items.length }} done`;
+  }
+  return parts.map((entry, index) => (
+    <Fragment key={entry.key}>
+      {index > 0 ? " · " : null}
+      {entry}
+    </Fragment>
+  ));
+}
+
+function DelegationRow(props: {
+  readonly item: Delegation;
+  readonly model: string | null;
+  readonly roundsOpen: boolean;
+  readonly onToggleRounds: () => void;
+  readonly onOpen: () => void;
+}) {
+  const gt = useGT();
+  const { item } = props;
+  const title = item.title || gt`Subagent`;
+  const status = item.current.status;
+  const now = delegationState(status) === "running" ? roundNote(item.current) : null;
+  const count = item.rounds.length;
+  return (
+    <div className="flex flex-col">
+      <div className={cn(THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS, "items-start")}>
+        <ThreadDetailsControl
+          part="wrapPrimary"
+          title={props.model ? `${title} · ${props.model}` : title}
+          onClick={props.onOpen}
+        >
+          <span aria-hidden className="w-4 shrink-0" />
+          <span className="flex h-5 shrink-0 items-center">
+            <StatusIcon status={status} />
+          </span>
+          <span className="min-w-0 flex-1 font-normal wrap-anywhere">
+            <span className="block leading-5" dir={textDirection(title)}>
+              {title}
+            </span>
+            {now ? (
+              <span
+                className="block text-xs leading-4.5 text-muted-foreground"
+                dir={textDirection(now)}
+              >
+                {now}
+              </span>
+            ) : null}
+          </span>
+        </ThreadDetailsControl>
+        {count > 1 ? (
+          <ThreadDetailsControl
+            part="meta"
+            aria-expanded={props.roundsOpen}
+            onClick={props.onToggleRounds}
+            className="my-1 me-1 active:scale-100"
+          >
+            <span className="font-normal">{gt({
+              context: "how many times a delegated task was sent on",
+            })`${{ count }} rounds`}</span>
+            <RowChevron open={props.roundsOpen} />
+          </ThreadDetailsControl>
+        ) : null}
+      </div>
+      {count > 1 && props.roundsOpen ? (
+        <ol className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 pe-2.5 pb-1.5 ps-15 text-xs leading-5.5 text-muted-foreground">
+          {item.rounds.map((round, index) => {
+            const note =
+              roundNote(round) ??
+              gt({ context: "one of the times a delegated task was sent on" })`Round ${{
+                number: index + 1,
+              }}`;
+            return (
+              <li key={round.id} className="col-span-2 grid grid-cols-subgrid">
+                <span className="min-w-3 tabular-nums">{index + 1}</span>
+                <span className="wrap-anywhere" dir={textDirection(note)}>
+                  {note}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
+    </div>
+  );
 }
 
 /** Delegated child threads, grouped by the team member each one went to. */
@@ -289,12 +464,12 @@ export function ThreadTeamSection(props: {
 }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const projection =
-    useQuietThreadProjection(scopeThreadRef(props.environmentId, props.threadId))?.projection ??
-    null;
+  const threadRef = scopeThreadRef(props.environmentId, props.threadId);
+  const children = useDelegatedChildren(threadRef);
+  const { isOpen, setOpen } = useOpenRows(threadRef);
   const members = useTeamMembers(props.environmentId);
   const providers = useEnvironmentProviders().get(props.environmentId) ?? [];
-  const groups = groupDelegations(delegationsOf(projection), members, providers);
+  const groups = groupDelegations(children, members, providers);
   if (groups.length === 0) return null;
 
   return (
@@ -305,8 +480,8 @@ export function ThreadTeamSection(props: {
       title={gt`Team`}
       agents={groups.flatMap((group) =>
         group.items.map((item) => ({
-          driver: item.subagent.driver,
-          instanceId: item.subagent.providerInstanceId,
+          driver: item.latest.driver,
+          instanceId: item.latest.providerInstanceId,
           name: group.name,
         })),
       )}
@@ -314,29 +489,32 @@ export function ThreadTeamSection(props: {
     >
       <div className="flex flex-col">
         {groups.map((group) => {
-          const running = group.items.filter((item) =>
-            RUNNING_STATUSES.has(item.subagent.status),
-          ).length;
+          const row = `team:${group.key}`;
+          const open = isOpen(row);
+          const shown = open
+            ? group.items
+            : group.items.filter((item) => delegationState(item.current.status) !== "done");
           return (
             <div key={group.key} className="flex flex-col">
-              <GroupHeading
+              <GroupToggle
                 environmentId={props.environmentId}
                 driver={group.driver}
                 instanceId={group.instanceId}
                 name={group.name}
-                meta={
-                  running > 0
-                    ? gt`${{ count: running }} running`
-                    : gt({ context: "every delegated task finished" })`All done`
-                }
+                meta={<TeamGroupSummary items={group.items} />}
+                open={open}
+                onToggle={() => setOpen(row, !open)}
               />
-              {group.items.map((item) => {
-                const model = modelLabel(providers, item.subagent);
+              {shown.map((item) => {
+                const rounds = roundsRow(item.childThreadId);
                 return (
-                  <ThreadDetailsControl
-                    key={item.subagent.id}
-                    title={item.title}
-                    onClick={() =>
+                  <DelegationRow
+                    key={item.childThreadId}
+                    item={item}
+                    model={modelLabel(providers, item.latest)}
+                    roundsOpen={isOpen(rounds)}
+                    onToggleRounds={() => setOpen(rounds, !isOpen(rounds))}
+                    onOpen={() =>
                       void navigate({
                         to: "/$environmentId/$threadId",
                         params: buildThreadRouteParams(
@@ -344,16 +522,7 @@ export function ThreadTeamSection(props: {
                         ),
                       })
                     }
-                  >
-                    <span aria-hidden className="w-4 shrink-0" />
-                    <StatusIcon status={item.subagent.status} />
-                    <span className="min-w-0 flex-1 truncate font-normal">
-                      {item.title || gt`Subagent`}
-                    </span>
-                    {model ? (
-                      <span className="shrink-0 text-xs text-muted-foreground">{model}</span>
-                    ) : null}
-                  </ThreadDetailsControl>
+                  />
                 );
               })}
             </div>
@@ -415,6 +584,8 @@ const KIND_ICON = {
   package: PackageIcon,
 } satisfies Record<DeliverableKind, unknown>;
 
+const LEAD_GROUP = "lead";
+
 interface ThreadFiles {
   readonly threadId: ThreadId;
   readonly files: ReadonlyArray<DeliverableFile>;
@@ -469,7 +640,7 @@ export function ThreadDeliverablesSection(props: {
   const members = useTeamMembers(props.environmentId);
   const providers = useEnvironmentProviders().get(props.environmentId) ?? [];
   const reveal = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
-  const delegationGroups = groupDelegations(delegationsOf(projection), members, providers);
+  const delegationGroups = groupDelegations(useDelegatedChildren(threadRef), members, providers);
   const lead = providers.find(
     (provider) => provider.instanceId === projection?.thread.providerInstanceId,
   );
@@ -517,7 +688,7 @@ export function ThreadDeliverablesSection(props: {
           : null;
         const groups: ReadonlyArray<Group<MadeFile>> = [
           {
-            key: "lead",
+            key: LEAD_GROUP,
             name: leadName,
             driver: lead?.driver ?? null,
             instanceId: lead?.instanceId ?? null,
@@ -533,23 +704,23 @@ export function ThreadDeliverablesSection(props: {
             // Newest delegation first, so a file several of them touched keeps its latest row.
             // A member can switch agents between tasks, so each file keeps the one that made it.
             items: uniqueByPath(
-              group.items.toReversed().flatMap((item) =>
-                filesOf(item.childThreadId).map((file) => ({
-                  ...file,
-                  maker: {
-                    driver: item.subagent.driver,
-                    instanceId: item.subagent.providerInstanceId,
-                    name: group.name,
-                  },
-                })),
-              ),
+              group.items
+                .toSorted((left, right) => right.latestSentAt - left.latestSentAt)
+                .flatMap((item) =>
+                  filesOf(item.childThreadId).map((file) => ({
+                    ...file,
+                    maker: {
+                      driver: item.latest.driver,
+                      instanceId: item.latest.providerInstanceId,
+                      name: group.name,
+                    },
+                  })),
+                ),
             ),
           })),
         ].filter((group) => group.items.length > 0);
         if (groups.length === 0) return null;
-        return (
-          <DeliverableGroups environmentId={props.environmentId} groups={groups} open={open} />
-        );
+        return <DeliverableGroups threadRef={threadRef} groups={groups} open={open} />;
       }}
     </CollectThreadFiles>
   );
@@ -560,18 +731,22 @@ function uniqueByPath(files: ReadonlyArray<MadeFile>): ReadonlyArray<MadeFile> {
   return files.filter((file) => !seen.has(file.path) && seen.add(file.path));
 }
 
+const ALL_LEAD_FILES = "files:lead:all";
+
 /** Drops files that were moved or deleted since the agent made them. */
 function DeliverableGroups(props: {
-  readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef;
   readonly groups: ReadonlyArray<Group<MadeFile>>;
   readonly open: (file: DeliverableFile) => void;
 }) {
   const gt = useGT();
+  const { environmentId } = props.threadRef;
+  const { isOpen, setOpen } = useOpenRows(props.threadRef);
   const paths = [
     ...new Set(props.groups.flatMap((group) => group.items.map((file) => file.path))),
   ].slice(0, FILESYSTEM_METADATA_BATCH_LIMIT);
   const metadata = useEnvironmentQuery(
-    filesystemEnvironment.getMetadata({ environmentId: props.environmentId, input: { paths } }),
+    filesystemEnvironment.getMetadata({ environmentId, input: { paths } }),
   );
   if (metadata.isPending && metadata.data === null) return null;
   // A failed refresh keeps the last result; show everything rather than hide by stale data.
@@ -587,7 +762,7 @@ function DeliverableGroups(props: {
   if (groups.length === 0) return null;
   return (
     <FoldableSection
-      environmentId={props.environmentId}
+      environmentId={environmentId}
       storageKey="vibeboss:thread-details-deliverables-folded"
       headingId="thread-details-deliverables-heading"
       title={gt`Deliverables`}
@@ -595,30 +770,58 @@ function DeliverableGroups(props: {
       data-thread-deliverables-panel
     >
       <div className="flex flex-col">
-        {groups.map((group) => (
-          <div key={group.key} className="flex flex-col">
-            <GroupHeading
-              environmentId={props.environmentId}
-              driver={group.driver}
-              instanceId={group.instanceId}
-              name={group.name}
-            />
-            {group.items.map((file) => {
-              const Icon = KIND_ICON[file.kind];
-              return (
-                <ThreadDetailsControl
-                  key={file.path}
-                  title={file.path}
-                  onClick={() => props.open(file)}
-                >
-                  <span aria-hidden className="w-4 shrink-0" />
-                  <Icon aria-hidden className="size-3.5 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate font-normal">{file.name}</span>
-                </ThreadDetailsControl>
-              );
-            })}
-          </div>
-        ))}
+        {groups.map((group) => {
+          const isLead = group.key === LEAD_GROUP;
+          const row = `files:${group.key}`;
+          const open = isOpen(row, isLead);
+          const hidden = isLead ? hiddenFileCount(group.items.length) : 0;
+          const showsAll = isOpen(ALL_LEAD_FILES);
+          const shown = showsAll ? group.items : group.items.slice(0, group.items.length - hidden);
+          return (
+            <div key={group.key} className="flex flex-col">
+              <GroupToggle
+                environmentId={environmentId}
+                driver={group.driver}
+                instanceId={group.instanceId}
+                name={group.name}
+                meta={gt({ context: "files a team member made" })`${plural(
+                  { count: group.items.length },
+                  {
+                    one: part`${{ count: group.items.length }} file`,
+                    other: part`${{ count: group.items.length }} files`,
+                  },
+                )}`}
+                open={open}
+                onToggle={() => setOpen(row, !open)}
+              />
+              {open
+                ? shown.map((file) => {
+                    const Icon = KIND_ICON[file.kind];
+                    return (
+                      <ThreadDetailsControl
+                        key={file.path}
+                        title={file.path}
+                        onClick={() => props.open(file)}
+                      >
+                        <span aria-hidden className="w-4 shrink-0" />
+                        <Icon aria-hidden className="size-3.5 text-muted-foreground" />
+                        <span className="min-w-0 flex-1 truncate font-normal">{file.name}</span>
+                      </ThreadDetailsControl>
+                    );
+                  })
+                : null}
+              {open && hidden > 0 ? (
+                <div className="ps-6.5">
+                  <ThreadDetailsMoreButton
+                    expanded={showsAll}
+                    remaining={hidden}
+                    onToggle={() => setOpen(ALL_LEAD_FILES, !showsAll)}
+                  />
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
     </FoldableSection>
   );
