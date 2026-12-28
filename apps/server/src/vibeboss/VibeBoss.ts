@@ -47,8 +47,13 @@ const DEFAULT_LEAD_RULES = [
 ].join("\n");
 
 // Other rule files may name a CLI for another agent; only delegate_task shows the work as a child thread.
-const DISPATCH_RULE =
-  "派活一律调用 delegate_task 工具，派出去的任务会在 VibeBoss 里显示成子会话，用户能看到谁在做什么。不要在命令行里直接运行 claude、codex、agy 等智能体，哪怕别的规则写了命令行用法。";
+const DISPATCH_RULE = [
+  "新开子会话派活一律调用 delegate_task 工具，用户能在 VibeBoss 里看到谁在做什么。不要在命令行里直接运行 claude、codex、agy 等智能体，哪怕别的规则写了命令行用法。",
+  "- 标题写「职责 · 哪一块」，如「开发 · 网络出口统一」，尽量在 12 个字以内。哪一块写用户看得懂的内容名，不写批次、块号、轮次和括号说明。",
+  "- 职责写最终要做成的事。评审后还要接着写的用「开发」或「修复」，只评审不动手的才用「方案评审」。发版写「发版 版本号」。",
+  "- 每次派活和追发都传 `brief`，用 17 个汉字以内的一句话写这一轮做什么。",
+  "- 同一件事的下一步、返工、修好后的复查，用 `t3_thread_send` 发回原子会话。换了事、要同时做、需要没看过的人独立评审（大改动或发版前最后一次）、原会话已跑偏，才新开。由你判断。",
+].join("\n");
 
 // Only the lead may write personal memory; the tool refuses delegated members.
 export const PERSONAL_MEMORY_RULE = [
@@ -389,7 +394,7 @@ function delegateCall(member: VibeBossMember, providers: ReadonlyArray<ServerPro
       ? `；档位 ${member.effort.trim()}，按 orchestrator_capabilities 里这个智能体的档位参数传`
       : "";
   // The panel groups child threads by this title prefix.
-  return `delegate_task，target = ${JSON.stringify(target)}，title 写成“@${member.name}：任务名”${effort}`;
+  return `delegate_task，target = ${JSON.stringify(target)}，title 写成“@${member.name}：职责 · 哪一块”${effort}`;
 }
 
 const MENTION = /@([\p{L}\p{N}_-]+)/gu;
