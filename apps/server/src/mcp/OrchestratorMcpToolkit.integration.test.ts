@@ -312,6 +312,7 @@ describe("orchestrator MCP toolkit", () => {
         const delegationStartSequence = yield* orchestrator.getThreadEventSequence(parentThreadId);
         const delegatedCall = yield* invoke("delegate_task", {
           task: delegatedPrompt,
+          brief: "  检查执行结果  ",
           target: {
             providerInstanceId: codexInstanceId,
             model: codexModel,
@@ -373,6 +374,7 @@ describe("orchestrator MCP toolkit", () => {
         const runningFollowupCall = yield* invoke("t3_thread_send", {
           threadId: localChild(delegated.childThreadId),
           message: cancellationPrompt,
+          brief: "复查执行结果并记录所有需要重新确认的细节",
           clientRequestId: "delegated-child-replay-running-1",
         });
         const runningFollowup = yield* decodeThreadSendResult(
@@ -551,6 +553,15 @@ describe("orchestrator MCP toolkit", () => {
             ),
           );
         const finishedParent = yield* orchestrator.getThreadProjection(parentThreadId);
+        expect(
+          finishedParent.subagents
+            .filter((task) => task.childThreadId === delegated.childThreadId)
+            .map((task) => [task.id, task.brief]),
+        ).toEqual([
+          [delegated.taskId, "检查执行结果"],
+          [runningFollowup.taskId, "复查执行结果并记录所有需要重新确认的细节"],
+          [queuedFollowup.taskId, undefined],
+        ]);
         expect(
           finishedParent.subagents.find((task) => task.id === followupTasks[0]!.id)?.status,
         ).toBe("interrupted");

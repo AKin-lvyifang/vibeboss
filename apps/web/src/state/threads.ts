@@ -17,10 +17,16 @@ import {
   createThreadFamilyAtoms,
 } from "@t3tools/client-runtime/state/threads";
 import { isBranchPullRequestLinkedElsewhere } from "@t3tools/client-runtime/thread-pull-requests";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  createEnvironmentRpcQueryAtomFamily,
+  runAtomCommand,
+} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -85,6 +91,12 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
     return Effect.raceFirst(dispatch, runEnded);
   },
 };
+
+/** Every delegated task of a thread, including those its bounded first load leaves out. */
+export const threadSubagentRecords = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:orchestration:thread-subagents",
+  tag: ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
+});
 
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,

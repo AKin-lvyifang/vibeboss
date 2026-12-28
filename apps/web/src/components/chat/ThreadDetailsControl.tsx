@@ -27,6 +27,11 @@ const parts = {
     THREAD_DETAILS_PANEL_INLINE_CLASS,
     "flex-1 justify-start hover:text-foreground max-sm:h-auto max-sm:min-h-8 max-sm:py-1.5",
   ),
+  /** A row whose title wraps, beside another control in the same split group. */
+  wrapPrimary: cn(
+    THREAD_DETAILS_PANEL_INLINE_CLASS,
+    "h-auto min-h-8 flex-1 shrink items-start justify-start px-2.5 py-1.5 whitespace-normal",
+  ),
   inlineMeta: cn(THREAD_DETAILS_PANEL_INLINE_CLASS, "w-8 justify-center"),
   title: cn(
     THREAD_DETAILS_PANEL_ROW_CLASS,

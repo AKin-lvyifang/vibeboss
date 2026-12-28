@@ -5524,7 +5524,7 @@ describe("OrchestratorMcpService thread stop", () => {
                 completedAt: null,
               },
             }).pipe(Effect.asVoid),
-          steerTurn: () => Effect.die("unused"),
+          steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.die("unused"),
           readThreadSnapshot: () => Effect.die("unused"),
@@ -5608,6 +5608,7 @@ describe("OrchestratorMcpService thread stop", () => {
             parentRunId: runningRun.id,
             parentNodeId: runningRun.rootNodeId!,
             task: "child work",
+            brief: "Check the logs",
             modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
@@ -5619,6 +5620,19 @@ describe("OrchestratorMcpService thread stop", () => {
           yield* Fiber.join(childRunning);
           const childThreadId = (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!
             .childThreadId!;
+
+          const steered = yield* service.sendToThread(client, {
+            threadId: childThreadId,
+            message: "Include yesterday too",
+            mode: "steer",
+            brief: "Extend time range",
+          });
+          yield* worker.drain();
+          assert.equal(steered.delivery, "steered");
+          assert.deepEqual(
+            (yield* orchestrator.getThreadProjection(threadId)).subagents.map((task) => task.brief),
+            ["Check the logs"],
+          );
 
           const stopper = {
             environmentId: EnvironmentId.make("environment:laptop"),
@@ -5960,6 +5974,7 @@ describe("OrchestratorMcpService thread stop", () => {
             parentRunId: parentRun.id,
             parentNodeId: parentRun.rootNodeId!,
             task: "Run sleep 150",
+            brief: "  \t ",
             modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
@@ -5970,6 +5985,7 @@ describe("OrchestratorMcpService thread stop", () => {
           yield* worker.drain();
           yield* Fiber.join(childRunning);
           const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
+          assert.isUndefined(task.brief);
           const childThreadId = task.childThreadId!;
           const child = turns.find((entry) => entry.turn.threadId === childThreadId)!;
           const childTurn = (yield* orchestrator.getThreadProjection(childThreadId))

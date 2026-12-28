@@ -696,12 +696,15 @@ it.effect("an agent here works on a linked environment's threads within its own 
         environmentId: box.environmentId,
         threadId: boxThread,
         message: "Carry on there.",
+        brief: "Local panel only",
         clientRequestId: "send-1",
       });
       expect(sent.isError).toBe(false);
       expect(sent.structuredContent).toMatchObject({ threadId: boxThread, delivery: "started" });
-      // The box records which thread here sent it.
-      expect((yield* Ref.get(seen)).sends[0]?.linkedSender).toEqual({
+      // Older boxes reject unknown arguments. Only the sending thread travels with the message.
+      const received = (yield* Ref.get(seen)).sends[0]!;
+      expect(received).not.toHaveProperty("brief");
+      expect(received.linkedSender).toEqual({
         environmentId: laptop.environmentId,
         threadId: "thread:laptop-full",
         title: "thread:laptop-full",

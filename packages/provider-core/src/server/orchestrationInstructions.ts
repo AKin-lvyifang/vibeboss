@@ -54,8 +54,7 @@ Ordinary coding tasks need no VibeBoss tools.
       : `Use \`delegate_task\` for subagents, including when the child uses your provider and model. Set \`isolation:"worktree"\` for a separate checkout.`
   } Workflow only when asked.
 - Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
-- Reviews and re-checks: a new \`delegate_task\` by default, with original brief, prior findings and objections.
-- User wants to keep working with a reviewer: \`t3_thread_send\` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.
+- For reviews and re-checks, choose \`t3_thread_send\` to resume the reviewer's thread even after it ends, or a new \`delegate_task\` with the original task, prior findings and objections. Keep the reviewer if asked. For native agents, use their follow-up tool if available.
 - Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local \`git diff --binary\` against their base into the task or follow-up, plus new files and uncommitted edits.
 - Fix small findings yourself. Asked for fewer delegates or none: \`task_cancel\` the extras, no replacements.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate you replace or no longer need with \`task_cancel\`, never \`t3_thread_interrupt\` on a \`childThreadId\`.
@@ -72,7 +71,7 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}${side
   `### Visuals and preview
 
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
-${proactiveVisuals ? PROACTIVE_VISUALS : ""}- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.
+${proactiveVisuals ? PROACTIVE_VISUALS : ""}- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then browser tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.
 - Use the Demo panel for demos, prototypes and design options. Parents call \`demo_open(newRound:true)\` to clear the three displays only for a new design request. Omit newRound for revisions and additions. Local \`delegate_task(role:"design")\` assigns a draft even when full. Write the draft page, report real steps with \`demo_progress\`, and \`demo_submit\` each version. Edit drafts only. Copy an older version into a draft before revising.`,
 ];
 
@@ -88,6 +87,8 @@ export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 ## VibeBoss browser
 
 When browser work was asked, \`preview_*\` is the browser you share with the user: \`preview_status\` first, then \`preview_open\` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or \`preview_open\` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.
+
+Exception: to operate an outside website for the user, or to read one behind their login, first use an installed skill or tool that drives the user's own signed-in browser (such as ego-browser). If there is none, use preview. Stay in preview to view public pages, for local pages and pages you are building or testing, and for a tab the user names.
 `;
 
 const T3_CODE_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot", "device_close"];

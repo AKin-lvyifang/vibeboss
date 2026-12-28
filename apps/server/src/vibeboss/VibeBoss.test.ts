@@ -80,9 +80,18 @@ it("writes shared rules once into every agent's file, ahead of that agent's own 
 });
 
 it("expands @member to its current agent and delegate call, so swapping agents needs no edit", () => {
-  const claude = renderRuleFile(config, "claude", true, providers);
+  const claude = renderRuleFile(
+    { ...config, members: [...config.members, { ...config.members[0]!, id: "r", name: "review" }] },
+    "claude",
+    true,
+    providers,
+  );
   assert.include(claude, "@worker（派给 Codex）");
-  assert.include(claude, "title 写成“@worker：任务名”");
+  assert.include(claude, "title 写成“@worker：职责 · 哪一块”");
+  assert.include(claude, "title 写成“@review：职责 · 哪一块”");
+  assert.lengthOf(claude.match(/标题写「职责 · 哪一块」/g) ?? [], 1);
+  assert.lengthOf(claude.match(/`t3_thread_send`/g) ?? [], 1);
+  assert.include(claude, "每次派活和追发都传 `brief`");
   assert.include(claude, '"providerInstanceId":"codex"');
   const swapped = renderRuleFile(
     { ...config, members: [{ ...config.members[0]!, providerInstanceId: "claudeAgent" }] },
