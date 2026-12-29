@@ -1,0 +1,20 @@
+apps/web/src/components/Sidebar.browser.test.tsx
+  s_558470e2d7029e::t_d3a70837d484eb 1334-1335
+  s_558470e2d7029e::t_01d4a52d7cb3d8 1336-1338
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "88687d09d43b601bb5e39e03125b0d6b802a8393",
+  "prompts": {},
+  "sessions": {
+    "s_558470e2d7029e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c068-e1c4-7f00-843f-99a68a1a52ef",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
