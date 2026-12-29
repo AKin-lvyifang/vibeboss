@@ -6,6 +6,7 @@ import { mSource, type M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentProject } from "./models.ts";
+import { mergedProjectFolders, preferredMergedFolder } from "./vibebossProjectFolders.ts";
 import { chooseLoadBalancedEnvironment } from "../load-balancing.ts";
 import { projectHasReadyProvider, resolveNewThreadProject } from "./newThreadProject.ts";
 import {
@@ -284,6 +285,21 @@ describe("buildProjectGroups", () => {
       "remote-root",
     );
     expect(resolveGroupDefaultProject(archivedTool, all, settings("separate")).id).toBe("old-tool");
+
+    const merged = buildProjectGroups({ projects: all, settings: settings("repository") })[0]!;
+    const folders = mergedProjectFolders(
+      merged.members.map(({ project, physicalProjectKey }) => ({
+        ...project,
+        physicalProjectKey,
+        environmentLabel: null,
+      })),
+      merged.memberProjectRefs,
+      all,
+      environmentId,
+    )!;
+    expect(preferredMergedFolder(folders, undefined)?.project.id).toBe(root.id);
+    const selected = folders.find((folder) => folder.project.id === remoteApp.id);
+    expect(preferredMergedFolder(folders, selected)?.project.id).toBe(remoteApp.id);
   });
 
   it("moves a new thread off a machine only once none of its providers can run it", () => {

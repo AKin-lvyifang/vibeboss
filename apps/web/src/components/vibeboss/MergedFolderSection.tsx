@@ -45,7 +45,7 @@ export function MergedFolderSection(props: {
             {folder.name}
           </span>
           {folder.duplicate ? (
-            <span className="max-w-20 shrink-0 truncate" dir="auto">
+            <span className="max-w-24 shrink-0 truncate" dir="auto">
               · {folder.machine}
             </span>
           ) : null}

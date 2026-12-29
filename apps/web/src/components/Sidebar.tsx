@@ -148,7 +148,6 @@ import { readLocalApi } from "../localApi";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { groupIconColor } from "../projectIconColors";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
-import { useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
@@ -342,8 +341,10 @@ import {
 import { fullSidebarCardHeightRem, resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import {
   mergedFolderSections,
+  preferredMergedFolder,
   type MergedProjectFolder,
 } from "@t3tools/client-runtime/state/vibeboss-project-folders";
+import { openSidebarProjectMemory } from "./vibeboss/MergedProjectMemory";
 import { MergedFolderSection } from "./vibeboss/MergedFolderSection";
 import { EmptyMergedFolder } from "./vibeboss/MergedProjectFolders";
 import { arrangeListedThreads, useVibeBossThreadClasses } from "./sidebar/useVibeBossSplitThreads";
@@ -1604,10 +1605,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const startThreadInProjectFolder = useStableCallback(
     (group: SidebarProjectSnapshot, folder?: MergedProjectFolder) => {
       if (isMobile) setOpenMobile(false);
-      if (folder) {
-        void handleNewThread(scopeProjectRef(folder.project.environmentId, folder.project.id), {
-          environmentSelection: "manual",
-        });
+      const destination = preferredMergedFolder(group.mergedFolders, folder ?? selectedFolder);
+      if (destination) {
+        void handleNewThread(
+          scopeProjectRef(destination.project.environmentId, destination.project.id),
+          {
+            environmentSelection: "manual",
+          },
+        );
         return;
       }
       const [entry] = buildSidebarProjectPickerEntries({
@@ -2031,10 +2036,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         });
         return;
       }
-      useRightPanelStore.getState().openMemory(ref, {
-        environmentId: projectGroup.environmentId,
-        projectId: projectGroup.id,
-      });
+      openSidebarProjectMemory(ref, projectGroup, selectedFolder);
       // Also leaves a settings page shown over the thread, which would hide the tab.
       if (!isThreadRoutePathname(router.state.location.pathname, ref)) void navigateToThread(ref);
       else if (isMobile) setOpenMobile(false);
@@ -4464,7 +4466,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                       jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
                       environmentLabel={
-                        (splitActive ? mergedFolderLabels.get(scopedProjectKey(thread)) : null) ??
+                        (splitActive || rowVariant === "folder-multiline"
+                          ? mergedFolderLabels.get(scopedProjectKey(thread))
+                          : null) ??
                         environmentLabelById.get(thread.environmentId) ??
                         null
                       }

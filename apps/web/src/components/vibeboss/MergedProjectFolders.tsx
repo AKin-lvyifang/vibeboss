@@ -52,7 +52,7 @@ function countFor(folder: MergedProjectFolder, counts: ReadonlyMap<string, numbe
   );
 }
 
-export function SplitFolderList({ scope }: { scope: SplitFolderScope }) {
+export function SplitFolderList({ scope, parent }: { scope: SplitFolderScope; parent: string }) {
   return (
     <div className="mt-0.5 mb-1 ml-4.5 flex flex-col gap-px border-l border-sidebar-border pl-2">
       {scope.folders.map((folder) => {
@@ -65,6 +65,7 @@ export function SplitFolderList({ scope }: { scope: SplitFolderScope }) {
               <button
                 type="button"
                 data-sidebar-row={`split-folder:${folder.key}`}
+                data-sidebar-parent={parent}
                 aria-current={scope.selected === folder}
                 onClick={() => scope.onSelect(folder.key)}
                 className="flex h-7.5 w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left text-muted-foreground text-xs outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-current:bg-sidebar-row-active aria-current:font-medium aria-current:text-sidebar-foreground"
@@ -142,7 +143,10 @@ export function SplitFolderTitle({
             <ProjectFavicon project={group} className="size-4" />
           </MergedProjectIcon>
         )}
-        <span className="flex min-w-0 flex-1 flex-col">
+        <SharedTooltipTrigger
+          label={`${title} · ${subtitle}`}
+          render={<span className="flex min-w-0 flex-1 flex-col" />}
+        >
           <span className="flex min-w-0 items-center gap-1 font-medium text-sm leading-tight">
             <span className="truncate" dir="auto">
               {title}
@@ -155,7 +159,7 @@ export function SplitFolderTitle({
               {subtitle}
             </span>
           </span>
-        </span>
+        </SharedTooltipTrigger>
       </MenuTrigger>
       <MenuPopup align="start">
         <div className="w-68">

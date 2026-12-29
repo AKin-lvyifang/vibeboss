@@ -944,7 +944,7 @@ export function ProjectMemoryPanel(
       aria-current={category === view ? "page" : undefined}
       onClick={() => show(view)}
       className={cn(
-        "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent hover:text-foreground",
+        "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent hover:text-foreground @max-md/merged-memory:w-auto @max-md/merged-memory:shrink-0",
         category === view ? "bg-accent font-medium text-foreground" : "text-muted-foreground",
       )}
     >
@@ -1074,8 +1074,8 @@ export function ProjectMemoryPanel(
   }
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <nav className="flex w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-e p-2">
+    <div className="flex min-h-0 flex-1 @max-md/merged-memory:flex-col">
+      <nav className="flex w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-e p-2 @max-md/merged-memory:w-full @max-md/merged-memory:flex-row @max-md/merged-memory:flex-wrap @max-md/merged-memory:border-e-0 @max-md/merged-memory:border-b">
         {(["current", "decisions", "spec", "archive"] as const).map((kind) =>
           navItem(
             kind,
@@ -1084,10 +1084,10 @@ export function ProjectMemoryPanel(
             kind === "decisions" ? undefined : byKind(kind === "current" ? "task" : kind).length,
           ),
         )}
-        <span className="flex-1" />
+        <span className="flex-1 @max-md/merged-memory:hidden" />
         {navItem("log", gt`Update history`, HistoryIcon)}
       </nav>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {listError}
         {body}
       </div>

@@ -535,8 +535,20 @@ describe("rightPanelStore", () => {
       "memory:env-1:project-1",
       "memory:env-1:project-2",
     ]);
+    store.openMemory(
+      refA,
+      { environmentId: "env-2", projectId: "project-2", view: "log" },
+      "memory:env-1:project-2",
+    );
     await reloadRightPanelStore();
     expect(surfaces()[0]).toMatchObject({ view: "file:decisions.md" });
+    expect(surfaces().map((surface) => surface.id)).toEqual([
+      "memory:env-1:project-1",
+      "memory:env-2:project-2",
+    ]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).activeSurfaceId,
+    ).toBe("memory:env-2:project-2");
   });
 
   it("opens a side chat or subagent once per thread, and never the panel's own thread", () => {

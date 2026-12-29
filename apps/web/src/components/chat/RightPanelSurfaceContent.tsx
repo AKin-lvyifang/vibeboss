@@ -36,6 +36,7 @@ import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { MemoryProposalPanel } from "../vibeboss/MemoryProposalPanel";
 import { ProjectMemoryPanel } from "../vibeboss/ProjectMemoryPanel";
+import { ProjectMemoryFolders } from "../vibeboss/MergedProjectMemory";
 import { isOfficeDocumentSurface, keptDocumentSurfaceIds } from "./rightPanelKeptDocuments.logic";
 import {
   IssueDetailPanel,
@@ -437,15 +438,17 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       );
     case "memory":
       return (
-        <ProjectMemoryPanel
-          key={surface.id}
-          environmentId={surface.environmentId as EnvironmentId}
-          projectId={surface.projectId as ProjectId}
-          view={surface.view}
-          onViewChange={(view) =>
-            useRightPanelStore.getState().setMemoryView(threadRef, surface.id, view)
-          }
-        />
+        <ProjectMemoryFolders surface={surface} threadRef={threadRef}>
+          <ProjectMemoryPanel
+            key={surface.id}
+            environmentId={surface.environmentId as EnvironmentId}
+            projectId={surface.projectId as ProjectId}
+            view={surface.view}
+            onViewChange={(view) =>
+              useRightPanelStore.getState().setMemoryView(threadRef, surface.id, view)
+            }
+          />
+        </ProjectMemoryFolders>
       );
     case "subagents":
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;

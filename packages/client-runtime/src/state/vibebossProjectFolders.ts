@@ -2,7 +2,11 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
 import type { EnvironmentProject } from "./models.ts";
-import { derivePhysicalProjectKey } from "./projectGrouping.ts";
+import {
+  derivePhysicalProjectKey,
+  isPickableProjectMember,
+  selectGroupDefaultProject,
+} from "./projectGrouping.ts";
 import { inferProjectTitleFromPath } from "./projects.ts";
 
 type Member = EnvironmentProject & {
@@ -81,4 +85,18 @@ export function mergedFolderSections<T extends ScopedProjectRef>(
       section.threads.push(thread);
   }
   return keepEmpty ? sections : sections.filter((section) => section.total > 0);
+}
+
+export function preferredMergedFolder(
+  folders: readonly MergedProjectFolder[] | undefined,
+  selected: MergedProjectFolder | undefined,
+) {
+  if (!folders) return undefined;
+  const explicit = selected && folders.find((folder) => folder.key === selected.key);
+  if (explicit) return explicit;
+  const local = folders.filter(
+    (folder) => !folder.remote && isPickableProjectMember(folder.project),
+  );
+  const target = selectGroupDefaultProject(local.map((folder) => folder.project));
+  return local.find((folder) => folder.project === target);
 }

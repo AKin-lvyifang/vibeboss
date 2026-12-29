@@ -232,6 +232,7 @@ function SplitProjectRow(props: {
   onOpenMemory: (group: SidebarProjectSnapshot) => void;
 }) {
   const { group } = props;
+  const memoryTarget = props.folderScope?.selected?.project ?? group;
   const rowId = `split-project:${group.projectKey}`;
   const [touched, setTouched] = useState(false);
   return (
@@ -263,8 +264,8 @@ function SplitProjectRow(props: {
         </button>
         <span className="absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/split-project:opacity-100 pointer-coarse:opacity-100">
           <SidebarProjectMemoryButton
-            environmentId={group.environmentId}
-            projectId={group.id}
+            environmentId={memoryTarget.environmentId}
+            projectId={memoryTarget.id}
             projectName={group.displayName}
             rowId={rowId}
             active={touched}
@@ -272,7 +273,7 @@ function SplitProjectRow(props: {
           />
         </span>
       </div>
-      {props.folderScope ? <SplitFolderList scope={props.folderScope} /> : null}
+      {props.folderScope ? <SplitFolderList scope={props.folderScope} parent={rowId} /> : null}
     </li>
   );
 }
