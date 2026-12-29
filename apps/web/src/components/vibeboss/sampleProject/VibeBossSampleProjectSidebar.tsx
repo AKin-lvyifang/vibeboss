@@ -1,8 +1,11 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ChevronDownIcon, FolderOpenIcon } from "lucide-react";
+import { ChevronDownIcon, FolderOpenIcon, Trash2Icon } from "lucide-react";
 import { useState, type MouseEvent } from "react";
 
+import { Button } from "~/components/ui/button";
+import { toastManager } from "~/components/ui/toast";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { persistClientSettingsUpdate, useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
@@ -13,12 +16,12 @@ import {
   type SampleThreadSlug,
 } from "./sampleProjectData";
 
-const hideSampleProject = () =>
-  persistClientSettingsUpdate((current) => ({ ...current, sampleProjectHidden: true }));
+const setSampleProjectHidden = (hidden: boolean) =>
+  persistClientSettingsUpdate((current) => ({ ...current, sampleProjectHidden: hidden }));
 
 /**
  * The sample project under the sidebar's threads, shown once onboarding is done until the user
- * hides it. It is not a project: it never syncs and no project list or count includes it.
+ * removes it. It is not a project: it never syncs and no project list or count includes it.
  */
 export function VibeBossSampleProjectSidebar() {
   const gt = useGT();
@@ -29,24 +32,38 @@ export function VibeBossSampleProjectSidebar() {
   const { sampleSlug } = useParams({ strict: false });
   const [collapsed, setCollapsed] = useState(false);
   if (!visible) return null;
+  const remove = async () => {
+    await setSampleProjectHidden(true);
+    if (sampleSlug !== undefined) void navigate({ to: "/" });
+    const toastId = toastManager.add({
+      type: "success",
+      title: gt`Sample project removed`,
+      description: gt`You can show it again in Settings › General.`,
+      actionProps: {
+        children: gt`Undo`,
+        onClick: () => {
+          toastManager.close(toastId);
+          void setSampleProjectHidden(false);
+        },
+      },
+    });
+  };
   const openMenu = async (event: MouseEvent) => {
     event.preventDefault();
     const api = readLocalApi();
     if (!api) return;
     const action = await api.contextMenu.show(
-      [{ id: "hide", label: gt`Hide sample project` }],
+      [{ id: "remove", label: gt`Remove sample project`, destructive: true, icon: "trash" }],
       { x: event.clientX, y: event.clientY },
       contextMenuSourceOf(event),
     );
-    if (action !== "hide") return;
-    await hideSampleProject();
-    if (sampleSlug !== undefined) void navigate({ to: "/" });
+    if (action === "remove") await remove();
   };
   const open = (slug: SampleThreadSlug) =>
     void navigate({ to: "/sample/$sampleSlug", params: { sampleSlug: slug } });
   return (
     <ul className="mt-4 flex list-none flex-col gap-px px-2 pb-2" data-sample-project="">
-      <li className="list-none">
+      <li className="group/sample-project relative list-none">
         <button
           type="button"
           aria-expanded={!collapsed}
@@ -58,6 +75,8 @@ export function VibeBossSampleProjectSidebar() {
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
             {gt`Sample project`}
           </span>
+          {/* Room for the remove button while it shows. */}
+          <span className="hidden w-5 shrink-0 group-focus-within/sample-project:block group-hover/sample-project:block pointer-coarse:block" />
           <ChevronDownIcon
             aria-hidden
             className={cn(
@@ -66,6 +85,21 @@ export function VibeBossSampleProjectSidebar() {
             )}
           />
         </button>
+        <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/sample-project:opacity-100 pointer-coarse:opacity-100">
+          <SharedTooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Remove sample project`}
+                onClick={() => void remove()}
+              />
+            }
+            label={gt`Remove sample project`}
+          >
+            <Trash2Icon aria-hidden />
+          </SharedTooltipTrigger>
+        </span>
       </li>
       {collapsed
         ? null
