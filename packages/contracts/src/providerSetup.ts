@@ -184,6 +184,7 @@ export const ProviderInstallState = Schema.Struct({
   failureReason: Schema.optionalKey(
     Schema.Literals(["network_timeout", "missing_node_or_npm", "permission_denied", "other"]),
   ),
+  requiredNodeVersion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   logTail: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))),
   message: Schema.NullOr(Schema.String),
 });

@@ -185,12 +185,14 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     remove: undefined,
   });
 
-  // Google's script first, so `agy` lands on PATH like a manual install; the managed runtime
-  // when the script fails or its CLI cannot run here. Clients see one operation either way.
+  // On macOS and Linux Google's script puts `agy` on PATH. If it fails, switch to the managed
+  // runtime within the same operation.
   // A managed runtime that is already there keeps its own updates and reinstalls, and a compatible
   // `agy` already on PATH means the user asked for the managed runtime (the script would stop there).
   const antigravityRoute = (env: NodeJS.ProcessEnv): InstallRoute => {
     const managed = managedRoute(antigravityInstallation);
+    // The Windows script times out on slow links and restarts the whole download without progress.
+    if (platform === "win32") return managed;
     const compatiblePath = antigravityInstallation.resolveCompatiblePath(env);
     const vendorStart = vendorInstallation.start({
       driver: "antigravity",
