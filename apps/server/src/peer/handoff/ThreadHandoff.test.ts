@@ -604,7 +604,9 @@ it.live("refuses new moves and reopens a thread interrupted before import on upg
       expect(resumed.thread.handoff).toBeUndefined();
       expect(resumed.runs.at(-1)?.status).toBe("completed");
     }),
-  ).pipe(Effect.provide(layerDefaultHost)),
+  ).pipe(
+    Effect.provide(Layer.merge(layerDefaultHost, Layer.succeed(VIBEBOSS_THREAD_HANDOFF, false))),
+  ),
 );
 
 it.live("picks the active clone of the fork over its upstream and an archived clone", () =>
@@ -699,7 +701,7 @@ it.live.each([
         const { root, laptopRepo, boxRepo } = yield* makeRepos;
         const boxTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const laptopTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-        // A default VibeBoss receiver accepts imports even though it cannot initiate a move.
+        // A receiver that cannot start a move still accepts imports.
         const b = yield* serveBox(boxRepo, path.join(root, "box-state"), boxTurns).pipe(
           Effect.provideService(VIBEBOSS_THREAD_HANDOFF, false),
         );

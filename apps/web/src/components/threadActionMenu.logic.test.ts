@@ -80,8 +80,7 @@ describe("buildThreadActionMenuItems", () => {
     });
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
-    // VibeBoss hides moving a thread to another machine.
-    expect(items.find((item) => item.id === "continue-elsewhere")).toBeUndefined();
+    expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
   });
 });
 
@@ -103,9 +102,6 @@ describe("buildSidebarThreadMenuItems", () => {
         ...(item.disabled ? [item.id] : []),
         ...disabled(item.children ?? []),
       ]);
-    expect(items.flatMap((item) => item.children ?? [item]).map((item) => item.id)).not.toContain(
-      "continue-elsewhere",
-    );
     expect(disabled(items)).toEqual([
       "pin",
       "rename",
@@ -113,6 +109,7 @@ describe("buildSidebarThreadMenuItems", () => {
       "organize",
       "group",
       "move-workspace",
+      "continue-elsewhere",
       "archive",
       "delete",
     ]);

@@ -404,7 +404,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
   );
 });
 
-it.effect("default sessions can work on linked machines but cannot propose or import a move", () =>
+it.effect("default sessions can work on linked machines and propose a move", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const session: McpInvocationContext.McpThreadInvocationScope = {
@@ -440,7 +440,7 @@ it.effect("default sessions can work on linked machines but cannot propose or im
         Layer.build,
       );
       const client = yield* HttpClient.HttpClient;
-      const rpc = (method: string, name?: string) =>
+      const rpc = (method: string) =>
         client
           .post("/mcp", {
             headers: {
@@ -448,14 +448,12 @@ it.effect("default sessions can work on linked machines but cannot propose or im
               accept: "application/json, text/event-stream",
               "mcp-method": method,
               "mcp-protocol-version": "2026-07-28",
-              ...(name && { "mcp-name": name }),
             },
             body: HttpBody.jsonUnsafe({
               jsonrpc: "2.0",
               id: 1,
               method,
               params: {
-                ...(name && { name, arguments: {} }),
                 _meta: {
                   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
                   "io.modelcontextprotocol/clientCapabilities": {},
@@ -473,16 +471,11 @@ it.effect("default sessions can work on linked machines but cannot propose or im
           "t3_thread_launch",
           "t3_thread_send",
           "delegate_task",
+          "t3_thread_handoff",
         ]),
       );
-      for (const name of ["t3_thread_handoff", "t3_thread_import"]) {
-        expect(names).not.toContain(name);
-        expect(yield* rpc("tools/call", name)).toMatchObject({
-          error: { code: -32602, message: `Tool '${name}' not found` },
-        });
-      }
-      expect(claudeSystemAppend()).not.toContain("t3_thread_handoff");
-      expect(codexAdditionalContext()).not.toContain("t3_thread_handoff");
+      expect(claudeSystemAppend()).toContain("t3_thread_handoff");
+      expect(codexAdditionalContext()).toContain("t3_thread_handoff");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
