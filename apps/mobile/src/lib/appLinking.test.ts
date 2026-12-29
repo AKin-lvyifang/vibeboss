@@ -25,10 +25,6 @@ describe("shouldHandleAppLink", () => {
       expect(shouldHandleAppLink(url, true)).toBe(true);
     },
   );
-
-  it.each(["vibeboss://expo-sharing/anything"])("ignores lifecycle URL %s", (url) => {
-    expect(shouldHandleAppLink(url, true)).toBe(false);
-  });
 });
 
 describe("consumeInitialAppURL", () => {
@@ -58,7 +54,43 @@ describe("consumeInitialAppURL", () => {
     expect(consumeNativeLaunchIntent).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves non-Android, dev-client, and expo-sharing launch URLs untouched", async () => {
+  it("does not reopen a handled iOS launch URL after a JS reload", async () => {
+    let launchUrl: string | null = "vibeboss://threads/env-1/launch-thread";
+    const read = () =>
+      consumeInitialAppURL({
+        getInitialURL: async () => launchUrl,
+        consumeNativeLaunchIntent: async () => {
+          launchUrl = null;
+          return true;
+        },
+        cloudConfigured: true,
+        isAndroid: false,
+      });
+
+    await expect(read()).resolves.toBe("vibeboss://threads/env-1/launch-thread");
+    await expect(read()).resolves.toBeNull();
+  });
+
+  it("drops an iOS launch URL that an earlier JS instance consumed", async () => {
+    const url = "vibeboss://threads/env-1/launch-thread";
+    let consumedUrl: string | null = null;
+    const read = () =>
+      consumeInitialAppURL({
+        getInitialURL: async () => url,
+        consumeNativeLaunchIntent: (launchUrl) => {
+          if (consumedUrl === launchUrl) return false;
+          consumedUrl = launchUrl;
+          return true;
+        },
+        cloudConfigured: true,
+        isAndroid: false,
+      });
+
+    await expect(read()).resolves.toBe(url);
+    await expect(read()).resolves.toBeNull();
+  });
+
+  it("leaves dev-client and expo-sharing launch URLs untouched", async () => {
     const clearInitialURL = vi.fn();
     const consumeNativeLaunchIntent = vi.fn(async () => true);
 
@@ -82,16 +114,6 @@ describe("consumeInitialAppURL", () => {
         isAndroid: true,
       }),
     ).resolves.toBe("vibeboss://expo-sharing/anything");
-
-    await expect(
-      consumeInitialAppURL({
-        getInitialURL: async () => "vibeboss://threads/env-1/thread-1",
-        clearInitialURL,
-        consumeNativeLaunchIntent,
-        cloudConfigured: true,
-        isAndroid: false,
-      }),
-    ).resolves.toBe("vibeboss://threads/env-1/thread-1");
 
     expect(clearInitialURL).not.toHaveBeenCalled();
     expect(consumeNativeLaunchIntent).not.toHaveBeenCalled();
@@ -139,7 +161,7 @@ describe("takeCachedAndroidNotificationPath", () => {
   }
 
   it("opens a notification tap that arrived before navigation was ready, once", () => {
-    const linking = cachedLinking("t3code-preview://threads/env-1/thread-1");
+    const linking = cachedLinking("vibeboss-preview://threads/env-1/thread-1");
 
     expect(takeCachedAndroidNotificationPath(linking)).toBe("/threads/env-1/thread-1");
     expect(takeCachedAndroidNotificationPath(linking)).toBeUndefined();
@@ -147,12 +169,12 @@ describe("takeCachedAndroidNotificationPath", () => {
   });
 
   it("leaves other cached links and a newer cached tap alone", () => {
-    const other = cachedLinking("t3code://pair?pairingUrl=x");
+    const other = cachedLinking("vibeboss://pair?pairingUrl=x");
     expect(takeCachedAndroidNotificationPath(other)).toBeUndefined();
 
-    const newer = cachedLinking("t3code://threads/env-1/thread-2");
+    const newer = cachedLinking("vibeboss://threads/env-1/thread-2");
     expect(
-      takeCachedAndroidNotificationPath(newer, "t3code://threads/env-1/thread-1"),
+      takeCachedAndroidNotificationPath(newer, "vibeboss://threads/env-1/thread-1"),
     ).toBeUndefined();
     expect(other.clearInitialURL).not.toHaveBeenCalled();
     expect(newer.clearInitialURL).not.toHaveBeenCalled();
