@@ -121,10 +121,9 @@ const decodeEvents = Schema.decodeUnknownEffect(syncPeer.events.request);
 const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(syncPeer.events.event));
 
 const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
-  function* (action: keyof typeof syncPeer) {
+  function* (action: keyof typeof syncPeer, engine: Engine | undefined) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     if (request.headers.origin !== undefined) return refuse(403, failure("permission_denied"));
-    const engine = yield* Runtime;
     if (!engine) return refuse(503, failure("unavailable"));
     const auth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
     const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
@@ -213,8 +212,12 @@ const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
   ),
 );
 
-export const http = Layer.mergeAll(
-  HttpRouter.add("POST", syncPeer.check.path, peerEndpoint("check")),
-  HttpRouter.add("POST", syncPeer.content.path, peerEndpoint("content")),
-  HttpRouter.add("POST", syncPeer.events.path, peerEndpoint("events")),
+// Like the WebSocket handlers, capture the server's runtime while building the
+// routes. The layer providing it is local to registration, not each request.
+export const http = HttpRouter.addAll(
+  Effect.map(Runtime, (engine) =>
+    (["check", "content", "events"] as const).map((action) =>
+      HttpRouter.route("POST", syncPeer[action].path, peerEndpoint(action, engine)),
+    ),
+  ),
 );

@@ -262,7 +262,8 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       [...observed.values()].some((list) =>
         list.some((l) => l.route === "vibeboss" && ids.includes(l.from) && ids.includes(l.to)),
       );
-    if (managed && ids.length > SYNC_DEVICE_LIMIT) {
+    const overLimit = managed && ids.length > SYNC_DEVICE_LIMIT;
+    if (overLimit) {
       const issue: SyncIssue = {
         reason: "device_limit" as const,
         count: ids.length,
@@ -280,9 +281,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       historyVersion,
       catalogVersion: catalog().version,
       phase:
-        phase === "synced" &&
-        (items.issues.size > 0 ||
-          !devices.some((d) => d.environmentId !== local && d.included && d.online))
+        phase === "synced" && (overLimit || devices.some((d) => d.phase === "paused"))
           ? "paused"
           : phase,
       enabled,

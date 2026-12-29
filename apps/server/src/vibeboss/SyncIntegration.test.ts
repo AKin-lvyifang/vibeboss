@@ -16,6 +16,8 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
 import { ProjectId, CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Net from "@t3tools/shared/Net";
 import { type SyncState, syncPeer, SYNC_METHODS as methods } from "@t3tools/contracts/vibebossSync";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -23,6 +25,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -230,11 +234,13 @@ const machine = Effect.fn("SyncTest.machine")(function* (
   );
   const address = Context.get(socket, HttpServer.HttpServer).address;
   if (address._tag === "UnixPathAddress") return yield* Effect.die("Missing TCP address");
-  yield* HttpRouter.serve(routes.pipe(Layer.provide(observe)), {
-    disableListenLog: true,
-    disableLogger: true,
-  }).pipe(
-    Layer.provide(Layer.succeed(Sync.Runtime, engine)),
+  yield* HttpRouter.serve(
+    routes.pipe(Layer.provide(observe), Layer.provide(Layer.succeed(Sync.Runtime, engine))),
+    {
+      disableListenLog: true,
+      disableLogger: true,
+    },
+  ).pipe(
     Layer.provide(
       Layer.succeed(SessionStore.SessionStore, {
         ...Context.get(ctx, SessionStore.SessionStore),
@@ -1479,6 +1485,105 @@ it.live(
       yield* b.engine.rescan();
       yield* net(a, b);
       yield* check([a, b], "current.md", "return");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("serves all sync routes through the CLI application with peer authentication", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "sync-serve-" });
+    const host = "127.0.0.1";
+    const port = yield* (yield* Net.NetService).reserveLoopbackPort(host);
+    const origin = `http://${host}:${port}`;
+    const entry = yield* path.fromFileUrl(new URL("../bin.ts", import.meta.url));
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const { PATH, SystemRoot } = yield* HostProcess.Environment;
+    const child = yield* spawner.spawn(
+      ChildProcess.make(
+        yield* HostProcess.ExecutablePath,
+        [
+          entry,
+          "serve",
+          root,
+          "--base-dir",
+          root,
+          "--host",
+          host,
+          "--port",
+          String(port),
+          "--no-browser",
+          "--dev-url",
+          "http://127.0.0.1:5173",
+        ],
+        {
+          cwd: root,
+          env: {
+            HOME: root,
+            USERPROFILE: root,
+            PATH,
+            SystemRoot,
+            TMPDIR: root,
+            TEMP: root,
+            TMP: root,
+            T3CODE_HOME: root,
+            CODEX_HOME: path.join(root, ".codex"),
+            CLAUDE_CONFIG_DIR: path.join(root, ".claude"),
+            VIBEBOSS_DEVICE_FILE_SYNC: "1",
+            DO_NOT_TRACK: "1",
+          },
+          extendEnv: false,
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "pipe",
+          forceKillAfter: "5 seconds",
+        },
+      ),
+    );
+    // Wait until the CLI announces this listener, without printing its pairing details.
+    yield* child.all.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.filter((line) => line.includes(origin)),
+      Stream.runHead,
+    );
+    // The CLI builds the real HTTP router. A missing runtime fails before authentication.
+    const client = yield* HttpClient.HttpClient;
+    const statuses = yield* Effect.forEach(Object.values(syncPeer), ({ path }) =>
+      client.post(origin + path).pipe(Effect.map((response) => response.status)),
+    );
+    expect(statuses).toEqual([401, 401, 401]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(NodeServices.layer, Net.layer, FetchHttpClient.layer)),
+  ),
+);
+
+it.live(
+  "pauses the group when an online peer cannot read its configuration and resumes after recovery",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { a, b, nodes, enable } = yield* trio;
+      yield* enable;
+      yield* settle(nodes);
+      expect(a.engine.state().phase).toBe("synced");
+      const config = (yield* Rules.resolvePaths.pipe(Effect.provide(b.ctx))).configPath;
+      yield* fs.rename(config, config + ".moved");
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      const state = a.engine.state();
+      expect(state.devices.find((d) => d.environmentId === b.env)).toMatchObject({
+        included: true,
+        online: true,
+        phase: "paused",
+        issues: expect.arrayContaining([expect.objectContaining({ reason: "read_failed" })]),
+      });
+      expect(state.phase).toBe("paused");
+      yield* fs.rename(config + ".moved", config);
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      expect(a.engine.state().phase).toBe("synced");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
