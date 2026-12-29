@@ -52,3 +52,33 @@ export function mergedProjectFolders(
     }))
     .sort((left, right) => Number(left.remote) - Number(right.remote));
 }
+
+export function mergedFolderSections<T extends ScopedProjectRef>(
+  folders: readonly MergedProjectFolder[],
+  all: readonly T[],
+  preview: readonly T[],
+  collapsed: ReadonlySet<string>,
+  current: T | undefined,
+  keepEmpty: boolean,
+) {
+  const visible = new Set(preview);
+  const sections = folders.map((folder) => ({
+    folder,
+    collapsed: collapsed.has(folder.key),
+    total: 0,
+    threads: [] as T[],
+  }));
+  const byProject = new Map(
+    sections.flatMap((section) =>
+      section.folder.memberProjectRefs.map((ref) => [scopedProjectKey(ref), section] as const),
+    ),
+  );
+  for (const thread of all) {
+    const section = byProject.get(scopedProjectKey(thread));
+    if (!section) continue;
+    section.total += 1;
+    if (visible.has(thread) && (!section.collapsed || current === thread))
+      section.threads.push(thread);
+  }
+  return keepEmpty ? sections : sections.filter((section) => section.total > 0);
+}

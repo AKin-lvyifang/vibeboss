@@ -340,6 +340,11 @@ import {
   type SidebarRouteReveal,
 } from "./sidebar/routeReveal";
 import { fullSidebarCardHeightRem, resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
+import {
+  mergedFolderSections,
+  type MergedProjectFolder,
+} from "@t3tools/client-runtime/state/vibeboss-project-folders";
+import { MergedFolderSection } from "./vibeboss/MergedFolderSection";
 import { EmptyMergedFolder } from "./vibeboss/MergedProjectFolders";
 import { arrangeListedThreads, useVibeBossThreadClasses } from "./sidebar/useVibeBossSplitThreads";
 import { splitStateOnlyDrop } from "./sidebar/vibebossSplitThreads.logic";
@@ -655,6 +660,9 @@ function useSidebarThreads(input: {
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
+  const [collapsedCheckouts, setCollapsedCheckouts] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
@@ -748,15 +756,28 @@ function useSidebarThreads(input: {
           const tail = folder.threads.slice(previewCount);
           const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
           const listsAll = showAll || hidden.length === 0;
+          const preview = listsAll
+            ? folder.threads
+            : [
+                ...folder.threads.slice(0, previewCount),
+                ...routeThreadOnly(tail, routeRowThreadKey),
+              ];
+          const sections =
+            !collapsed && folder.group.mergedFolders
+              ? mergedFolderSections(
+                  folder.group.mergedFolders,
+                  folder.threads,
+                  preview,
+                  collapsedCheckouts,
+                  preview.find((thread) => threadShellKey(thread) === routeRowThreadKey),
+                  tab === "all",
+                )
+              : null;
           return {
             group: folder.group,
             collapsed,
-            threads: listsAll
-              ? folder.threads
-              : [
-                  ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
-                ],
+            sections,
+            threads: sections ? sections.flatMap((section) => section.threads) : preview,
             hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
             canShowLess: showAll && hidden.length > 0,
           };
@@ -814,6 +835,12 @@ function useSidebarThreads(input: {
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     projectFolders,
+    toggleCheckout: (key: string) =>
+      setCollapsedCheckouts((current) => {
+        const next = new Set(current);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
@@ -1574,18 +1601,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     setDraggedProjectKey(null);
   });
-  const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
-    if (isMobile) setOpenMobile(false);
-    const [entry] = buildSidebarProjectPickerEntries({
-      groups: [group],
-      preferredProjectRef: resolveThreadActionProjectRef({
-        ...newThreadContext,
-        activeThread: newThreadContext.activeThread ?? undefined,
-      }),
-    });
-    const target = entry?.targetProject ?? group;
-    void handleNewThread(readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)));
-  });
+  const startThreadInProjectFolder = useStableCallback(
+    (group: SidebarProjectSnapshot, folder?: MergedProjectFolder) => {
+      if (isMobile) setOpenMobile(false);
+      if (folder) {
+        void handleNewThread(scopeProjectRef(folder.project.environmentId, folder.project.id), {
+          environmentSelection: "manual",
+        });
+        return;
+      }
+      const [entry] = buildSidebarProjectPickerEntries({
+        groups: [group],
+        preferredProjectRef: resolveThreadActionProjectRef({
+          ...newThreadContext,
+          activeThread: newThreadContext.activeThread ?? undefined,
+        }),
+      });
+      const target = entry?.targetProject ?? group;
+      void handleNewThread(
+        readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)),
+      );
+    },
+  );
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -1696,6 +1733,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders,
     arrangedThreads,
     olderActiveCount,
+    toggleCheckout,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
     renderedSettledThreads,
@@ -1730,6 +1768,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
     threadClasses,
+  });
+  const toggleFolderSection = useStableCallback((key: string) => {
+    clearSelection();
+    toggleCheckout(key);
   });
   const changeThreadRange = (range: typeof threadClasses.range) => {
     clearSelection();
@@ -4761,8 +4803,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onContextMenu={handleProjectFolderContextMenu}
                         />,
                       );
-                      for (const thread of folder.threads) {
-                        items.push(renderThreadRow(thread, "active", folderRow));
+                      if (folder.sections) {
+                        for (const section of folder.sections) {
+                          const row = `checkout:${section.folder.key}`;
+                          const children = [];
+                          for (const thread of section.threads) {
+                            children.push(renderThreadRow(thread, "active", row));
+                          }
+                          items.push(
+                            <MergedFolderSection
+                              key={row}
+                              row={row}
+                              parent={folderRow}
+                              folder={section.folder}
+                              total={section.total}
+                              collapsed={section.collapsed}
+                              onToggle={() => toggleFolderSection(section.folder.key)}
+                              onNew={() => startThreadInProjectFolder(folder.group, section.folder)}
+                            >
+                              {children}
+                            </MergedFolderSection>,
+                          );
+                        }
+                      } else {
+                        for (const thread of folder.threads) {
+                          items.push(renderThreadRow(thread, "active", folderRow));
+                        }
                       }
                       if (showMore || folder.canShowLess) {
                         items.push(
