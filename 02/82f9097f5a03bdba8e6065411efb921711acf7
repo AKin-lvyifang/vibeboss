@@ -1,0 +1,31 @@
+apps/server/src/vcs/GitVcsDriverCore.ts
+  s_558470e2d7029e::t_cceb55179bdbd7 12264
+apps/server/src/serverRuntimeState.test.ts
+  s_558470e2d7029e::t_cceb55179bdbd7 190
+apps/server/src/peer/handoff/ThreadHandoff.test.ts
+  s_1534df78c3e69c::t_8d8f7041131494 367,373
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "0282f9097f5a03bdba8e6065411efb921711acf7",
+  "prompts": {},
+  "sessions": {
+    "s_1534df78c3e69c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29733-84b8-7be2-a8ac-f50da8b6a94f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    },
+    "s_558470e2d7029e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c068-e1c4-7f00-843f-99a68a1a52ef",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
