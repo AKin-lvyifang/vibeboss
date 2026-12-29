@@ -396,15 +396,19 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       participating &&
       (!previous?.enabled || !member(previous, local) || mergeKey(previous) !== mergeKey(group));
     const removing =
-      previous?.enabled &&
-      group.members.every((m) => member(previous, m.environmentId)?.joinId === m.joinId);
+      newMerge && previous?.enabled && !mergeId() && group.members.length < previous.members.length;
     const merge = newMerge
       ? {
           mergeId: hash([group.groupId, mergeKey(group)]),
           backedUp: false,
           manifestReady: false,
-          ready: removing
-            ? (data.merge?.ready?.filter((env) => member(group, env) && env !== local) ?? [])
+          // A continuing member already passed the backup barrier for this join.
+          // Each host still rescans its own files before exchanging the new scopes.
+          ready: previous?.enabled
+            ? (data.merge?.ready?.filter((env) => {
+                const next = member(group, env);
+                return env !== local && next && next.joinId === member(previous, env)?.joinId;
+              }) ?? [])
             : [],
         }
       : participating
@@ -439,6 +443,9 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       yield* refresh;
     }
     yield* scan(true);
+    // Removing a member from a settled group creates no work for an offline
+    // survivor. Leaving a finished backup at "rejoining" blocks the next join.
+    if (removing) yield* finish;
   });
   const finish = Effect.gen(function* () {
     const key = mergeId();
@@ -517,17 +524,19 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         if (!validGroup(group)) return yield* failure("invalid_request");
         if (fresh) {
           if (group.members.length < 2) return yield* failure("invalid_request");
-          for (const m of group.members) {
-            if (
-              m.environmentId !== local &&
-              !connection(m.environmentId)?.online &&
-              !onlineViaGroup(m.environmentId)
-            )
-              return yield* new SyncError({
-                reason: "waiting_online",
-                environmentId: m.environmentId,
-              });
-          }
+          const online = ({ environmentId }: Group["members"][number]) =>
+            environmentId === local ||
+            connection(environmentId)?.online ||
+            onlineViaGroup(environmentId);
+          const waiting =
+            group.members.find(
+              (m) => (!base.enabled || !member(base, m.environmentId)) && !online(m),
+            ) ?? (base.enabled && !base.members.some(online) ? base.members[0] : undefined);
+          if (waiting)
+            return yield* new SyncError({
+              reason: "waiting_online",
+              environmentId: waiting.environmentId,
+            });
         }
         const current = state();
         const managed =

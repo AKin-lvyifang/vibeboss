@@ -663,6 +663,92 @@ it.live("keeps unchanged items live and merges reselected items with a late peer
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live(
+  "readmits one backed-up peer while another is offline, then merges the late peer's files",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B"),
+        c = yield* machine("C");
+      const offline = (n: Machine) =>
+        a.engine.disconnect(n.env, { reason: "waiting_online", environmentId: n.env });
+      const include = (n: Machine, included: boolean) =>
+        a.handlers[methods.vibebossSyncSetMember]({
+          expectedVersion: a.engine.state().version,
+          environmentId: n.env,
+          included,
+        });
+      const enable = () =>
+        a.handlers[methods.vibebossSyncSetEnabled]({
+          enabled: true,
+          expectedVersion: a.engine.state().version,
+        });
+      yield* pair(a, b);
+      yield* pair(a, c);
+      yield* net(a, b);
+      yield* net(a, c);
+      yield* offline(c);
+      expect(yield* enable().pipe(Effect.flip)).toMatchObject({
+        reason: "waiting_online",
+        environmentId: c.env,
+      });
+      yield* net(a, c);
+      yield* a.write("current.md", "shared");
+      yield* enable();
+      for (let i = 0; i < 3; i++) {
+        yield* net(a, b);
+        yield* net(a, c);
+      }
+      yield* check([a, b, c], "current.md", "shared");
+      yield* offline(c);
+      yield* include(b, false);
+      yield* net(a, b);
+      expect(a.engine.state()).toMatchObject({ phase: "paused", progress: null });
+      yield* offline(b);
+      expect(yield* include(b, true).pipe(Effect.flip)).toMatchObject({
+        reason: "waiting_online",
+        environmentId: b.env,
+      });
+      yield* net(a, b);
+      yield* a.write("tasks/left.md", "A");
+      yield* b.write("tasks/right.md", "B");
+      yield* c.write("tasks/late.md", "C");
+
+      // The old acknowledgement from B cannot stand in for its new backup.
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.rename(b.folder, b.folder + ".away");
+      yield* include(b, true);
+      yield* net(a, b);
+      expect(b.engine.state().issues.some((i) => i.reason === "folder_missing")).toBe(true);
+      expect(yield* a.read("tasks/right.md")).toBeNull();
+      expect((yield* a.engine.offer(b.env)).entries).toEqual([]);
+      yield* fs.rename(b.folder + ".away", b.folder);
+      yield* b.engine.rescan();
+      for (let i = 0; i < 3; i++) yield* net(a, b);
+      yield* check([a, b], "tasks/left.md", "A");
+      yield* check([a, b], "tasks/right.md", "B");
+      yield* b.write("current.md", "live");
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      expect(yield* a.read("current.md")).toBe("live");
+      for (let i = 0; i < 3; i++) {
+        yield* net(a, c);
+        yield* net(a, b);
+      }
+      for (const [name, content] of [
+        ["left", "A"],
+        ["right", "B"],
+        ["late", "C"],
+      ] as const)
+        yield* check([a, b, c], "tasks/" + name + ".md", content);
+      yield* check([a, b, c], "current.md", "live");
+      yield* include(a, false);
+      yield* offline(b);
+      yield* offline(c);
+      expect(yield* include(a, true).pipe(Effect.flip)).toMatchObject({ reason: "waiting_online" });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live("keeps the surviving pair in sync when the initiating host disconnects itself", () =>
   Effect.gen(function* () {
     const { a, b, c, enable, turn } = yield* trio;
