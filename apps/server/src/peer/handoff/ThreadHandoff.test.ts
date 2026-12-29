@@ -327,6 +327,10 @@ const lostImportReply = new OrchestratorMcpFailure({
   code: "orchestration_error",
   message: "The linked environment stopped answering.",
 });
+const linkRefused = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message: "The linked environment no longer accepts this link.",
+});
 const legacyProjectRefusal = new OrchestratorMcpFailure({
   code: "invalid_request",
   message: "This handoff was already imported into another project (project:other).",
@@ -371,8 +375,14 @@ const makeLaptop = (
             Effect.gen(function* () {
               const peer = yield* PeerForwarding.PeerForwarding;
               const failures = [...(importReplyFailures ?? [])];
+              // A link the box stopped accepting refuses every later call too.
+              let refused: OrchestratorMcpFailure | undefined;
               return PeerForwarding.PeerForwarding.of({
                 ...peer,
+                readThread: (scope, environmentId, input) =>
+                  refused === undefined
+                    ? peer.readThread(scope, environmentId, input)
+                    : Effect.fail(refused),
                 call: (scope, tool, environmentId, input) =>
                   (tool.name === "t3_thread_import" &&
                   unknownImportArgument !== undefined &&
@@ -389,6 +399,7 @@ const makeLaptop = (
                     Effect.tap(() => {
                       const failure =
                         tool.name === "t3_thread_import" ? failures.shift() : undefined;
+                      if (failure?.code === "capability_denied") refused = failure;
                       return failure === undefined ? Effect.void : Effect.fail(failure);
                     }),
                     Effect.flatMap(Effect.fromResult),
@@ -604,7 +615,9 @@ it.live("refuses new moves and reopens a thread interrupted before import on upg
       expect(resumed.thread.handoff).toBeUndefined();
       expect(resumed.runs.at(-1)?.status).toBe("completed");
     }),
-  ).pipe(Effect.provide(layerDefaultHost)),
+  ).pipe(
+    Effect.provide(Layer.merge(layerDefaultHost, Layer.succeed(VIBEBOSS_THREAD_HANDOFF, false))),
+  ),
 );
 
 it.live("picks the active clone of the fork over its upstream and an archived clone", () =>
@@ -699,7 +712,7 @@ it.live.each([
         const { root, laptopRepo, boxRepo } = yield* makeRepos;
         const boxTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const laptopTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-        // A default VibeBoss receiver accepts imports even though it cannot initiate a move.
+        // A receiver that cannot start a move still accepts imports.
         const b = yield* serveBox(boxRepo, path.join(root, "box-state"), boxTurns).pipe(
           Effect.provideService(VIBEBOSS_THREAD_HANDOFF, false),
         );
@@ -1651,6 +1664,27 @@ it.live.each([{ lost: 0 }, { lost: 1 }])(
         ).toEqual([]);
       }),
     ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a move stays closed here when the link ends after its import reply was lost", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns, undefined, [lostImportReply, linkRefused]);
+      yield* linkTo(a.links, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+
+      yield* a.handoff.start({ threadId, environmentId: box.environmentId }).pipe(Effect.flip);
+      // The box took the thread, and the laptop can no longer ask it.
+      expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(1);
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+        "departing",
+      );
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("a refused retry of a move whose import reply was lost releases the source thread", () =>

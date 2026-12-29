@@ -1079,6 +1079,7 @@ const make = Effect.gen(function* () {
         // A missing tool can refuse a retry after the first import landed.
         // Only a read of that exact import can establish that the source may be unlocked.
         if (mayHaveLanded) {
+          uncertain = true;
           const id = yield* importedThreadId(crypto, importArgs.source);
           const existing = yield* forwarding
             .readThread(scope, handoff.environmentId, {
