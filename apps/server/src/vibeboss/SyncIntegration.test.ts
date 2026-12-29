@@ -1502,7 +1502,7 @@ it.live("serves all sync routes through the CLI application with peer authentica
     const origin = `http://${host}:${port}`;
     const entry = yield* path.fromFileUrl(new URL("../bin.ts", import.meta.url));
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const { PATH, SystemRoot } = yield* HostProcess.Environment;
+    const { SystemRoot } = yield* HostProcess.Environment;
     const child = yield* spawner.spawn(
       ChildProcess.make(
         yield* HostProcess.ExecutablePath,
@@ -1525,7 +1525,8 @@ it.live("serves all sync routes through the CLI application with peer authentica
           env: {
             HOME: root,
             USERPROFILE: root,
-            PATH,
+            // Startup discovery must not launch agent CLIs from the developer's PATH.
+            PATH: root,
             SystemRoot,
             TMPDIR: root,
             TEMP: root,
