@@ -191,6 +191,7 @@ const splitRowStateClassName = (selected: boolean) =>
 /** The split view's first column: projects whose threads can fill the second column. */
 export function SplitProjectList(props: {
   groups: ReadonlyArray<SidebarProjectSnapshot>;
+  renderEnvironmentBadge: (group: SidebarProjectSnapshot) => ReactNode;
   selectedKey: string | null;
   countsByProject: ReadonlyMap<string, SplitCounts>;
   onSelect: (group: SidebarProjectSnapshot) => void;
@@ -202,6 +203,7 @@ export function SplitProjectList(props: {
         <SplitProjectRow
           key={group.projectKey}
           group={group}
+          environmentBadge={props.renderEnvironmentBadge(group)}
           selected={props.selectedKey === group.projectKey}
           counts={props.countsByProject.get(group.projectKey) ?? NO_SPLIT_COUNTS}
           onSelect={props.onSelect}
@@ -214,6 +216,7 @@ export function SplitProjectList(props: {
 
 function SplitProjectRow(props: {
   group: SidebarProjectSnapshot;
+  environmentBadge: ReactNode;
   selected: boolean;
   counts: SplitCounts;
   onSelect: (group: SidebarProjectSnapshot) => void;
@@ -236,8 +239,9 @@ function SplitProjectRow(props: {
         className={cn(SPLIT_ROW_CLASS_NAME, splitRowStateClassName(props.selected))}
       >
         <ProjectFavicon project={group} className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate group-hover/split-project:pr-6 pointer-coarse:pr-6">
-          {group.displayName}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 group-hover/split-project:pr-6 group-has-[[data-sidebar-action-for]:focus]/split-project:pr-6 pointer-coarse:pr-6">
+          <span className="min-w-0 truncate">{group.displayName}</span>
+          {props.environmentBadge}
         </span>
         {/* The memory button takes this place on hover. */}
         <SplitCountMarks
@@ -370,6 +374,7 @@ function ThreadTabs(props: {
 /** Top of the second column, level with the main header, with the tab row under it. */
 export function SplitColumnHeader(props: {
   project: SidebarProjectSnapshot | null;
+  environmentBadge: ReactNode;
   tab: SplitThreadTab;
   onTabChange: (tab: SplitThreadTab) => void;
   tabCounts: Record<SplitThreadTab, number>;
@@ -386,8 +391,11 @@ export function SplitColumnHeader(props: {
         {props.project ? (
           <ProjectFavicon project={props.project} className="size-4 shrink-0" />
         ) : null}
-        <span className="min-w-0 flex-1 truncate font-medium text-sm">
-          {props.project ? props.project.displayName : gt`Threads`}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="min-w-0 truncate font-medium text-sm">
+            {props.project ? props.project.displayName : gt`Threads`}
+          </span>
+          {props.environmentBadge}
         </span>
         <ThreadRangeMenu tab={props.tab} range={props.range} onRangeChange={props.onRangeChange} />
         {props.project && props.tab === "all" ? (
