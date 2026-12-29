@@ -126,6 +126,7 @@ export const apply = Effect.fn("MemoryProposal.configApply")(function* (
     const providers = yield* (yield* Providers.ProviderRegistry).getProviders;
     const synced = yield* Rules.syncRuleFiles(providers, true);
     return {
+      ...(synced.externalFiles.length ? { externalFiles: synced.externalFiles } : {}),
       syncState: synced.pendingFiles.length ? ("pending" as const) : ("synced" as const),
       viewTarget: { id: isPersonal ? next : "rules" },
     };

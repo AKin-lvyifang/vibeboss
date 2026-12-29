@@ -142,9 +142,21 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:install-builtin",
       tag: WS_METHODS.vibebossInstallBuiltin,
     }),
-    reviewRules: createEnvironmentRpcCommand(runtime, {
-      label: "environment-command:vibeboss:review-rules",
-      tag: WS_METHODS.vibebossReviewRules,
+    rulesOrganize: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:rules.organize",
+      tag: WS_METHODS.vibebossRulesOrganize,
+    }),
+    rulesApplyOrganization: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:rules.applyOrganization",
+      tag: WS_METHODS.vibebossRulesApplyOrganization,
+    }),
+    rulesUndoOrganization: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:rules.undoOrganization",
+      tag: WS_METHODS.vibebossRulesUndoOrganization,
+    }),
+    rulesOverwriteFile: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:rules.overwriteFile",
+      tag: WS_METHODS.vibebossRulesOverwriteFile,
     }),
     demoVersions: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:demo-versions",

@@ -117,16 +117,18 @@ export const VibeBossConfig = Schema.Struct({
   version: Schema.Literal(2),
   /**
    * Personal memory: lasting facts about the person. Written first into every agent's
-   * rule file; each agent's own part follows. Agents keep it current; the user can edit it.
+   * rule file, before common rules. Agents keep it current and the user can edit it.
    */
   sharedRules: Schema.optional(Schema.String),
+  /** User-maintained instructions shared by all agents, independent of personal memory. */
+  commonRules: Schema.optional(Schema.String),
   /** Written only into the lead's rule file. `@name` expands to that member's delegate call. */
   leadRules: Schema.String,
-  /** Each agent's own global rules, keyed by rule target id (claude, codex, agy, hermes). */
+  /** Each agent's own global rules, keyed by the stable rule target id. */
   perAgent: Schema.Record(Schema.String, Schema.String),
   lead: VibeBossLead,
   members: Schema.Array(VibeBossMember),
-  /** The model the Rules page's check asks; unset falls back to the text generation model. */
+  /** The model selected for organizing global declarations into common rules. */
   reviewModel: Schema.optional(VibeBossReviewModel),
   /**
    * The API model that builds and tidies personal memory. Only an API: an agent CLI also loads its
@@ -140,8 +142,22 @@ export const VibeBossConfig = Schema.Struct({
 });
 export type VibeBossConfig = typeof VibeBossConfig.Type;
 
+/** Enabled agents grouped by declaration. A target need not have a known global file. */
+export const RuleTarget = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  driver: Schema.String,
+  providerInstanceIds: Schema.Array(Schema.String),
+  delivery: Schema.Literals(["file", "firstMessage"]),
+  isLead: Schema.Boolean,
+});
+export type RuleTarget = typeof RuleTarget.Type;
+
 /** One global rule file, shown for every enabled agent whose rule file VibeBoss knows. */
 export const VibeBossRuleFile = Schema.Struct({
+  fileId: Schema.NonEmptyString,
+  fileVersion: Schema.NonEmptyString,
+  status: Schema.Literals(["synced", "outdated", "external", "error"]),
   targetId: Schema.String,
   label: Schema.String,
   driver: Schema.String,
@@ -161,8 +177,9 @@ export type VibeBossRuleFile = typeof VibeBossRuleFile.Type;
 export const VibeBossState = Schema.Struct({
   config: VibeBossConfig,
   configVersion: Schema.String,
+  targets: Schema.Array(RuleTarget),
   files: Schema.Array(VibeBossRuleFile),
-  /** Rule file of the lead's agent, or null when that agent is disabled or has no known file. */
+  /** Target of the lead, including agents that receive rules in their first message. */
   leadTargetId: Schema.NullOr(Schema.String),
   /** Dev servers write rule files to a preview folder instead of the real agent homes. */
   previewOnly: Schema.Boolean,
@@ -225,6 +242,7 @@ export const VibeBossApplyOnboardingTeamResult = Schema.Struct({
   configVersion: Schema.String,
   leadInstanceId: Schema.NullOr(Schema.String),
   pendingFiles: Schema.Array(Schema.String),
+  externalFiles: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type VibeBossApplyOnboardingTeamResult = typeof VibeBossApplyOnboardingTeamResult.Type;
 
@@ -237,6 +255,7 @@ export const VibeBossSaveConfigInput = Schema.Struct({
     lead: Schema.optionalKey(VibeBossLead),
     members: Schema.optionalKey(VibeBossConfig.fields.members),
     sharedRules: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    commonRules: Schema.optionalKey(Schema.NullOr(Schema.String)),
     reviewModel: Schema.optionalKey(Schema.NullOr(VibeBossReviewModel)),
     memoryApi: Schema.optionalKey(Schema.NullOr(VibeBossMemoryApi)),
     personalMemoryWriteMode: Schema.optionalKey(Schema.NullOr(VibeBossWriteMode)),
@@ -246,11 +265,67 @@ export const VibeBossSaveConfigInput = Schema.Struct({
 });
 export type VibeBossSaveConfigInput = typeof VibeBossSaveConfigInput.Type;
 
-export const VibeBossSyncResult = Schema.Struct({
+export const RulesWriteResult = Schema.Struct({
   state: VibeBossState,
   backups: Schema.Array(Schema.String),
+  /** Only I/O failures should be retried. */
+  pendingFiles: Schema.Array(Schema.String),
+  externalFiles: Schema.Array(Schema.String),
 });
-export type VibeBossSyncResult = typeof VibeBossSyncResult.Type;
+export type RulesWriteResult = typeof RulesWriteResult.Type;
+
+const lineNumber = Schema.Int.check(Schema.isGreaterThan(0));
+export const RuleRef = Schema.Struct({
+  id: Schema.NonEmptyString,
+  line: lineNumber,
+  text: Schema.String,
+});
+export type RuleRef = typeof RuleRef.Type;
+
+export const OrganizeInput = Schema.Struct({ expectedVersion: Schema.NonEmptyString });
+export type OrganizeInput = typeof OrganizeInput.Type;
+
+export const OrganizeResult = Schema.Struct({
+  previewId: Schema.NonEmptyString,
+  baseVersion: Schema.NonEmptyString,
+  common: Schema.String,
+  changes: Schema.Array(
+    Schema.Struct({
+      targetId: Schema.NonEmptyString,
+      remove: Schema.Array(lineNumber),
+      remaining: Schema.String,
+    }),
+  ),
+  merged: Schema.Array(Schema.Struct({ text: Schema.String, from: Schema.Array(RuleRef) })),
+  conflicts: Schema.Array(Schema.Struct({ from: Schema.Array(RuleRef), reason: Schema.String })),
+});
+export type OrganizeResult = typeof OrganizeResult.Type;
+
+/** The server keeps the proposed deletions. Only the common text is editable. */
+export const ApplyOrganizationInput = Schema.Struct({
+  previewId: Schema.NonEmptyString,
+  expectedVersion: Schema.NonEmptyString,
+  common: Schema.String,
+});
+export type ApplyOrganizationInput = typeof ApplyOrganizationInput.Type;
+export const ApplyOrganizationResult = Schema.Struct({
+  ...RulesWriteResult.fields,
+  undoId: Schema.NonEmptyString,
+});
+export type ApplyOrganizationResult = typeof ApplyOrganizationResult.Type;
+
+export const UndoOrganizationInput = Schema.Struct({
+  undoId: Schema.NonEmptyString,
+  expectedVersion: Schema.NonEmptyString,
+});
+export type UndoOrganizationInput = typeof UndoOrganizationInput.Type;
+
+export const OverwriteFileInput = Schema.Struct({
+  fileId: Schema.NonEmptyString,
+  expectedVersion: Schema.NonEmptyString,
+  expectedFileVersion: Schema.NonEmptyString,
+});
+export type OverwriteFileInput = typeof OverwriteFileInput.Type;
 
 /** One agent's copy of a skill, MCP server or plugin. */
 const capabilityInstallFields = {
@@ -359,29 +434,6 @@ export const VibeBossInstallBuiltinInput = Schema.Struct({
   mcpUrl: Schema.optional(Schema.String),
 });
 export type VibeBossInstallBuiltinInput = typeof VibeBossInstallBuiltinInput.Type;
-
-/** One finding of the rules check. `target` is "shared", "lead" or an agent's rule target id. */
-export const VibeBossRuleSuggestion = Schema.Struct({
-  id: Schema.String,
-  source: Schema.Literals(["check", "model"]),
-  kind: Schema.Literals(["cli", "duplicate", "shared", "conflict", "outdated", "other"]),
-  target: Schema.String,
-  /** The rule line as it is written now. */
-  line: Schema.String,
-  reason: Schema.String,
-  /** What the line becomes; null removes it. For "shared", `line` is what the shared rules gain. */
-  replacement: Schema.NullOr(Schema.String),
-  /** For "shared": the copy each agent has now, removed when the line moves into the shared rules. */
-  removals: Schema.Array(Schema.Struct({ target: Schema.String, line: Schema.String })),
-});
-export type VibeBossRuleSuggestion = typeof VibeBossRuleSuggestion.Type;
-
-export const VibeBossRuleReview = Schema.Struct({
-  suggestions: Schema.Array(VibeBossRuleSuggestion),
-  /** Why the small model did not add its findings, when it did not. */
-  modelError: Schema.NullOr(Schema.String),
-});
-export type VibeBossRuleReview = typeof VibeBossRuleReview.Type;
 
 /** A provider thread's native id, as the client already has it from the thread detail. */
 export const VibeBossNativeTranscriptInput = Schema.Struct({

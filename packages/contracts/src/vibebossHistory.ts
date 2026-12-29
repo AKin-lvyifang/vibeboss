@@ -20,6 +20,7 @@ export const PersonalRestoreInput = Schema.Struct({
 export const PersonalRestoreResult = Schema.Struct({
   revision: Schema.String,
   pendingFiles: Schema.Array(Schema.String),
+  externalFiles: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 export const RulesHistoryInput = Schema.Struct({

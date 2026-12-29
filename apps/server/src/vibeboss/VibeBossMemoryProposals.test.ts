@@ -1,7 +1,8 @@
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -1707,6 +1708,46 @@ it.effect(
           "first",
           "later",
         ]);
+      }),
+    ),
+);
+
+it.effect(
+  "leaves a replaced rule file alone after confirming a proposal without scheduling retries",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const providers = [
+          {
+            instanceId: ProviderInstanceId.make("codex"),
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+          } as ServerProvider,
+        ];
+        const file = (yield* Rules.syncRules(providers)).state.files[0]!.path;
+        yield* fs.writeFileString(file, "manual replacement");
+        const proposal = yield* Proposals.create(origin, [
+          { kind: "lead_rules", mode: "append", text: "Use short replies" },
+        ]);
+        const saved = yield* Proposals.mutate(
+          {
+            threadId: origin.threadId,
+            proposalId: proposal.proposalId,
+            itemId: proposal.items[0]!.itemId,
+            expectedItemRevision: 0,
+            clientRequestId: "external",
+          },
+          "accept",
+          ["filesystem:write", "filesystem:read"],
+        ).pipe(
+          Effect.provide(
+            Layer.mock(Providers.ProviderRegistry)({ getProviders: Effect.succeed(providers) }),
+          ),
+        );
+        expect(saved.proposal.items[0]?.externalFiles).toEqual([file]);
+        expect(saved.proposal.items[0]?.syncState).not.toEqual("pending");
+        expect(yield* fs.readFileString(file)).toEqual("manual replacement");
       }),
     ),
 );

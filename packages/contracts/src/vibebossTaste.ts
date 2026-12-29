@@ -166,6 +166,7 @@ export const RulesRestore = Schema.Struct({ versionId: short(128), expectedVersi
 export const RulesSaved = Schema.Struct({
   version: Schema.String,
   pendingFiles: Schema.Array(Schema.String),
+  externalFiles: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 const workflowNode = {
   id: short(100),
