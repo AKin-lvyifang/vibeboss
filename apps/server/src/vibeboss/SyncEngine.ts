@@ -20,6 +20,9 @@ import { hashOf } from "./ProjectMemory.ts";
 import { makeFiles, problem, failure, type ProjectSource } from "./SyncFiles.ts";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { makeSkills, skillScopes, skillCatalog } from "./SyncSkills.ts";
+import { lineView, lineProblem } from "./SyncLine.ts";
+import { makeIdentity } from "./SyncIdentity.ts";
+import type { VibeBossLineStatus } from "@t3tools/contracts/vibebossMobileAccess";
 import { capacity, transferable } from "./SyncLimits.ts";
 import { makeSettings, settingsScopes } from "./SyncSettings.ts";
 import { makeItems } from "./SyncItems.ts";
@@ -76,9 +79,21 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   self: Local,
   projects: ProjectSource,
   providers: Effect.Effect<readonly ServerProvider[]> = Effect.succeed([]),
+  desktop?: {
+    status: Effect.Effect<VibeBossLineStatus | undefined>;
+    publicOrigin: () => string | null;
+  },
 ) {
   const local = self.environmentId;
   const store = yield* makeStore;
+  const identity = yield* makeIdentity(local);
+  let currentLine: Device["line"];
+  const remoteLines = new Map<EnvironmentId, Device["line"]>();
+  let origin: string | null = null;
+  const publicOrigin = () =>
+    currentLine?.phase === "online" && currentLine.enabled
+      ? (desktop?.publicOrigin() ?? null)
+      : null;
   const files = yield* makeFiles(local, projects);
   const lock = (yield* Semaphore.make(1)).withPermits(1);
   let data = store.initial;
@@ -195,6 +210,8 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     const devices: Device[] = [];
     const links: Link[] = [];
     const issues: SyncIssue[] = [];
+    const reachable = ids.some((e) => e !== local && (connection(e)?.online || onlineViaGroup(e)));
+    const problemHere = reachable ? undefined : lineProblem(currentLine);
     const identifiers = new Set([...names.keys(), ...ids]);
     for (const env of identifiers) {
       const conn = connection(env);
@@ -203,6 +220,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       const reasons: SyncIssue[] =
         env === local
           ? [
+              ...(problemHere ? [{ reason: problemHere, environmentId: local }] : []),
               ...items.issues.values(),
               ...skills.issues.values(),
               ...settings.issues.values(),
@@ -214,7 +232,9 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
               ? [{ reason: "waiting_online", environmentId: env }]
               : [];
       const status = !included ? "disconnected" : reasons.length ? "paused" : phase;
+      const line = env === local ? currentLine : remoteLines.get(env);
       devices.push({
+        ...(line ? { line } : {}),
         environmentId: env,
         label: names.get(env) ?? env,
         included,
@@ -292,6 +312,22 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   });
   const serial = <A, E>(effect: Effect.Effect<A, E>) =>
     effect.pipe(Effect.ensuring(publish), lock, Effect.mapError(wireError));
+  const refreshLine = Effect.gen(function* () {
+    if (!desktop) return;
+    const updated = lineView(yield* desktop.status);
+    yield* serial(
+      Effect.sync(() => {
+        if (json(updated ?? null) === json(currentLine ?? null) && origin === publicOrigin())
+          return;
+        currentLine = updated;
+        origin = publicOrigin();
+        for (const [peer, info] of incoming)
+          if (info.route !== "direct" && currentLine && lineProblem(currentLine))
+            incoming.delete(peer);
+        dirty();
+      }),
+    );
+  });
   const observe = (env: EnvironmentId, info: Connection, isIncoming: boolean) => {
     const map = isIncoming ? incoming : outgoing;
     map.set(env, info);
@@ -575,8 +611,8 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       environmentId: local,
       time: corrected(yield* now),
       protocol: 1,
-      publicOrigin: null,
-      publicKey: "unconfigured",
+      publicOrigin: publicOrigin(),
+      publicKey: identity.publicKey,
       devices: current.devices,
       links: current.links,
       group: both || data.participants?.includes(peer) ? group : null,
@@ -604,6 +640,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     const own = remote.devices.find((d) => d.environmentId === peer);
     if (!own) return yield* failure("identity_mismatch");
     names.set(peer, own.label);
+    remoteLines.set(peer, own.line);
     observe(peer, { online: true, route, issues: own.issues }, isIncoming);
     observed.set(
       peer,
@@ -829,8 +866,13 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     Stream.runForEach(() => rescan(true).pipe(Effect.ignore)),
   );
   yield* refreshAll;
+  yield* refreshLine;
   return {
     state,
+    identity,
+    refreshLine,
+    publicOrigin,
+    ingressProblem: () => lineProblem(currentLine),
     handlers,
     syncsProject: (id: ProjectId) =>
       !!(

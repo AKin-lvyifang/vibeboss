@@ -37,6 +37,13 @@ function reason(environmentId: EnvironmentId, error: unknown): SyncIssue {
     return { reason: "device_limit", count: error.requestedCount, limit: error.limit };
   if (isFailure(error)) {
     switch (error.reason) {
+      case "login_required":
+      case "subscription_required":
+      case "subscription_expired":
+      case "custom_tunnel_failed":
+      case "line_offline":
+      case "switch_to_custom":
+      case "device_mismatch":
       case "identity_mismatch":
       case "permission_denied":
       case "update_required":
@@ -60,8 +67,25 @@ function reason(environmentId: EnvironmentId, error: unknown): SyncIssue {
 export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: Engine) {
   const links = yield* PeerLinks.PeerLinks;
   const client = yield* PeerHttp.PeerHttpClient;
+  const prove = (proof: Extract<typeof syncPeer.check.request.Type, { action: "prove" }>) =>
+    HttpClient.withScope(client)
+      .execute(
+        HttpClientRequest.post(proof.origin + syncPeer.check.path).pipe(
+          HttpClientRequest.bodyJsonUnsafe(proof),
+        ),
+      )
+      .pipe(
+        Effect.flatMap((response) =>
+          response.status === 200 ? response.json : Effect.succeed(null),
+        ),
+        Effect.timeout("5 seconds"),
+        Effect.scoped,
+        Effect.orElseSucceed(() => null),
+      );
   const open = Effect.fn("Sync.open")(function* (peer: EnvironmentId) {
-    const target = yield* links.resolve(peer, true);
+    const target = yield* links.resolve(peer, true, (at) =>
+      engine.identity.resolve(peer, DateTime.formatIso(at), prove),
+    );
     if (!target.capabilities.linkFileSync) return yield* failure("update_required");
     if (target.link.access !== "full-access") return yield* failure("permission_denied");
     const route = routeFor(target.url);
@@ -109,6 +133,7 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       if (reply.action !== "exchange" || reply.inventory.environmentId !== peer)
         return yield* failure("identity_mismatch");
       const remote = reply.inventory;
+      yield* engine.identity.learn(remote, DateTime.formatIso(target.link.linkedAt), prove);
       const local = yield* engine.handleCheck(remote, route, route === "vibeboss");
       if (
         !local.group?.enabled ||
@@ -223,6 +248,7 @@ export const start = Effect.fn("Sync.start")(function* (engine: Engine) {
     if (now - lastDiscovery > 30000) yield* engine.reconnect;
     lastDiscovery = now;
     if (links.disabled) return;
+    yield* engine.refreshLine;
     const names = yield* links.names;
     yield* engine.discover(names);
     for (const [env, fiber] of peers)

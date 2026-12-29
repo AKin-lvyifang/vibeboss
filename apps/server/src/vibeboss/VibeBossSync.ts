@@ -5,6 +5,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { DesktopTelemetryReceiver } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as Config from "../config.ts";
 import { syncPreviewEnabled } from "./SyncPreview.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -92,10 +93,18 @@ export const layer = Layer.effect(
     if (!(yield* syncPreviewEnabled((yield* Config.ServerConfig).devUrl))) return undefined;
     const env = yield* (yield* ServerEnvironment.ServerEnvironment).getDescriptor;
     if (!env.capabilities.linkFileSync) return undefined;
+    const desktop = yield* DesktopTelemetryReceiver;
+    const ingress = (yield* SessionStore.SessionStore).mobileAccess;
     const engine = yield* makeEngine(
       env,
       yield* Projects.ProjectService,
       (yield* Providers.ProviderRegistry).getProviders,
+      {
+        status:
+          desktop.mobileAccess?.("status").pipe(Effect.orElseSucceed(() => undefined)) ??
+          Effect.undefined,
+        publicOrigin: () => ingress?.publicOrigin() ?? null,
+      },
     );
     yield* start(engine);
     return engine;
@@ -125,13 +134,28 @@ const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
       settings.value.managedPolicy?.limits?.linkedEnvironments === false
     )
       return refuse(403, failure("policy_disabled"));
+    const ingress = (yield* SessionStore.SessionStore).mobileAccess;
+    if (
+      action === "check" &&
+      request.headers.authorization === undefined &&
+      ingress?.accepts(request)
+    ) {
+      const proof = yield* request.json.pipe(
+        Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(2048)),
+        Effect.flatMap(decodeCheck),
+        Effect.mapError(() => failure("invalid_request")),
+      );
+      if (proof.action !== "prove") return refuse(401, failure("relink_required"));
+      return json(yield* engine.identity.sign(proof, engine.publicOrigin()));
+    }
     const verify = auth.value.authenticateMcpClient(request).pipe(Effect.option);
     const session = yield* verify;
     if (session._tag === "None") return refuse(401, failure("relink_required"));
     if (!session.value.peerLink || session.value.access !== "full-access")
       return refuse(403, failure("permission_denied"));
     const { sessionId, linkExpiresAt } = session.value;
-    const ingress = (yield* SessionStore.SessionStore).mobileAccess;
+    const lineIssue = engine.ingressProblem();
+    if (lineIssue && ingress?.accepts(request)) return refuse(503, failure(lineIssue));
     const managed = ingress?.acceptsFree(request) === true;
     if (action !== "check") {
       const error = deviceLimit(engine.state(), { request, ingress });
@@ -145,7 +169,7 @@ const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
     let reply: HttpServerResponse.HttpServerResponse;
     if (action === "check") {
       const check = yield* decodeCheck(body).pipe(Effect.mapError(invalid));
-      if (check.action !== "exchange") return refuse(503, failure("unavailable"));
+      if (check.action !== "exchange") return refuse(400, failure("invalid_request"));
       const inventory = yield* engine.handleCheck(
         check.inventory,
         managed ? "vibeboss" : ingress?.accepts(request) ? "custom" : "direct",

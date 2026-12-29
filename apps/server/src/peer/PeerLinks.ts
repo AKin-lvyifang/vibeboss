@@ -130,6 +130,7 @@ export class PeerLinks extends Context.Service<
     readonly resolve: (
       environmentId: EnvironmentId,
       preferDirect?: boolean,
+      confirmedSyncOrigin?: (linkedAt: DateTime.Utc) => Effect.Effect<string | undefined>,
     ) => Effect.Effect<ResolvedPeerLink, PeerLinkError>;
     /** Records the outcome of a call, so listing shows whether the peer answered last time. */
     readonly recordOutcome: (
@@ -867,6 +868,7 @@ const make = Effect.gen(function* () {
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(function* (
     environmentId,
     preferDirect = false,
+    confirmedSyncOrigin,
   ) {
     if (disabled !== undefined) {
       return yield* new PeerLinkError({ reason: "disabled", message: disabled });
@@ -922,10 +924,16 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.option);
     const batches = preferDirect ? syncAddressBatches(link.urls) : [link.urls];
     let answered: Effect.Success<ReturnType<typeof race>> = Option.none();
-    for (const batch of batches) {
-      if (!batch.length) continue;
-      answered = yield* race(batch);
+    for (const [index, batch] of batches.entries()) {
+      if (batch.length) answered = yield* race(batch);
       if (Option.isSome(answered)) break;
+      // A new tunnel is private to sync and has to prove its identity again
+      // before it can receive this link's credentials.
+      if (index === 0 && preferDirect && confirmedSyncOrigin && link.access === "full-access") {
+        const verified = yield* confirmedSyncOrigin(link.linkedAt);
+        if (verified) answered = yield* race([verified]);
+        if (Option.isSome(answered)) break;
+      }
     }
     if (Option.isNone(answered)) {
       return yield* LinkedPeerSilent.at(link);

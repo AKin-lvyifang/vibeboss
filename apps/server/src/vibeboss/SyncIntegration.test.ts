@@ -35,6 +35,7 @@ import * as AuthHttp from "../auth/http.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as McpOAuthHttp from "../auth/mcpOAuthHttp.ts";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { VibeBossLineStatus } from "@t3tools/contracts/vibebossMobileAccess";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
 import * as Rules from "./VibeBoss.ts";
@@ -110,6 +111,24 @@ const machine = Effect.fn("SyncTest.machine")(function* (
   const descriptor = descriptorOf(label, label, { linkFileSync: true });
   let advertised = descriptor;
   let received = 0;
+  let desktopLine: VibeBossLineStatus | undefined;
+  const routeMock = { publicTarget: "", failDirect: false, proofs: 0 };
+  const wrapFetch =
+    (next: typeof globalThis.fetch): typeof globalThis.fetch =>
+    (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString());
+      if (url.protocol === "https:") {
+        if (!routeMock.publicTarget) return Promise.resolve(new Response(null, { status: 503 }));
+        if (
+          url.pathname === syncPeer.check.path &&
+          !new globalThis.Headers(init?.headers).has("authorization")
+        )
+          routeMock.proofs++;
+        return next(routeMock.publicTarget + url.pathname + url.search, init);
+      }
+      if (routeMock.failDirect) return Promise.resolve(new Response(null, { status: 503 }));
+      return next(input, init);
+    };
   let tunnel = false;
   const managedHost = "vb-" + "b".repeat(32) + ".tunnel.test";
   let revision = 0,
@@ -148,6 +167,7 @@ const machine = Effect.fn("SyncTest.machine")(function* (
     Auth.layer,
     RuntimeLayer.layerProjectService.pipe(Layer.provide(Enrichment.layer), Layer.provide(metadata)),
   ).pipe(
+    Layer.provideMerge(Layer.succeed(PeerHttp.WrapFetch, wrapFetch)),
     Layer.provideMerge(Policy.layerTest()),
     Layer.provideMerge(Settings.layerTest()),
     Layer.provideMerge(Layer.succeed(Links.LoopbackHost, (h) => h === "localhost")),
@@ -197,9 +217,10 @@ const machine = Effect.fn("SyncTest.machine")(function* (
         models: [],
       }) as unknown as ServerProvider,
   );
-  const engine = yield* makeEngine(descriptor, projects, Effect.succeed(providers)).pipe(
-    Effect.provide(ctx),
-  );
+  const engine = yield* makeEngine(descriptor, projects, Effect.succeed(providers), {
+    status: Effect.sync(() => desktopLine),
+    publicOrigin: ingress.publicOrigin,
+  }).pipe(Effect.provide(ctx));
   const transport = yield* makeTransport(engine).pipe(Effect.provide(ctx));
   const socket = yield* Layer.build(
     NodeHttpServer.layer(NodeHttp.createServer, {
@@ -265,6 +286,12 @@ const machine = Effect.fn("SyncTest.machine")(function* (
       advertised = d;
     },
     received: () => received,
+    routeMock,
+    line: (value: VibeBossLineStatus) =>
+      Effect.suspend(() => {
+        desktopLine = value;
+        return engine.refreshLine;
+      }),
     tunnel: (use: boolean | "custom") => {
       tunnel = !!use;
       host = use === "custom" ? "owned.example.org" : managedHost;
@@ -1324,5 +1351,133 @@ it.live(
       yield* fs.remove(real + "/change");
       yield* observe(null);
       yield* Effect.logInfo("Measured sync settings and linked skill", times);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const status = (
+  account: VibeBossLineStatus["account"],
+  patch: Partial<VibeBossLineStatus> = {},
+): VibeBossLineStatus => ({
+  account,
+  refreshing: false,
+  phase: "off",
+  enabled: false,
+  route: "free",
+  ...patch,
+});
+it.live(
+  "reports desktop line choices and resumes after simulated expiry without changing any files while paused",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const reason = (n: Machine) => n.engine.state().issues.map((i) => i.reason);
+      yield* b.line(status("signed-out"));
+      expect(reason(b)).toContain("login_required");
+      yield* b.line(status("none", { tickets: 1, canStartTrial: true }));
+      expect(reason(b)).toContain("subscription_required");
+      expect(b.engine.state().devices[0]?.line?.canStartTrial).toBe(true);
+      yield* b.line(status("active", { deviceMismatch: true }));
+      expect(reason(b)).toContain("device_mismatch");
+      yield* b.line(
+        status("signed-out", { customConfigured: true, phase: "offline", enabled: true }),
+      );
+      expect(reason(b)).toContain("switch_to_custom");
+      yield* b.line(
+        status("signed-out", {
+          customConfigured: true,
+          route: "custom",
+          phase: "process-error",
+          enabled: true,
+        }),
+      );
+      expect(reason(b)).toEqual(["custom_tunnel_failed"]);
+      yield* a.line(status("signed-out"));
+      yield* pair(a, b);
+      b.tunnel(true);
+      a.routeMock.publicTarget = b.url;
+      yield* b.line(status("active", { customConfigured: true, enabled: true, phase: "online" }));
+      yield* a.write("current.md", "active");
+      yield* net(a, b);
+      expect(reason(a)).not.toContain("login_required");
+      expect(a.engine.state().limit).toBe(3);
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled: true,
+        expectedVersion: a.engine.state().version,
+      });
+      yield* net(a, b);
+      yield* net(a, b);
+      yield* net(a, b);
+      yield* check([a, b], "current.md", "active");
+      yield* b.line(status("expired", { enabled: true, phase: "subscription-required" }));
+      yield* a.write("current.md", "later");
+      yield* a.engine.rescan();
+      expect(yield* net(a, b).pipe(Effect.flip)).toMatchObject({ reason: "subscription_expired" });
+      expect(reason(b)).toContain("subscription_expired");
+      expect(yield* b.read("current.md")).toBe("active");
+      yield* b.line(status("trial", { enabled: true, phase: "online" }));
+      yield* net(a, b);
+      yield* check([a, b], "current.md", "later");
+      expect(a.engine.state().limit).toBe(3);
+      b.tunnel(false);
+      yield* b.line(status("signed-out"));
+      yield* net(a, b);
+      yield* net(a, b);
+      expect(a.engine.state().limit).toBeNull();
+      expect(reason(b)).not.toContain("login_required");
+      expect(reason(a)).not.toContain("login_required");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live(
+  "uses a signed custom tunnel without login, and never forwards credentials when that origin starts answering with another key",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B"),
+        other = yield* machine("B");
+      const custom = status("signed-out", {
+        route: "custom",
+        customConfigured: true,
+        enabled: true,
+        phase: "online",
+      });
+      yield* a.line(status("signed-out"));
+      yield* b.line(custom);
+      yield* other.line(custom);
+      yield* pair(a, b);
+      const urls = yield* a.links.get(b.env);
+      yield* net(a, b);
+      b.tunnel("custom");
+      other.tunnel("custom");
+      a.routeMock.publicTarget = b.url;
+      yield* net(a, b);
+      expect(a.routeMock.proofs).toBeGreaterThan(0);
+      a.routeMock.failDirect = true;
+      yield* a.write("current.md", "custom");
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled: true,
+        expectedVersion: a.engine.state().version,
+      });
+      yield* net(a, b);
+      yield* net(a, b);
+      yield* net(a, b);
+      yield* check([a, b], "current.md", "custom");
+      expect(a.engine.state().links[0]?.route).toBe("custom");
+      expect(a.engine.state().issues).toEqual([]);
+      expect(a.engine.state().limit).toBeNull();
+      const before = a.routeMock.proofs;
+      a.routeMock.publicTarget = other.url;
+      expect((yield* net(a, b).pipe(Effect.result))._tag).toBe("Failure");
+      expect(a.routeMock.proofs).toBeGreaterThan(before);
+      expect(other.received()).toBe(0);
+      const fresh = yield* a.links.get(b.env);
+      expect(fresh._tag === "Some" && fresh.value.urls).toEqual(
+        urls._tag === "Some" && urls.value.urls,
+      );
+      a.routeMock.publicTarget = b.url;
+      yield* b.write("current.md", "return");
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      yield* check([a, b], "current.md", "return");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
