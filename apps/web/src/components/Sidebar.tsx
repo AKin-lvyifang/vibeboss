@@ -94,6 +94,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -215,6 +216,7 @@ import {
   useThreadSections,
   type CustomSection,
 } from "../vibebossSplitView";
+import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
@@ -362,6 +364,13 @@ declare module "@tanstack/react-router" {
 }
 
 let nextFileDropNavigationId = 0;
+
+function createProjectEnvironmentBadgeRenderer(
+  options: Omit<ComponentProps<typeof ProjectEnvironmentBadge>, "group"> | null,
+) {
+  return (group: SidebarProjectSnapshot | null) =>
+    group && options ? <ProjectEnvironmentBadge group={group} {...options} /> : null;
+}
 
 function sameSidebarProviderEntries(
   left: ReadonlyMap<string, SidebarProviderEntry>,
@@ -1437,6 +1446,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const stayOnRouteThread = (threadKey: string) =>
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
+  const renderProjectEnvironmentBadge = createProjectEnvironmentBadgeRenderer(
+    showProjectEnvironments
+      ? { primaryEnvironmentId, machineByEnvironmentId: environmentMachineById }
+      : null,
+  );
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const splitProject =
     splitActive && scopedProjectGroups.length === 1 ? (scopedProjectGroups[0] ?? null) : null;
@@ -4655,6 +4669,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <SidebarProjectFolderHeader
                           key={`project-folder:${folder.group.projectKey}`}
                           group={folder.group}
+                          environmentBadge={renderProjectEnvironmentBadge(folder.group)}
                           collapsed={folder.collapsed}
                           hiddenThreads={folder.hiddenThreads}
                           onDragProject={
@@ -5019,6 +5034,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         {splitActive ? (
           <SplitProjectList
             groups={scopeGroups}
+            renderEnvironmentBadge={renderProjectEnvironmentBadge}
             selectedKey={splitProject?.projectKey ?? null}
             countsByProject={threadClasses.countsByProject}
             onSelect={(group) => setProjectScopeKeys([group.projectKey])}
@@ -5050,6 +5066,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <div className="flex min-h-0 flex-1 flex-col">
               <SplitColumnHeader
                 project={splitProject}
+                environmentBadge={renderProjectEnvironmentBadge(splitProject)}
                 tab={splitThreadTab}
                 onTabChange={changeThreadTab}
                 tabCounts={arrangedThreads.tabCounts}
