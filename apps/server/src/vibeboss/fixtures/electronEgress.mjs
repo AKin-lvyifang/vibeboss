@@ -75,7 +75,8 @@ try {
         yield* checkCodexClientEgress(client("/chat/v1"), ".", prepared.route);
         // A distinct model path forces a fresh probe for text generation.
         yield* checkCodexGenerationEgress({ cwd: "." }, prepared.route, false, {
-          withClient: (_input, run) => run({ client: client("/text/v1") }),
+          withClient: (_input, run) =>
+            run({ client: client("/text/v1"), initialize: { userAgent: "fixture/0.179.0" } }),
         });
       }),
     ).pipe(
