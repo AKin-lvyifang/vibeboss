@@ -106,7 +106,6 @@ export type SyncIssue = typeof SyncIssue.Type;
 
 export class SyncError extends Schema.TaggedError<SyncError>()("SyncError", {
   reason: Schema.Literals([
-    "not_enabled",
     "version_conflict",
     "invalid_request",
     "not_found",

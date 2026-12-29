@@ -69,7 +69,7 @@ export function deviceLimit(
   return null;
 }
 
-const unavailable = () => Effect.fail(new SyncError({ reason: "not_enabled" }));
+const unavailable = () => Effect.fail(new SyncError({ reason: "unavailable" }));
 export const handlers = {
   [SYNC_METHODS.vibebossSyncGetState]: unavailable,
   [SYNC_METHODS.vibebossSyncSubscribe]: () => Stream.fromEffect(unavailable()),
@@ -116,7 +116,7 @@ const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
     const request = yield* HttpServerRequest.HttpServerRequest;
     if (request.headers.origin !== undefined) return refuse(403, failure("permission_denied"));
     const engine = yield* Runtime;
-    if (!engine) return refuse(503, failure("not_enabled"));
+    if (!engine) return refuse(503, failure("unavailable"));
     const auth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
     const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
     if (
@@ -145,7 +145,7 @@ const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
     let reply: HttpServerResponse.HttpServerResponse;
     if (action === "check") {
       const check = yield* decodeCheck(body).pipe(Effect.mapError(invalid));
-      if (check.action !== "exchange") return refuse(503, failure("not_enabled"));
+      if (check.action !== "exchange") return refuse(503, failure("unavailable"));
       const inventory = yield* engine.handleCheck(
         check.inventory,
         managed ? "vibeboss" : ingress?.accepts(request) ? "custom" : "direct",

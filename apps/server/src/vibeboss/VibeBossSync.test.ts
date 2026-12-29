@@ -105,7 +105,7 @@ it.effect(
         );
         const failure =
           scopes === AuthStandardClientScopes
-            ? { _tag: "SyncError", reason: "not_enabled" }
+            ? { _tag: "SyncError", reason: "unavailable" }
             : { _tag: "EnvironmentAuthorizationError" };
         expect(yield* Effect.flip(client[WS_METHODS.vibebossSyncGetState]({}))).toMatchObject(
           failure,
@@ -144,7 +144,7 @@ it("does not consume peer payloads or issue a success response before the engine
       });
       const response = await handler(request);
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({ _tag: "SyncError", reason: "not_enabled" });
+      expect(await response.json()).toMatchObject({ _tag: "SyncError", reason: "unavailable" });
       expect(request.bodyUsed).toBe(false);
       const browser = await handler(
         new Request(request.url, { method: "POST", headers: { origin: "https://peer.example" } }),
