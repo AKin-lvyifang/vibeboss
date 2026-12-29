@@ -1163,6 +1163,12 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "show-context-usage",
+    title: msg("Show context usage"),
+    to: "/settings/chat",
+    searchTerms: [msg("composer ring context window tokens compact")],
+  },
+  {
     id: "follow-up-behavior",
     title: msg("Follow-up behavior"),
     to: "/settings/chat",
@@ -2073,6 +2079,7 @@ const SETTINGS_SUBSECTIONS = {
       "composer-rich-text",
       "send-shortcut",
       "resize-image-attachments",
+      "show-context-usage",
       "skills-in-slash-menu",
     ],
   },
