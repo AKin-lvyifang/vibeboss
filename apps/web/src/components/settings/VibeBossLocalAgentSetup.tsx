@@ -394,6 +394,7 @@ export function VibeBossLocalAgentSetup({
         enabled={enabled}
         readOnly={false}
         onEnable={onEnable}
+        deepseek={setup.kind === "deepseek"}
         signIn={signInRows}
         signInTitle={
           setup.kind === "qoder-cn" ? gt`Sign in or enter a personal access token` : undefined

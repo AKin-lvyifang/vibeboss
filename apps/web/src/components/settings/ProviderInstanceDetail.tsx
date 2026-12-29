@@ -13,6 +13,7 @@ import {
   managedInstanceLocks,
   managedProviderEnableDenial,
   missingProviderProgram,
+  readProviderConfigText,
   signInKeyText,
   withGenericProviderEnvironment,
   withProviderAccentColor,
@@ -85,6 +86,7 @@ import {
   ProviderTitleIcon,
   ProviderUpdateButton,
 } from "./ProviderInstanceParts";
+import { VibeBossNativeLogin } from "./VibeBossKimiKey";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderSettingsForm } from "./ProviderSettingsForm";
 import type { ProviderMenuAction } from "./ProviderSetupSection";
@@ -623,6 +625,19 @@ export function ProviderInstanceDetail({
         className="has-[>[data-slot=settings-group]:empty]:hidden"
       >
         {accountRows}
+        {!readOnly &&
+        provider?.installed &&
+        enabled &&
+        !keyVariable &&
+        provider.auth.status !== "authenticated" &&
+        !readProviderConfigText(instance.config, "serverUrl") ? (
+          <VibeBossNativeLogin
+            key={instanceId}
+            driver={instance.driver}
+            environmentId={environmentId}
+            instanceId={instanceId}
+          />
+        ) : null}
         {codexCliSwitch.switchBack}
         {driverOption ? (
           <div {...inertWhenReadOnly} className={cn("empty:hidden", inertWhenReadOnly.className)}>

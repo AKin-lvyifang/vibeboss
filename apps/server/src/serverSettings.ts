@@ -7,6 +7,7 @@ import { ProjectScript } from "@t3tools/contracts/project";
 import {
   defaultInstanceIdForDriver,
   isProviderDriverKind,
+  vibebossNativeAgents,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderInstanceConfig,
@@ -88,6 +89,11 @@ import {
   readSecretFieldValues,
   sourceControlHostSecretName,
 } from "./sourceControl/sourceControlHostSecrets.ts";
+import {
+  mergeInstalledAgents,
+  rememberRemovedAgent,
+  type InstalledAgent,
+} from "./vibeboss/AgentDiscovery.ts";
 import { applyEgressSettings } from "./vibeboss/EgressSettingsListener.ts";
 import { stopCycle as stopTasteMemoryCycle } from "./vibeboss/TasteRecall.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
@@ -294,10 +300,15 @@ export function applyProviderInstanceMutation(
     providerInstances[mutation.instanceId] = mutation.instance;
     return { ...settings, providerInstances };
   }
+  const discovered = Object.values(settings.vibebossAgentDiscovery).includes(mutation.instanceId);
+  settings = rememberRemovedAgent(settings, mutation.instanceId);
   const driver = providerInstances[mutation.instanceId]?.driver;
   delete providerInstances[mutation.instanceId];
   // Resetting a built-in default keeps its per-project switches; a custom id may be reused.
-  if (driver === undefined || mutation.instanceId === defaultInstanceIdForDriver(driver)) {
+  if (
+    driver === undefined ||
+    (!discovered && mutation.instanceId === defaultInstanceIdForDriver(driver))
+  ) {
     return { ...settings, providerInstances };
   }
   // A new instance given the same id must not inherit anything that named the removed one.
@@ -437,6 +448,10 @@ export class ServerSettingsService extends Context.Service<
       guard?: (current: ServerSettings) => boolean,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    readonly addInstalledAgents: (
+      found: readonly InstalledAgent[],
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
       patch?: ServerSettingsPatch,
@@ -515,6 +530,8 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     start: Effect.void,
     ready: Effect.void,
     getSettings,
+    addInstalledAgents: (found) =>
+      updateTestSettings((current) => Effect.succeed(mergeInstalledAgents(current, found))),
     updateSettings: (patch, guard) =>
       updateTestSettings(
         (currentSettings) => Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
@@ -995,11 +1012,9 @@ function migrateLegacyProviderSettings(
         : instance;
   }
 
-  const legacyEntries = new Map(Object.entries(legacyProviders));
-  for (const driver of HISTORY_RESTORED_DRIVERS) {
-    if (!legacyEntries.has(driver)) legacyEntries.set(driver, {});
-  }
-  for (const [kind, blob] of legacyEntries) {
+  const discovery = { ...settings.vibebossAgentDiscovery };
+  // Thread history alone is not an installed account.
+  for (const [kind, blob] of Object.entries(legacyProviders)) {
     if (!isProviderDriverKind(kind) || blob === null || typeof blob !== "object") continue;
     if (Array.isArray(blob)) continue;
     const driver = kind;
@@ -1021,9 +1036,16 @@ function migrateLegacyProviderSettings(
     const explicitEnabled = typeof rawEnabled === "boolean" ? rawEnabled : undefined;
     const enabled =
       explicitEnabled ??
-      (HISTORY_RESTORED_DRIVERS.has(driver) && usedProviders.has(driver) ? true : undefined);
+      (Object.keys(config).length > 0 &&
+      HISTORY_RESTORED_DRIVERS.has(driver) &&
+      usedProviders.has(driver)
+        ? true
+        : undefined);
     const driverDefault = resolveProviderInstanceEnabled({ driver, config: {} });
     if (Object.keys(config).length === 0 && (enabled === undefined || enabled === driverDefault)) {
+      // A disabled legacy default has no instance to remember after migration.
+      const id = vibebossNativeAgents.get(driver)?.[0];
+      if (id && explicitEnabled === false) discovery[id] ??= null;
       continue;
     }
     providerInstances[instanceId] = {
@@ -1036,6 +1058,7 @@ function migrateLegacyProviderSettings(
   return {
     ...settings,
     providerInstances,
+    vibebossAgentDiscovery: discovery,
   };
 }
 
@@ -1814,14 +1837,13 @@ const make = Effect.gen(function* () {
           const snapshot = yield* getMaterializedSettings;
           if (!guard(snapshot)) return snapshot;
         }
+        const nextSettings = yield* update(current);
+        if (nextSettings === current) return yield* getMaterializedSettings;
         // An older client echoes a reference as the redacted marker; restore it before vetting so
         // a removed provider's reference is cleared below rather than restored by persistence.
         const updated = withoutRedirectedSecrets(
           current,
-          withEchoedObservabilityUrls(
-            current,
-            withEchoedSecretReferences(current, yield* update(current)),
-          ),
+          withEchoedObservabilityUrls(current, withEchoedSecretReferences(current, nextSettings)),
         );
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
         const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
@@ -2065,6 +2087,10 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
+    addInstalledAgents: (found) =>
+      updateAndPersistSettings({}, (current) =>
+        Effect.succeed(mergeInstalledAgents(current, found)),
+      ),
     updateSettings: (patch, guard) =>
       updateAndPersistSettings(
         patch,

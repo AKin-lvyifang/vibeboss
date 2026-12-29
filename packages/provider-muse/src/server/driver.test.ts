@@ -135,7 +135,9 @@ it.layer(layerTest)("MuseDriver usage", (it) => {
           .mockImplementation((options) => original(options, createHost));
         using _host = vi.spyOn(sdk, "createMuseSdkHost").mockImplementation(createHost);
         const instanceId = ProviderInstanceId.make("muse-test");
+        let allowed = false;
         const instance = yield* MuseDriver.create({
+          usageAccess: Effect.sync(() => allowed),
           instanceId,
           displayName: "Muse test",
           enabled: true,
@@ -197,6 +199,9 @@ it.layer(layerTest)("MuseDriver usage", (it) => {
             }),
           );
         });
+        yield* publish(1, reading(1791447762510, 60, "tier-2"));
+        expect((yield* instance.snapshot.getSnapshot).usageLimits).toBeUndefined();
+        allowed = true;
         yield* publish(1, reading(1791447762610, 70, "tier-2"));
         const latest = yield* instance.snapshot.getSnapshot;
         expect(latest.usageLimits?.unavailable).toBeUndefined();

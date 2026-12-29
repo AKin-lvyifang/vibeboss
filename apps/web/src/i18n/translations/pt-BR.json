@@ -1,4 +1,8 @@
 {
+  "c1448b1a11ddc95b": "Instalando cerca de 200 MB. Isso pode levar alguns minutos.",
+  "02d77c5cd1e5c193": ["Este agente requer Node.js ", ["range"], ". Instale uma versão compatível e tente novamente."],
+  "dc6079f3133800d2": "Não foi possível baixar o Antigravity. Tente novamente com uma rede ou um proxy que permita acessar o Google.",
+  "7e80a7d2470811ac": "A instalação falhou nos dois registros do npm. Verifique a rede ou o proxy e tente novamente.",
   "9cc4cba8f3fc794a": ["Já instalou o DeepSeek Harness para computador, mas ele não foi detectado? Em “Runtime” nas configurações do provedor, informe como executável o caminho completo de ", ["launcher"], ". Ele fica em ", ["folder"], ", dentro da pasta de instalação."],
   "aba00bc39c08e837": ["Já adicionado em ", ["environments"]],
   "6b938dd7b55e7e27": ["Não disponível em ", ["environments"]],

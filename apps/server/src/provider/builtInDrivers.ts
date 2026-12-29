@@ -1,3 +1,4 @@
+import { vibebossNativeAgents } from "@t3tools/contracts/providerInstance";
 import { VibeBossAcpRegistryDriver } from "./Drivers/VibeBossAcpRegistryDriver.ts";
 import type { AcpRegistryDriverEnv } from "@t3tools/provider-acp-registry/server/driver";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
@@ -28,14 +29,23 @@ export type BuiltInDriversEnv =
   | PiDriverEnv
   | MuseDriverEnv;
 
-// VibeBoss runs Codex, Claude and Antigravity; ACP registry stays for the dev replay agent and
-// custom agents. The other drivers stay listed so upstream merges remain cheap.
 const VIBEBOSS_DRIVER_KINDS: ReadonlySet<string> = new Set([
   "codex",
   "claudeAgent",
   "antigravity",
   "acpRegistry",
+  ...vibebossNativeAgents.keys(),
 ]);
+
+function registeredDrivers<R>(drivers: readonly AnyProviderDriver<BuiltInDriversEnv, R>[]) {
+  return drivers
+    .filter((driver) => VIBEBOSS_DRIVER_KINDS.has(driver.driverKind))
+    .map((driver) =>
+      vibebossNativeAgents.has(driver.driverKind)
+        ? { ...driver, metadata: { ...driver.metadata, hasDefaultInstance: false } }
+        : driver,
+    );
+}
 
 const ALL_BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
   CodexDriver,
@@ -51,9 +61,7 @@ const ALL_BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> 
   VibeBossAcpRegistryDriver,
 ];
 
-export const BUILT_IN_DRIVERS = ALL_BUILT_IN_DRIVERS.filter((driver) =>
-  VIBEBOSS_DRIVER_KINDS.has(driver.driverKind),
-);
+export const BUILT_IN_DRIVERS = registeredDrivers(ALL_BUILT_IN_DRIVERS);
 
 export type BuiltInUsageReadersEnv =
   | ProviderUsageReaderEnv<typeof ClaudeDriver>
@@ -79,6 +87,4 @@ const ALL_BUILT_IN_USAGE_DRIVERS: ReadonlyArray<
   CursorDriver,
 ];
 
-export const BUILT_IN_USAGE_DRIVERS = ALL_BUILT_IN_USAGE_DRIVERS.filter((driver) =>
-  VIBEBOSS_DRIVER_KINDS.has(driver.driverKind),
-);
+export const BUILT_IN_USAGE_DRIVERS = registeredDrivers(ALL_BUILT_IN_USAGE_DRIVERS);

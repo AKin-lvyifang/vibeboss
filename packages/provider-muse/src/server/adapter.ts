@@ -115,6 +115,7 @@ export interface MuseAdapterOptions {
   readonly requestTimeoutMs?: number;
   readonly nativeEventLogger?: ProviderEventLoggers.EventNdjsonLogger;
   /** Receives every account-wide usage report, whichever session's host sent it. */
+  readonly usageAccess?: Effect.Effect<boolean>;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
   readonly continuationRequests?: {
     readonly offer: (
@@ -1332,6 +1333,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
         const params = yield* decode(recordSchema, data);
         // usage/changed is account-wide and carries no session ID.
         if (method === "usage/changed") {
+          if (!options.usageAccess || !(yield* options.usageAccess)) return;
           latestSubscriptionUsage = yield* decode(MuseSubscriptionUsage, params);
           if (options.onUsageLimits) {
             yield* options.onUsageLimits(museUsageToLimits(latestSubscriptionUsage));

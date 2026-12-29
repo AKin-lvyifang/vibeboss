@@ -17,6 +17,17 @@ const slugSchema = TrimmedNonEmptyString.check(
 export const ProviderDriverKind = slugSchema.pipe(Schema.brand("ProviderDriverKind"));
 export type ProviderDriverKind = typeof ProviderDriverKind.Type;
 
+// These drivers have no implicit account. The SDK-backed Grok entry is distinct from both CLIs.
+export const vibebossNativeAgents: ReadonlyMap<string, readonly string[]> = new Map([
+  ["opencode", ["opencode", "opencode-v2"]],
+  ["githubCopilot", ["github-copilot-cli"]],
+  ["kiro", ["kiro"]],
+  ["pi", ["pi", "pi-acp"]],
+  ["muse", ["muse-code"]],
+  ["cursor", []],
+  ["fx", []],
+]);
+
 export const isProviderDriverKind = Schema.is(ProviderDriverKind);
 
 export const ProviderInstanceId = slugSchema.pipe(Schema.brand("ProviderInstanceId"));

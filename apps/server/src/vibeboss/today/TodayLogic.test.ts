@@ -6,7 +6,7 @@ import {
   acknowledgeNews,
   applyTodoDrafts,
   cleanTimes,
-  doubaoProviderCommand,
+  doubaoProvider,
   extractSlot,
   type Facts,
   followupCandidates,
@@ -138,11 +138,14 @@ it("finds Doubao Work among providers only when it is added and on", () => {
       commandPath: "~/Library/Application Support/doubao_cli/app/current/doubao",
     },
   };
-  assert.strictEqual(doubaoProviderCommand({ doubao }), doubao.config.commandPath);
-  assert.isUndefined(doubaoProviderCommand({}));
-  assert.isUndefined(doubaoProviderCommand({ doubao: { ...doubao, enabled: false } }));
+  assert.deepStrictEqual(doubaoProvider({ doubao }), {
+    id: "doubao",
+    command: doubao.config.commandPath,
+  });
+  assert.isUndefined(doubaoProvider({}));
+  assert.isUndefined(doubaoProvider({ doubao: { ...doubao, enabled: false } }));
   assert.isUndefined(
-    doubaoProviderCommand({
+    doubaoProvider({
       other: {
         driver: "acpRegistry",
         config: { source: "local", commandPath: "/bin/doubao-helper" },

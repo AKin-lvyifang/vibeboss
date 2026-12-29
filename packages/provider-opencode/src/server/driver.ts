@@ -614,35 +614,40 @@ export const OpenCodeDriver: ProviderDriver<
       Effect.provideService(Digest.Digest, digest),
     );
     let unsupportedUsageVersion: string | undefined;
-    const checkUsageLimits = Effect.gen(function* () {
-      if (!effectiveConfig.enabled) return yield* legacyUsageLimits;
-      const runtime = yield* runtimeProbe.get;
-      if (runtime.generation === "v1" || runtime.version === unsupportedUsageVersion)
-        return yield* legacyUsageLimits;
-      const limits = yield* openCode2Server.withConnection((connection) =>
-        connection.usageLimits(machineDirectory(connection)),
-      );
-      if (limits === undefined) unsupportedUsageVersion = runtime.version;
-      if (limits !== undefined && limits.unavailable?.reason !== "unsupported") return limits;
-      // Without a Console workspace the server reports nothing, but a local Go key still has usage.
-      const legacy = yield* legacyUsageLimits;
-      if (limits?.credentialFingerprint && legacy.windows.length)
-        workspaceUsage.set(legacy, limits);
-      if (limits?.credentialFingerprint && legacy.needsUsageAccess)
-        return { ...legacy, credentialFingerprint: limits.credentialFingerprint };
-      return limits !== undefined && legacy.unavailable?.reason === "unsupported" ? limits : legacy;
-    }).pipe(
-      // Each inner stage (version probe, server startup/verify, usage HTTP reads) bounds itself,
-      // so cold starts and T3CODE_OPENCODE_PROBE_TIMEOUT_MS overrides are not cut off at 10s.
-      Effect.catch(() =>
-        Effect.map(DateTime.now, (now) => ({
-          checkedAt: DateTime.formatIso(now),
-          windows: [],
-          unavailable: {
-            reason: "probeFailed" as const,
-            message: "OpenCode could not read workspace usage.",
-          },
-        })),
+    const checkUsageLimits = withUsageAccess(
+      usageAccess,
+      Effect.gen(function* () {
+        if (!effectiveConfig.enabled) return yield* legacyUsageLimits;
+        const runtime = yield* runtimeProbe.get;
+        if (runtime.generation === "v1" || runtime.version === unsupportedUsageVersion)
+          return yield* legacyUsageLimits;
+        const limits = yield* openCode2Server.withConnection((connection) =>
+          connection.usageLimits(machineDirectory(connection)),
+        );
+        if (limits === undefined) unsupportedUsageVersion = runtime.version;
+        if (limits !== undefined && limits.unavailable?.reason !== "unsupported") return limits;
+        // Without a Console workspace the server reports nothing, but a local Go key still has usage.
+        const legacy = yield* legacyUsageLimits;
+        if (limits?.credentialFingerprint && legacy.windows.length)
+          workspaceUsage.set(legacy, limits);
+        if (limits?.credentialFingerprint && legacy.needsUsageAccess)
+          return { ...legacy, credentialFingerprint: limits.credentialFingerprint };
+        return limits !== undefined && legacy.unavailable?.reason === "unsupported"
+          ? limits
+          : legacy;
+      }).pipe(
+        // Each inner stage (version probe, server startup/verify, usage HTTP reads) bounds itself,
+        // so cold starts and T3CODE_OPENCODE_PROBE_TIMEOUT_MS overrides are not cut off at 10s.
+        Effect.catch(() =>
+          Effect.map(DateTime.now, (now) => ({
+            checkedAt: DateTime.formatIso(now),
+            windows: [],
+            unavailable: {
+              reason: "probeFailed" as const,
+              message: "OpenCode could not read workspace usage.",
+            },
+          })),
+        ),
       ),
     );
     const checkProvider = Effect.all(

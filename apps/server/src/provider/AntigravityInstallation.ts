@@ -11,6 +11,7 @@ import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
 import { nodeRuntimeUnavailableMessage, resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
+import { ANTIGRAVITY_DOWNLOAD_ERROR } from "@t3tools/shared/vendorCliInstall";
 import * as EffectAcpErrors from "effect-acp/errors";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -1374,7 +1375,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             installationError(
               "download",
               cause.reason === "network"
-                ? "Could not download Antigravity from Google. Check the network connection and any proxy settings, then try again."
+                ? ANTIGRAVITY_DOWNLOAD_ERROR
                 : "The Antigravity download failed its size or checksum check. Nothing was installed.",
               cause,
             ),
@@ -1730,10 +1731,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             ? installed.value
             : undefined;
         if (asset === null && reuse === undefined)
-          return yield* installationError(
-            "start",
-            "Could not find a native Antigravity CLI release. Check the network connection and try again.",
-          );
+          return yield* installationError("start", ANTIGRAVITY_DOWNLOAD_ERROR);
         const operationId = yield* random.uuidV4();
         const next: ProviderInstallState = {
           driver: DRIVER,

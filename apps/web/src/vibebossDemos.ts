@@ -4,7 +4,9 @@ import {
   type DemoSlot,
   type DemoStatus,
   type SlotStatus,
+  type VibeBossDemoSnapshot,
 } from "@t3tools/contracts/vibebossDemo";
+import * as Schema from "effect/Schema";
 
 /** Sent by the desktop app when Escape goes unhandled in a browser page. */
 export const VIBEBOSS_DEMO_BACK_ACTION = "vibeboss.demo.back";
@@ -15,30 +17,31 @@ const isDemoSettled = (status: DemoStatus) => status.failed || isDemoReady(statu
 export const demoPollInterval = (statuses: ReadonlyArray<DemoStatus>) =>
   statuses.length > 0 && statuses.every(isDemoSettled) ? 5000 : 1500;
 
-/** An agent's `demo_open` call: the app opens the Demo panel when a new one finishes. */
-export interface DemoPanelOpenCall {
-  readonly id: string;
-  readonly toolName: string | null;
-  readonly status: string;
-  readonly completedAtMs: number | null;
+export const SeenDemoActivity = Schema.NullOr(
+  Schema.Struct({ libraryRevision: Schema.Int, draftIds: Schema.Array(Schema.String) }),
+);
+
+function demoDraftId({ versionId, status }: SlotStatus) {
+  if (versionId !== null || isDemoSettled(status)) return null;
+  // DemoLibrary.snapshot appends these two fields to the draft ID, which can itself contain colons.
+  const suffix = `:${status.progress}:${status.waiting}`;
+  return status.version.endsWith(suffix) ? status.version.slice(0, -suffix.length) : null;
 }
 
-/** Calls older than this are history from before the thread was opened, not a request now. */
-export const DEMO_PANEL_OPEN_FRESH_MS = 2 * 60 * 1000;
-
-export function latestDemoPanelOpenCall(
-  calls: ReadonlyArray<DemoPanelOpenCall>,
-  isDemoPanelOpenTool: (toolName: string | null) => boolean,
-): DemoPanelOpenCall | null {
-  for (let index = calls.length - 1; index >= 0; index -= 1) {
-    const call = calls[index];
-    if (call && call.status === "completed" && isDemoPanelOpenTool(call.toolName)) return call;
+export function observeDemoActivity(
+  seen: typeof SeenDemoActivity.Type,
+  { libraryRevision, slots }: VibeBossDemoSnapshot,
+) {
+  if (libraryRevision === undefined) return null;
+  const draftIds = slots.map(demoDraftId).filter((id) => id !== null);
+  // The first snapshot (including an empty panel) and a replaced library establish a baseline.
+  if (seen === null || libraryRevision < seen.libraryRevision) {
+    return { seen: { libraryRevision, draftIds }, open: false };
   }
-  return null;
+  const added = draftIds.filter((id) => !seen.draftIds.includes(id));
+  if (libraryRevision === seen.libraryRevision && added.length === 0) return null;
+  return { seen: { libraryRevision, draftIds: [...seen.draftIds, ...added] }, open: true };
 }
-
-export const isFreshDemoPanelOpenCall = (call: DemoPanelOpenCall, nowMs: number) =>
-  call.completedAtMs !== null && nowMs - call.completedAtMs <= DEMO_PANEL_OPEN_FRESH_MS;
 
 /** The three slot positions as the arrange command takes them; progress-only slots count as empty. */
 export const demoLayoutOf = (slots: ReadonlyArray<SlotStatus>): DemoLayout => [

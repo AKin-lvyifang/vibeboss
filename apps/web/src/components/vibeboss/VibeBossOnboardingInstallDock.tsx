@@ -89,14 +89,18 @@ export function VibeBossOnboardingInstallDock() {
           <div className="flex items-center gap-2">
             <DownloadIcon aria-hidden="true" className="size-3.5 text-primary" />
             <span className="min-w-0 flex-1 truncate">{gt`Installing agents in the background`}</span>
-            <span className="shrink-0 text-muted-foreground">{`${stage} · ${summary.percent}%`}</span>
+            {!summary.indeterminate ? (
+              <span className="shrink-0 text-muted-foreground">{`${stage} · ${summary.percent}%`}</span>
+            ) : null}
           </div>
-          <div className="h-1 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-200"
-              style={{ width: `${summary.percent}%` }}
-            />
-          </div>
+          {!summary.indeterminate ? (
+            <div className="h-1 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-[width] duration-200"
+                style={{ width: `${summary.percent}%` }}
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

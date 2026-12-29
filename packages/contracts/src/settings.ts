@@ -1863,6 +1863,10 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
 
+  // The host remembers removals even after the instance itself is gone.
+  vibebossAgentDiscovery: Schema.Record(Schema.String, Schema.NullOr(ProviderInstanceId)).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   // Schema.Unknown preserves unknown-driver configs across versions; see providerInstance.ts.
   providerInstances: Schema.Record(ProviderInstanceId, ProviderInstanceConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),

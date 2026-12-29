@@ -130,17 +130,17 @@ describe("SidebarHostPressureWarning", () => {
     await expect.element(trigger).toBeVisible();
   });
 
-  it("shows the heavy thread without offering a move when handoff is disabled", async () => {
+  it("offers to move an idle heavy thread to another machine", async () => {
     using _shell = { [Symbol.dispose]: () => (state.shell = null) };
     state.shell = { ...idleShell, source: {} };
     setup({ cups: { memory: "severe" } });
     await using screen = await render(<SidebarProvider>{warning}</SidebarProvider>);
     await screen.getByRole("button", { name: "cups is low on memory" }).click();
-    await expect.element(page.getByText("Big build")).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Move", exact: true }))
-      .not.toBeInTheDocument();
-    expect(state.openHandoff).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Move", exact: true }).click();
+    expect(state.openHandoff).toHaveBeenCalledWith({
+      environmentId: "cups",
+      threadId: "cups-thread",
+    });
   });
 
   it.each([

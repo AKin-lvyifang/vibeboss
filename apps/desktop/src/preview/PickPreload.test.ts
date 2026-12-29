@@ -2,6 +2,7 @@ import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { expect, it, vi } from "vite-plus/test";
 
 import {
+  ANNOTATION_CAPTURED_CHANNEL,
   CANCEL_PICK_CHANNEL,
   ELEMENT_PICKED_CHANNEL,
   START_PICK_CHANNEL,
@@ -17,7 +18,12 @@ vi.mock("electron", () => ({
     on: (channel: string, listener: (...args: unknown[]) => void) => {
       ipcListeners.set(channel, [...(ipcListeners.get(channel) ?? []), listener]);
     },
-    off: () => {},
+    off: (channel: string, listener: (...args: unknown[]) => void) => {
+      ipcListeners.set(
+        channel,
+        (ipcListeners.get(channel) ?? []).filter((fn) => fn !== listener),
+      );
+    },
     send: (...args: unknown[]) => {
       ipcSend.calls.push(args);
     },
@@ -27,7 +33,7 @@ vi.mock("electron", () => ({
 
 vi.mock("./PageWorldBridge.ts", () => ({ pageWorld: { elementContext: pageElementContext } }));
 
-const startAnnotation = (): ShadowRoot => {
+const startAnnotation = (sessionId?: string): ShadowRoot => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -45,7 +51,10 @@ const startAnnotation = (): ShadowRoot => {
     }
   }
   using attachShadow = vi.spyOn(Element.prototype, "attachShadow");
-  for (const listener of ipcListeners.get(START_PICK_CHANNEL) ?? []) listener({}, undefined, false);
+  const voice = sessionId ? { sessionId, shortcuts: [] } : undefined;
+  for (const listener of ipcListeners.get(START_PICK_CHANNEL) ?? []) {
+    listener({}, undefined, false, voice);
+  }
   const shadowRoot = attachShadow.mock.results[0]?.value;
   if (!(shadowRoot instanceof ShadowRoot)) throw new Error("annotation overlay did not start");
   return shadowRoot;
@@ -223,7 +232,7 @@ it("captures the dragged rectangle without selecting the elements inside it", as
   button.getBoundingClientRect = () => new DOMRect(40, 40, 40, 20);
   document.elementsFromPoint = () => [button];
   using listeners = vi.spyOn(HTMLButtonElement.prototype, "addEventListener");
-  const shadowRoot = startAnnotation();
+  const shadowRoot = startAnnotation("capture-session");
   const toolbarButton = (label: string) => {
     const found = Array.from(shadowRoot.querySelectorAll("button")).find(
       (candidate) => candidate.textContent === label,
@@ -243,6 +252,7 @@ it("captures the dragged rectangle without selecting the elements inside it", as
   drag("pointerup", 120, 100);
 
   const attach = toolbarButton("Attach");
+  shadowRoot.querySelector("textarea")!.value = "First crop";
   const listenerIndex = listeners.mock.contexts.findIndex(
     (target, index) => target === attach && listeners.mock.calls[index]?.[0] === "click",
   );
@@ -261,6 +271,15 @@ it("captures the dragged rectangle without selecting the elements inside it", as
     { x: 20, y: 20, width: 100, height: 80 },
   ]);
   expect(screenshotRect).toEqual({ x: 20, y: 20, width: 100, height: 80 });
+  for (const listener of ipcListeners.get(ANNOTATION_CAPTURED_CHANNEL) ?? []) listener({});
+  const next = startAnnotation("capture-session");
+  expect(document.documentElement.getAttribute("data-t3code-annotation-tool")).toBe("capture");
+  expect(next.querySelector("textarea")?.value).toBe("");
+  expect(next.querySelector("[data-region-id]")).toBeNull();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(document.documentElement.hasAttribute("data-t3code-annotation-tool")).toBe(false);
+  startAnnotation("new-session");
+  expect(document.documentElement.getAttribute("data-t3code-annotation-tool")).toBe("select");
   button.remove();
 });
 

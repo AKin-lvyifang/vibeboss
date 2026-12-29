@@ -103,6 +103,13 @@ const readReport = Effect.fn("TodayInsight.readReport")(function* (date: string)
   return decoded._tag === "Some" ? decoded.value : null;
 });
 
+const insightSchedule = (
+  store: Effect.Success<ReturnType<typeof Today.readStore>>,
+  automatic: boolean,
+) =>
+  store.insightSchedule ??
+  (automatic ? { ...DEFAULT_INSIGHT_SCHEDULE, enabled: false } : DEFAULT_INSIGHT_SCHEDULE);
+
 /** The report days, one report (the asked day, or the newest), the schedule and progress. */
 export const insights = Effect.fn("TodayInsight.insights")(function* (date: string | null) {
   const days = yield* reportDays();
@@ -115,7 +122,7 @@ export const insights = Effect.fn("TodayInsight.insights")(function* (date: stri
     days,
     pendingDays: yield* pendingDays(),
     report: day === null ? null : yield* readReport(day),
-    schedule: store.insightSchedule ?? DEFAULT_INSIGHT_SCHEDULE,
+    schedule: insightSchedule(store, (yield* Today.doubaoSelection).automatic),
     running,
     lastError:
       pastErrors.get(errorDay) ?? (triedDay === errorDay ? store.insightError : undefined) ?? null,
@@ -416,10 +423,11 @@ const scheduledDate = (
   store: Effect.Success<ReturnType<typeof Today.readStore>>,
   published: readonly string[],
   now: Date,
+  automatic: boolean,
 ) =>
   dueInsightDate(
     now,
-    store.insightSchedule ?? DEFAULT_INSIGHT_SCHEDULE,
+    insightSchedule(store, automatic),
     published,
     store.insightAutoAttempts,
     store.insightEnabledSince,
@@ -439,7 +447,7 @@ export const launchInsight = Effect.fn("TodayInsight.launchInsight")(function* (
   running = claim;
   const auto = source === "auto";
   return yield* Effect.gen(function* () {
-    const { added, binary } = yield* Today.doubaoAgent;
+    const { added, binary, automatic } = yield* Today.doubaoAgent;
     const blocked = !added
       ? "先在「智能体提供方」里添加 Doubao Work"
       : !LarkAgent.installed(binary)
@@ -458,7 +466,7 @@ export const launchInsight = Effect.fn("TodayInsight.launchInsight")(function* (
     let accepted = false;
     yield* Today.modifyStore((store) => {
       const now = new Date();
-      if (auto && scheduledDate(store, published, now) !== date) return store;
+      if (auto && scheduledDate(store, published, now, automatic) !== date) return store;
       accepted = true;
       const next = auto
         ? {
@@ -538,11 +546,11 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
 
 export const insightDue = Effect.fn("TodayInsight.insightDue")(function* () {
   if (running !== null) return null;
-  const { added, binary } = yield* Today.doubaoAgent;
+  const { added, binary, automatic } = yield* Today.doubaoAgent;
   if (!added || !LarkAgent.installed(binary) || !(yield* todayInUse())) return null;
   const store = yield* Today.readStore();
-  if (store.insightSchedule?.enabled === false) return null;
-  const date = scheduledDate(store, yield* reportDays(true), new Date());
+  if (!insightSchedule(store, automatic).enabled) return null;
+  const date = scheduledDate(store, yield* reportDays(true), new Date(), automatic);
   if (date === null || !(yield* TodayWake.isAwake())) return null;
   return date;
 });
