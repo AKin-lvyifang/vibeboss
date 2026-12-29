@@ -1,0 +1,6 @@
+interface:
+  display_name: "视频导演"
+  short_description: "整片制作、续片与已有视频的局部修改"
+  default_prompt: "用 $video-director 处理本次视频任务。先判断整片制作还是局部调整，沿用已有工程和已确认的内容。"
+policy:
+  allow_implicit_invocation: true
