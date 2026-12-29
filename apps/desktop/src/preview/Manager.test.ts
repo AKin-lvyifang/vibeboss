@@ -2463,7 +2463,10 @@ describe("PreviewManager", () => {
     const captureAnnotation = (
       cropRect: PreviewAnnotationRect | null,
       targets: Partial<Pick<PreviewAnnotationPayload, "elements" | "regions" | "strokes">> = {},
-      emptyImage?: "viewport" | "crop",
+      {
+        emptyImage,
+        exitAfterSubmit,
+      }: { emptyImage?: "viewport" | "crop"; exitAfterSubmit?: boolean } = {},
     ) =>
       withManager((manager) =>
         Effect.gen(function* () {
@@ -2523,6 +2526,7 @@ describe("PreviewManager", () => {
             2,
           );
 
+          if (exitAfterSubmit) yield* manager.cancelPickElement("tab_1");
           const result = yield* Fiber.join(pick);
           expect(capturePage).toHaveBeenCalledExactlyOnceWith();
           expect(result?.annotation.comment).toBe("Tighten this spacing");
@@ -2530,6 +2534,19 @@ describe("PreviewManager", () => {
           return { result, crop };
         }),
       );
+
+    effectIt.effect("keeps the submitted crop if the host exits before capture completes", () =>
+      Effect.gen(function* () {
+        const rect = { x: 20, y: 40, width: 160, height: 80 };
+        const { result } = yield* captureAnnotation(
+          rect,
+          { regions: [{ id: "region_1", rect }] },
+          { exitAfterSubmit: true },
+        );
+        expect(result?.stopped).toBe(true);
+        expect(result?.annotation.screenshot?.dataUrl).toBe("data:image/png;base64,cropped");
+      }),
+    );
 
     effectIt.effect("clips a partially visible selection to the captured viewport", () =>
       Effect.gen(function* () {

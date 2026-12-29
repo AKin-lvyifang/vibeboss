@@ -2539,6 +2539,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
               : sessions,
           );
         });
+        let capture: "idle" | "pending" | "detached" = "idle";
         let settled = false;
         const claimSettle = (): boolean => {
           if (settled) return false;
@@ -2562,6 +2563,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         };
         const cancelPickSession = Effect.fn("PreviewManager.cancelPickSession")(function* () {
           if (!claimSettle()) return;
+          if (capture === "pending") capture = "detached";
           yield* cleanup();
           const tabs = yield* SynchronizedRef.get(tabsRef);
           const activeTab = tabs.get(tabId);
@@ -2578,14 +2580,17 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
               ).pipe(Effect.ignore);
             }
           }
-          resume(Effect.succeed(null));
+          if (capture !== "detached") resume(Effect.succeed(null));
         });
         const onMessage = (_event: Electron.IpcMainEvent, ...args: unknown[]): void => {
           const payload = args[0];
           if (!isPreviewAnnotationPayload(payload)) {
-            settle(null);
+            if (capture === "pending") runFork(cancelPickSession());
+            else settle(null);
             return;
           }
+          if (settled || capture !== "idle") return;
+          capture = "pending";
           const cropRect = normalizeCaptureRect(args[1]);
           const submission =
             args[2] === "send" && annotationSendEnabled.get(tabId) === true ? "send" : "attach";
@@ -2627,6 +2632,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
                     : { annotation: { ...payload, screenshot }, submission },
               }),
               Effect.flatMap((result) => {
+                // The overlay is gone, but the host still owns the submitted annotation.
+                if (capture === "detached") {
+                  return Effect.sync(() => resume(Effect.succeed({ ...result, stopped: true })));
+                }
                 // Late captures must not signal an overlay that may now belong to a newer pick.
                 if (!claimSettle()) return Effect.void;
                 return attempt(
