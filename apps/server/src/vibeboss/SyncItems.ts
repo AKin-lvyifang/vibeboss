@@ -27,6 +27,9 @@ import {
 } from "./SyncSettings.ts";
 import { now, type Store } from "./SyncStore.ts";
 
+import { generationFor, skillScope, type makeSkills } from "./SyncSkills.ts";
+const sizeOf = (item: Entry["item"], value: string | null) =>
+  Buffer.byteLength(value ?? "", item.kind === "skill" ? "base64" : "utf8");
 type Files = Effect.Success<ReturnType<typeof makeFiles>>;
 export type ScopeStatus = Inventory["scopes"][number];
 
@@ -34,6 +37,7 @@ export function makeItems(
   local: EnvironmentId,
   store: Store,
   files: Files,
+  skills: Effect.Success<ReturnType<typeof makeSkills>>,
   settings: Effect.Success<ReturnType<typeof makeSettings>>,
   ctx: {
     log: (
@@ -141,7 +145,7 @@ export function makeItems(
     scopeId: string,
     values: readonly Snapshot[],
   ) {
-    const generation = scope(group, scopeId)?.joinId;
+    const generation = generationFor(group, scopeId);
     if (!generation) return;
     const missing = new Map(
       entries(scopeId, generation)
@@ -151,17 +155,22 @@ export function makeItems(
     for (const { item, text, at } of values) {
       const key = itemKey({ item });
       missing.delete(key);
+      if (text === null) continue;
       const old = store.items.get(key)?.entry;
       const prev = old?.scopeJoinId === generation ? old : undefined;
       const digest = Memory.hashOf(text);
-      if (prev?.digest === digest) continue;
+      if (prev?.digest === digest) {
+        if (item.kind === "skill" && store.items.get(key)?.modified !== at)
+          yield* store.put(prev, at);
+        continue;
+      }
       yield* store.backup(text).pipe(Effect.mapError(() => failure("backup_failed")));
       const entry: Entry = {
         item,
         scopeId,
         scopeJoinId: generation,
         digest,
-        sizeBytes: Buffer.byteLength(text),
+        sizeBytes: sizeOf(item, text),
         version: tick(local, ctx.corrected(at), prev?.version),
       };
       yield* ctx.log({ item, action: prev?.digest ? "updated" : "created", source: local }, prev);
@@ -169,6 +178,7 @@ export function makeItems(
       ctx.changed();
     }
     for (const entry of missing.values()) {
+      if (entry.item.kind === "skill" && !skills.allowed(entry.item)) continue;
       yield* store.read(entry).pipe(Effect.mapError(() => failure("backup_failed")));
       yield* ctx.log({ item: entry.item, action: "deleted", source: local }, entry);
       yield* store.put(
@@ -184,6 +194,7 @@ export function makeItems(
     }
   });
   const read = Effect.fn("Sync.read")(function* (entry: Entry) {
+    if (entry.item.kind === "skill") return yield* skills.read(entry.item);
     if (entry.item.kind !== "projectMemory") return yield* settings.read(entry.item);
     const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
     const project = pair && projectFor(pair, local);
@@ -197,6 +208,7 @@ export function makeItems(
     current: string | null,
     source: string,
   ) {
+    if (entry.item.kind === "skill") return yield* skills.write(entry.item, text, current);
     if (entry.item.kind !== "projectMemory")
       return yield* settings.write(entry.item, text, current, source);
     const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
@@ -216,7 +228,9 @@ export function makeItems(
     issues.clear();
     statuses.clear();
     watches.clear();
-    if (!group.enabled || !member(group, local)) return;
+    const selected = group.enabled && member(group, local);
+    yield* skills.scan(selected ? group : null, (key, values) => record(group, key, values));
+    if (!selected) return;
     for (const pair of group.pairs) {
       const project = projectFor(pair, local);
       const generation = check(group, pair);
@@ -236,7 +250,12 @@ export function makeItems(
           status: ctx.seen(project) ? "ready" : "not_created",
         });
     }
-    const groups = group.scopes.filter((s) => !group.pairs.some((p) => p.pairId === s.scopeId));
+    const groups = group.scopes.filter(
+      (s) =>
+        s.scopeId !== "skills" &&
+        !s.scopeId.startsWith("skill:") &&
+        !group.pairs.some((p) => p.pairId === s.scopeId),
+    );
     if (groups.length) {
       const result = yield* Effect.result(settings.list(group));
       for (const { scopeId } of groups) {
@@ -265,10 +284,18 @@ export function makeItems(
     const group = ctx.group();
     if (!group?.enabled || !member(group, peer) || !member(group, local) || !ctx.active())
       return false;
+    if (entry.item.kind === "skill") {
+      return (
+        group.selection.skills &&
+        !group.selection.excludedSkillIds.includes(entry.item.skillId) &&
+        entry.scopeId === skillScope(entry.item.skillId) &&
+        generationFor(group, entry.scopeId) === entry.scopeJoinId &&
+        skills.allowed(entry.item)
+      );
+    }
     if (entry.item.kind !== "projectMemory") {
       const section = sectionOf(entry.item);
       return (
-        entry.item.kind !== "skill" &&
         entry.item.kind !== "commonRules" &&
         section === entry.scopeId &&
         group.selection[section as keyof Group["selection"]] === true &&
@@ -313,7 +340,16 @@ export function makeItems(
     const current = saved?.scopeJoinId === entry.scopeJoinId ? saved : undefined;
     const pair = group.pairs.find((p) => p.pairId === entry.scopeId);
     const disk = yield* read(entry);
-    if ((disk === null ? null : Memory.hashOf(disk)) !== (current?.digest ?? null))
+    // Removing the root link also makes all of its children absent.
+    const alreadyRemoved =
+      entry.item.kind === "skill" &&
+      request.action === "write" &&
+      entry.digest === null &&
+      disk === null;
+    if (
+      !alreadyRemoved &&
+      (disk === null ? null : Memory.hashOf(disk)) !== (current?.digest ?? null)
+    )
       return yield* failure("version_conflict");
     if (request.action === "read") {
       if (
@@ -330,7 +366,7 @@ export function makeItems(
     if (text === undefined) return yield* failure("invalid_request");
     if (
       (text === null ? null : Memory.hashOf(text)) !== entry.digest ||
-      Buffer.byteLength(text ?? "") !== entry.sizeBytes
+      sizeOf(entry.item, text) !== entry.sizeBytes
     )
       return yield* failure("digest_mismatch");
     const comparison = current
@@ -377,7 +413,11 @@ export function makeItems(
     const digest = current === null ? null : Memory.hashOf(current);
     const actual = cached?.digest === digest ? cached?.version : undefined;
     const show = (value: string | null): SyncDiff["current"]["content"] =>
-      value === null ? { kind: "deleted" } : { kind: "text", text: value };
+      value === null
+        ? { kind: "deleted" }
+        : entry.item.kind === "skill"
+          ? { kind: "binary", sizeBytes: sizeOf(entry.item, value) }
+          : { kind: "text", text: value };
     const diff: SyncDiff = {
       recordId,
       currentVersion: digest ?? "missing",
@@ -400,12 +440,12 @@ export function makeItems(
     const previous: Entry = {
       ...entry,
       digest,
-      sizeBytes: Buffer.byteLength(current ?? ""),
+      sizeBytes: sizeOf(entry.item, current),
       version: cached?.version ?? entry.version,
     };
     if (current !== null) yield* store.backup(current);
     const group = ctx.group()!;
-    const generation = pair ? check(group, pair) : scope(group, entry.scopeId)?.joinId;
+    const generation = pair ? check(group, pair) : generationFor(group, entry.scopeId);
     const next = {
       ...entry,
       scopeJoinId: generation || entry.scopeJoinId,

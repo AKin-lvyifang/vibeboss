@@ -192,6 +192,7 @@ const machine = Effect.fn("SyncTest.machine")(function* (
       ({
         driver: driver === "claude" ? "claudeAgent" : driver,
         instanceId: driver,
+        installed: true,
         enabled: true,
         models: [],
       }) as unknown as ServerProvider,
@@ -563,6 +564,15 @@ it.live(
       );
       yield* pair(a, b);
       yield* net(a, b);
+      yield* putSkill(a, "restart/SKILL.md", "old");
+      yield* putSkill(a, "restart/gone", "remove");
+      yield* a.edit({ leadRules: "before", members: [teammate("a", "restart", "here")] });
+      const original = yield* Taste.create(a.db, tasteFields, {
+        quote: "isolated",
+        at: yield* now,
+        threadTitle: "isolated",
+        threadId: ThreadId.make("fixture"),
+      });
       yield* a.write("tasks/deleted.md", "gone");
       yield* a.write("current.md", "baseline");
       yield* a.handlers[methods.vibebossSyncSetEnabled]({
@@ -573,7 +583,14 @@ it.live(
       yield* net(a, b);
       yield* net(a, b);
       yield* check([a, b], "tasks/deleted.md", "gone");
+      expect(yield* fs.readFileString(skill(b, "restart/gone"))).toBe("remove");
+      expect((yield* b.config).members).toHaveLength(1);
+      expect(yield* Taste.get(b.db, original.id)).not.toBeNull();
       yield* Scope.close(scope, Exit.void);
+      yield* putSkill(a, "restart/SKILL.md", "new");
+      yield* fs.remove(skill(a, "restart/gone"));
+      yield* a.edit({ leadRules: "after", members: [] });
+      yield* Taste.change(a.db, { id: original.id, expectedVersion: original.version });
       yield* a.write("current.md", "edited while offline");
       yield* fs.remove(a.file("tasks/deleted.md"));
       yield* a.engine.rescan();
@@ -583,6 +600,22 @@ it.live(
       yield* resumed.start;
       yield* waitForFile(resumed, "current.md", "edited while offline");
       yield* waitForFile(resumed, "tasks/deleted.md", null);
+      yield* resumed.handlers[methods.vibebossSyncSubscribe]().pipe(
+        Stream.filterEffect(() =>
+          Effect.gen(function* () {
+            const cfg = yield* resumed.config;
+            return (
+              cfg.members.length === 0 &&
+              cfg.leadRules === "after" &&
+              !(yield* Taste.get(resumed.db, original.id)) &&
+              !(yield* fs.exists(skill(resumed, "restart/gone"))) &&
+              (yield* fs.readFileString(skill(resumed, "restart/SKILL.md"))) === "new"
+            );
+          }),
+        ),
+        Stream.runHead,
+        Effect.timeout("8 seconds"),
+      );
       expect(
         (yield* resumed.history()).entries.some((e) => e.action === "deleted" && e.restorable),
       ).toBe(true);
@@ -1045,4 +1078,251 @@ it.live("pauses an over-capacity pitfall merge without evicting any entry", () =
     expect(a.engine.state().issues.some((i) => i.reason === "pitfall_limit")).toBe(true);
     expect((yield* a.history()).entries.some((e) => e.action === "skipped")).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const skillDir = (n: Machine, agent = "codex") =>
+  Context.get(n.ctx, Config.ServerConfig).stateDir + "/vibeboss/preview/" + agent + "/skills";
+const skill = (n: Machine, rel: string, agent = "codex") => skillDir(n, agent) + "/" + rel;
+const putSkill = Effect.fn("SyncTest.skill")(function* (
+  n: Machine,
+  rel: string,
+  value: string | Uint8Array,
+  agent = "codex",
+) {
+  const fs = yield* FileSystem.FileSystem,
+    path = yield* Path.Path;
+  const target = skill(n, rel, agent);
+  yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+  yield* fs.writeFile(target, typeof value === "string" ? Buffer.from(value) : value);
+});
+it.live(
+  "syncs linked skills, filters dependencies and secrets, pauses lost targets, and restores a conflict",
+  () =>
+    Effect.gen(function* () {
+      const { a, b, c, nodes, enable, turn } = yield* trio,
+        fs = yield* FileSystem.FileSystem;
+      const real = a.root + "/actual";
+      yield* fs.makeDirectory(real, { recursive: true });
+      yield* fs.makeDirectory(skillDir(a), { recursive: true });
+      yield* fs.symlink(real, skill(a, "links"));
+      yield* putSkill(a, "links/SKILL.md", "linked A");
+      yield* putSkill(a, "links/data.bin", new Uint8Array([0, 47, 255]));
+      yield* putSkill(a, "deps/SKILL.md", "dependencies");
+      yield* putSkill(a, "deps/.gitignore", "build/\n*.bak\n!ok.bak\n");
+      yield* putSkill(a, "deps/ok.bak", "yes");
+      yield* putSkill(a, "deps/.env.example", "example");
+      yield* putSkill(a, "deps/SKILL.md", "claude only", "claude");
+      const denied = [
+        ".venv/python",
+        "node_modules/module",
+        "venv/text",
+        "__pycache__/bin",
+        ".git/config",
+        "ms-playwright/browser",
+        ".trash/file",
+        "synced/file",
+        ".DS_Store",
+        "build/a",
+        "ignored.bak",
+        ".env",
+        ".env.local",
+        "data.pem",
+        "key.key",
+        "id_rsa.pub",
+        "id_ed25519",
+        "credentials-test.json",
+        ".credentials.json",
+        "auth.json",
+        "test.p12",
+      ];
+      for (const rel of denied) yield* putSkill(a, "deps/" + rel, "skip");
+      yield* fs.symlink(real, skill(a, "deps/out"));
+      yield* putSkill(b, "links/SKILL.md", "linked B");
+      yield* putSkill(b, "links/unique.md", "only B");
+      yield* enable;
+      yield* settle(nodes);
+      expect((yield* fs.lstat(skill(a, "links"))).type).toBe("SymbolicLink");
+      expect(yield* fs.readFileString(real + "/unique.md")).toBe("only B");
+      for (const n of [b, c]) {
+        expect(yield* fs.readFileString(skill(n, "links/SKILL.md"))).toBe("linked B");
+        expect([...(yield* fs.readFile(skill(n, "links/data.bin")))]).toEqual([0, 47, 255]);
+        expect(yield* fs.readFileString(skill(n, "deps/SKILL.md"))).toBe("dependencies");
+        expect(yield* fs.readFileString(skill(n, "deps/SKILL.md", "claude"))).toBe("claude only");
+        expect(yield* fs.readFileString(skill(n, "deps/ok.bak"))).toBe("yes");
+        expect(yield* fs.readFileString(skill(n, "deps/.env.example"))).toBe("example");
+        for (const rel of [...denied, "out"])
+          expect(yield* fs.exists(skill(n, "deps/" + rel))).toBe(false);
+      }
+      yield* fs.rename(real, real + "-missing");
+      yield* a.engine.rescan();
+      expect(
+        a.engine
+          .state()
+          .issues.some((i) => i.reason === "folder_missing" && i.skillId === "codex:links"),
+      ).toBe(true);
+      yield* net(a, b);
+      expect(yield* fs.exists(skill(b, "links/data.bin"))).toBe(true);
+      yield* fs.rename(real + "-missing", real);
+      yield* putSkill(a, "links/SKILL.md", "A offline");
+      yield* a.engine.rescan();
+      yield* putSkill(c, "links/SKILL.md", "C offline");
+      yield* c.engine.rescan();
+      yield* settle(nodes);
+      expect(yield* fs.readFileString(real + "/SKILL.md")).toBe("C offline");
+      const conflict = (yield* a.history()).entries.find(
+        (e) => e.action === "conflict" && e.item?.kind === "skill",
+      )!;
+      const preview = yield* a.handlers[methods.vibebossSyncDiff]({ recordId: conflict.recordId });
+      expect(preview.saved.content).toEqual({ kind: "binary", sizeBytes: 9 });
+      yield* a.handlers[methods.vibebossSyncRestore]({
+        recordId: conflict.recordId,
+        expectedVersion: a.engine.state().version,
+        expectedItemVersion: preview.currentVersion,
+      });
+      yield* settle(nodes);
+      expect(yield* fs.readFileString(skill(c, "links/SKILL.md"))).toBe("A offline");
+      const include = (included: boolean) =>
+        a.handlers[methods.vibebossSyncSetMember]({
+          environmentId: c.env,
+          included,
+          expectedVersion: a.engine.state().version,
+        });
+      yield* include(false);
+      yield* turn([0, 1, 2]);
+      yield* fs.remove(skill(b, "links"), { recursive: true });
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      expect(yield* fs.exists(skill(a, "links"))).toBe(false);
+      expect(yield* fs.readFileString(real + "/SKILL.md")).toBe("A offline");
+      expect(yield* fs.exists(real + "/data.bin")).toBe(true);
+      expect(yield* fs.exists(skill(c, "links/data.bin"))).toBe(true);
+      yield* include(true);
+      yield* settle(nodes);
+      expect(yield* fs.exists(skill(a, "links/data.bin"))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live(
+  "blocks a locally oversized skill and a merged skill over 10 MB before the first write",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B"),
+        fs = yield* FileSystem.FileSystem;
+      yield* pair(a, b);
+      yield* net(a, b);
+      const mb = 1024 * 1024;
+      yield* putSkill(a, "large/SKILL.md", "large");
+      yield* putSkill(a, "large/data", new Uint8Array(10 * mb));
+      yield* putSkill(a, "merged/SKILL.md", "before A");
+      yield* putSkill(a, "merged/a", new Uint8Array(6 * mb));
+      yield* putSkill(b, "merged/SKILL.md", "before B");
+      yield* putSkill(b, "merged/b", new Uint8Array(5 * mb));
+      yield* putSkill(a, "grows/SKILL.md", "small");
+      yield* putSkill(a, "grows/.venv/ignored", new Uint8Array(11 * mb));
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled: true,
+        expectedVersion: a.engine.state().version,
+      });
+      yield* net(a, b);
+      yield* net(a, b);
+      yield* net(a, b);
+      expect(yield* fs.exists(skill(b, "large/SKILL.md"))).toBe(false);
+      expect(yield* fs.exists(skill(b, "merged/a"))).toBe(false);
+      expect(yield* fs.exists(skill(a, "merged/b"))).toBe(false);
+      expect(yield* fs.readFileString(skill(a, "merged/SKILL.md"))).toBe("before A");
+      expect(yield* fs.readFileString(skill(b, "merged/SKILL.md"))).toBe("before B");
+      const catalog = yield* a.handlers[methods.vibebossSyncCatalog]({
+        version: a.engine.state().catalogVersion,
+      });
+      expect(catalog.skills.find((s) => s.name === "large")).toMatchObject({
+        overLimit: true,
+        sizeBytes: 10 * mb + 5,
+      });
+      expect(catalog.skills.find((s) => s.name === "merged")).toMatchObject({
+        overLimit: true,
+        sizeBytes: 11 * mb + 8,
+      });
+      expect(yield* fs.readFileString(skill(b, "grows/SKILL.md"))).toBe("small");
+      yield* putSkill(a, "grows/SKILL.md", "new");
+      yield* putSkill(a, "grows/blob", new Uint8Array(10 * mb));
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect(yield* fs.readFileString(skill(b, "grows/SKILL.md"))).toBe("small");
+      expect(yield* fs.exists(skill(b, "grows/blob"))).toBe(false);
+      expect(yield* fs.readFileString(skill(a, "grows/SKILL.md"))).toBe("new");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "observes edits to linked targets, rules, assignments and memories without polling the peer",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B"),
+        fs = yield* FileSystem.FileSystem;
+      yield* pair(a, b);
+      yield* net(a, b);
+      const real = a.root + "/actual";
+      yield* fs.makeDirectory(real, { recursive: true });
+      yield* fs.makeDirectory(skillDir(a), { recursive: true });
+      yield* fs.symlink(real, skill(a, "links"));
+      yield* putSkill(a, "links/SKILL.md", "one");
+      yield* a.start;
+      yield* b.start;
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled: true,
+        expectedVersion: a.engine.state().version,
+      });
+      yield* b.wait((s) => !!s.lastMerge);
+      const times: number[] = [];
+      const start = yield* Clock.currentTimeMillis;
+      const member = teammate("a", "writer", "one");
+      const created = yield* Taste.create(a.db, tasteFields, {
+        at: yield* now,
+        quote: "private",
+        threadId: ThreadId.make("fixture"),
+        threadTitle: "private",
+      });
+      const observe = (value: string | null) =>
+        b.handlers[methods.vibebossSyncSubscribe]().pipe(
+          Stream.filterEffect(() =>
+            Effect.gen(function* () {
+              const cfg = yield* b.config,
+                entry = yield* Taste.get(b.db, created.id);
+              return (
+                (cfg.sharedRules || null) === value &&
+                (cfg.members[0]?.note ?? null) === value &&
+                (entry?.want ?? null) === (value === "one" ? tasteFields.want : value) &&
+                (value === null
+                  ? !(yield* fs.exists(skill(b, "links/change")))
+                  : (yield* fs
+                      .readFileString(skill(b, "links/change"))
+                      .pipe(Effect.orElseSucceed(() => null))) === value)
+              );
+            }),
+          ),
+          Stream.runHead,
+          Effect.timeout("8 seconds"),
+          Effect.tap(() => Clock.currentTimeMillis.pipe(Effect.map((t) => times.push(t - start)))),
+        );
+      yield* a.edit({ sharedRules: "one", members: [member] });
+      yield* fs.writeFileString(real + "/change", "one");
+      yield* observe("one");
+      yield* a.edit({ sharedRules: "two", members: [{ ...member, note: "two" }] });
+      yield* Taste.change(a.db, {
+        id: created.id,
+        expectedVersion: created.version,
+        fields: { ...tasteFields, want: "two" },
+      });
+      yield* fs.writeFileString(real + "/change", "two");
+      yield* observe("two");
+      yield* a.edit({ sharedRules: "", members: [] });
+      yield* Taste.change(a.db, {
+        id: created.id,
+        expectedVersion: (yield* Taste.get(a.db, created.id))!.version,
+      });
+      yield* fs.remove(real + "/change");
+      yield* observe(null);
+      yield* Effect.logInfo("Measured sync settings and linked skill", times);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

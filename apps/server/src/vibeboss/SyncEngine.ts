@@ -19,7 +19,8 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { hashOf } from "./ProjectMemory.ts";
 import { makeFiles, problem, failure, type ProjectSource } from "./SyncFiles.ts";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { capacity } from "./SyncLimits.ts";
+import { makeSkills, skillScopes, skillCatalog } from "./SyncSkills.ts";
+import { capacity, transferable } from "./SyncLimits.ts";
 import { makeSettings, settingsScopes } from "./SyncSettings.ts";
 import { makeItems } from "./SyncItems.ts";
 import {
@@ -112,8 +113,9 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       ? DateTime.formatIso(DateTime.makeUnsafe(Date.parse(time) + data.clockOffset))
       : time;
   const settings = yield* makeSettings(local, providers);
+  const skills = yield* makeSkills(local, providers, store.items);
   const limits = new Map<EnvironmentId, Map<string, SyncIssue>>();
-  const items = makeItems(local, store, files, settings, {
+  const items = makeItems(local, store, files, skills, settings, {
     group: () => data.group,
     active,
     corrected,
@@ -138,7 +140,11 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     outgoing.get(peer)?.online ? outgoing.get(peer) : (incoming.get(peer) ?? outgoing.get(peer));
   const catalog = (): SyncCatalog => {
     const projects = [...catalogs.values()].flat();
-    return { projects, skills: [], version: hash(projects) };
+    const list = skillCatalog(
+      skills.catalogs,
+      [...limits.values()].flatMap((m) => [...m.values()]),
+    );
+    return { projects, skills: list, version: hash([projects, list]) };
   };
   const membership = () =>
     data.group?.members.map((m) => m.environmentId) ??
@@ -198,6 +204,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         env === local
           ? [
               ...items.issues.values(),
+              ...skills.issues.values(),
               ...settings.issues.values(),
               ...[...limits.values()].flatMap((m) => [...m.values()]),
             ]
@@ -298,10 +305,13 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   const scan = Effect.fn("Sync.refresh")(function* (force = false) {
     lastScan = yield* Clock.currentTimeMillis;
     const group = data.group;
-    if (!group) return;
-    const previous = json([...items.statuses]);
+    if (!group) {
+      yield* skills.scan(null, () => Effect.void);
+      return;
+    }
+    const previous = json([...items.statuses, ...skills.statuses]);
     yield* items.scan(group, force);
-    if (previous !== json([...items.statuses])) dirty();
+    if (previous !== json([...items.statuses, ...skills.statuses])) dirty();
     if (!group.enabled || !member(group, local)) return;
     if (!items.issues.size && data.merge && !data.merge.backedUp) {
       yield* save({
@@ -383,6 +393,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     version === state().version ? Effect.void : Effect.fail(failure("version_conflict"));
   const newScopes = (base: Group, proposed: Group, fresh: boolean) => [
     ...settingsScopes(base, proposed, fresh),
+    ...skillScopes(base, proposed, fresh),
     ...proposed.pairs
       .filter((p) => p.enabled)
       .map((p) => {
@@ -570,9 +581,13 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       links: current.links,
       group: both || data.participants?.includes(peer) ? group : null,
       merge: both ? data.merge : null,
-      catalog: { ...catalog(), projects: catalogs.get(local) ?? [] },
+      catalog: {
+        ...catalog(),
+        projects: catalogs.get(local) ?? [],
+        skills: skills.catalogs.get(local) ?? [],
+      },
       entries: both ? items.forPeer(peer) : [],
-      scopes: both ? [...items.statuses.values()] : [],
+      scopes: both ? [...items.statuses.values(), ...skills.statuses.values()] : [],
     };
     return inventory;
   });
@@ -593,6 +608,10 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     observed.set(
       peer,
       remote.links.filter((l) => l.to === peer || l.from === peer),
+    );
+    skills.catalogs.set(
+      peer,
+      remote.catalog.skills.filter((s) => s.environmentIds.includes(peer)),
     );
     catalogs.set(
       peer,
@@ -685,8 +704,13 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           historyVersion = rec.recordId;
           dirty();
         }
-        const ownEntries = all.filter((e) => !barriers.has(e.scopeId));
-        const otherEntries = remote.entries.filter((e) => !barriers.has(e.scopeId));
+        const canSync = transferable([
+          ...items.statuses.values(),
+          ...skills.statuses.values(),
+          ...remote.scopes,
+        ]);
+        const ownEntries = all.filter((e) => canSync(e) && !barriers.has(e.scopeId));
+        const otherEntries = remote.entries.filter((e) => canSync(e) && !barriers.has(e.scopeId));
         const ours = new Map(ownEntries.map((e) => [itemKey(e), e]));
         if (
           ours.size === otherEntries.length &&
@@ -800,6 +824,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       ),
     ),
     Stream.merge(settings.changes),
+    Stream.merge(skills.changes),
     Stream.debounce("1 second"),
     Stream.runForEach(() => rescan(true).pipe(Effect.ignore)),
   );

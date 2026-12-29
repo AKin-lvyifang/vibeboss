@@ -27,7 +27,7 @@ import { scope, type Group, type Entry, type Transfer } from "./SyncModel.ts";
 
 type Item = Entry["item"];
 type Content = Extract<Transfer, { action: "write" }>["content"];
-export type Snapshot = { item: Item; text: string; at: string };
+export type Snapshot = { item: Item; text: string | null; at: string };
 const body = syncPeer.content.request.members[1].fields.content;
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(body));
 const fields = [
@@ -69,11 +69,13 @@ export const decodeText = (
   text: string | null,
 ): Effect.Effect<Content, Schema.SchemaError> => {
   if (text === null) return Effect.succeed({ kind: "deleted" });
+  if (item.kind === "skill") return Effect.succeed({ kind: "binary", base64: text });
   if (item.kind === "member" || item.kind === "pitfall") return decode(text);
   return Effect.succeed({ kind: "text", text });
 };
 export const encodeText = (item: Item, value: Content) => {
   if (value.kind === "deleted") return null;
+  if (item.kind === "skill") return value.kind === "binary" ? value.base64 : undefined;
   if (item.kind === "member" || item.kind === "pitfall")
     return value.kind === item.kind ? json(value) : undefined;
   return value.kind === "text" ? value.text : undefined;

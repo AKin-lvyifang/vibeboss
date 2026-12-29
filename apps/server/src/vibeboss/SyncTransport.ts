@@ -22,6 +22,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import * as PeerHttp from "./PeerHttpClient.ts";
 import type { Engine } from "./SyncEngine.ts";
+import { transferable } from "./SyncLimits.ts";
 import { failure } from "./SyncFiles.ts";
 import { itemKey, routeFor, compareVersions, sameVersion, type Transfer } from "./SyncModel.ts";
 
@@ -122,15 +123,16 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       const session = engine.session(peer);
       const ours = new Map(local.entries.map((e) => [itemKey(e), e]));
       const theirs = new Map(remote.entries.map((e) => [itemKey(e), e]));
-      const blocked = new Set(
-        [...local.scopes, ...remote.scopes]
-          .filter((s) => !["ready", "not_created"].includes(s.status))
-          .map((s) => s.scopeId),
-      );
-      for (const key of new Set([...ours.keys(), ...theirs.keys()])) {
+      const canSync = transferable([...local.scopes, ...remote.scopes]);
+      const keys = [...new Set([...ours.keys(), ...theirs.keys()])];
+      const marker = (key: string) => {
+        const item = (ours.get(key) ?? theirs.get(key))!.item;
+        return item.kind === "skill" && item.path === "SKILL.md" ? 0 : 1;
+      };
+      for (const key of keys.sort((a, b) => marker(a) - marker(b))) {
         const a = ours.get(key),
           b = theirs.get(key);
-        if (blocked.has((a ?? b)!.scopeId) || engine.blocked(peer, (a ?? b)!.scopeId)) continue;
+        if (!canSync((a ?? b)!) || engine.blocked(peer, (a ?? b)!.scopeId)) continue;
         if (a && b && sameVersion(a.version, b.version)) continue;
         const order = a && b ? compareVersions(a.version, b.version) : null;
         if (b && (!a || order?.remote || order?.concurrent)) {
