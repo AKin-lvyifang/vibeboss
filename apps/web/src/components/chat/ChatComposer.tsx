@@ -22,6 +22,7 @@ import {
   type PastedSecretSource,
   secretRequestFailureMessage,
 } from "@t3tools/client-runtime/secret-request";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import {
   executeAtomQuery,
   isAtomCommandInterrupted,
@@ -215,6 +216,7 @@ import { recordingFile } from "../files/voiceWaveform";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
 import { toastManager } from "../ui/toast";
 import { ComputerFileAttachButton } from "../vibeboss/ComputerFilePicker";
+import { VibeBossContextRing } from "../vibeboss/VibeBossContextRing";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import {
   ComposerAttachInput,
@@ -594,6 +596,7 @@ export interface ChatComposerProps {
 
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
+  contextWindow: ContextWindowSnapshot | null;
 
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
@@ -3435,6 +3438,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerControlsCollapsed = isComposerCollapsedMobile;
   // The collapsed mobile web composer keeps a second controls row inside the card.
   const showInlineRestingControls = isComposerCollapsedMobile;
+  const contextRing = settings.showContextUsage ? (
+    <VibeBossContextRing
+      key={`context-${composerDraftTargetKey}`}
+      anchor={composerSurfaceRef}
+      usage={props.contextWindow}
+      compactDisabled={compactDisabled}
+      onCompact={onCompactContext}
+    />
+  ) : null;
   const composerControlsHidden = showInlineRestingControls && !restingControlsVisible;
   // Popovers and menus stack above app modals, so one left open would cover Settings or Usage.
   const composerMenusClosed = composerControlsHidden || hiddenThread || speechInput.freezesEditor;
@@ -5575,6 +5587,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
+                  {!showInlineRestingControls && contextRing}
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
@@ -5645,6 +5658,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     )}
                   >
                     {composerControls}
+                    {contextRing}
                   </div>
                 </div>
               </div>

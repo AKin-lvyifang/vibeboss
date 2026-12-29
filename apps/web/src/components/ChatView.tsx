@@ -4764,6 +4764,11 @@ export default function ChatView(props: ChatViewProps) {
                                 projectName={activeProject?.title}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}
+                                contextWindow={
+                                  settings.showContextUsage && contextWindowIsSelectedProviders
+                                    ? activeContextWindow
+                                    : null
+                                }
                                 resolvedTheme={resolvedTheme}
                                 settings={settings}
                                 keybindings={keybindings}
