@@ -426,18 +426,25 @@ export function SplitColumnHeader(props: {
   );
 }
 
-/** Ends the All tab when the time filter hides older read threads. */
-export function SplitOlderThreadsRow(props: { count: number; onShow: () => void }) {
+/** Temporarily reveals older read threads without changing the time range. */
+export function SplitOlderThreadsRow(props: {
+  count: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const gt = useGT();
   return (
     <li className="list-none">
       <button
         type="button"
         data-sidebar-row="split:older"
-        onClick={props.onShow}
+        aria-expanded={props.expanded}
+        onClick={props.onToggle}
         className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-muted-foreground text-xs outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        {gt`Show ${{ count: props.count }} older threads`}
+        {props.expanded
+          ? gt`Collapse older threads`
+          : gt`Show ${{ count: props.count }} older threads`}
       </button>
     </li>
   );

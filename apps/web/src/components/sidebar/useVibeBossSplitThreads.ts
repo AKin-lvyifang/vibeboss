@@ -14,7 +14,7 @@ import {
   registerAttentionNavigator,
   type AttentionThread,
 } from "../../vibebossAttention";
-import { useListTimeRange, useSplitTimeRange } from "../../vibebossSplitView";
+import { useThreadTimeRange } from "../../vibebossSplitView";
 import {
   arrangeSplitThreads,
   classifySplitThread,
@@ -120,10 +120,13 @@ function extraSplitCategories(
  * open layout. In the split view it also publishes the waiting threads for the jump.
  */
 export function useVibeBossThreadClasses(input: ThreadClassesInput) {
-  const splitRange = useSplitTimeRange();
-  const listRange = useListTimeRange();
   const { split, tab } = input;
-  const [range, setRange] = split ? splitRange : listRange;
+  const { range, setRange } = useThreadTimeRange(split);
+  const view = `${split}\n${input.scopeKey ?? "*"}\n${range}`;
+  const [expandedView, setExpandedView] = useState<string | null>(null);
+  const olderExpanded = expandedView === view;
+  if (expandedView !== null && !olderExpanded) setExpandedView(null);
+
   const nowMinute = useNowMinute();
   const localVisits = useUiStateStore((store) => store.threadLastVisitedAtById);
 
@@ -138,7 +141,7 @@ export function useVibeBossThreadClasses(input: ThreadClassesInput) {
   const categoryOf = (key: string) => categoryByKey.get(key) ?? null;
 
   // An opened unread or attention row keeps its place until the user changes the view.
-  const epoch = `${split}\n${input.scopeKey ?? "*"}\n${tab}\n${range}`;
+  const epoch = `${view}\n${tab}`;
   const [holds, setHolds] = useState<{
     epoch: string;
     map: ReadonlyMap<string, SplitCategory>;
@@ -160,7 +163,7 @@ export function useVibeBossThreadClasses(input: ThreadClassesInput) {
     return heldMap.get(key) ?? live;
   };
 
-  const cutoffMs = splitRangeCutoffMs(range, Date.parse(nowIso));
+  const cutoffMs = olderExpanded ? null : splitRangeCutoffMs(range, Date.parse(nowIso));
 
   const router = useRouter();
   const openThread = (ref: ScopedThreadRef) =>
@@ -179,6 +182,8 @@ export function useVibeBossThreadClasses(input: ThreadClassesInput) {
     tab,
     range,
     setRange,
+    olderExpanded,
+    toggleOlder: () => setExpandedView(olderExpanded ? null : view),
     cutoffMs,
     placeOf,
     categoryByKey,
