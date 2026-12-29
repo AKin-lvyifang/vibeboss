@@ -101,7 +101,7 @@ export function resolve(
   const targets = new Map<string, RuleTarget>();
   for (const provider of providers) {
     const { instanceId, driver } = provider;
-    if (!provider.enabled || instanceId === "devReplay" || driver === "githubCopilot") continue;
+    if (!provider.enabled || instanceId === "devReplay") continue;
     const instance = settings?.providerInstances[instanceId];
     if (
       settings &&

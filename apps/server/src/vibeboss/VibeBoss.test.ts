@@ -11,7 +11,6 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Settings from "../serverSettings.ts";
 import * as Config from "../config.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Settings from "../serverSettings.ts";
@@ -348,6 +347,16 @@ const withTeam = <A, E, R>(test: Effect.Effect<A, E, R>) =>
       Effect.provide(
         Settings.layerTest({
           vibebossAgentDiscovery: { opencode: ProviderInstanceId.make("discovered") },
+          providerInstances: {
+            [ProviderInstanceId.make("planning")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: true,
+            },
+            [ProviderInstanceId.make("coding")]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+            },
+          },
         }),
       ),
     );
