@@ -1,3 +1,21 @@
+import * as ByteSize from "effect/ByteSize";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as Config from "../config.ts";
+import { syncPreviewEnabled } from "./SyncPreview.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { eventStreamResponse } from "../eventStreamResponse.ts";
+import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
+import * as Projects from "../project/ProjectService.ts";
+import * as PeerHttp from "./PeerHttpClient.ts";
+import { makeEngine, type Engine } from "./SyncEngine.ts";
+import { failure } from "./SyncFiles.ts";
+import { start } from "./SyncTransport.ts";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   SYNC_DEVICE_LIMIT,
@@ -51,47 +69,123 @@ export function deviceLimit(
 }
 
 const unavailable = () => Effect.fail(new SyncError({ reason: "not_enabled" }));
-const readState: () => Effect.Effect<SyncState, SyncError> = unavailable;
-
 export const handlers = {
-  [SYNC_METHODS.vibebossSyncGetState]: readState,
-  [SYNC_METHODS.vibebossSyncSubscribe]: () => Stream.fromEffect(readState()),
+  [SYNC_METHODS.vibebossSyncGetState]: unavailable,
+  [SYNC_METHODS.vibebossSyncSubscribe]: () => Stream.fromEffect(unavailable()),
   [SYNC_METHODS.vibebossSyncCatalog]: unavailable,
   [SYNC_METHODS.vibebossSyncHistory]: unavailable,
   [SYNC_METHODS.vibebossSyncDiff]: unavailable,
   [SYNC_METHODS.vibebossSyncSetEnabled]: unavailable,
   [SYNC_METHODS.vibebossSyncSetContent]: unavailable,
-  [SYNC_METHODS.vibebossSyncSetMember]: Effect.fn("VibeBossSync.setMember")(function* (input: {
-    environmentId: EnvironmentId;
-    included: boolean;
-  }) {
-    if (input.included) {
-      const error = deviceLimit(yield* readState(), { joining: input.environmentId });
-      if (error) return yield* error;
-    }
-    return yield* unavailable();
-  }),
+  [SYNC_METHODS.vibebossSyncSetMember]: unavailable,
   [SYNC_METHODS.vibebossSyncSaveProject]: unavailable,
   [SYNC_METHODS.vibebossSyncRestore]: unavailable,
 };
 
-const refuse = (status: number, error: SyncError | SyncDeviceLimitError) =>
-  HttpServerResponse.jsonUnsafe(error, { status, headers: { "cache-control": "no-store" } });
-
-// Fail closed before reading the body or a link credential until the sync engine is installed.
-const peerEndpoint = Effect.gen(function* () {
-  const request = yield* HttpServerRequest.HttpServerRequest;
-  if (request.headers.origin !== undefined)
-    return refuse(403, new SyncError({ reason: "permission_denied" }));
-  const state = yield* Effect.result(readState());
-  if (state._tag === "Failure") return refuse(503, state.failure);
-  const ingress = (yield* SessionStore.SessionStore).mobileAccess;
-  const error = deviceLimit(state.success, { request, ingress });
-  return error ? refuse(409, error) : refuse(503, new SyncError({ reason: "not_enabled" }));
+export const Runtime = Context.Reference<Engine | undefined>("vibeboss/Sync", {
+  defaultValue: () => undefined,
 });
+export const layer = Layer.effect(
+  Runtime,
+  Effect.gen(function* () {
+    if (!(yield* syncPreviewEnabled((yield* Config.ServerConfig).devUrl))) return undefined;
+    const env = yield* (yield* ServerEnvironment.ServerEnvironment).getDescriptor;
+    if (!env.capabilities.linkFileSync) return undefined;
+    const engine = yield* makeEngine(env, yield* Projects.ProjectService);
+    yield* start(engine);
+    return engine;
+  }),
+).pipe(Layer.provide(PeerHttp.layer));
+
+const noStore = { "cache-control": "no-store" };
+const refuse = (status: number, error: SyncError | SyncDeviceLimitError) =>
+  HttpServerResponse.jsonUnsafe(error, { status, headers: noStore });
+const json = (value: unknown) => HttpServerResponse.jsonUnsafe(value, { headers: noStore });
+const decodeCheck = Schema.decodeUnknownEffect(syncPeer.check.request);
+const decodeContent = Schema.decodeUnknownEffect(syncPeer.content.request);
+const decodeEvents = Schema.decodeUnknownEffect(syncPeer.events.request);
+const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(syncPeer.events.event));
+
+const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
+  function* (action: keyof typeof syncPeer) {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    if (request.headers.origin !== undefined) return refuse(403, failure("permission_denied"));
+    const engine = yield* Runtime;
+    if (!engine) return refuse(503, failure("not_enabled"));
+    const auth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
+    const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    if (
+      auth._tag === "None" ||
+      settings._tag === "None" ||
+      settings.value.managedPolicy?.limits?.linkedEnvironments === false
+    )
+      return refuse(403, failure("policy_disabled"));
+    const verify = auth.value.authenticateMcpClient(request).pipe(Effect.option);
+    const session = yield* verify;
+    if (session._tag === "None") return refuse(401, failure("relink_required"));
+    if (!session.value.peerLink || session.value.access !== "full-access")
+      return refuse(403, failure("permission_denied"));
+    const { sessionId, linkExpiresAt } = session.value;
+    const ingress = (yield* SessionStore.SessionStore).mobileAccess;
+    const managed = ingress?.acceptsFree(request) === true;
+    if (action !== "check") {
+      const error = deviceLimit(engine.state(), { request, ingress });
+      if (error) return refuse(409, error);
+    }
+    const body = yield* request.json.pipe(
+      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(16 * 1024 * 1024)),
+      Effect.mapError(() => failure("invalid_request")),
+    );
+    const invalid = () => failure("invalid_request");
+    let reply: HttpServerResponse.HttpServerResponse;
+    if (action === "check") {
+      const check = yield* decodeCheck(body).pipe(Effect.mapError(invalid));
+      if (check.action !== "exchange") return refuse(503, failure("not_enabled"));
+      const inventory = yield* engine.handleCheck(
+        check.inventory,
+        managed ? "vibeboss" : ingress?.accepts(request) ? "custom" : "direct",
+        managed,
+        sessionId,
+      );
+      reply = json({ action: "exchange", inventory });
+    } else if (action === "content") {
+      const transfer = yield* decodeContent(body).pipe(Effect.mapError(invalid));
+      reply = json(yield* engine.transfer(transfer, sessionId));
+    } else {
+      const params = yield* decodeEvents(body).pipe(Effect.mapError(invalid));
+      const events = yield* engine.events(params, sessionId);
+      const revoked = verify.pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced("30 seconds"),
+          until: (c) =>
+            c._tag === "None" ||
+            !c.value.peerLink ||
+            c.value.access !== "full-access" ||
+            !!deviceLimit(engine.state(), { request, ingress }),
+        }),
+      );
+      reply = eventStreamResponse(events.pipe(Stream.interruptWhen(revoked)), encodeEvent);
+    }
+    return linkExpiresAt
+      ? HttpServerResponse.setHeader(
+          reply,
+          LINK_EXPIRES_AT_HEADER,
+          DateTime.formatIso(linkExpiresAt),
+        )
+      : reply;
+  },
+  Effect.catch((error) =>
+    Effect.succeed(
+      refuse(
+        error._tag === "SyncDeviceLimitError" || error.reason === "version_conflict" ? 409 : 400,
+        error,
+      ),
+    ),
+  ),
+);
 
 export const http = Layer.mergeAll(
-  HttpRouter.add("POST", syncPeer.check.path, peerEndpoint),
-  HttpRouter.add("POST", syncPeer.content.path, peerEndpoint),
-  HttpRouter.add("POST", syncPeer.events.path, peerEndpoint),
+  HttpRouter.add("POST", syncPeer.check.path, peerEndpoint("check")),
+  HttpRouter.add("POST", syncPeer.content.path, peerEndpoint("content")),
+  HttpRouter.add("POST", syncPeer.events.path, peerEndpoint("events")),
 );

@@ -1,0 +1,155 @@
+import { CommandId, type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
+import { SyncError } from "@t3tools/contracts/vibebossSync";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import * as ServerConfig from "../config.ts";
+import * as Schema from "effect/Schema";
+import { id as identifier } from "./SyncStore.ts";
+import type * as Projects from "../project/ProjectService.ts";
+import * as Memory from "./ProjectMemory.ts";
+import type { Entry, Project } from "./SyncModel.ts";
+
+export type ProjectSource = Pick<
+  Projects.ProjectService["Service"],
+  "getById" | "listPage" | "update"
+>;
+export const failure = (reason: SyncError["reason"]) => new SyncError({ reason });
+const isSyncError = Schema.is(SyncError);
+export const problem = (error: unknown, reason: SyncError["reason"] = "read_failed") =>
+  isSyncError(error) ? error : failure(reason);
+
+export const makeFiles = Effect.fn("Sync.files")(function* (
+  local: EnvironmentId,
+  projects: ProjectSource,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const env = yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+  >();
+  const root = Effect.fn("Sync.root")(function* (id: ProjectId) {
+    const current = Option.getOrUndefined(yield* projects.getById(id));
+    if (
+      !current ||
+      current.archivedAt ||
+      current.deletedAt ||
+      !path.isAbsolute(current.workspaceRoot)
+    )
+      return yield* failure("folder_missing");
+    const stat = yield* fs
+      .lstat(current.workspaceRoot)
+      .pipe(
+        Effect.mapError((e) =>
+          failure(e.reason._tag === "NotFound" ? "folder_missing" : "read_failed"),
+        ),
+      );
+    if (stat.type !== "Directory") return yield* failure("folder_missing");
+    return current.workspaceRoot;
+  });
+  const locate = Effect.fn("Sync.locate")(function* (id: ProjectId, seen: boolean) {
+    const dir = yield* root(id);
+    const folder = path.join(dir, Memory.MEMORY_FOLDER);
+    const info = yield* fs.lstat(folder).pipe(
+      Effect.catchIf(
+        (e) => e.reason._tag === "NotFound",
+        () => Effect.succeed(null),
+      ),
+    );
+    if (!info && seen) return yield* failure("folder_missing");
+    if (info && info.type !== "Directory") return yield* failure("read_failed");
+    return { dir, folder, exists: !!info };
+  });
+  const list = Effect.gen(function* () {
+    const out: Project[] = [];
+    let cursor: number | null = 0;
+    while (cursor !== null) {
+      const page: Effect.Success<ReturnType<ProjectSource["listPage"]>> = yield* projects.listPage({
+        cursor,
+        limit: 100,
+      });
+      for (const project of page.projects) {
+        if (project.deletedAt || project.archivedAt) continue;
+        const identity = project.repositoryIdentity;
+        const relative = identity?.rootPath
+          ? path.relative(identity.rootPath, project.workspaceRoot)
+          : null;
+        const repositoryKey = identity ? repositoryGroupingKeyOf(identity) : null;
+        out.push({
+          environmentId: local,
+          projectId: project.id,
+          title: project.title,
+          displayPath: project.workspaceRoot,
+          ...(repositoryKey &&
+          relative !== null &&
+          relative !== ".." &&
+          !relative.startsWith(".." + path.sep) &&
+          !path.isAbsolute(relative)
+            ? {
+                repositoryKey: Memory.hashOf(repositoryKey),
+                repositoryFolder: relative.split(path.sep).join("/"),
+              }
+            : {}),
+        });
+      }
+      cursor = page.nextCursor;
+    }
+    return out;
+  });
+  const rename = Effect.fn("Sync.rename")(function* (id: ProjectId, title: string) {
+    const current = Option.getOrUndefined(yield* projects.getById(id));
+    if (current && !current.archivedAt && !current.deletedAt && current.title !== title)
+      yield* projects.update({
+        projectId: id,
+        commandId: CommandId.make(identifier()),
+        title,
+      });
+  });
+  const listFiles = Effect.fn("Sync.listFiles")(function* (dir: string) {
+    return yield* Memory.listFiles(dir, true).pipe(Effect.provide(env));
+  });
+  const read = Effect.fn("Sync.readFile")(function* (folder: string, file: string) {
+    const known = Memory.classifyPath(file);
+    if (typeof known === "string" || known.path !== file) return yield* failure("invalid_scope");
+    return yield* Memory.readOptional(folder, file).pipe(Effect.provide(env));
+  });
+  const write = Effect.fn("Sync.write")(function* (input: {
+    id: ProjectId;
+    seen: boolean;
+    entry: Entry;
+    expected: string | null;
+    text: string | null;
+    source: string;
+  }) {
+    const { entry, text } = input;
+    if (entry.item.kind !== "projectMemory") return yield* failure("invalid_scope");
+    const location = yield* locate(input.id, input.seen);
+    const current = yield* read(location.folder, entry.item.path);
+    if ((current === null ? null : Memory.hashOf(current)) !== input.expected)
+      return yield* failure("version_conflict");
+    if (current !== text)
+      yield* Memory.applyChangeLocked(location.dir, {
+        author: "system",
+        summary: entry.item.path,
+        source: "同步 · " + input.source,
+        files: [{ path: entry.item.path, content: text, expected: current }],
+      }).pipe(
+        Effect.provide(env),
+        Effect.mapError(() => failure("write_failed")),
+      );
+    return location.exists || text !== null;
+  });
+  const watch = (dir: string, exists: boolean) =>
+    Stream.merge(
+      fs.watch(dir).pipe(Stream.filter((e) => path.basename(e.path) === Memory.MEMORY_FOLDER)),
+      exists
+        ? fs
+            .watch(path.join(dir, Memory.MEMORY_FOLDER), { recursive: true })
+            .pipe(Stream.filter((e) => !e.path.endsWith(".tmp")))
+        : Stream.empty,
+    );
+  return { list, rename, root, locate, listFiles, read, write, watch };
+});

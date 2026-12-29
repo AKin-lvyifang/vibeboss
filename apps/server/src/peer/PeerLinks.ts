@@ -4,6 +4,7 @@ import {
   AuthMcpTokenError,
   MCP_PEER_LINK_SOFTWARE_ID,
 } from "@t3tools/contracts/auth";
+import { syncAddressBatches } from "../vibeboss/SyncModel.ts";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
@@ -128,6 +129,7 @@ export class PeerLinks extends Context.Service<
     /** An address that answers as the linked peer, with its token, ready to call. */
     readonly resolve: (
       environmentId: EnvironmentId,
+      preferDirect?: boolean,
     ) => Effect.Effect<ResolvedPeerLink, PeerLinkError>;
     /** Records the outcome of a call, so listing shows whether the peer answered last time. */
     readonly recordOutcome: (
@@ -862,82 +864,88 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
-    function* (environmentId) {
-      if (disabled !== undefined) {
-        return yield* new PeerLinkError({ reason: "disabled", message: disabled });
+  const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(function* (
+    environmentId,
+    preferDirect = false,
+  ) {
+    if (disabled !== undefined) {
+      return yield* new PeerLinkError({ reason: "disabled", message: disabled });
+    }
+    const notLinked = new PeerLinkError({
+      reason: "unknown_link",
+      message: `This environment is not linked to ${environmentId}. t3_environment_links lists the linked ones.`,
+    });
+    let row = yield* readRow(environmentId);
+    if (Option.isNone(row)) return yield* notLinked;
+    let link = yield* toLink(row.value);
+    let stored: Option.Option<Uint8Array> = Option.none();
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
+        return yield* new PeerLinkError({
+          reason: "expired",
+          message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
+        });
       }
-      const notLinked = new PeerLinkError({
+      stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
+      if (Option.isSome(stored)) break;
+      const latest = yield* readRow(environmentId);
+      // An unlink between the two reads removes the row before its secret.
+      if (Option.isNone(latest)) return yield* notLinked;
+      // A concurrent link renewal rotates the secret_name and removes the previous secret.
+      if (latest.value.secret_name !== row.value.secret_name) {
+        row = latest;
+        link = yield* toLink(row.value);
+        continue;
+      }
+      return yield* new PeerLinkError({
         reason: "unknown_link",
-        message: `This environment is not linked to ${environmentId}. t3_environment_links lists the linked ones.`,
+        message: `The link to ${link.label} lost its credential. Link it again.`,
       });
-      let row = yield* readRow(environmentId);
-      if (Option.isNone(row)) return yield* notLinked;
-      let link = yield* toLink(row.value);
-      let stored: Option.Option<Uint8Array> = Option.none();
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
-          return yield* new PeerLinkError({
-            reason: "expired",
-            message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
-          });
-        }
-        stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
-        if (Option.isSome(stored)) break;
-        const latest = yield* readRow(environmentId);
-        // An unlink between the two reads removes the row before its secret.
-        if (Option.isNone(latest)) return yield* notLinked;
-        // A concurrent link renewal rotates the secret_name and removes the previous secret.
-        if (latest.value.secret_name !== row.value.secret_name) {
-          row = latest;
-          link = yield* toLink(row.value);
-          continue;
-        }
-        return yield* new PeerLinkError({
-          reason: "unknown_link",
-          message: `The link to ${link.label} lost its credential. Link it again.`,
-        });
-      }
-      if (Option.isNone(stored)) {
-        return yield* new PeerLinkError({
-          reason: "unknown_link",
-          message: `The link to ${link.label} lost its credential. Link it again.`,
-        });
-      }
-      // The token goes only to an address that still answers as this peer,
-      // so one that now answers as another machine never receives it. The
-      // addresses race, so a silent one never delays one that answers.
-      const answered =
-        link.urls.length === 0
-          ? Option.none()
-          : yield* Effect.raceAll(
-              link.urls.map((url) =>
-                answersAs(url, environmentId).pipe(
-                  Effect.flatMap(Effect.fromOption),
-                  Effect.map((peer) => ({ url, peer })),
-                ),
-              ),
-            ).pipe(Effect.option);
-      if (Option.isNone(answered)) {
-        return yield* LinkedPeerSilent.at(link);
-      }
-      const { url, peer } = answered.value;
-      // A link made before the peer had to fence linked work, or a peer moved
-      // back to such a version, would carry work past those limits.
-      if (!linkLimitsHold(peer)) {
-        return yield* new PeerLinkError({
-          reason: "incompatible",
-          message: `${link.label} runs a VibeBoss version that cannot keep a linked agent's limits. Update it, then link again.`,
-        });
-      }
-      return {
-        link: yield* withLabel(link, peer.label),
-        url,
-        token: new TextDecoder().decode(stored.value),
-        capabilities: peer.capabilities,
-      };
-    },
-  );
+    }
+    if (Option.isNone(stored)) {
+      return yield* new PeerLinkError({
+        reason: "unknown_link",
+        message: `The link to ${link.label} lost its credential. Link it again.`,
+      });
+    }
+    // The token goes only to an address that still answers as this peer,
+    // so one that now answers as another machine never receives it. The
+    // addresses race, so a silent one never delays one that answers.
+    const race = (urls: readonly string[]) =>
+      Effect.raceAll(
+        urls.map((url) =>
+          answersAs(url, environmentId).pipe(
+            Effect.flatMap(Effect.fromOption),
+            Effect.map((peer) => ({ url, peer })),
+          ),
+        ),
+      ).pipe(Effect.option);
+    const batches = preferDirect ? syncAddressBatches(link.urls) : [link.urls];
+    let answered: Effect.Success<ReturnType<typeof race>> = Option.none();
+    for (const batch of batches) {
+      if (!batch.length) continue;
+      answered = yield* race(batch);
+      if (Option.isSome(answered)) break;
+    }
+    if (Option.isNone(answered)) {
+      return yield* LinkedPeerSilent.at(link);
+    }
+    const { url, peer } = answered.value;
+    // A link made before the peer had to fence linked work, or a peer moved
+    // back to such a version, would carry work past those limits.
+    if (!linkLimitsHold(peer)) {
+      return yield* new PeerLinkError({
+        reason: "incompatible",
+        message: `${link.label} runs a VibeBoss version that cannot keep a linked agent's limits. Update it, then link again.`,
+      });
+    }
+    return {
+      link: yield* withLabel(link, peer.label),
+      url,
+      token: new TextDecoder().decode(stored.value),
+      capabilities: peer.capabilities,
+    };
+  });
 
   const recordOutcome: PeerLinks["Service"]["recordOutcome"] = (environmentId, outcome) =>
     DateTime.now.pipe(

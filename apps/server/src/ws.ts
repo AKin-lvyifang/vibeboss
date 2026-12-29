@@ -3814,6 +3814,7 @@ const layerWsRpc = (
             Effect.provideService(Path.Path, vibeBossPath),
           );
         // VibeBoss: project memory lives in the project folder itself, not in a worktree.
+        const deviceSync = yield* VibeBossSync.Runtime;
         const memoryRoot = (projectId: ProjectId) =>
           projectService.getById(projectId).pipe(
             Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
@@ -3891,7 +3892,7 @@ const layerWsRpc = (
 
         const secretResolver = yield* SecretResolver.SecretResolver;
         const handlers = RemainingWsRpcGroup.of({
-          ...VibeBossSync.handlers,
+          ...(deviceSync?.handlers ?? VibeBossSync.handlers),
           [WS_METHODS.vibebossTasteList]: (input) =>
             tasteResult(
               Effect.gen(function* () {
@@ -4230,9 +4231,11 @@ const layerWsRpc = (
             withMemoryRoot(input.projectId, (root) => VibeBossMemory.readFile(root, input.path)),
           [WS_METHODS.vibebossMemoryWrite]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
-              VibeBossMemory.writeFile(root, input, { author: "user", source: "" }).pipe(
-                Effect.andThen(memoryState(root)),
-              ),
+              VibeBossMemory.writeFile(root, input, {
+                author: "user",
+                source: "",
+                requireVersion: deviceSync?.syncsProject(input.projectId) ?? false,
+              }).pipe(Effect.andThen(memoryState(root))),
             ),
           [WS_METHODS.vibebossMemoryArchive]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
@@ -5970,6 +5973,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const syncRuntime = yield* VibeBossSync.Runtime;
     const planUsage = yield* VibeBossPlanUsage.make;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
@@ -6004,7 +6008,12 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
-              Layer.provide(Layer.succeed(VibeBossPlanUsage.VibeBossPlanUsage, planUsage)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(VibeBossSync.Runtime, syncRuntime),
+                  Layer.succeed(VibeBossPlanUsage.VibeBossPlanUsage, planUsage),
+                ),
+              ),
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
               Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),

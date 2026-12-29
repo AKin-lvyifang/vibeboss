@@ -1115,7 +1115,7 @@ const layerMakeRoutes = Layer.mergeAll(
     Ws.layer,
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
-  ),
+  ).pipe(Layer.provide(VibeBossSync.layer)),
   McpGatewayHttp.layer.pipe(
     Layer.provide(
       Layer.mergeAll(

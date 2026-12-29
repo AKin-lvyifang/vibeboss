@@ -322,7 +322,7 @@ const listMarkdown = Effect.fn("VibeBossMemory.listMarkdown")(function* (
   const path = yield* Path.Path;
   const found: Array<{ path: string; size: number; modifiedAt: string }> = [];
   const pending = [""];
-  if (!(yield* isDirectory(base))) return found;
+  if (!strict && !(yield* isDirectory(base))) return found;
   while (pending.length > 0) {
     const dir = pending.shift()!;
     const listing = fs.readDirectory(path.join(base, dir));
@@ -333,6 +333,8 @@ const listMarkdown = Effect.fn("VibeBossMemory.listMarkdown")(function* (
       const stat = fs.lstat(path.join(base, rel));
       const info = yield* strict ? stat : stat.pipe(Effect.orElseSucceed(() => null));
       if (!info) continue;
+      if (strict && info.type !== "Directory" && info.type !== "File")
+        return yield* fail("项目记忆只支持普通文件，请移除路径中的链接。");
       if (info.type === "Directory") pending.push(rel);
       else if (info.type === "File" && name.endsWith(".md")) {
         found.push({
@@ -369,7 +371,11 @@ export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(functio
     readonly author: VibeBossMemoryAuthor;
     readonly summary: string;
     readonly source: string;
-    readonly files: ReadonlyArray<{ readonly path: string; readonly content: string | null }>;
+    readonly files: ReadonlyArray<{
+      readonly path: string;
+      readonly content: string | null;
+      readonly expected?: string | null;
+    }>;
   },
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -378,6 +384,8 @@ export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(functio
   const pending: Array<{ path: string; before: string | null; content: string | null }> = [];
   for (const file of change.files) {
     const before = yield* readOptional(folder, file.path);
+    if (file.expected !== undefined && before !== file.expected)
+      return yield* fail("项目记忆已更新，请重试。");
     if (before !== file.content) pending.push({ ...file, before });
   }
   if (pending.length === 0) return null;
@@ -394,25 +402,33 @@ export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(functio
     })),
     undone: false,
   };
-  const put = (file: string, content: string | null) => {
+  const put = Effect.fnUntraced(function* (file: string, content: string | null) {
     const absolute = path.join(folder, file);
-    return content === null
-      ? fs.remove(absolute)
-      : fs
-          .makeDirectory(path.dirname(absolute), { recursive: true })
-          .pipe(Effect.andThen(fs.writeFileString(absolute, content)));
-  };
+    if (content === null) yield* fs.remove(absolute);
+    else yield* atomic(absolute, content);
+  });
   // The log holds the only copy of what a change replaces, so it is written first, and a failed
   // change drops its entry only once every file is back.
   const log = yield* readLog(root);
   yield* writeLog(root, [...log, entry]);
-  yield* Effect.forEach(pending, (file) => put(file.path, file.content), { discard: true }).pipe(
+  const written: typeof pending = [];
+  yield* Effect.forEach(
+    pending,
+    (file) =>
+      Effect.gen(function* () {
+        if ((yield* readOptional(folder, file.path)) !== file.before)
+          return yield* fail("项目记忆已更新，请重试。");
+        yield* put(file.path, file.content);
+        written.push(file);
+      }),
+    { discard: true },
+  ).pipe(
     Effect.onError(() =>
       Effect.forEach(
-        pending,
-        ({ path: file, before }) =>
+        written,
+        ({ path: file, before, content }) =>
           readOptional(folder, file).pipe(
-            Effect.flatMap((now) => (now === before ? Effect.void : put(file, before))),
+            Effect.flatMap((now) => (now !== content ? Effect.void : put(file, before))),
           ),
         { discard: true },
       ).pipe(Effect.andThen(writeLog(root, log)), Effect.ignore),
@@ -546,7 +562,7 @@ export const writeFile = Effect.fn("VibeBossMemory.writeFile")(
   function* (
     root: string,
     input: AgentWrite & { readonly createOnly?: boolean },
-    by: MemoryWriter,
+    by: MemoryWriter & { requireVersion?: boolean },
   ) {
     const known = classifyPath(input.path);
     if (typeof known === "string") return yield* fail(known);
@@ -559,6 +575,15 @@ export const writeFile = Effect.fn("VibeBossMemory.writeFile")(
       exists || initializingSpec
         ? yield* readOptional(folder, known.path)
         : (imported.find((f) => f.path === known.path)?.content ?? null);
+    if (
+      by.author === "user" &&
+      ((input.expectedVersion !== undefined &&
+        (before === null || hashOf(before) !== input.expectedVersion)) ||
+        (by.requireVersion &&
+          (input.createOnly ? before !== null : input.expectedVersion === undefined)))
+    ) {
+      return yield* fail("项目记忆已更新，请保留草稿，对照最新内容后再保存。");
+    }
     if (input.createOnly && before !== null) {
       if (!exists && !initializingSpec) yield* ensureLocked(root, by.source, "system", imported);
       return { path: known.path, logId: null, version: hashOf(before) };
@@ -676,7 +701,7 @@ export const undo = Effect.fn("VibeBossMemory.undo")(
       if (change.before === null) yield* fs.remove(absolute);
       else {
         yield* fs.makeDirectory(path.dirname(absolute), { recursive: true });
-        yield* fs.writeFileString(absolute, change.before);
+        yield* atomic(absolute, change.before);
       }
     }
     yield* writeLog(
