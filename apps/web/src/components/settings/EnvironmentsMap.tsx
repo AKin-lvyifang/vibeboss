@@ -156,6 +156,9 @@ const ARROW_ROVE: Record<string, FleetDirection> = {
 };
 const NO_STACKS: ReadonlySet<string> = new Set();
 const NO_SELECTION: ReadonlySet<string> = new Set();
+/** Narrower than this, the icon of this app goes above its name. */
+const PHONE_CLIENT_WIDTH = 100;
+const NO_LINKS: ReadonlyArray<FleetLinkEdge> = [];
 /** Search centres a machine at a scale it can be read at, however far out the map was. */
 const FOUND_MIN_SCALE = 0.85;
 
@@ -393,6 +396,15 @@ interface BatchRequest {
 /** A drop the client cannot link in one go, explained where it happened. */
 type CodeOnlyDrop = Extract<FleetLinkAction, { kind: "code-only" }>;
 
+/** Replaces the links on the map with another view of the same machines. */
+export interface FleetOverlay {
+  /** What to draw; the details keep describing the full graph. */
+  readonly graph: (graph: FleetGraph) => FleetGraph;
+  readonly renderLines: (layout: FleetLayout) => ReactNode;
+  /** Over the lines. Anything that can be pressed needs `data-fleet-item`, or the map pans. */
+  readonly renderControls: (layout: FleetLayout) => ReactNode;
+}
+
 /**
  * Every machine this app knows about, how it reaches each one, and which of them are linked.
  * Selecting a machine shows the controls the list has for it.
@@ -401,12 +413,14 @@ export function EnvironmentsMap(
   props: Pick<
     FleetDetailsProps,
     "renderSavedEnvironment" | "renderConnectMachine" | "onAddEnvironment"
-  > & { readonly footerId?: string },
+  > & { readonly footerId?: string; readonly overlay?: FleetOverlay | undefined },
 ) {
   const { graph, environments, connectProblem } = useFleetGraph();
+  const { overlay } = props;
+  const drawn = overlay === undefined ? graph : overlay.graph(graph);
   const [expanded, setExpanded] = useState(NO_STACKS);
-  const stacks = fleetStacks(graph, expanded);
-  const key = fleetShapeKey(graph, stacks);
+  const stacks = overlay === undefined ? fleetStacks(graph, expanded) : [];
+  const key = fleetShapeKey(drawn, stacks);
   const [picked, setPicked] = useState<FleetFocus | null>(null);
   // Machines ticked for a batch link: apart from `picked`, which is what the details show.
   const [ticked, setTicked] = useState(NO_SELECTION);
@@ -522,7 +536,9 @@ export function EnvironmentsMap(
   return (
     <>
       <FleetCanvas
-        graph={graph}
+        graph={drawn}
+        fullGraph={graph}
+        overlay={overlay}
         stacks={stacks}
         shapeKey={key}
         environments={environments}
@@ -543,19 +559,21 @@ export function EnvironmentsMap(
         }}
       />
       <SettingsSearchTarget id={props.footerId}>
-        <FleetDetails
-          {...props}
-          graph={graph}
-          stacks={stacks}
-          environments={environments}
-          connectProblem={connectProblem}
-          selection={selection}
-          found={found}
-          onSelect={select}
-          onLinkFrom={(sourceId) => requestLink(sourceId, null)}
-          onLinkBack={(edge) => requestOneLink(edge.to, edge.from)}
-          onToggleStack={toggleStack}
-        />
+        {overlay !== undefined && selection === null ? null : (
+          <FleetDetails
+            {...props}
+            graph={graph}
+            stacks={stacks}
+            environments={environments}
+            connectProblem={connectProblem}
+            selection={selection}
+            found={found}
+            onSelect={select}
+            onLinkFrom={(sourceId) => requestLink(sourceId, null)}
+            onLinkBack={(edge) => requestOneLink(edge.to, edge.from)}
+            onToggleStack={toggleStack}
+          />
+        )}
       </SettingsSearchTarget>
       {linkRequest ? (
         <LinkEnvironmentDialog
@@ -586,6 +604,9 @@ export function EnvironmentsMap(
 
 interface FleetSceneProps {
   readonly graph: FleetGraph;
+  /** The graph with every link, when an overlay draws only part of it. */
+  readonly fullGraph: FleetGraph;
+  readonly overlay: FleetOverlay | undefined;
   readonly stacks: ReadonlyArray<FleetStack>;
   readonly layout: FleetLayout;
   readonly environments: ReadonlyArray<EnvironmentPresentation>;
@@ -621,7 +642,7 @@ function FleetCanvas({
   ...scene
 }: FleetCanvasProps) {
   const gt = useGT();
-  const { graph, stacks, selection, selected, onSelect, onTick } = scene;
+  const { graph, overlay, stacks, selection, selected, onSelect, onTick } = scene;
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState<number | null>(null);
   const { key: layoutKey, layout } = useFleetLayout(graph, stacks, graphKey, width);
@@ -893,7 +914,7 @@ function FleetCanvas({
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-xl border-b border-border/60 bg-background/50 px-3 py-1.5">
-        <div className="w-48">
+        <div className={overlay === undefined ? "w-48" : "max-w-48 min-w-28 flex-1 basis-28"}>
           <InputGroup>
             <InputGroupAddon>
               <SearchIcon aria-hidden />
@@ -1074,7 +1095,7 @@ function FleetCanvas({
       </div>
       {/* Below the canvas, not over it: nothing on the map can end up under the controls. */}
       <div className="flex items-center justify-between gap-3 bg-background/50 px-3 py-1">
-        <FleetLegend twoWay={fleetTwoWayLinks(graph).size > 0} />
+        <FleetLegend twoWay={fleetTwoWayLinks(graph).size > 0} wrap={overlay !== undefined} />
         <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-popover/90 p-0.5 shadow-xs/5">
           <Button
             size="icon-xs"
@@ -1108,7 +1129,7 @@ function FleetCanvas({
 }
 
 /** How the two families of line are read: routes by state, links by weight. */
-function FleetLegend({ twoWay }: { readonly twoWay: boolean }) {
+function FleetLegend({ twoWay, wrap }: { readonly twoWay: boolean; readonly wrap: boolean }) {
   const gt = useGT();
   const sample = (state: FleetRouteState) => (
     <svg aria-hidden viewBox="0 0 18 4" className={cn("h-1 w-4.5", ROUTE_STYLES[state].wire)}>
@@ -1123,7 +1144,10 @@ function FleetLegend({ twoWay }: { readonly twoWay: boolean }) {
   return (
     <ul
       aria-label={gt`How to read the lines`}
-      className="flex min-w-0 items-center gap-x-3 overflow-clip text-2xs whitespace-nowrap text-muted-foreground"
+      className={cn(
+        "flex min-w-0 items-center gap-x-3 overflow-clip text-2xs whitespace-nowrap text-muted-foreground",
+        wrap && "flex-wrap gap-y-1",
+      )}
     >
       <li className="flex items-center gap-1.5">
         {sample("in-use")}
@@ -1367,6 +1391,8 @@ interface LinkDrag {
 
 const FleetScene = memo(function FleetScene({
   graph,
+  fullGraph,
+  overlay,
   stacks,
   layout,
   environments,
@@ -1406,7 +1432,7 @@ const FleetScene = memo(function FleetScene({
       environment,
     ]),
   );
-  const links = graph.edges.filter(isLinkEdge);
+  const links = overlay === undefined ? graph.edges.filter(isLinkEdge) : NO_LINKS;
   const pairs = fleetTwoWayLinks(graph);
   const labelOf = (id: string) => nodeById.get(id)?.label ?? "";
   /** The other link of the two-way link `edge` is drawn for. */
@@ -1447,7 +1473,7 @@ const FleetScene = memo(function FleetScene({
   const dragAction = (targetId: string) =>
     linkDrag === null
       ? null
-      : fleetLinkAction(graph, stacks, selected, linkDrag.sourceId, targetId);
+      : fleetLinkAction(fullGraph, stacks, selected, linkDrag.sourceId, targetId);
   // A stack fades as a whole, by the links and machines it stands for.
   const nodeDimmed = (id: string) =>
     layout.stacks.has(id)
@@ -1542,7 +1568,8 @@ const FleetScene = memo(function FleetScene({
     const over = document
       .elementFromPoint(event.clientX, event.clientY)
       ?.closest<HTMLElement>("[data-fleet-node]")?.dataset.fleetNode;
-    return over !== undefined && fleetLinkAction(graph, stacks, selected, sourceId, over) !== null
+    return over !== undefined &&
+      fleetLinkAction(fullGraph, stacks, selected, sourceId, over) !== null
       ? over
       : null;
   };
@@ -1722,6 +1749,7 @@ const FleetScene = memo(function FleetScene({
             </g>
           );
         })}
+        {overlay?.renderLines(layout)}
         {/* Pointer shortcut only: each link is also a row in its machines' details. Kept in a
             fixed order apart from the painted lines, so focus never moves one under the pointer. */}
         {links.map((edge) => {
@@ -2030,11 +2058,17 @@ const FleetScene = memo(function FleetScene({
               {...focusProps(target, rect, node.label)}
               className={cn(
                 nodeClass(node.id),
-                "gap-2 rounded-full border border-foreground/25 bg-card px-3.5 text-foreground hover:border-foreground/50",
+                "rounded-full border border-foreground/25 bg-card text-foreground hover:border-foreground/50",
+                rect.width < PHONE_CLIENT_WIDTH
+                  ? "flex-col justify-center gap-0.5 px-1"
+                  : "gap-2 px-3.5",
               )}
             >
               <ClientIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate text-xs font-semibold" dir={textDirection(node.label)}>
+              <span
+                className="max-w-full truncate text-xs font-semibold"
+                dir={textDirection(node.label)}
+              >
                 {node.label}
               </span>
             </button>
@@ -2183,7 +2217,7 @@ const FleetScene = memo(function FleetScene({
           node,
           environment,
           routes.length > 0 && routes.every((edge) => edge.state === "refused"),
-          links.filter((edge) => edge.from === node.id).length,
+          fullGraph.edges.filter((edge) => isLinkEdge(edge) && edge.from === node.id).length,
           gt,
         );
         // The card's state is short; the name carries the reason and what it leaves unknown.
@@ -2278,6 +2312,7 @@ const FleetScene = memo(function FleetScene({
           </div>
         );
       })}
+      {overlay?.renderControls(layout)}
       {[...selected].map((id) => {
         const rect = layout.nodes.get(id);
         if (rect === undefined) return null;

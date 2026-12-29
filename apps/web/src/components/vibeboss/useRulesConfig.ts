@@ -16,6 +16,7 @@ import {
   draftsToSend,
   isConfigConflict,
   pruneUnchanged,
+  rebaseStale,
   recordEdits,
   settleSaved,
   toPatch,
@@ -34,6 +35,7 @@ export type RulesConfigPage = "rules" | "memory";
 interface DraftState {
   readonly drafts: ConfigDrafts;
   readonly dataVersion: string | null;
+  readonly dataConfig: VibeBossConfig | null;
   readonly lastReadAt: number;
   readonly awaitingReload: number | null;
   readonly nextRev: number;
@@ -56,6 +58,7 @@ function draftStoreFor(environmentId: EnvironmentId | null, primary: Environment
     store = create<DraftState>()(() => ({
       drafts: {},
       dataVersion: null,
+      dataConfig: null,
       lastReadAt: 0,
       awaitingReload: null,
       nextRev: 1,
@@ -84,19 +87,24 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
   const landed = store((current) => current.landed);
   const memoryPageKeys = store((current) => current.memoryPageKeys);
   const dataVersion = data?.configVersion ?? null;
+  const dataConfig = data?.config ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each read of the server decides which drafts still matter and lets saves waiting on it go out against it
   useEffect(() => {
     const current = store.getState();
+    const reloaded = current.awaitingReload !== null && dataUpdatedAt > current.awaitingReload;
+    // The conflict that asked for this read was already reported, so the next save goes through.
+    const kept =
+      reloaded && dataConfig !== null
+        ? (rebaseStale(current.drafts, current.drafts, dataConfig) ?? current.drafts)
+        : current.drafts;
     store.setState({
       dataVersion,
+      dataConfig,
       lastReadAt: dataUpdatedAt,
-      awaitingReload:
-        current.awaitingReload !== null && dataUpdatedAt > current.awaitingReload
-          ? null
-          : current.awaitingReload,
-      drafts: pruneUnchanged(current.drafts, current.inFlight),
+      awaitingReload: reloaded ? null : current.awaitingReload,
+      drafts: pruneUnchanged(kept, current.inFlight),
     });
-  }, [store, dataVersion, dataUpdatedAt]);
+  }, [store, dataVersion, dataConfig, dataUpdatedAt]);
   const server =
     landed !== null && data !== null && data.configVersion === landed.basis ? landed.state : data;
   const config = server === null ? null : withDrafts(server.config, drafts);
@@ -130,6 +138,12 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
       });
     });
 
+  const warnUpdatedElsewhere = () =>
+    toastManager.add({
+      type: "warning",
+      title: gt`This was updated elsewhere. The latest is loaded; your edits are kept, save again.`,
+    });
+
   /**
    * Sends the latest drafts of these fields, or of this page's edits. On success only the drafts
    * not edited since it went out are cleared; on failure every draft stays to save again.
@@ -140,12 +154,18 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
     const sent = draftsToSend(current.drafts, keys === "page" ? ownKeys(current) : keys);
     if (Object.keys(sent).length === 0) return true;
     const basis = current.dataVersion;
-    const expected =
-      current.landed !== null && current.landed.basis === basis
-        ? current.landed.state.configVersion
-        : basis;
+    const answered =
+      current.landed !== null && current.landed.basis === basis ? current.landed.state : null;
+    const expected = answered?.configVersion ?? basis;
+    const serverConfig = answered?.config ?? current.dataConfig;
     const target = state.environmentId;
     if (target === null || expected === null) return false;
+    const rebased = serverConfig === null ? null : rebaseStale(current.drafts, sent, serverConfig);
+    if (rebased !== null) {
+      store.setState({ drafts: rebased });
+      warnUpdatedElsewhere();
+      return false;
+    }
     const revs = Object.fromEntries(Object.entries(sent).map(([key, draft]) => [key, draft.rev]));
     store.setState({ inFlight: { ...current.inFlight, ...revs } });
     const result = await saveConfig({
@@ -158,7 +178,7 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
       ),
     });
     if (result._tag === "Success") {
-      const settled = settleSaved(store.getState().drafts, sent);
+      const settled = settleSaved(store.getState().drafts, sent, result.value.config);
       // The answer replaces the version this save went out against. A read of that very version
       // may have landed while it was out; the answer still stands over it, so the next save in the
       // queue goes out against the answer and not that read.
@@ -178,18 +198,15 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
     if (isConfigConflict(failure)) {
       store.setState({ awaitingReload: store.getState().lastReadAt });
     }
-    toastManager.add(
-      isConfigConflict(failure)
-        ? {
-            type: "warning",
-            title: gt`This was updated elsewhere. The latest is loaded; your edits are kept, save again.`,
-          }
-        : {
-            type: "error",
-            title: gt`Not saved`,
-            description: failure instanceof Error ? failure.message : undefined,
-          },
-    );
+    if (isConfigConflict(failure)) {
+      warnUpdatedElsewhere();
+    } else {
+      toastManager.add({
+        type: "error",
+        title: gt`Not saved`,
+        description: failure instanceof Error ? failure.message : undefined,
+      });
+    }
     refresh();
     return false;
   };

@@ -71,6 +71,28 @@ export function recordEdits(
   return { drafts: next, nextRev: rev };
 }
 
+/**
+ * Moves drafts whose field was changed elsewhere since they were started onto the value the server
+ * has now; null when there are none. The text stays, so saving again replaces that value knowingly.
+ */
+export function rebaseStale(
+  drafts: ConfigDrafts,
+  sent: ConfigDrafts,
+  server: VibeBossConfig,
+): ConfigDrafts | null {
+  const stale = Object.entries(sent).filter(([key, draft]) => {
+    const now = fieldOf(server, key);
+    return changed(draft) && !same(now, draft.base) && !same(now, draft.value);
+  });
+  if (stale.length === 0) return null;
+  return {
+    ...drafts,
+    ...Object.fromEntries(
+      stale.map(([key, draft]) => [key, { ...draft, base: fieldOf(server, key) }]),
+    ),
+  };
+}
+
 export const hasChanges = (drafts: ConfigDrafts) => Object.values(drafts).some(changed);
 
 /** Drafted fields show their draft; every other field shows the server's latest value. */
@@ -107,14 +129,18 @@ export function toPatch(sent: ConfigDrafts): Patch {
 
 /**
  * After a save went through: a draft untouched since is done; one edited since stays, now
- * measured against what was saved.
+ * measured against what the server kept of it.
  */
-export function settleSaved(drafts: ConfigDrafts, sent: ConfigDrafts): ConfigDrafts {
+export function settleSaved(
+  drafts: ConfigDrafts,
+  sent: ConfigDrafts,
+  saved: VibeBossConfig,
+): ConfigDrafts {
   const next: Record<string, FieldDraft> = {};
   for (const [key, draft] of Object.entries(drafts)) {
     const out = sent[key];
     if (out === undefined) next[key] = draft;
-    else if (out.rev !== draft.rev) next[key] = { ...draft, base: out.value };
+    else if (out.rev !== draft.rev) next[key] = { ...draft, base: fieldOf(saved, key) };
   }
   return next;
 }

@@ -1,7 +1,11 @@
 // VibeBoss: the Rules page's check and unsaved edits live outside the page, so leaving the page,
 // reloading, or restarting keeps the findings and the accepted edits. A check still running is not
 // kept across a reload; its answer would have nowhere to go.
-import type { VibeBossRuleReview, VibeBossState } from "@t3tools/contracts/vibeboss";
+import type {
+  VibeBossConfig,
+  VibeBossRuleReview,
+  VibeBossState,
+} from "@t3tools/contracts/vibeboss";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -13,6 +17,7 @@ interface RulesPageState {
   readonly drafts: ConfigDrafts;
   /** The config version the page last read, so a queued save goes out against the latest. */
   readonly dataVersion: string | null;
+  readonly dataConfig: VibeBossConfig | null;
   /** When the page's last read landed, as the query reports it. */
   readonly lastReadAt: number;
   /** The last read when a save conflicted; queued saves wait until a newer read lands. */
@@ -43,6 +48,7 @@ export const useRulesPageStore = create<RulesPageState>()(
     (): RulesPageState => ({
       drafts: {},
       dataVersion: null,
+      dataConfig: null,
       lastReadAt: 0,
       awaitingReload: null,
       nextRev: 1,
