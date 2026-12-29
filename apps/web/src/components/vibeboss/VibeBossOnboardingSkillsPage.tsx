@@ -27,13 +27,15 @@ const KIND_BY_DRIVER: Readonly<Record<string, VibeBossAgentKind>> = {
 
 type GroupKey = OnboardingSkillGroupKey;
 const AGENT_LABEL = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
-const GROUPS: ReadonlyArray<GroupKey> = ["fdesign", "doc", "prd", "lark"];
+const GROUPS: ReadonlyArray<GroupKey> = ["fdesign", "video", "doc", "prd", "lark"];
 
 const inGroup = (group: GroupKey, item: VibeBossBuiltin) => {
   if (item.section !== "skills") return false;
   switch (group) {
     case "fdesign":
       return item.id.startsWith("Fdesign");
+    case "video":
+      return item.id.startsWith("video-");
     case "doc":
       return item.id === "human-doc-writing";
     case "prd":
@@ -107,12 +109,14 @@ export function SkillsPage(props: ActionPageProps) {
 
   const titles: Record<GroupKey, string> = {
     fdesign: gt`Fdesign series`,
+    video: gt`Video series`,
     doc: "human-doc-writing",
     prd: "write-a-prd",
     lark: gt`Feishu skill pack (${{ count: items("lark").length || 12 }} skills)`,
   };
   const descriptions: Record<GroupKey, string> = {
     fdesign: gt`Our own interface design skills: finding a style, clickable prototypes, building the real interface, and reviewing it.`,
+    video: gt`Our own video skills: scripts, animated and edited videos, captions, translation, and breaking down videos you like.`,
     doc: gt`Writes and edits Chinese articles, documents, PRDs and reviews, drops the AI tone, and learns your style from feedback.`,
     prd: gt`Turns scattered product ideas into a clearly structured product requirements document (PRD).`,
     lark: gt`Reads and writes Feishu messages, docs, calendars and sheets. Install the Feishu companion tool first.`,

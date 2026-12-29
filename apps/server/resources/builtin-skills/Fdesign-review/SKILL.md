@@ -49,6 +49,8 @@ description: "检查修正：界面改完准备交付时，或用户点名检查
 | 细节与动效 | 圆角、对齐、阴影、动效手感 | [polish.md](references/polish.md) |
 | 模板痕迹 | 一眼 AI 的做法、最后一轮减法 | [anti-slop.md](references/anti-slop.md) |
 
+拿不准改成什么样时，看 [改前改后案例](examples/README.md)。
+
 顺序按上表：先结构和可用，再文字和颜色，最后细节。前面的问题没解决时，不在细节上花力气。
 
 ## 3. 看真正运行的界面

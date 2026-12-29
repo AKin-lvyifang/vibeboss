@@ -37,7 +37,7 @@
 | 📚 **Local knowledge base**                 | Drop files into a folder and they get named and filed automatically, with versions of the same document grouped together. Tick it in the chat and agents check your material before answering.                       |
 | 🧠 **Memory follows the project**           | Each project has one memory shared by every agent: status, decisions, conventions and tasks. Hand the work to another agent and you don't have to explain the background again.                                      |
 | 🇨🇳 **Built for Chinese users**              | Supports the Doubao agent, which reads your own Lark after a QR-code login. The UI defaults to Chinese and chat titles follow the language you write in.                                                             |
-| 🧰 **Built-in skills**                      | Ships with skills for writing PRDs, Chinese writing and a full UI design workflow, installable into every agent in one click. Lark skills and the Lark MCP install from the same page.                               |
+| 🧰 **Built-in skills**                      | Ships with skills for writing PRDs, Chinese writing, UI design and making videos, installable into every agent in one click. Lark skills and the Lark MCP install from the same page.                                |
 | 🧩 **Skills, MCP and plugins in one place** | See what every agent has installed on one page, roughly how much context it takes, and switch off what you don't need.                                                                                               |
 
 ## Who it's for
@@ -115,6 +115,7 @@ Click "Install recommended" on the Skills, MCP & Plugins page to install these i
 | PRD writing     | Questions an idea until it's clear, then writes a complete requirements document                      |
 | Chinese writing | Writes and edits articles, docs, reviews and tutorials without the AI tone, and learns your own style |
 | UI design suite | 6 skills: finding a style, clickable demos, production UI, review and fixes, extracting a style       |
+| Video suite     | 5 skills: scripts, animation and editing, captions, translation, breaking down reference videos       |
 | Lark skills     | 12 skills, read from the Lark CLI on your machine and installed                                       |
 | Lark MCP        | Paste your own server URL and it's written into each agent's config                                   |
 

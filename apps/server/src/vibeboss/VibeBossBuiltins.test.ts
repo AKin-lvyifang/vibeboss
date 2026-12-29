@@ -56,6 +56,7 @@ it("ships the packed skills exactly as resources/builtin-skills has them", () =>
   const script = NodePath.join(import.meta.dirname, "../../scripts/vibeboss-builtin-skills.ts");
   NodeChildProcess.execFileSync(process.execPath, [script, "--check"]);
   assert.include(Object.keys(builtinSkillFiles), "write-a-prd");
+  assert.include(Object.keys(builtinSkillFiles), "video-director");
   assert.notInclude(Object.keys(builtinSkillFiles["human-doc-writing"]), "user/preferences.md");
 });
 
