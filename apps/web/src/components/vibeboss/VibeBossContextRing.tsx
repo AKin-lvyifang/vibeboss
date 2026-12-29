@@ -17,7 +17,7 @@ export function VibeBossContextRing({
 
   return (
     <Popover>
-      <PopoverTrigger render={<Button variant="ghost-muted" size="icon-sm" aria-label={label} />}>
+      <PopoverTrigger render={<Button variant="link" size="icon-sm" aria-label={label} />}>
         <svg
           aria-hidden="true"
           viewBox="0 0 20 20"
@@ -33,7 +33,7 @@ export function VibeBossContextRing({
               r="8"
               pathLength="100"
               strokeDasharray={`${percent} 100`}
-              className={percent > 90 ? "stroke-error" : "stroke-current"}
+              className={percent > 90 ? "stroke-error" : "stroke-muted-foreground"}
             />
           ) : null}
         </svg>
