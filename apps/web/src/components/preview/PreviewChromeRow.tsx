@@ -230,6 +230,7 @@ export function PreviewChromeRow({
               <Button
                 variant={pickActive ? "secondary" : "ghost"}
                 size="icon-xs"
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={pickDisabled ? undefined : onPickElement}
                 aria-disabled={pickDisabled || undefined}
                 aria-description={

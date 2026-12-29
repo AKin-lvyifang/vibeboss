@@ -168,6 +168,7 @@ interface AnnotationSession {
 }
 
 let activeSession: AnnotationSession | null = null;
+let capturedTool: { sessionId: string; tool: AnnotationTool } | null = null;
 let annotationTheme: DesktopPreviewAnnotationTheme | null = null;
 
 const applyAnnotationTheme = (
@@ -1026,7 +1027,14 @@ function startAnnotation(
     inputLayer.tabIndex = -1;
     inputLayer.style.cssText = `position:fixed;inset:0;z-index:${Z_INDEX_OVERLAY - 1};cursor:crosshair;outline:none`;
   }
-  let tool: AnnotationTool = isPdf ? "marquee" : "select";
+  // Automatic picks share a session id. A fresh click must start with the page's default tool.
+  let tool: AnnotationTool =
+    capturedTool && capturedTool.sessionId === voice?.sessionId
+      ? capturedTool.tool
+      : isPdf
+        ? "marquee"
+        : "select";
+  capturedTool = null;
   let dragStart: PreviewAnnotationPoint | null = null;
   let activeStroke: {
     target: PreviewAnnotationStrokeTarget;
@@ -1873,7 +1881,10 @@ function startAnnotation(
   };
 
   const onCancel = (): void => teardown(false);
-  const onCaptured = (): void => teardown(false);
+  const onCaptured = (): void => {
+    if (voice) capturedTool = { sessionId: voice.sessionId, tool };
+    teardown(false);
+  };
   const onVoiceKeyUp = (event: KeyboardEvent): void => {
     if (!event.isTrusted || (event.code || event.key) !== voiceKeyCode) return;
     voiceKeyCode = null;
