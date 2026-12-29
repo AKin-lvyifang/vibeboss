@@ -536,7 +536,9 @@ describe("provider installation routing", () => {
     { kind: "codex", config: {}, expected: "vendor-start:codex" },
     { kind: "codex", config: { setupMode: "existing" }, expected: "vendor-start:codex" },
     { kind: "codex", config: { setupMode: "managed" }, expected: "codex-start" },
-    { kind: "antigravity", config: {}, expected: "vendor-start:antigravity" },
+    { kind: "antigravity", config: {}, platform: "win32", expected: "start" },
+    { kind: "antigravity", config: {}, platform: "darwin", expected: "vendor-start:antigravity" },
+    { kind: "antigravity", config: {}, platform: "linux", expected: "vendor-start:antigravity" },
     // Settings' Update and Reinstall keep maintaining a managed runtime that is already there.
     { kind: "antigravity", config: {}, managedRuntime: true, expected: "start" },
     // A runtime the running vendor install's fallback just made does not take the request over.
@@ -550,8 +552,8 @@ describe("provider installation routing", () => {
     // Settings' Install managed runtime next to a compatible `agy` on PATH, which the script would keep.
     { kind: "antigravity", config: {}, agyOnPath: true, expected: "start" },
   ] as const)(
-    "installs $kind with $config through $expected",
-    ({ kind, config, managedRuntime, agyOnPath, vendorPhase, expected }) =>
+    "installs $kind with $config on $platform through $expected",
+    ({ kind, config, managedRuntime, agyOnPath, vendorPhase, expected, platform }) =>
       Effect.gen(function* () {
         const id = ProviderInstanceId.make(kind);
         const harness = yield* makeHarness({
@@ -570,7 +572,11 @@ describe("provider installation routing", () => {
           harness.vendorStarts[0]?.fallback !== undefined,
           expected === "vendor-start:antigravity",
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.Platform, platform ?? "darwin"),
+        Effect.provide(NodeServices.layer),
+      ),
   );
 
   it.effect.each([
