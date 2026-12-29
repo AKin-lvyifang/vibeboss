@@ -392,14 +392,11 @@ export function RolesRulesPage() {
   const writing = async (write: () => Promise<boolean>) => {
     setBusy(true);
     setSaved(false);
-    try {
-      if (!(await write())) return;
-      setSaved(true);
-      rulesHistory.refresh();
-      rulesWorkflow.refresh();
-    } finally {
-      setBusy(false);
-    }
+    const written = await write().finally(() => setBusy(false));
+    if (!written) return;
+    setSaved(true);
+    rulesHistory.refresh();
+    rulesWorkflow.refresh();
   };
   const save = () => writing(() => saveDrafts("page"));
   const heldBack = agents.filter((item) => item.external.length > 0);
