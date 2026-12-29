@@ -11,6 +11,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import { cursorRateModel } from "./accountUsage.ts";
+import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
 import { readCursorUsageLimits } from "./usageLimits.ts";
 
 import {
@@ -99,6 +100,7 @@ export const CursorDriver: ProviderDriver<
     accentColor,
     environment,
     enabled,
+    usageAccess = Effect.succeed(false),
     config,
   }) {
     const host = yield* ProviderHost.ProviderHost;
@@ -273,10 +275,13 @@ export const CursorDriver: ProviderDriver<
                 snapshot.auth.status === "authenticated"
               ),
             (snapshot) =>
-              readCursorUsageLimits(effectiveConfig, {
-                ...processEnv,
-                CURSOR_API_KEY: apiKey,
-              }).pipe(Effect.map((usageLimits) => ({ ...snapshot, usageLimits }))),
+              withUsageAccess(
+                usageAccess,
+                readCursorUsageLimits(effectiveConfig, {
+                  ...processEnv,
+                  CURSOR_API_KEY: apiKey,
+                }),
+              ).pipe(Effect.map((usageLimits) => ({ ...snapshot, usageLimits }))),
           ),
         ),
       ),
@@ -335,7 +340,7 @@ export const CursorDriver: ProviderDriver<
       initialSnapshot: (settings) =>
         buildInitialCursorProviderSnapshot(settings.provider).pipe(Effect.map(stampSnapshot)),
       checkProvider,
-      checkUsageLimits,
+      checkUsageLimits: withUsageAccess(usageAccess, checkUsageLimits),
       retryCheckSoon: (provider) =>
         provider.enabled &&
         provider.status === "error" &&

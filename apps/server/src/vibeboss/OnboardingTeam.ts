@@ -8,6 +8,7 @@ import type {
   VibeBossOnboardingTeam,
 } from "@t3tools/contracts/vibeboss";
 import * as Effect from "effect/Effect";
+import * as Settings from "../serverSettings.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Versions from "./RulesVersions.ts";
 import * as Rules from "./VibeBoss.ts";
@@ -38,8 +39,12 @@ const installedProviders = Effect.fn("OnboardingTeam.installedProviders")(functi
   for (const id of new Set(input.installedInstanceIds)) {
     yield* registry.refreshInstance(id);
   }
+  const settings = yield* (yield* Settings.ServerSettingsService).getSettings.pipe(
+    Effect.mapError(() => Versions.error("无法读取智能体配置")),
+  );
+  const automatic = new Set(Object.values(settings.vibebossAgentDiscovery));
   return (yield* registry.getProviders).filter(
-    (p) => p.enabled && p.installed && p.instanceId !== "devReplay",
+    (p) => p.enabled && p.installed && p.instanceId !== "devReplay" && !automatic.has(p.instanceId),
   );
 });
 

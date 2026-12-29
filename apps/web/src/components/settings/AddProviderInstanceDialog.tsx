@@ -720,6 +720,11 @@ export function AddProviderInstanceDialog({
                     <AcpRegistrySearchStep
                       environmentId={environmentId}
                       registry={registry}
+                      nativeOptions={options}
+                      onNativeSelected={(driver) => {
+                        setSelectedDriver(driver);
+                        openDetails({ kind: "provider", driver });
+                      }}
                       providerInstances={settings.providerInstances}
                       onPrepared={(agent) => openDetails({ kind: "agent", agent })}
                       onPresetSelected={(preset) => openDetails({ kind: "command", preset })}

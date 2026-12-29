@@ -326,7 +326,6 @@ export function deriveProviderInstanceRows(
 ): ReadonlyArray<ProviderInstanceRow> {
   const byDriver = new Map<ProviderDriverKind, ProviderInstanceRow[]>();
   for (const [id, instance] of Object.entries(settings.providerInstances ?? {})) {
-    if (instance.driver === "githubCopilot") continue;
     const list = byDriver.get(instance.driver) ?? [];
     list.push({
       instanceId: id as ProviderInstanceId,

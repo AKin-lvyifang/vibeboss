@@ -36,6 +36,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { findInstalledAgents } from "../vibeboss/AgentDiscovery.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
@@ -60,6 +61,7 @@ const isTerminal = (state: ProviderInstallState) =>
 export class ProviderInstallation extends Context.Service<
   ProviderInstallation,
   {
+    readonly discoverAgents: Effect.Effect<void>;
     readonly detectAcpPresets: Effect.Effect<ServerProviderUpdatedPayload>;
     readonly start: (
       input: ProviderSetupInput,
@@ -108,16 +110,33 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const platform = yield* HostProcess.Platform;
   const home = yield* HostProcess.HomeDirectory;
+  const findAgents = Effect.fn("ProviderInstallation.findAgents")(
+    function* (onboarding: boolean) {
+      const env = yield* presetHostEnvironment();
+      const history = onboarding ? {} : (yield* settings.getSettings).vibebossAgentDiscovery;
+      const desktopDeepSeek = catalog
+        .inspect(decodeAcpSettings(acpCliPresetConfig("deepseek", platform)), env)
+        .pipe(
+          Effect.map((inspection) => inspection.status === "ready"),
+          Effect.orElseSucceed(() => false),
+        );
+      return yield* findInstalledAgents(env, history, desktopDeepSeek, onboarding);
+    },
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+  );
+  const discoverAgents = findAgents(false).pipe(
+    Effect.flatMap(settings.addInstalledAgents),
+    Effect.asVoid,
+    Effect.catchCause((cause) => Effect.logWarning("Could not discover installed agents", cause)),
+  );
   const detectAcpPresets = Effect.fn("ProviderInstallation.detectAcpPresets")(function* () {
-    const env = yield* presetHostEnvironment();
-    const acpPresets = yield* Effect.forEach(acpCliPresetIds, (id) =>
-      catalog.inspect(decodeAcpSettings(acpCliPresetConfig(id, platform)), env).pipe(
-        Effect.map((inspection) => inspection.status === "ready"),
-        Effect.orElseSucceed(() => false),
-        Effect.map((installed) => ({ id, installed })),
-      ),
-    );
-    return { providers: [], acpPresets };
+    const found = yield* findAgents(true).pipe(Effect.orElseSucceed(() => []));
+    const ids = [...acpCliPresetIds, "doubao", "claudeAgent", "codex", "antigravity"] as const;
+    return {
+      providers: [],
+      acpPresets: ids.map((id) => ({ id, installed: found.some((item) => item.id === id) })),
+    };
   });
 
   const readEntries = Effect.fn("ProviderInstallation.readEntries")(function* (
@@ -466,7 +485,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     return state;
   });
 
-  return { start, cancel, subscribe, remove, detectAcpPresets: detectAcpPresets() };
+  return { start, cancel, subscribe, remove, discoverAgents, detectAcpPresets: detectAcpPresets() };
 });
 
 export const layer = Layer.effect(ProviderInstallation, make());

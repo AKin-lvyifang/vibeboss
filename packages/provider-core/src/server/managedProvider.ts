@@ -326,7 +326,10 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
 
     // A probe without usage must not erase a report published while its I/O was in flight.
     const usageBeforeProbe = (yield* Ref.get(snapshotStateRef)).snapshot.usageLimits;
-    const probedSnapshot = yield* input.checkProvider.pipe(
+    const check =
+      host.withBackgroundProbe?.(currentSnapshot.instanceId, input.checkProvider) ??
+      input.checkProvider;
+    const probedSnapshot = yield* check.pipe(
       Effect.provideService(DeferringFailedCheck, options?.deferFailure === true),
     );
     // One failed periodic check over a ready provider is often transient; recheck before showing it.

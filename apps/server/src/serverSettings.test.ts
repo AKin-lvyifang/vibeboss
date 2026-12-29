@@ -345,6 +345,98 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     ),
   );
 
+  it.effect("commits discoveries once without replacing user providers or reviving removals", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const driver = ProviderDriverKind.make("acpRegistry");
+      const id = ProviderInstanceId.make("mine");
+      const disabled = {
+        driver,
+        enabled: false,
+        displayName: "Personal",
+        config: { agentId: "opencode-v2", customModels: ["local"] },
+      };
+      yield* settings.updateProviderInstance({
+        operation: "create",
+        instanceId: id,
+        instance: disabled,
+      });
+      const native = {
+        driver: ProviderDriverKind.make("kiro"),
+        enabled: false,
+        config: { binaryPath: "/opt/kiro-cli" },
+      };
+      const nativeId = ProviderInstanceId.make("my_kiro");
+      yield* settings.updateProviderInstance({
+        operation: "create",
+        instanceId: nativeId,
+        instance: native,
+      });
+      const catalogId = ProviderInstanceId.make("catalog_kiro");
+      const catalog = { driver, enabled: true, config: { agentId: "kiro" } };
+      yield* settings.updateProviderInstance({
+        operation: "create",
+        instanceId: catalogId,
+        instance: catalog,
+      });
+      const found = ["opencode", "gemini", "kiro"].map((agentId) => ({
+        id: agentId,
+        instance: {
+          driver,
+          enabled: true,
+          config: { agentId, commandPath: "/usr/bin/" + agentId },
+        },
+      }));
+      const manual = ProviderInstanceId.make("custom");
+      const local = {
+        driver,
+        config: { source: "local", commandPath: "C:\\apps\\qwen.cmd", commandArgs: ["--acp"] },
+      };
+      yield* Effect.all(
+        [
+          settings.addInstalledAgents(found),
+          settings.updateProviderInstance({
+            operation: "create",
+            instanceId: manual,
+            instance: local,
+          }),
+          settings.addInstalledAgents(found),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const saved = yield* settings.getSettings;
+      assert.deepEqual(saved.providerInstances[id], disabled);
+      assert.deepEqual(saved.providerInstances[manual], local);
+      assert.deepEqual(saved.providerInstances[nativeId], native);
+      assert.isNull(saved.vibebossAgentDiscovery.kiro);
+      assert.deepEqual(saved.providerInstances[catalogId], catalog);
+      assert.lengthOf(Object.keys(saved.providerInstances), 5);
+      assert.isNull(saved.vibebossAgentDiscovery.opencode);
+      const autoId = saved.vibebossAgentDiscovery.gemini;
+      if (!autoId) return yield* Effect.die("Missing discovered instance");
+      assert.isUndefined(saved.providerInstances[autoId]?.usageAccess);
+      yield* settings.updateProviderInstance({ operation: "remove", instanceId: autoId });
+      const after = yield* Effect.gen(function* () {
+        const fresh = yield* ServerSettingsModule.ServerSettingsService;
+        return yield* fresh.addInstalledAgents([...found, { id: "qwen-code", instance: local }]);
+      }).pipe(
+        Effect.provide(
+          Layer.fresh(ServerSettingsModule.layer).pipe(
+            Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
+          ),
+        ),
+      );
+      assert.isNull(after.vibebossAgentDiscovery.gemini);
+      assert.isNull(after.vibebossAgentDiscovery["qwen-code"]);
+      assert.deepEqual(after.providerInstances, {
+        [id]: disabled,
+        [manual]: local,
+        [nativeId]: native,
+        [catalogId]: catalog,
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("removing a custom provider instance drops the preferences that name it", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;
@@ -762,6 +854,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       const persisted = JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath));
       assert.isUndefined(persisted.providers);
+      assert.isNull(persisted.vibebossAgentDiscovery.opencode);
       assert.equal(persisted.addProjectBaseDirectory, "~/Development");
       assert.deepEqual(persisted.providerInstances.codex, {
         driver: "codex",
