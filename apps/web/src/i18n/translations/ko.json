@@ -14129,5 +14129,10 @@
   "bae809ffe29d4294": ["Codex가 ", ["environment"], "의 Codex CLI 로그인을 사용합니다. 다른 계정이거나 API 키일 수 있습니다. 전환한 뒤 계정을 확인하고 필요하면 로그인하세요."],
   "75d24dfc61fcfbae": "이 페이지에서 되돌릴 수 있습니다.",
   "2da3572558e5c856": "전환",
-  "eba18fc603437205": [["provider"], "을(를) ChatGPT 연결로 되돌릴까요?"]
+  "eba18fc603437205": [["provider"], "을(를) ChatGPT 연결로 되돌릴까요?"],
+  "988b9a7158aeaf53": "No threads in this environment",
+  "7ad2105cb9ea02eb": "New",
+  "584aa60c3998456b": "Switch workspace environment",
+  "42fd019de2a0fb96": ["No threads in ", ["folder"], " (", ["machine"], ") yet"],
+  "65d1a8c3a4b656a4": ["New thread on ", ["machine"]]
 }

@@ -10,6 +10,10 @@ import {
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  mergedProjectFolders,
+  type MergedProjectFolder,
+} from "@t3tools/client-runtime/state/vibeboss-project-folders";
 import { selectProjectWithProvider } from "@t3tools/client-runtime/state/new-thread-project";
 import { msg, mSource, type Msg } from "gt-react";
 
@@ -48,6 +52,7 @@ export interface SidebarProjectSnapshot extends Project {
   allRemoteMembersAreDesktopLocal: boolean;
   allRemoteMembersAreWsl: boolean;
   memberProjects: readonly SidebarProjectGroupMember[];
+  mergedFolders?: readonly MergedProjectFolder[] | undefined;
   memberProjectRefs: readonly ScopedProjectRef[];
   remoteEnvironmentLabels: readonly string[];
   pinned: boolean;
@@ -282,6 +287,12 @@ export function buildSidebarProjectSnapshots(
       allRemoteMembersAreDesktopLocal,
       allRemoteMembersAreWsl,
       memberProjects: members,
+      mergedFolders: mergedProjectFolders(
+        members,
+        group.memberProjectRefs,
+        input.projects,
+        input.primaryEnvironmentId,
+      ),
       memberProjectRefs: group.memberProjectRefs,
       remoteEnvironmentLabels,
       pinned: group.pinned,

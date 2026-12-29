@@ -71,6 +71,7 @@ import {
 import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
+import { MemoryFolderTitle } from "./vibeboss/MergedProjectMemory";
 import { isPreviewFileSurface, type RightPanelSurface } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
@@ -1130,6 +1131,17 @@ function RightPanelTab(
     panelProjectId: string | null;
   },
 ) {
+  if (props.surface.kind !== "memory") return <RightPanelTabContent {...props} />;
+  return (
+    <MemoryFolderTitle surface={props.surface}>
+      {(folder) => <RightPanelTabContent {...props} memoryFolder={folder} />}
+    </MemoryFolderTitle>
+  );
+}
+
+function RightPanelTabContent(
+  props: Parameters<typeof RightPanelTab>[0] & { memoryFolder?: string | undefined },
+) {
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1179,8 +1191,8 @@ function RightPanelTab(
         )
       : undefined;
   const title =
-    memoryProject !== undefined
-      ? `${props.title} · ${memoryProject.title}`
+    props.memoryFolder !== undefined || memoryProject !== undefined
+      ? `${props.title} · ${props.memoryFolder ?? memoryProject?.title}`
       : (sideChatTitle ?? props.title);
   const sideChatState = useAtomValue(sideChatShellAtom, sideChatTabState);
   const subagentsTabState =

@@ -14367,5 +14367,10 @@
   "bae809ffe29d4294": ["Codex will use the Codex CLI sign-in on ", ["environment"], ", which may be a different account or an API key. Check the account after switching and sign in if needed."],
   "75d24dfc61fcfbae": "You can switch back from this page.",
   "2da3572558e5c856": "Switch",
-  "eba18fc603437205": ["Switch ", ["provider"], " back to the ChatGPT connection?"]
+  "eba18fc603437205": ["Switch ", ["provider"], " back to the ChatGPT connection?"],
+  "988b9a7158aeaf53": "No threads in this environment",
+  "7ad2105cb9ea02eb": "New",
+  "584aa60c3998456b": "Switch workspace environment",
+  "42fd019de2a0fb96": ["No threads in ", ["folder"], " (", ["machine"], ") yet"],
+  "65d1a8c3a4b656a4": ["New thread on ", ["machine"]]
 }
