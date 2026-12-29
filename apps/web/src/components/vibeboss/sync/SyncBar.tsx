@@ -311,7 +311,9 @@ export function SyncBar(props: {
   const blocker = syncBlocker(state);
   const busy = isBusy(state);
   const progress = state.enabled ? state.progress : null;
-  const paused = state.enabled && (state.phase === "paused" || blocker !== null);
+  const paused =
+    state.enabled &&
+    (state.phase === "paused" || state.phase === "disconnected" || blocker !== null);
   const trialEnd = includedDevices(state).find(
     (device) => device.line?.account === "trial" && device.line.endsAt !== undefined,
   )?.line?.endsAt;

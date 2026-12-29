@@ -184,7 +184,7 @@ function SyncControl(props: {
       >
         {face}
       </PopoverTrigger>
-      <PopoverPopup width="sm" padding="compact">
+      <PopoverPopup data-fleet-item="" width="sm" padding="compact">
         <PopoverTitle>{names}</PopoverTitle>
         <p className="mt-2 mb-1 text-muted-foreground text-xs leading-relaxed">
           {full
