@@ -244,12 +244,19 @@ function useMemoryEditor(props: {
         })
       : null,
   );
+  const gt = useGT();
   const write = useAtomCommand(vibeBossEnvironment.writeMemory);
+  const readFile = useAtomQueryRunner(vibeBossEnvironment.readMemory, { refresh: true });
   const saved = useSaved();
   const key = memoryDraftKey(target, path);
   const draft = useMemoryDrafts((drafts) => drafts[key]?.text ?? null);
   const setDraft = (next: string | null) =>
-    setMemoryDraft(key, next === null ? null : { text: next, file });
+    setMemoryDraft(
+      key,
+      next === null
+        ? null
+        : { text: next, file, version: useMemoryDrafts.getState()[key]?.version },
+    );
   const busy = useMemoryRequests((requests) => requests[key] ?? false);
   // A draft that was already open when the page came back must not take the focus.
   const [started, setStarted] = useState(false);
@@ -259,18 +266,47 @@ function useMemoryEditor(props: {
   const readError = <ReadError error={content.error} onRetry={content.refresh} />;
   const start = () => {
     setStarted(true);
-    setDraft(text);
+    if (text !== null) setMemoryDraft(key, { text, file, version: content.data?.version });
   };
   const save = async () => {
     if (draft === null) return;
     await requestOnMemoryFile(key, async () => {
+      const { environmentId, projectId } = target;
+      const version = useMemoryDrafts.getState()[key]?.version;
+      const startFrom = (next: string | undefined) => {
+        const kept = useMemoryDrafts.getState()[key];
+        if (kept !== undefined) setMemoryDraft(key, { ...kept, version: next });
+      };
+      const readVersion = async () => {
+        const latest = await readFile({ environmentId, input: { projectId, path } });
+        return latest._tag === "Success" ? latest.value.version : undefined;
+      };
       const result = await write({
-        environmentId: target.environmentId,
-        input: { projectId: target.projectId, path, content: draft },
+        environmentId,
+        input: {
+          projectId,
+          path,
+          content: draft,
+          ...(version === undefined ? {} : { expectedVersion: version }),
+          ...(version === undefined && file === null ? { createOnly: true } : {}),
+        },
       });
+      if (result._tag === "Failure" && version !== undefined) {
+        const latest = await readVersion();
+        if (latest !== undefined && latest !== version) {
+          startFrom(latest);
+          toastManager.add({
+            type: "warning",
+            title: gt`This was updated elsewhere. The latest is loaded; your edits are kept, save again.`,
+          });
+          content.refresh();
+          return;
+        }
+      }
       if (saved(result) === null) return;
       // Words typed while this was saving are still unsaved, so only the saved text goes.
       if (useMemoryDrafts.getState()[key]?.text === draft) setDraft(null);
+      else startFrom(await readVersion());
       content.refresh();
       props.onSaved();
     });

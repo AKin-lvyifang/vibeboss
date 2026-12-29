@@ -16,6 +16,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { setRulesFlow } from "../../vibebossRulesFlow";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
+import { toastManager } from "../ui/toast";
 
 const ENV = EnvironmentId.make("env");
 
@@ -315,6 +316,69 @@ function freshServer() {
 }
 
 describe("Rules page saves", () => {
+  it.each(["refresh", "memory save conflict"])(
+    "keeps a common rules draft until a second save confirms replacing a synced change after %s",
+    async (trigger) => {
+      using _server = freshServer();
+      using toast = vi.spyOn(toastManager, "add");
+      setRulesPage({ tab: "common-rules" });
+      await using _screen = await render(
+        <>
+          <PersonalMemoryEditor />
+          <RolesRulesPage />
+        </>,
+      );
+      const text = page.getByRole("textbox", { name: "Common rules" });
+      const save = page.getByRole("button", { name: "Save", exact: true });
+      await userEvent.click(page.getByRole("button", { name: "Write manually" }));
+      await userEvent.fill(text, "my draft");
+      saveElsewhere({ commonRules: "from another computer" });
+      if (trigger === "memory save conflict") {
+        await userEvent.fill(
+          page.getByRole("textbox", { name: "Personal memory draft" }),
+          "memory",
+        );
+        await userEvent.click(page.getByRole("button", { name: "Save personal memory" }));
+        await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+        answerNextSave();
+      } else {
+        reload();
+      }
+      await vi.waitFor(() =>
+        expect(useRulesPageStore.getState().dataConfig?.commonRules).toBe("from another computer"),
+      );
+
+      toast.mockClear();
+      await userEvent.click(save);
+      await vi.waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "warning",
+            title: expect.stringContaining("updated elsewhere"),
+          }),
+        ),
+      );
+      expect(server.state.saves).toHaveLength(0);
+      expect(server.state.config.commonRules).toBe("from another computer");
+      await expect.element(text).toHaveValue("my draft");
+
+      await userEvent.click(save);
+      await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+      expect(server.state.saves[0]?.input).toEqual({
+        expectedVersion: pageVersion(),
+        patch: { commonRules: "my draft" },
+      });
+      answerNextSave();
+      await vi.waitFor(() =>
+        expect(useRulesPageStore.getState().drafts.commonRules).toBeUndefined(),
+      );
+      if (trigger === "memory save conflict") {
+        expect(useRulesPageStore.getState().drafts.sharedRules?.value).toBe("memory");
+      }
+      expect(server.state.config.commonRules).toBe("my draft");
+    },
+  );
+
   it("keeps the newer model selection after the first choice hit a conflict", async () => {
     using _server = freshServer();
     await using _screen = await render(<RulesAndModel />);

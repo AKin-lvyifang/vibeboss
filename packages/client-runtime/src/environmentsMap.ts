@@ -141,6 +141,8 @@ export type FleetLinkEdge = Extract<FleetEdge, { kind: "link" }>;
 export interface FleetGraph {
   readonly nodes: ReadonlyArray<FleetNode>;
   readonly edges: ReadonlyArray<FleetEdge>;
+  /** Also drawn at phone width: the columns may close up further, short of what a name needs. */
+  readonly phone?: boolean;
 }
 
 export const fleetEnvironmentNodeId = (environmentId: EnvironmentId) => `env:${environmentId}`;
@@ -878,6 +880,15 @@ const COMPACT: FleetMetrics = {
   betweenFirst: 14,
   betweenLast: 4,
 };
+/** Fits a 360 px screen with one lane between the machines; only for graphs marked `phone`. */
+const PHONE: FleetMetrics = {
+  ...COMPACT,
+  app: 68,
+  wire: 14,
+  pill: 56,
+  pillGap: 10,
+  card: 142,
+};
 /** Past this the map is enlarged instead: longer wires would only pull the columns apart. */
 const ROOMY: FleetMetrics = {
   app: 148,
@@ -1089,7 +1100,7 @@ function fitFleetMetrics(
   // Narrower than regular, the map fits at full size. Wider, it is enlarged first.
   const wanted = narrow ? room : room / FLEET_FIT_MAX_SCALE;
   if (!narrow && wanted <= regular.width) return { metrics: REGULAR, layout: regular };
-  const limit = narrow ? COMPACT : ROOMY;
+  const limit = narrow ? (graph.phone ? PHONE : COMPACT) : ROOMY;
   const end = layoutFleetGraphAt(graph, stacks, limit);
   if (narrow ? end.width >= wanted : end.width <= wanted) return { metrics: limit, layout: end };
   // Width is a maximum of sums of the measures, so it never exceeds this straight-line estimate.

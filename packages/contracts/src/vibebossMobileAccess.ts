@@ -85,5 +85,8 @@ export const VibeBossLineStatus = Schema.Struct({
   route: VibeBossMobileAccessState.fields.route,
   enabled: Schema.Boolean,
   phase: VibeBossMobileAccessState.fields.phase,
+  customConfigured: Schema.optionalKey(Schema.Boolean),
+  canStartTrial: Schema.optionalKey(Schema.Boolean),
+  deviceMismatch: Schema.optionalKey(Schema.Boolean),
 });
 export type VibeBossLineStatus = typeof VibeBossLineStatus.Type;

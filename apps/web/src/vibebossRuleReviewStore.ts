@@ -1,5 +1,5 @@
 // Preserve the original storage key so an upgrade keeps unsaved rules and memory drafts.
-import type { VibeBossState } from "@t3tools/contracts/vibeboss";
+import type { VibeBossConfig, VibeBossState } from "@t3tools/contracts/vibeboss";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -11,10 +11,11 @@ interface RulesPageState {
   readonly drafts: ConfigDrafts;
   /** The config version the page last read, so a queued save goes out against the latest. */
   readonly dataVersion: string | null;
+  readonly dataConfig: VibeBossConfig | null;
   /** When the page's last read landed, as the query reports it. */
   readonly lastReadAt: number;
-  /** The last read when a save conflicted; queued saves wait until a newer read lands. */
-  readonly awaitingReload: number | null;
+  /** Only the fields in the rejected save have already had their conflict reported. */
+  readonly awaitingReload: { readonly after: number; readonly fields: readonly string[] } | null;
   /** The next edit's revision; never reused, across fields and visits to the page. */
   readonly nextRev: number;
   /** Fields a save is carrying now, with the revision it sent. */
@@ -32,6 +33,7 @@ export const useRulesPageStore = create<RulesPageState>()(
     (): RulesPageState => ({
       drafts: {},
       dataVersion: null,
+      dataConfig: null,
       lastReadAt: 0,
       awaitingReload: null,
       nextRev: 1,

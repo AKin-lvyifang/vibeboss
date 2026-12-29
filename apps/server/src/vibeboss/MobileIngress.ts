@@ -28,6 +28,7 @@ export function makeMobileIngress() {
   };
   return {
     accepts,
+    publicOrigin: () => (hostname ? "https://" + hostname : null),
     acceptsFree(request: HttpServerRequest.HttpServerRequest) {
       return free && accepts(request);
     },

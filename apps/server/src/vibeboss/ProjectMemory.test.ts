@@ -154,6 +154,18 @@ it.effect("creates, writes, archives and undoes, keeping later edits safe", () =
         { author: "user", source: "" },
       ),
     );
+    const stale = yield* run(
+      ProjectMemory.writeFile(
+        root,
+        { path: "current.md", content: "草稿", expectedVersion: write.version },
+        { author: "user", source: "" },
+      ),
+    ).pipe(Effect.flip);
+    assert.include(stale.detail, "已更新");
+    assert.strictEqual(
+      (yield* run(ProjectMemory.readFile(root, "current.md"))).content,
+      "再改一次",
+    );
     const refused = yield* run(ProjectMemory.undo(root, write.logId!)).pipe(Effect.flip);
     assert.include(refused.detail, "之后又改过");
 

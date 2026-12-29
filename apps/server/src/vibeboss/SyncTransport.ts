@@ -1,0 +1,285 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  SyncDeviceLimitError,
+  SyncError,
+  syncPeer,
+  type SyncIssue,
+} from "@t3tools/contracts/vibebossSync";
+import { PeerLinkError } from "@t3tools/contracts/peerLink";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Schedule from "effect/Schedule";
+import * as Sse from "effect/encoding/Sse";
+import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
+import * as PeerHttp from "./PeerHttpClient.ts";
+import type { Engine } from "./SyncEngine.ts";
+import { transferable } from "./SyncLimits.ts";
+import { failure } from "./SyncFiles.ts";
+import { itemKey, routeFor, compareVersions, sameVersion, type Transfer } from "./SyncModel.ts";
+
+const decodeCheck = Schema.decodeUnknownEffect(syncPeer.check.reply);
+const decodeContent = Schema.decodeUnknownEffect(syncPeer.content.reply);
+const decodeRefusal = Schema.decodeUnknownOption(syncPeer.content.error);
+const isLimit = Schema.is(SyncDeviceLimitError);
+const isFailure = Schema.is(SyncError);
+const isLinkError = Schema.is(PeerLinkError);
+function reason(environmentId: EnvironmentId, error: unknown): SyncIssue {
+  if (isLimit(error))
+    return { reason: "device_limit", count: error.requestedCount, limit: error.limit };
+  if (isFailure(error)) {
+    switch (error.reason) {
+      case "login_required":
+      case "subscription_required":
+      case "subscription_expired":
+      case "custom_tunnel_failed":
+      case "line_offline":
+      case "switch_to_custom":
+      case "device_mismatch":
+      case "identity_mismatch":
+      case "permission_denied":
+      case "update_required":
+      case "policy_disabled":
+      case "relink_required":
+      case "folder_missing":
+      case "read_failed":
+      case "backup_failed":
+      case "write_failed":
+        return { reason: error.reason, environmentId };
+    }
+  }
+  if (isLinkError(error)) {
+    if (error.reason === "incompatible") return { reason: "update_required", environmentId };
+    if (error.reason === "disabled") return { reason: "policy_disabled", environmentId };
+    if (error.reason === "expired" || error.reason === "unknown_link")
+      return { reason: "relink_required", environmentId };
+  }
+  return { reason: "waiting_online", environmentId };
+}
+export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: Engine) {
+  const links = yield* PeerLinks.PeerLinks;
+  const client = yield* PeerHttp.PeerHttpClient;
+  const prove = (proof: Extract<typeof syncPeer.check.request.Type, { action: "prove" }>) =>
+    HttpClient.withScope(client)
+      .execute(
+        HttpClientRequest.post(proof.origin + syncPeer.check.path).pipe(
+          HttpClientRequest.bodyJsonUnsafe(proof),
+        ),
+      )
+      .pipe(
+        Effect.flatMap((response) =>
+          response.status === 200 ? response.json : Effect.succeed(null),
+        ),
+        Effect.timeout("5 seconds"),
+        Effect.scoped,
+        Effect.orElseSucceed(() => null),
+      );
+  const open = Effect.fn("Sync.open")(function* (peer: EnvironmentId) {
+    const target = yield* links.resolve(peer, true, (at) =>
+      engine.identity.resolve(peer, DateTime.formatIso(at), prove),
+    );
+    if (!target.capabilities.linkFileSync) return yield* failure("update_required");
+    if (target.link.access !== "full-access") return yield* failure("permission_denied");
+    const route = routeFor(target.url);
+    const post = Effect.fn("Sync.post")(function* (path: string, body: unknown) {
+      const request = HttpClientRequest.post(target.url + path).pipe(
+        HttpClientRequest.setHeader("authorization", "Bearer " + target.token),
+        HttpClientRequest.bodyJsonUnsafe(body),
+      );
+      const response = yield* HttpClient.withScope(client)
+        .execute(request)
+        .pipe(Effect.timeout("30 seconds"));
+      if (response.status !== 200) {
+        const decoded = yield* response.json.pipe(
+          Effect.timeout("5 seconds"),
+          Effect.map(decodeRefusal),
+          Effect.orElseSucceed(() => Option.none()),
+        );
+        if (Option.isSome(decoded)) return yield* decoded.value;
+        return yield* failure(
+          response.status === 401
+            ? "relink_required"
+            : response.status === 403
+              ? "permission_denied"
+              : "unavailable",
+        );
+      }
+      const renewed = Option.flatMap(
+        Option.fromNullishOr(response.headers[LINK_EXPIRES_AT_HEADER]),
+        DateTime.make,
+      );
+      if (Option.isSome(renewed)) yield* links.recordExpiry(peer, renewed.value);
+      return response;
+    });
+    const read = Effect.fn("Sync.postJson")(function* (path: string, payload: unknown) {
+      const response = yield* post(path, payload);
+      return yield* response.json.pipe(Effect.timeout("30 seconds"));
+    }, Effect.scoped);
+    const content = (payload: Transfer) =>
+      read(syncPeer.content.path, payload).pipe(Effect.flatMap(decodeContent));
+    const exchange = Effect.gen(function* () {
+      const inventory = yield* engine.offer(peer);
+      const reply = yield* decodeCheck(
+        yield* read(syncPeer.check.path, { action: "exchange", inventory }),
+      );
+      if (reply.action !== "exchange" || reply.inventory.environmentId !== peer)
+        return yield* failure("identity_mismatch");
+      const remote = reply.inventory;
+      yield* engine.identity.learn(remote, DateTime.formatIso(target.link.linkedAt), prove);
+      const local = yield* engine.handleCheck(remote, route, route === "vibeboss");
+      if (
+        !local.group?.enabled ||
+        remote.group?.groupId !== local.group.groupId ||
+        !sameVersion(local.group.version, remote.group.version) ||
+        !local.merge?.ready?.includes(peer) ||
+        !remote.merge?.ready?.includes(local.environmentId) ||
+        !remote.group.members.every((m) => remote.merge?.ready?.includes(m.environmentId)) ||
+        !local.group.members.every((m) => local.merge?.ready?.includes(m.environmentId))
+      )
+        return;
+      const session = engine.session(peer);
+      const ours = new Map(local.entries.map((e) => [itemKey(e), e]));
+      const theirs = new Map(remote.entries.map((e) => [itemKey(e), e]));
+      const canSync = transferable([...local.scopes, ...remote.scopes]);
+      const keys = [...new Set([...ours.keys(), ...theirs.keys()])];
+      const marker = (key: string) => {
+        const item = (ours.get(key) ?? theirs.get(key))!.item;
+        return item.kind === "skill" && item.path === "SKILL.md" ? 0 : 1;
+      };
+      for (const key of keys.sort((a, b) => marker(a) - marker(b))) {
+        const a = ours.get(key),
+          b = theirs.get(key);
+        if (!canSync((a ?? b)!) || engine.blocked(peer, (a ?? b)!.scopeId)) continue;
+        if (a && b && sameVersion(a.version, b.version)) continue;
+        const order = a && b ? compareVersions(a.version, b.version) : null;
+        if (b && (!a || order?.remote || order?.concurrent)) {
+          const result = yield* content({ ...session, action: "read", entry: b });
+          if (
+            result.action !== "read" ||
+            itemKey(result.entry) !== key ||
+            result.entry.digest !== b.digest
+          )
+            return yield* failure("digest_mismatch");
+          yield* engine.transfer({
+            ...session,
+            action: "write",
+            entry: b,
+            content: result.content,
+          });
+        } else if (a) {
+          const result = yield* engine.transfer({ ...session, action: "read", entry: a });
+          if (result.action === "read")
+            yield* content({ ...session, action: "write", entry: a, content: result.content });
+        }
+      }
+    });
+    return { post, exchange, linkedAt: target.link.linkedAt };
+  });
+  const connected = Effect.fn("Sync.connected")(function* (peer: EnvironmentId) {
+    const remote = yield* open(peer);
+    if (!engine.wantsConnection(peer)) return;
+    yield* engine.reconnect;
+    let sharing = engine.sharing(peer);
+    yield* remote.exchange;
+    const session = engine.session(peer);
+    const response = yield* remote.post(syncPeer.events.path, session);
+    const events = response.stream.pipe(
+      Stream.timeoutOrElse({
+        duration: "75 seconds",
+        orElse: () => Stream.fail(failure("unavailable")),
+      }),
+      Stream.decodeText,
+      Stream.pipeThroughChannel(Sse.decode()),
+      Stream.map(() => true),
+    );
+    yield* Stream.merge(events, engine.connectionSignals.pipe(Stream.map(() => false)), {
+      haltStrategy: "left",
+    }).pipe(
+      Stream.debounce("30 millis"),
+      Stream.takeUntil(() => !engine.wantsConnection(peer)),
+      Stream.runForEach(() =>
+        Effect.gen(function* () {
+          // Finish an existing session with its stop/removal revision. Closing
+          // a page used only for discovery needs no further network request.
+          if (!sharing && !engine.wantsConnection(peer)) return;
+          const current = yield* links.get(peer);
+          if (
+            current._tag === "None" ||
+            current.value.access !== "full-access" ||
+            !DateTime.Equivalence(current.value.linkedAt, remote.linkedAt) ||
+            DateTime.isLessThanOrEqualTo(current.value.expiresAt, yield* DateTime.now)
+          )
+            return yield* failure("relink_required");
+          sharing = engine.sharing(peer);
+          yield* remote.exchange;
+        }),
+      ),
+    );
+  }, Effect.scoped);
+  const connect = Effect.fn("Sync.connect")(
+    function* (peer: EnvironmentId) {
+      if (!engine.wantsConnection(peer))
+        yield* engine.connectionSignals.pipe(
+          Stream.filter(() => engine.wantsConnection(peer)),
+          Stream.runHead,
+        );
+      const result = yield* Effect.result(connected(peer));
+      const error = result._tag === "Failure" ? result.failure : null;
+      yield* engine.disconnect(peer, reason(peer, error)).pipe(Effect.ignore);
+      if (
+        isFailure(error) &&
+        (error.reason === "version_conflict" ||
+          error.reason === "folder_missing" ||
+          error.reason === "read_failed")
+      )
+        yield* engine.rescan(true).pipe(Effect.ignore);
+      yield* Effect.sleep("3 seconds");
+    },
+    (effect) => Effect.forever(effect),
+  );
+  return { open, connect };
+});
+export const start = Effect.fn("Sync.start")(function* (engine: Engine) {
+  const links = yield* PeerLinks.PeerLinks;
+  const { connect } = yield* makeTransport(engine);
+  const lifetime = yield* Effect.scope;
+  const peers = new Map<EnvironmentId, Fiber.Fiber<void>>();
+  let lastDiscovery = yield* Clock.currentTimeMillis;
+  const discover = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    if (now - lastDiscovery > 30000) yield* engine.reconnect;
+    lastDiscovery = now;
+    if (links.disabled) return;
+    yield* engine.refreshLine;
+    const names = yield* links.names;
+    yield* engine.discover(names);
+    for (const [env, fiber] of peers)
+      if (!names.some((n) => n.environmentId === env)) {
+        yield* Fiber.interrupt(fiber);
+        peers.delete(env);
+      }
+    for (const { environmentId } of names)
+      if (!peers.has(environmentId)) {
+        peers.set(environmentId, yield* connect(environmentId).pipe(Effect.forkIn(lifetime)));
+      }
+  });
+  yield* engine.watch.pipe(Effect.forkScoped);
+  yield* discover.pipe(
+    Effect.ignore,
+    Effect.repeat(Schedule.spaced("10 seconds")),
+    Effect.forkScoped,
+  );
+  yield* Effect.sleep("10 minutes").pipe(
+    Effect.andThen(engine.refreshAll),
+    Effect.ignore,
+    Effect.forever,
+    Effect.forkScoped,
+  );
+});

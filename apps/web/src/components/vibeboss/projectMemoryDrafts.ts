@@ -8,6 +8,8 @@ interface MemoryDraft {
   readonly text: string;
   /** Kept so a file archived elsewhere while it is edited can still be shown and saved. */
   readonly file: VibeBossMemoryFile | null;
+  /** What the text started from, so a save cannot replace a newer one unnoticed. */
+  readonly version?: string | undefined;
 }
 
 export const useMemoryDrafts = create<Readonly<Record<string, MemoryDraft>>>()(() => ({}));

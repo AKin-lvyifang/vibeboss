@@ -429,4 +429,68 @@ export const commit = Effect.fn("TasteChanges.commit")(function* (
       }
     }),
   );
+  yield* notifyChanges.get(db) ?? Effect.void;
+});
+
+export const notifyChanges = new WeakMap<SqlClient.SqlClient, Effect.Effect<void>>();
+export const syncFields = ({ scene, title, avoid, want, recallWhen, exception }: TasteEntry) => ({
+  kind: "pitfall" as const,
+  scene,
+  title,
+  avoid,
+  want,
+  recallWhen,
+  ...(exception === undefined ? {} : { exception }),
+});
+
+// This path must never invoke normal insertion's eviction policy. Keep local observations
+// and manual/blocked associations. The next local link rebuild sees the new version.
+export const syncEntry = Effect.fn("TasteChanges.sync")(function* (
+  db: SqlClient.SqlClient,
+  id: string,
+  expected: string | null,
+  fields: ReturnType<typeof syncFields> | null,
+) {
+  yield* db.withTransaction(
+    Effect.gen(function* () {
+      const before = yield* Store.get(db, id);
+      const live = before && !before.supersededBy ? before : null;
+      if ((live ? json(syncFields(live)) : null) !== expected || before?.supersededBy)
+        return yield* error("避坑记忆已更新。");
+      if (!live && fields) {
+        const [count] = yield* db<{
+          n: number;
+        }>`SELECT COUNT(*) n FROM vibeboss_taste_entries WHERE json_extract(body,'$.supersededBy') IS NULL`;
+        if ((count?.n ?? 0) >= 200) return yield* error("避坑记忆已达到 200 条上限。");
+      }
+      yield* db`DELETE FROM vibeboss_taste_links WHERE (left_id=${id} OR right_id=${id}) AND origin='automatic'`;
+      if (!fields) {
+        yield* db`DELETE FROM vibeboss_taste_entries WHERE id=${id}`;
+        return;
+      }
+      const { kind: _kind, ...shared } = fields;
+      const at = DateTime.formatIso(yield* DateTime.now);
+      if (live) {
+        yield* db`UPDATE vibeboss_taste_entries SET body=json_patch(json_remove(body,'$.linksChecked','$.question','$.exception'),${json({ ...shared, updatedAt: at, version: live.version + 1 })}),scene_checked=${Number(!!shared.scene)} WHERE id=${id}`;
+      } else {
+        const entry: TasteEntry = {
+          ...shared,
+          id,
+          version: 1,
+          createdAt: at,
+          updatedAt: at,
+          status: "watch",
+          scriptable: null,
+          revisions: 0,
+          selectionProblem: false,
+          author: "user",
+          editedByUser: false,
+          sources: [],
+          weeklyHits: [],
+        };
+        yield* db`INSERT INTO vibeboss_taste_entries(id,body,scene_checked) VALUES(${id},${json(entry)},${Number(!!shared.scene)})`;
+      }
+    }),
+  );
+  yield* notifyChanges.get(db) ?? Effect.void;
 });

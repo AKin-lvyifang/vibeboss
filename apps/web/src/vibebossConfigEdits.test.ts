@@ -7,6 +7,7 @@ import {
   hasChanges,
   isConfigConflict,
   pruneUnchanged,
+  rebaseStale,
   recordEdits,
   settleSaved,
   toPatch,
@@ -47,12 +48,36 @@ it("keeps what was typed while a save was in flight, even when typed back to the
   const sent = draftsToSend(first, "all");
   const back = recordEdits(first, saved, { perAgent: { codex: "A" } }, 2).drafts;
   const more = recordEdits(back, saved, { perAgent: { claude: "新 Claude" } }, 3).drafts;
-  const left = settleSaved(more, sent);
+  const left = settleSaved(more, sent, withDrafts(saved, sent));
   expect(hasChanges(left)).toBe(true);
   expect(toPatch(draftsToSend(left, "all"))).toEqual({
     perAgent: { codex: "A", claude: "新 Claude" },
   });
-  expect(settleSaved(first, sent)).toEqual({});
+  expect(settleSaved(first, sent, withDrafts(saved, sent))).toEqual({});
+});
+
+it("treats a cleared common rule and a missing one as the same draft base", () => {
+  const first = recordEdits({}, saved, { commonRules: "draft" }, 1).drafts;
+  expect(rebaseStale(first, first, { ...saved, commonRules: "" })).toBeNull();
+  const cleared = recordEdits(first, saved, { commonRules: "" }, 2).drafts;
+  expect(hasChanges(cleared)).toBe(false);
+});
+
+it("keeps a draft whose field was changed elsewhere, and only lets the next save replace it", () => {
+  const drafts = recordEdits(
+    {},
+    saved,
+    { leadRules: "我写的", perAgent: { codex: "B" } },
+    1,
+  ).drafts;
+  expect(rebaseStale(drafts, drafts, { ...saved, sharedRules: "别处改的" })).toBeNull();
+  const synced = { ...saved, leadRules: "同步来的" };
+  const rebased = rebaseStale(drafts, drafts, synced)!;
+  expect(toPatch(draftsToSend(rebased, "all"))).toEqual({
+    leadRules: "我写的",
+    perAgent: { codex: "B" },
+  });
+  expect(rebaseStale(rebased, rebased, synced)).toBeNull();
 });
 
 it("numbers edits from one counter and keeps drafts a save in flight still answers for", () => {

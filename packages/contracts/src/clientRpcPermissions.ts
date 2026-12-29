@@ -21,6 +21,11 @@ import { WS_METHODS } from "./rpc.ts";
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vibebossApplyOnboardingTeam]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncSetEnabled]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncSetContent]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncSetMember]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncSaveProject]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncRestore]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossSaveConfig]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossSyncRules]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossRulesOrganize]: AuthSettingsWriteScope,
@@ -179,6 +184,20 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (
+    method === WS_METHODS.vibebossSyncSetEnabled ||
+    method === WS_METHODS.vibebossSyncSetContent ||
+    method === WS_METHODS.vibebossSyncSetMember ||
+    method === WS_METHODS.vibebossSyncSaveProject ||
+    method === WS_METHODS.vibebossSyncRestore
+  ) {
+    return [
+      AuthSettingsWriteScope,
+      AuthAccessWriteScope,
+      AuthFilesystemWriteScope,
+      AuthOrchestrationOperateScope,
+    ];
+  }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

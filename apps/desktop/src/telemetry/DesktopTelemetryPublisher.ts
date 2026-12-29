@@ -393,7 +393,7 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
       case "vibebossLine":
         if (sourceId !== PRIMARY_LOCAL_ENVIRONMENT_ID) return Effect.void;
         return Effect.gen(function* () {
-          const { account, enabled, phase, route } = yield* mobile.execute({
+          const { account, enabled, phase, route, customDomain } = yield* mobile.execute({
             action: message.action === "enable" ? "free" : message.action,
           });
           yield* PubSub.publish(replies, {
@@ -402,6 +402,9 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
             requestId: message.requestId,
             status: {
               account: account?.state ?? "unknown",
+              customConfigured: !!customDomain,
+              canStartTrial: account?.canStart ?? false,
+              deviceMismatch: account?.otherComputer !== undefined,
               refreshing: account?.refreshing ?? false,
               ...(account?.tickets !== undefined ? { tickets: account.tickets } : {}),
               ...(account?.endsAt !== undefined ? { endsAt: account.endsAt } : {}),
