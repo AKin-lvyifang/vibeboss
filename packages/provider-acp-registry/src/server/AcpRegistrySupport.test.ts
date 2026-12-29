@@ -2014,6 +2014,90 @@ describe("on a Windows host", () => {
     },
   );
 
+  it.effect("starts the packaged DeepSeek desktop app through its own dsh.cmd", () => {
+    const resolve = vi.fn<() => Promise<string | undefined>>(async () => undefined);
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cacheDir = yield* fs.makeTempDirectoryScoped();
+      const catalog = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: path.join(cacheDir, "tools"),
+        registryUrl,
+      });
+      const environment = { LocalAppData: cacheDir };
+      const root = path.join(cacheDir, "Programs/DeepSeek Harness");
+      const app = path.join(root, "DeepSeek Harness.exe");
+      const archive = path.join(root, "resources/app.asar");
+      const launcher = path.join(root, "resources/runtime/cli/bin/dsh.cmd");
+      const script = path.join(
+        archive,
+        "dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js",
+      );
+      yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+      // deepseek-harness dsh-v0.4.0-rc.1, apps/desktop/cli/dsh.cmd
+      yield* fs.writeFileString(
+        launcher,
+        [
+          "@echo off",
+          "setlocal DisableDelayedExpansion",
+          'set "ELECTRON_RUN_AS_NODE=1"',
+          '"%~dp0..\\..\\..\\..\\DeepSeek Harness.exe" --expose-internals "%~dp0..\\..\\..\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\cli.js" %*',
+          "exit /b %errorlevel%",
+          "",
+        ].join("\r\n"),
+      );
+      const local = settings({
+        source: "local",
+        commandPath: "dsh",
+        commandArgs: ["--profile", "acp"],
+      });
+      yield* fs.writeFileString(app, "");
+      expect((yield* catalog.inspect(local, environment)).status).toBe("missing_runner");
+      yield* fs.writeFileString(archive, "");
+
+      const expected = {
+        command: app,
+        args: ["--expose-internals", script, "--profile", "acp"],
+        env: { ...environment, ELECTRON_RUN_AS_NODE: "1" },
+        shell: false,
+      };
+      expect((yield* catalog.resolve(local, cacheDir, environment)).spawn).toMatchObject(expected);
+      // Also when the launcher itself is on PATH or entered by hand.
+      resolve.mockResolvedValueOnce(launcher);
+      expect((yield* catalog.resolve(local, cacheDir, environment)).spawn).toMatchObject(expected);
+
+      let args: ReadonlyArray<string> = [];
+      yield* probeAcpRegistryConfiguration({
+        instanceId: ProviderInstanceId.make("desktop-dsh"),
+        settings: settings({ source: "local", commandPath: "dsh", commandArgs: ["acp"] }),
+        cwd: cacheDir,
+        environment,
+      }).pipe(
+        Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => {
+            if (ChildProcess.isStandardCommand(command)) args = command.args.map(String);
+            return Effect.fail(
+              PlatformError.systemError({
+                _tag: "NotFound",
+                module: "ChildProcess",
+                method: "spawn",
+              }),
+            );
+          }),
+        ),
+        Effect.ignore,
+      );
+      expect(args.slice(0, 4)).toEqual(["--expose-internals", script, "acp", "--patch"]);
+    }).pipe(
+      Effect.provideService(SpawnExecutableResolution, resolve),
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provide(layerResolver(() => Effect.die("no network"))),
+    );
+  });
+
   it.effect("launches an npm JS shim with Node instead of rejecting the .cmd", () => {
     const resolve = vi.fn(async (executable: string) =>
       executable === "node" ? "C:/nodejs/node.exe" : executable,

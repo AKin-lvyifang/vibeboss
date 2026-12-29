@@ -6,6 +6,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { describe } from "vite-plus/test";
 
 import { readCodexTarget } from "./CodexEgress.ts";
+import { codexEnvironmentBaseUrl } from "./CodexRoute.ts";
 
 type Client = Pick<CodexClient.CodexAppServerClient["Service"], "raw">;
 
@@ -34,6 +35,17 @@ describe("readCodexTarget", () => {
       });
     }),
   );
+
+  it("ignores OPENAI_BASE_URL only for a Codex known not to read it", () => {
+    const environment = { OPENAI_BASE_URL: "https://other.invalid" };
+    const seen = (userAgent: string | null) => codexEnvironmentBaseUrl(environment, userAgent);
+    expect(
+      seen("VibeBoss/0.179.0 (Windows 11; x86_64) unknown (VibeBoss; 0.1.107)"),
+    ).toBeUndefined();
+    expect(seen("VibeBoss/0.119.0")).toBeUndefined();
+    for (const userAgent of ["VibeBoss/0.118.0", "VibeBoss/0.119.0-alpha.1", "VibeBoss/dev", null])
+      expect(seen(userAgent)).toBe("https://other.invalid");
+  });
 
   it.effect("waits for a slow app-server", () =>
     Effect.gen(function* () {

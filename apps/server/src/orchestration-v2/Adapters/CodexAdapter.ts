@@ -229,6 +229,7 @@ import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ensureAgentCliGuard, withAgentCliGuardPath } from "../../vibeboss/AgentCliGuard.ts";
 import { ensureServiceEgress, guardEnabled } from "../../vibeboss/ClaudeEgress.ts";
 import { checkCodexClientEgress } from "../../vibeboss/CodexEgress.ts";
+import { codexEnvironmentBaseUrl } from "../../vibeboss/CodexRoute.ts";
 import { recordMcpToolCounts } from "../../vibeboss/VibeBossCapabilities.ts";
 import { makeCodexMcpCounts } from "../../vibeboss/VibeBossCodexMcpCounts.ts";
 import {
@@ -2846,6 +2847,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // Codex rejects a second initialize on the shared app-server.
         const initializePermit = yield* Semaphore.make(1);
         let programReplaced = Effect.succeed(false);
+        let egressBaseUrl = environment.OPENAI_BASE_URL;
         const ensureInitialized = initializePermit.withPermit(
           Effect.gen(function* () {
             const alreadyInitialized = yield* Ref.get(initialized);
@@ -2887,6 +2889,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   },
                 }),
               );
+            egressBaseUrl = codexEnvironmentBaseUrl(environment, userAgent);
             const version = userAgent && /\/(\S+)/u.exec(userAgent)?.[1];
             const parsedVersion = version ? parseSemver(version) : null;
             if (parsedVersion) {
@@ -10412,11 +10415,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             rejectIfRetired.pipe(
               Effect.andThen(ensureInitialized),
               Effect.andThen(
-                checkCodexClientEgress(
-                  client,
-                  threadInput.runtimePolicy.cwd,
-                  egress,
-                  environment.OPENAI_BASE_URL,
+                Effect.suspend(() =>
+                  checkCodexClientEgress(
+                    client,
+                    threadInput.runtimePolicy.cwd,
+                    egress,
+                    egressBaseUrl,
+                  ),
                 ),
               ),
               Effect.andThen(
@@ -10561,11 +10566,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               goalUpdatesHeld.add(nativeThreadId);
               const response = yield* ensureInitialized.pipe(
                 Effect.andThen(
-                  checkCodexClientEgress(
-                    client,
-                    threadInput.runtimePolicy?.cwd,
-                    egress,
-                    environment.OPENAI_BASE_URL,
+                  Effect.suspend(() =>
+                    checkCodexClientEgress(
+                      client,
+                      threadInput.runtimePolicy?.cwd,
+                      egress,
+                      egressBaseUrl,
+                    ),
                   ),
                 ),
                 Effect.andThen(appThreadId == null ? resume : reportingResume(appThreadId, resume)),

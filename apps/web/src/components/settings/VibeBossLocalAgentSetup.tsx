@@ -410,7 +410,7 @@ export function VibeBossLocalAgentSetup({
       {setupRows}
       {windowsDeepSeek && !installed && provider?.status === "error" ? (
         <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
-          {gt`Already installed DeepSeek Harness for desktop? In the provider’s Runtime settings, set the executable to the full path of the bundled ${{ node: "node.exe" }}. Enter the full path of ${{ script: "bin.js" }}, ${{ profile: "--profile" }} and ${{ mode: "acp" }} as separate arguments in that order.`}
+          {gt`Already installed DeepSeek Harness for desktop, but it isn’t detected? In the provider’s Runtime settings, set the executable to the full path of ${{ launcher: "dsh.cmd" }}. It is in ${{ folder: "resources\\runtime\\cli\\bin" }} inside the installation folder.`}
         </p>
       ) : null}
     </>

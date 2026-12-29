@@ -545,6 +545,25 @@ describe("AcpRegistryAdapter", () => {
       }).pipe(Effect.provide(layerTest)),
     );
 
+    it.effect("holds the first message until CodeBuddy adds the installed skills", () =>
+      Effect.gen(function* () {
+        const reg = yield* open();
+        const ctrl = reg.controller();
+        const bundled = {
+          name: "loop",
+          description: "Repeat",
+          _meta: { type: "skill", source: "bundled", isBuiltIn: true },
+        };
+        yield* ctrl.emitAvailableCommands([bundled]);
+        const first = yield* reg.thread.turn("$ego-browser open").pipe(Effect.forkChild());
+        yield* TestClock.adjust("1 second");
+        assert.lengthOf(ctrl.prompts(), 0);
+        yield* ctrl.emitAvailableCommands([bundled, skill("ego-browser")]);
+        yield* Fiber.join(first);
+        assert.deepEqual(ctrl.prompts()[0]?.prompt, [{ type: "text", text: "/ego-browser open" }]);
+      }).pipe(Effect.provide(layerTest)),
+    );
+
     it.effect("does not inherit skills when a new process reuses the native session id", () =>
       Effect.gen(function* () {
         const reg = yield* open();

@@ -7,7 +7,7 @@ import {
   withCodexAppServerClient,
   type makeCodexAppServerHelper,
 } from "../provider/CodexProvider.ts";
-import { codexEgressTarget } from "./CodexRoute.ts";
+import { codexEgressTarget, codexEnvironmentBaseUrl } from "./CodexRoute.ts";
 import { ensureServiceEgress, guardEnabled } from "./ClaudeEgress.ts";
 
 // Only what routing needs: a value this build does not know elsewhere in the config must not block Codex.
@@ -100,14 +100,22 @@ export const checkCodexGenerationEgress = Effect.fn("VibeBossEgress.checkCodexGe
     helper?: Effect.Success<ReturnType<typeof makeCodexAppServerHelper>>,
   ) {
     if (!guardEnabled()) return;
-    const read = (client: CodexClient.CodexAppServerClient["Service"]) =>
-      readCodexTarget(client, input.cwd, input.environment?.OPENAI_BASE_URL, !!route?.pacScript);
+    const read = ({
+      client,
+      initialize,
+    }: Effect.Success<ReturnType<typeof withCodexAppServerClient>>) =>
+      readCodexTarget(
+        client,
+        input.cwd,
+        codexEnvironmentBaseUrl(input.environment, initialize.userAgent),
+        !!route?.pacScript,
+      );
     const target: CodexTarget = managed
       ? { url: "https://api.openai.com" }
       : yield* (
           helper
-            ? helper.withClient(input, ({ client }) => read(client))
-            : withCodexAppServerClient(input).pipe(Effect.flatMap(({ client }) => read(client)))
+            ? helper.withClient(input, read)
+            : withCodexAppServerClient(input).pipe(Effect.flatMap(read))
         ).pipe(
           Effect.timeout(GENERATION_READ_TIMEOUT),
           Effect.catch((error) =>
