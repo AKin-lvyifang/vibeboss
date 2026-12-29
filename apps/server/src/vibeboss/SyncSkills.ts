@@ -14,7 +14,6 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import ignore from "ignore";
 import * as ServerConfig from "../config.ts";
 import { homes } from "./VibeBossCapabilities.ts";
-import { ruleTargetFor } from "./VibeBoss.ts";
 import { failure, problem } from "./SyncFiles.ts";
 import { id, json, now, type Cached } from "./SyncStore.ts";
 import { itemKey, scope, type Entry, type Group, type Inventory } from "./SyncModel.ts";
@@ -49,6 +48,7 @@ function forbidden(part: string) {
   );
 }
 const agents = ["claude", "codex", "agy"] as const;
+const drivers = { claude: "claudeAgent", codex: "codex", agy: "antigravity" } as const;
 function identity(skillId: string) {
   const agent = agents.find((a) => skillId.startsWith(a + ":"));
   const name = skillId.slice(skillId.indexOf(":") + 1);
@@ -282,12 +282,12 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     statuses.clear();
     installed.clear();
     ignored.clear();
-    const available = (yield* providers).filter((p) => p.installed).map(ruleTargetFor);
+    const available = (yield* providers).filter((p) => p.installed);
     const watches = new Set<string>(),
       catalog: Skill[] = [];
     const selected = !!group?.selection.skills;
     for (const agent of agents) {
-      if (!available.includes(agent)) {
+      if (!available.some((p) => p.driver === drivers[agent])) {
         statuses.set("agent:" + agent, { scopeId: "agent:" + agent, status: "agent_missing" });
         continue;
       }

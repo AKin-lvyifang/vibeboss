@@ -33,6 +33,7 @@ const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(body));
 const fields = [
   { kind: "personalMemory", field: "sharedRules" },
   { kind: "leadRules", field: "leadRules" },
+  { kind: "commonRules", field: "commonRules" },
 ] as const;
 const memberBody = (m: VibeBossMember) => json({ kind: "member", name: m.name, note: m.note });
 const sections = [
@@ -195,7 +196,9 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
         }
     yield* checkConfig;
     if (retry) yield* regenerate;
-    const cfg = yield* Rules.readConfig().pipe(Effect.provide(env));
+    const { config: cfg, commonRulesUpdatedAt } = yield* Rules.readConfigForSync.pipe(
+      Effect.provide(env),
+    );
     if (!hasConfig) {
       yield* db`INSERT OR IGNORE INTO vibeboss_sync_group(key,value) VALUES('sync-config','1')`;
       hasConfig = true;
@@ -213,7 +216,9 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
       const at =
         kind === "personalMemory"
           ? (yield* Memory.list(paths.dir, 1).pipe(Effect.provide(env)))[0]?.at
-          : previous.find((v) => v.leadRules !== text)?.at;
+          : kind === "commonRules"
+            ? commonRulesUpdatedAt
+            : previous.find((v) => v.leadRules !== text)?.at;
       out.push({ item: { kind }, text, at: at ?? stamp });
     }
     if (g.selection.globalRules)

@@ -211,10 +211,10 @@ const machine = Effect.fn("SyncTest.machine")(function* (
       }),
     );
   }
-  const providers = ["codex", "claude"].map(
+  const providers = ["codex", "claudeAgent"].map(
     (driver) =>
       ({
-        driver: driver === "claude" ? "claudeAgent" : driver,
+        driver,
         instanceId: driver,
         installed: true,
         enabled: true,
@@ -555,6 +555,74 @@ it.live(
       yield* turn(round);
       expect(a.engine.state().issues.some((i) => i.reason === "folder_missing")).toBe(true);
       yield* check([b, c], "tasks/kept.md", "retained");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "syncs common rules with declarations and keeps one restorable deletion for empty and absent values",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      yield* pair(a, b);
+      yield* b.edit({ commonRules: "" });
+      yield* net(a, b);
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled: true,
+        expectedVersion: a.engine.state().version,
+      });
+      yield* net(a, b);
+      const common = a.engine
+        .offer(b.env)
+        .pipe(Effect.map((offer) => offer.entries.find((e) => e.item.kind === "commonRules")));
+      expect(yield* common).toBeUndefined();
+      yield* a.edit({ commonRules: "shared" });
+      const { commonRulesUpdatedAt } = yield* Rules.readConfigForSync.pipe(Effect.provide(a.ctx));
+      expect(commonRulesUpdatedAt).toBeDefined();
+      yield* a.edit({ leadRules: "lead only" });
+      expect(
+        (yield* Rules.readConfigForSync.pipe(Effect.provide(a.ctx))).commonRulesUpdatedAt,
+      ).toBe(commonRulesUpdatedAt);
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect((yield* b.config).commonRules).toBe("shared");
+
+      yield* b.edit({ commonRules: undefined });
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      const removed = yield* common;
+      expect(removed?.digest).toBeNull();
+      expect((yield* a.config).commonRules).toBe("");
+      yield* a.engine.rescan();
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      expect(yield* common).toEqual(removed);
+      const deletions = (yield* a.history()).entries.filter(
+        (r) => r.item?.kind === "commonRules" && r.action === "deleted",
+      );
+      expect(deletions).toHaveLength(1);
+      const recordId = deletions[0]!.recordId;
+      const diff = yield* a.handlers[methods.vibebossSyncDiff]({ recordId });
+      expect(diff.saved.content).toEqual({ kind: "text", text: "shared" });
+      yield* a.handlers[methods.vibebossSyncRestore]({
+        recordId,
+        expectedVersion: a.engine.state().version,
+        expectedItemVersion: diff.currentVersion,
+      });
+      yield* net(a, b);
+      expect((yield* b.config).commonRules).toBe("shared");
+      yield* a.handlers[methods.vibebossSyncSetContent]({
+        expectedVersion: a.engine.state().version,
+        selection: { ...a.engine.state().selection, globalRules: false },
+      });
+      yield* net(a, b);
+      yield* a.edit({ commonRules: "local", leadRules: "still shared" });
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect(yield* b.config).toMatchObject({ commonRules: "shared", leadRules: "still shared" });
+      yield* a.db`UPDATE vibeboss_sync_log SET at='2000-01-01T00:00:00.000Z' WHERE id=${recordId}`;
+      yield* a.engine.refreshAll;
+      expect((yield* a.history()).entries.some((e) => e.recordId === recordId)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -1048,7 +1116,7 @@ it.live(
         perAgent: { codex: "first" },
       });
       yield* b.edit({
-        lead: { providerInstanceId: "claude", note: "private" },
+        lead: { providerInstanceId: "claudeAgent", note: "private" },
         members: [teammate("b", "writer", "new")],
         sharedRules: "right",
         perAgent: { claude: "second" },
@@ -1062,7 +1130,7 @@ it.live(
       yield* enable;
       yield* settle(nodes);
       const cfg = yield* b.config;
-      expect(cfg.lead).toEqual({ providerInstanceId: "claude", note: "private" });
+      expect(cfg.lead).toEqual({ providerInstanceId: "claudeAgent", note: "private" });
       expect(cfg.members.find((m) => m.name === "writer")).toMatchObject({
         model: "model-b",
         note: "new",

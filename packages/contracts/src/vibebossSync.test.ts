@@ -35,6 +35,20 @@ it("keeps local agent configuration, conversation sources and account secrets of
       content: { ...member, model: "local", providerInstanceId: "local", effort: "max" },
     }),
   ).toEqual({ ...write, content: member });
+  const common = {
+    ...write,
+    entry: { ...write.entry, scopeId: "globalRules", item: { kind: "commonRules" } },
+    content: { kind: "text", text: "Shared rule" },
+  };
+  expect(
+    decode({ ...common, content: { ...common.content, ruleFiles: { local: "file version" } } }),
+  ).toEqual(common);
+  const cleared = {
+    ...common,
+    entry: { ...common.entry, digest: null, sizeBytes: 0 },
+    content: { kind: "deleted" },
+  };
+  expect(decode(cleared)).toEqual(cleared);
   expect(isSyncMemberUnconfigured({ providerInstanceId: "" })).toBe(true);
   expect(isSyncMemberUnconfigured({ providerInstanceId: "local" })).toBe(false);
   const pitfall = {

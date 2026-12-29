@@ -56,6 +56,13 @@ it("keeps what was typed while a save was in flight, even when typed back to the
   expect(settleSaved(first, sent, withDrafts(saved, sent))).toEqual({});
 });
 
+it("treats a cleared common rule and a missing one as the same draft base", () => {
+  const first = recordEdits({}, saved, { commonRules: "draft" }, 1).drafts;
+  expect(rebaseStale(first, first, { ...saved, commonRules: "" })).toBeNull();
+  const cleared = recordEdits(first, saved, { commonRules: "" }, 2).drafts;
+  expect(hasChanges(cleared)).toBe(false);
+});
+
 it("keeps a draft whose field was changed elsewhere, and only lets the next save replace it", () => {
   const drafts = recordEdits(
     {},

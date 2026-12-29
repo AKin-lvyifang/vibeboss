@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
 import { isSyncMemberUnconfigured } from "@t3tools/contracts/vibebossSync";
+import { IsoDateTime } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   PROVIDER_DISPLAY_NAMES,
@@ -25,6 +26,7 @@ import {
 } from "@t3tools/contracts/vibeboss";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
 import * as RuleFiles from "./RuleFiles.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -145,6 +147,9 @@ const readTextIfExists = Effect.fn("VibeBoss.readTextIfExists")(function* (file:
 // These server-owned revisions travel in the same atomic write as the values they protect.
 const DiskConfig = Schema.Struct({
   ...VibeBossConfigSchema.fields,
+  // Lead history only snapshots lead rules and members. Keep common edits
+  // dated independently of later writes to other fields in the same file.
+  commonRulesUpdatedAt: Schema.optionalKey(IsoDateTime),
   onboardingPending: Schema.optionalKey(Schema.Literal(true)),
   memoryProposalFiles: Schema.optionalKey(Schema.Unknown),
   draftRevisions: Schema.optionalKey(
@@ -415,6 +420,7 @@ const loadDiskConfig = Effect.fn("VibeBoss.loadDiskConfig")(function* (paths: Pa
 const initialRevisions = { rules: "initial", memory: "initial" };
 function publicConfig(disk: typeof DiskConfig.Type): VibeBossConfig {
   const {
+    commonRulesUpdatedAt: _updatedAt,
     draftRevisions: _private,
     memoryProposalFiles: _files,
     onboardingPending: _pending,
@@ -423,6 +429,11 @@ function publicConfig(disk: typeof DiskConfig.Type): VibeBossConfig {
   return config;
 }
 const loadConfig = (paths: Paths) => loadDiskConfig(paths).pipe(Effect.map(publicConfig));
+
+export const readConfigForSync = Effect.gen(function* () {
+  const disk: typeof DiskConfig.Type = yield* loadDiskConfig(yield* resolvePaths);
+  return { config: publicConfig(disk), commonRulesUpdatedAt: disk.commonRulesUpdatedAt };
+});
 
 export const readOnboardingConfig = Effect.fn("VibeBoss.readOnboardingConfig")(function* () {
   const disk: typeof DiskConfig.Type = yield* loadDiskConfig(yield* resolvePaths);
@@ -564,8 +575,13 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
     (options.preserveOnboardingPending === true
       ? !teamOrRulesChanged
       : !rulesChanged && options.ruleSource?.kind !== "manual");
+  const commonRulesUpdatedAt =
+    (before.commonRules ?? "") === (config.commonRules ?? "")
+      ? disk.commonRulesUpdatedAt
+      : DateTime.formatIso(yield* DateTime.now);
   const save = writeConfig(paths.configPath, {
     ...config,
+    ...(commonRulesUpdatedAt ? { commonRulesUpdatedAt } : {}),
     ...(keepPending ? { onboardingPending: true as const } : {}),
     ...(Object.hasOwn(disk, "memoryProposalFiles")
       ? { memoryProposalFiles: disk.memoryProposalFiles }

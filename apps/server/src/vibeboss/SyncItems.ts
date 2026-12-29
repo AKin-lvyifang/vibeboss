@@ -296,7 +296,6 @@ export function makeItems(
     if (entry.item.kind !== "projectMemory") {
       const section = sectionOf(entry.item);
       return (
-        entry.item.kind !== "commonRules" &&
         section === entry.scopeId &&
         group.selection[section as keyof Group["selection"]] === true &&
         scope(group, section)?.joinId === entry.scopeJoinId &&

@@ -44,6 +44,7 @@ function fieldsOf(edits: ConfigEdits): Array<readonly [string, unknown]> {
 }
 
 function fieldOf(config: VibeBossConfig, key: string): unknown {
+  if (key === "commonRules") return config.commonRules ?? "";
   return key.startsWith(AGENT) ? config.perAgent[key.slice(AGENT.length)] : config[key as Scalar];
 }
 

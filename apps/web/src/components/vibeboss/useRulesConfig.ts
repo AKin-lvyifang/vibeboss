@@ -38,7 +38,7 @@ interface DraftState {
   readonly dataVersion: string | null;
   readonly dataConfig: VibeBossConfig | null;
   readonly lastReadAt: number;
-  readonly awaitingReload: number | null;
+  readonly awaitingReload: ReturnType<typeof useRulesPageStore.getState>["awaitingReload"];
   readonly nextRev: number;
   readonly inFlight: Readonly<Record<string, number>>;
   readonly landed: { readonly basis: string; readonly state: VibeBossState } | null;
@@ -97,11 +97,13 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each read of the server decides which drafts still matter and lets saves waiting on it go out against it
   useEffect(() => {
     const current = store.getState();
-    const reloaded = current.awaitingReload !== null && dataUpdatedAt > current.awaitingReload;
-    // The conflict that asked for this read was already reported, so the next save goes through.
+    const pending = current.awaitingReload;
+    const reloaded = pending !== null && dataUpdatedAt > pending.after;
+    // A conflict on another page must not authorize overwriting this page's drafts.
     const kept =
       reloaded && dataConfig !== null
-        ? (rebaseStale(current.drafts, current.drafts, dataConfig) ?? current.drafts)
+        ? (rebaseStale(current.drafts, draftsToSend(current.drafts, pending.fields), dataConfig) ??
+          current.drafts)
         : current.drafts;
     store.setState({
       dataVersion,
@@ -219,7 +221,8 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
         return { ok: true, value: result.value };
       }
       const error = squashAtomCommandFailure(result);
-      if (isConfigConflict(error)) store.setState({ awaitingReload: store.getState().lastReadAt });
+      if (isConfigConflict(error))
+        store.setState({ awaitingReload: { after: store.getState().lastReadAt, fields: [] } });
       refresh();
       return { ok: false, error };
     });
@@ -282,7 +285,9 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
     const failure = squashAtomCommandFailure(result);
     // Waits for the read started below to land, whatever version it brings back.
     if (isConfigConflict(failure)) {
-      store.setState({ awaitingReload: store.getState().lastReadAt });
+      store.setState({
+        awaitingReload: { after: store.getState().lastReadAt, fields: Object.keys(sent) },
+      });
       warnUpdatedElsewhere();
     } else {
       toastManager.add({
