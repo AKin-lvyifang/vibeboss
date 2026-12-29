@@ -1,3 +1,4 @@
+import { createSyncAtoms } from "./vibebossSync.ts";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { VIBE_BOSS_KNOWLEDGE_CACHE_MS } from "@t3tools/contracts/vibebossKnowledge";
 import * as Option from "effect/Option";
@@ -15,6 +16,7 @@ export function createVibeBossEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   return {
+    sync: createSyncAtoms(runtime),
     tasteCreate: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:taste.create",
       tag: WS_METHODS.vibebossTasteCreate,

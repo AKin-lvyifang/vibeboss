@@ -26,6 +26,7 @@ import { readAgentActivityPublishingActive } from "../cloud/config.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
+import { syncPreviewEnabled } from "../vibeboss/SyncPreview.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -330,6 +331,7 @@ export const make = Effect.gen(function* () {
       linkFence: true,
       linkThreadStream: true,
       linkClientPairing: true,
+      ...((yield* syncPreviewEnabled(serverConfig.devUrl)) ? { linkFileSync: true } : {}),
       linkPairingForLink: true,
       threadImport: true,
       runScopedThreadWait: true,

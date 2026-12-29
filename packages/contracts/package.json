@@ -102,6 +102,8 @@
     "./vibebossMemoryProposal.examples": "./src/vibebossMemoryProposal.examples.ts",
     "./vibebossMobileAccess": "./src/vibebossMobileAccess.ts",
     "./vibebossPlanUsage": "./src/vibebossPlanUsage.ts",
+    "./vibebossSync": "./src/vibebossSync.ts",
+    "./vibebossSync.examples": "./src/vibebossSync.examples.ts",
     "./vibebossTaste": "./src/vibebossTaste.ts",
     "./vibebossToday": "./src/vibebossToday.ts",
     "./vibebossTunnel": "./src/vibebossTunnel.ts",

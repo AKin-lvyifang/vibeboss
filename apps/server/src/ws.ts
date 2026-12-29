@@ -401,6 +401,7 @@ import * as TasteStore from "./vibeboss/TasteStore.ts";
 import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
+import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
 import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
 import * as KnowledgeConversations from "./vibeboss/knowledge/Conversations.ts";
@@ -3890,6 +3891,7 @@ const layerWsRpc = (
 
         const secretResolver = yield* SecretResolver.SecretResolver;
         const handlers = RemainingWsRpcGroup.of({
+          ...VibeBossSync.handlers,
           [WS_METHODS.vibebossTasteList]: (input) =>
             tasteResult(
               Effect.gen(function* () {

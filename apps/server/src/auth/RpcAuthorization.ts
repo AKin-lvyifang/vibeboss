@@ -234,6 +234,11 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.mcpAppsCallTool]: AuthOrchestrationOperateScope,
   [WS_METHODS.vibebossMemoryProposalListForThread]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossMemoryProposalPreview]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncGetState]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncSubscribe]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncCatalog]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncHistory]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncDiff]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTasteList]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTasteDetail]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTasteTurnInjections]: AuthSettingsWriteScope,
@@ -427,6 +432,20 @@ const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {
+  if (
+    method === WS_METHODS.vibebossSyncGetState ||
+    method === WS_METHODS.vibebossSyncSubscribe ||
+    method === WS_METHODS.vibebossSyncCatalog ||
+    method === WS_METHODS.vibebossSyncHistory ||
+    method === WS_METHODS.vibebossSyncDiff
+  ) {
+    return [
+      AuthSettingsWriteScope,
+      AuthAccessReadScope,
+      AuthFilesystemReadScope,
+      AuthOrchestrationReadScope,
+    ];
+  }
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
   }
