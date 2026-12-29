@@ -1,5 +1,6 @@
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type {
+  RuleTarget,
   VibeBossApplyOnboardingTeamInput,
   VibeBossApplyOnboardingTeamResult,
   VibeBossConfig,
@@ -10,13 +11,14 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Settings from "../serverSettings.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
+import * as RuleTargets from "./RuleTargets.ts";
 import * as Versions from "./RulesVersions.ts";
 import * as Rules from "./VibeBoss.ts";
 
 const priorities = ["claude", "codex", "agy", "hermes"];
 
-function roleFor(provider: ServerProvider): VibeBossOnboardingRole {
-  switch (Rules.ruleTargetFor(provider)) {
+function roleFor(provider: ServerProvider, target: string | undefined): VibeBossOnboardingRole {
+  switch (target) {
     case "codex":
       return "代码";
     case "agy":
@@ -52,9 +54,12 @@ function recommend(
   providers: ReadonlyArray<ServerProvider>,
   config: VibeBossConfig,
   pending: boolean,
+  targets: readonly RuleTarget[],
 ): VibeBossOnboardingTeam {
+  const targetOf = (p: ServerProvider) =>
+    targets.find((target) => target.providerInstanceIds.includes(p.instanceId))?.id;
   const lead = priorities
-    .map((target) => providers.find((p) => Rules.ruleTargetFor(p) === target))
+    .map((target) => providers.find((p) => targetOf(p) === target))
     .find(Boolean);
   return {
     configVersion: Versions.configVersion(config),
@@ -62,8 +67,8 @@ function recommend(
     leadInstanceId: pending ? (lead?.instanceId ?? null) : config.lead.providerInstanceId || null,
     providers: providers.map((provider) => ({
       instanceId: provider.instanceId,
-      canLead: Rules.ruleTargetFor(provider) !== null,
-      role: roleFor(provider),
+      canLead: priorities.includes(targetOf(provider) ?? ""),
+      role: roleFor(provider, targetOf(provider)),
       model:
         provider.models.find((m) => m.isDefault)?.slug ??
         provider.models.find((m) => !m.isLegacy)?.slug ??
@@ -77,7 +82,12 @@ export const getOnboardingTeam = Effect.fn("OnboardingTeam.getOnboardingTeam")(f
 ) {
   const providers = yield* installedProviders(input);
   const { config, pending } = yield* Rules.readOnboardingConfig();
-  return recommend(providers, config, pending);
+  return recommend(
+    providers,
+    config,
+    pending,
+    yield* RuleTargets.enabledRuleTargets(providers, config.lead.providerInstanceId),
+  );
 });
 
 function result(
@@ -95,11 +105,11 @@ function result(
 
 const sync = Effect.fn("OnboardingTeam.sync")(
   function* (config: VibeBossConfig, providers: readonly ServerProvider[]) {
-    const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
+    const { pendingFiles, targets } = yield* Rules.syncRuleFiles(providers, true);
     if (pendingFiles.length > 0) {
       return result(
         config,
-        pendingFiles.length === Rules.enabledRuleTargets(providers).length
+        pendingFiles.length === targets.filter(RuleTargets.isFileTarget).length
           ? "syncFailed"
           : "partial",
         pendingFiles,
@@ -120,7 +130,12 @@ const apply = Effect.fn("OnboardingTeam.apply")(function* (
 ) {
   const { config, pending } = yield* Rules.readOnboardingConfig();
   if (Versions.configVersion(config) !== input.expectedVersion) return result(config, "conflict");
-  const team = recommend(providers, config, pending);
+  const team = recommend(
+    providers,
+    config,
+    pending,
+    yield* RuleTargets.enabledRuleTargets(providers, config.lead.providerInstanceId),
+  );
   if (input.mode === "retry") {
     if (!team.providers.some((p) => p.canLead && p.instanceId === config.lead.providerInstanceId))
       return result(config, "needsLead");

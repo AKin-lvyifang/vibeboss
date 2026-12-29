@@ -22,6 +22,11 @@ import { WS_METHODS } from "./rpc.ts";
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vibebossApplyOnboardingTeam]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossSaveConfig]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSyncRules]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossRulesOrganize]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossRulesApplyOrganization]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossRulesUndoOrganization]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossRulesOverwriteFile]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossInstallBuiltin]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayLoginStart]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayOpenPrivacy]: AuthSettingsWriteScope,

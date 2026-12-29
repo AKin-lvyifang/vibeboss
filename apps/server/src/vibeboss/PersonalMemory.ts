@@ -132,9 +132,10 @@ type Trigger = "user" | "daily";
 
 /** Reserve space for each source so a long declaration cannot displace the other exclusion lists. */
 export function exclusions(
-  config: Pick<VibeBossConfig, "leadRules" | "members" | "perAgent">,
+  config: Pick<VibeBossConfig, "leadRules" | "members" | "perAgent" | "commonRules">,
   taste: ReadonlyArray<Pick<TasteEntry, "title" | "avoid" | "want">>,
 ): string {
+  const common = (config.commonRules ?? "").slice(0, 8000);
   const declarations = Object.entries(config.perAgent)
     .filter(([, rules]) => rules.trim() !== "")
     .map(([target, rules]) => target + ": " + rules)
@@ -148,7 +149,8 @@ export function exclusions(
         .join("\n")
         .slice(0, 4800),
     ],
-    ["Agent declarations", declarations.join("\n").slice(0, 24000)],
+    ...(common ? [["Common rules", common]] : []),
+    ["Agent declarations", declarations.join("\n").slice(0, 24000 - common.length)],
     [
       "Design preferences",
       taste
@@ -218,7 +220,7 @@ const resumeSync = Effect.fn("PersonalMemory.resumeSync")(function* (
   const dir = (yield* files).dir;
   const pending = yield* History.finish(dir, (yield* VibeBoss.readDraftRevisions).memory);
   if (pending?.key !== key) return false;
-  yield* VibeBoss.syncRules(yield* providers);
+  yield* VibeBoss.syncRuleFiles(yield* providers, false);
   if (pending.meta) yield* writeMeta(pending.meta);
   yield* History.synced(dir);
   return true;
@@ -258,6 +260,7 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
   }
   const {
     sharedRules,
+    commonRules,
     reviewModel,
     memoryApi,
     memoryAutoTidy,
@@ -275,6 +278,7 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
     ...current,
     ...required,
     perAgent: Object.fromEntries(declarations),
+    commonRules: commonRules === null ? undefined : (commonRules ?? current.commonRules),
     sharedRules: sharedRules === null ? undefined : (sharedRules ?? current.sharedRules),
     reviewModel: reviewModel === null ? undefined : (reviewModel ?? current.reviewModel),
     memoryApi: memoryApi === null ? undefined : (memoryApi ?? current.memoryApi),
@@ -287,15 +291,16 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
     memoryAutoTidy:
       memoryAutoTidy === null ? undefined : (memoryAutoTidy ?? current.memoryAutoTidy),
   };
-  const isMemoryOnlyPatch =
+  const noRuleEdits =
     patch.lead === undefined &&
     patch.members === undefined &&
     patch.leadRules === undefined &&
     patch.perAgent === undefined &&
-    patch.leadRulesWriteMode === undefined &&
-    patch.reviewModel === undefined;
+    patch.commonRules === undefined;
   return yield* VibeBoss.saveConfig(config, providers, {
-    preserveOnboardingPending: isMemoryOnlyPatch,
+    preserveOnboardingPending:
+      noRuleEdits && patch.leadRulesWriteMode === undefined && patch.reviewModel === undefined,
+    settingsOnly: noRuleEdits && patch.sharedRules === undefined,
   });
 }, serialized);
 
@@ -378,7 +383,7 @@ export const confirm = Effect.fn("PersonalMemory.confirm")(function* (
         },
       );
     yield* History.finish((yield* files).dir, (yield* VibeBoss.readDraftRevisions).memory);
-    yield* VibeBoss.syncRules(providers);
+    yield* VibeBoss.syncRuleFiles(providers, false);
     yield* Drafts.save(threadId, {
       ...session,
       memory: { ...saved, status: "saved" },

@@ -689,7 +689,6 @@ function PersonalModelAside({
 /** Saves the personal memory draft; it is written into every agent's rule file, so it syncs them. */
 function usePersonalMemorySave(rules: RulesConfig) {
   const gt = useGT();
-  const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
   // A save adds a version to the history list.
   const { refresh: refreshHistory } = usePersonalMemoryState(
     rules.environmentId ?? ("" as EnvironmentId),
@@ -697,11 +696,7 @@ function usePersonalMemorySave(rules: RulesConfig) {
   return async () => {
     const { environmentId } = rules;
     if (environmentId === null || !(await rules.saveDrafts(["sharedRules"]))) return;
-    const synced = await syncRules({ environmentId, input: {} });
-    if (synced._tag === "Success") {
-      toastManager.add({ type: "success", title: gt`Personal memory saved` });
-    }
-    rules.refresh();
+    toastManager.add({ type: "success", title: gt`Personal memory saved` });
     refreshHistory();
   };
 }

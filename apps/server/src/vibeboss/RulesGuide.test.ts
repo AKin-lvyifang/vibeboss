@@ -156,7 +156,7 @@ it.effect("rejects interleaved page saves, then changes only the re-read fields"
         { expectedVersion: first.configVersion, patch: { leadRules: "New rules" } },
         [],
       );
-      expect(saved.configVersion).not.toBe(second.configVersion);
+      expect(saved.state.configVersion).not.toBe(second.configVersion);
       expect((yield* Effect.result(Guide.confirm(id, oldDraft.draftId, [])))._tag).toBe("Failure");
       const stale = yield* Effect.result(
         Personal.saveUserConfig(
@@ -171,12 +171,12 @@ it.effect("rejects interleaved page saves, then changes only the re-read fields"
         { expectedVersion: fresh.configVersion, patch: { sharedRules: "New memory" } },
         [],
       );
-      expect(final.config).toEqual({
+      expect(final.state.config).toEqual({
         ...initial,
         leadRules: "New rules",
         sharedRules: "New memory",
       });
-      expect((yield* Rules.getState([])).configVersion).toBe(final.configVersion);
+      expect((yield* Rules.getState([])).configVersion).toBe(final.state.configVersion);
     }),
   ),
 );

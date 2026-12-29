@@ -4142,37 +4142,13 @@ const layerWsRpc = (
             withVibeBossServices(VibeBossBuiltins.installBuiltin(input)),
           [WS_METHODS.vibebossResolveNativeTranscript]: (input) =>
             withVibeBossServices(VibeBoss.resolveNativeTranscript(input)),
-          // The rules check asks the model picked on the Rules page, else the text generation model.
-          [WS_METHODS.vibebossReviewRules]: (input) =>
-            withVibeBossServices(
-              providerRegistry.getProviders.pipe(
-                Effect.flatMap((providers) =>
-                  VibeBoss.reviewRuleConfig(
-                    providers,
-                    input.useModel !== true
-                      ? "skip"
-                      : Option.isNone(vibeBossTextGeneration)
-                        ? null
-                        : (prompt, reviewModel) =>
-                            serverSettings.getSettings.pipe(
-                              Effect.flatMap((settings) =>
-                                vibeBossTextGeneration.value.generateTranscriptionPostProcessing({
-                                  cwd: config.stateDir,
-                                  prompt,
-                                  modelSelection: VibeBoss.reviewModelSelection(
-                                    reviewModel,
-                                    providers,
-                                    settings.textGenerationModelSelection,
-                                  ),
-                                }),
-                              ),
-                              Effect.map((result) => result.transcription),
-                              Effect.timeout("10 minutes"),
-                            ),
-                  ),
-                ),
-              ),
-            ),
+          [WS_METHODS.vibebossRulesOrganize]: () => RulesVersions.error("整理到通用功能尚未实现。"),
+          [WS_METHODS.vibebossRulesApplyOrganization]: () =>
+            RulesVersions.error("确认整理功能尚未实现。"),
+          [WS_METHODS.vibebossRulesUndoOrganization]: () =>
+            RulesVersions.error("撤销整理功能尚未实现。"),
+          [WS_METHODS.vibebossRulesOverwriteFile]: () =>
+            RulesVersions.error("覆盖规则文件功能尚未实现。"),
           [WS_METHODS.vibebossDemoSubscribe]: demo.subscribe,
           [WS_METHODS.vibebossDemoVersions]: demo.versions,
           [WS_METHODS.vibebossDemoArrange]: demo.arrange,

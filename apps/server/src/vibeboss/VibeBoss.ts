@@ -2,7 +2,10 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
-import { DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import {
+  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
+  PROVIDER_DISPLAY_NAMES,
+} from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -17,7 +20,8 @@ import {
   type VibeBossReviewModel,
   type VibeBossRuleFile,
   type VibeBossState,
-  type VibeBossSyncResult,
+  type RuleTarget,
+  type RulesWriteResult,
 } from "@t3tools/contracts/vibeboss";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import * as Config from "effect/Config";
@@ -33,7 +37,7 @@ import * as Versions from "./RulesVersions.ts";
 import { RegisteredMemoryFile } from "./VibeBossProposalFile.ts";
 
 import * as ServerConfig from "../config.ts";
-import { reviewRules, ruleSections } from "./RuleReview.ts";
+import * as RuleTargets from "./RuleTargets.ts";
 
 const GENERATED_MARKER = "<!-- 由 VibeBoss 生成，别手改；改规则去 VibeBoss 的「规则」页 -->";
 
@@ -92,37 +96,10 @@ export const agentHomes = Effect.gen(function* () {
   };
 });
 
-type RuleTargetId = "claude" | "codex" | "agy" | "hermes";
-
-const RULE_TARGET_LABEL: Record<RuleTargetId, string> = {
-  claude: "Claude",
-  codex: "Codex",
-  agy: "Agy",
-  hermes: "Hermes",
-};
-
-/** Which global rule file an enabled provider reads; null when VibeBoss does not know one. */
-export function ruleTargetFor(provider: ServerProvider): RuleTargetId | null {
-  switch (provider.driver) {
-    case "claudeAgent":
-      return "claude";
-    case "codex":
-      return "codex";
-    case "antigravity":
-      return "agy";
-    case "acpRegistry": {
-      const identity = [provider.instanceId, provider.displayName, provider.iconUrl].join(" ");
-      return /hermes/i.test(identity) ? "hermes" : null;
-    }
-    default:
-      return null;
-  }
-}
-
 const ruleFilePaths = Effect.gen(function* () {
   const path = yield* Path.Path;
   const homes = yield* agentHomes;
-  const files: Record<RuleTargetId, string> = {
+  const files: Record<RuleTargets.FileTargetId, string> = {
     claude: path.join(homes.claude, "CLAUDE.md"),
     codex: path.join(homes.codex, "AGENTS.md"),
     agy: path.join(homes.gemini, "GEMINI.md"),
@@ -131,34 +108,13 @@ const ruleFilePaths = Effect.gen(function* () {
   return files;
 });
 
-interface RuleTarget {
-  readonly id: RuleTargetId;
-  readonly driver: string;
-  readonly providerInstanceIds: ReadonlyArray<string>;
-}
-
-/** Enabled providers grouped by the rule file they read, in provider order. */
-export function enabledRuleTargets(
-  providers: ReadonlyArray<ServerProvider>,
-): ReadonlyArray<RuleTarget> {
-  const targets = new Map<RuleTargetId, { driver: string; providerInstanceIds: Array<string> }>();
-  for (const provider of providers) {
-    const id = provider.enabled ? ruleTargetFor(provider) : null;
-    if (id === null) continue;
-    const target = targets.get(id) ?? { driver: provider.driver, providerInstanceIds: [] };
-    target.providerInstanceIds.push(provider.instanceId);
-    targets.set(id, target);
-  }
-  return [...targets.entries()].map(([id, target]) => ({ id, ...target }));
-}
-
 interface Paths {
   readonly dir: string;
   readonly configPath: string;
   readonly backupsDir: string;
   readonly previewOnly: boolean;
-  readonly real: Record<RuleTargetId, string>;
-  readonly target: (id: RuleTargetId) => string;
+  readonly real: Record<RuleTargets.FileTargetId, string>;
+  readonly target: (id: RuleTargets.FileTargetId) => string;
 }
 
 export const resolvePaths = Effect.gen(function* () {
@@ -266,7 +222,7 @@ export function migrateLegacyConfig(legacy: typeof LegacyConfig.Type): VibeBossC
 /** First run: keep each agent's existing global rules as its own part, so syncing loses nothing. */
 const importInitialConfig = Effect.fn("VibeBoss.importInitialConfig")(function* (paths: Paths) {
   const perAgent: Record<string, string> = {};
-  for (const id of Object.keys(paths.real) as Array<RuleTargetId>) {
+  for (const id of Object.keys(paths.real) as Array<RuleTargets.FileTargetId>) {
     const current = yield* readTextIfExists(paths.real[id]);
     if (current !== null) perAgent[id] = stripGenerated(current);
   }
@@ -287,8 +243,7 @@ function stripGenerated(text: string): string {
 function providerLabel(providers: ReadonlyArray<ServerProvider>, instanceId: string): string {
   const provider = providers.find((item) => item.instanceId === instanceId);
   if (provider === undefined) return instanceId;
-  const target = ruleTargetFor(provider);
-  return provider.displayName ?? (target === null ? instanceId : RULE_TARGET_LABEL[target]);
+  return provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? instanceId;
 }
 
 const EFFORT_OPTION_IDS: ReadonlySet<string> = new Set([
@@ -342,7 +297,7 @@ function delegateTarget(
 const REVIEW_DEFAULT_EFFORT = "low";
 
 /**
- * The rules check's model: the one picked on the Rules page, else the text generation model.
+ * Resolve a saved model selection, falling back to the text generation model.
  * Without a chosen level it runs at low effort; higher levels mostly add thinking time here.
  */
 export function reviewModelSelection(
@@ -441,6 +396,7 @@ export function renderRuleFile(
       : "";
   const sections = [
     (config.sharedRules ?? "").trim(),
+    (config.commonRules ?? "").trim(),
     (config.perAgent[targetId] ?? "").trim(),
     leadSection,
     isLead ? PERSONAL_MEMORY_RULE : "",
@@ -503,33 +459,35 @@ export const readDraftRevisions = Effect.gen(function* () {
   return disk.draftRevisions ?? initialRevisions;
 });
 
-function leadTargetId(
-  config: VibeBossConfig,
-  providers: ReadonlyArray<ServerProvider>,
-): RuleTargetId | null {
-  const lead = providers.find((item) => item.instanceId === config.lead.providerInstanceId);
-  return lead === undefined || !lead.enabled ? null : ruleTargetFor(lead);
-}
-
 const buildState = Effect.fn("VibeBoss.buildState")(function* (
   paths: Paths,
   config: VibeBossConfig,
   providers: ReadonlyArray<ServerProvider>,
+  targets: readonly RuleTarget[],
+  pendingFiles: readonly string[] = [],
 ) {
-  const leadId = leadTargetId(config, providers);
   const files: Array<VibeBossRuleFile> = [];
-  for (const target of enabledRuleTargets(providers)) {
+  for (const target of targets.filter(RuleTargets.isFileTarget)) {
     const path = paths.target(target.id);
-    const current = yield* readTextIfExists(path);
-    const generated = renderRuleFile(config, target.id, target.id === leadId, providers);
+    const read = yield* Effect.result(readTextIfExists(path));
+    const current = read._tag === "Success" ? read.success : null;
+    const generated = renderRuleFile(config, target.id, target.isLead, providers);
+    const failed = read._tag === "Failure" || pendingFiles.includes(path);
     files.push({
+      fileId: target.id,
+      fileVersion: NodeCrypto.createHash("sha256")
+        .update(path)
+        .update(current === null ? "\0missing" : "\0file\0")
+        .update(current ?? "")
+        .digest("hex"),
+      status: failed ? "error" : current === generated ? "synced" : "outdated",
       targetId: target.id,
-      label: RULE_TARGET_LABEL[target.id],
+      label: target.label,
       driver: target.driver,
       providerInstanceIds: target.providerInstanceIds,
       agentPath: paths.real[target.id],
       path,
-      isLead: target.id === leadId,
+      isLead: target.isLead,
       exists: current !== null,
       current: current ?? "",
       generated,
@@ -539,8 +497,9 @@ const buildState = Effect.fn("VibeBoss.buildState")(function* (
   const state: VibeBossState = {
     config,
     configVersion: Versions.configVersion(config),
+    targets,
     files,
-    leadTargetId: leadId,
+    leadTargetId: targets.find((target) => target.isLead)?.id ?? null,
     previewOnly: paths.previewOnly,
     configPath: paths.configPath,
   };
@@ -552,7 +511,8 @@ export const getState = Effect.fn("VibeBoss.getState")(function* (
 ) {
   const paths = yield* resolvePaths;
   const config = yield* loadConfig(paths);
-  return yield* buildState(paths, config, providers);
+  const targets = yield* RuleTargets.enabledRuleTargets(providers, config.lead.providerInstanceId);
+  return yield* buildState(paths, config, providers, targets);
 });
 
 /** The saved config, imported from the agents' rule files on first run. */
@@ -626,6 +586,7 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
     before.lead.note !== config.lead.note ||
     !sameMembers(before.members, config.members) ||
     before.leadRules !== config.leadRules ||
+    before.commonRules !== config.commonRules ||
     !sameRecord(before.perAgent, config.perAgent) ||
     (before.leadRulesWriteMode ?? "manual") !== (config.leadRulesWriteMode ?? "manual");
   const keepPending =
@@ -659,42 +620,6 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   if (changed) Versions.onChange.get(paths.dir)?.(config);
 });
 
-export const saveConfig = Effect.fn("VibeBoss.saveConfig")(function* (
-  config: VibeBossConfig,
-  providers: ReadonlyArray<ServerProvider>,
-  options: { readonly preserveOnboardingPending?: boolean } = {},
-) {
-  yield* persistConfig(config, {
-    ruleSource: { kind: "manual" },
-    memoryChange: { author: "user", source: "" },
-    ...(options.preserveOnboardingPending === true ? { preserveOnboardingPending: true } : {}),
-  });
-  return yield* buildState(yield* resolvePaths, config, providers);
-});
-
-/** The Rules page's check over the saved rules of the enabled agents. */
-export const reviewRuleConfig = Effect.fn("VibeBoss.reviewRuleConfig")(function* (
-  providers: ReadonlyArray<ServerProvider>,
-  generate:
-    | ((
-        prompt: string,
-        reviewModel: VibeBossReviewModel | undefined,
-      ) => Effect.Effect<string, object>)
-    | null
-    | "skip",
-) {
-  const paths = yield* resolvePaths;
-  const config = yield* loadConfig(paths);
-  const agents = enabledRuleTargets(providers).map((target) => ({
-    id: target.id,
-    label: RULE_TARGET_LABEL[target.id],
-  }));
-  return yield* reviewRules(
-    ruleSections(config, agents),
-    typeof generate === "function" ? (prompt) => generate(prompt, config.reviewModel) : generate,
-  );
-});
-
 /** Writes the enabled agents' rule files, backing up any file whose content would change. */
 export const syncRuleFiles = Effect.fn("VibeBoss.syncRuleFiles")(function* (
   providers: ReadonlyArray<ServerProvider>,
@@ -703,15 +628,15 @@ export const syncRuleFiles = Effect.fn("VibeBoss.syncRuleFiles")(function* (
   const paths = yield* resolvePaths;
   const path = yield* Path.Path;
   const config = yield* loadConfig(paths);
-  const leadId = leadTargetId(config, providers);
+  const targets = yield* RuleTargets.enabledRuleTargets(providers, config.lead.providerInstanceId);
   const stamp = DateTime.formatIso(yield* DateTime.now).replaceAll(":", "-");
   const backups: string[] = [];
   const pendingFiles: string[] = [];
-  for (const target of enabledRuleTargets(providers)) {
+  for (const target of targets.filter(RuleTargets.isFileTarget)) {
     const file = paths.target(target.id);
     const sync = Effect.gen(function* () {
       const current = yield* readTextIfExists(file);
-      const generated = renderRuleFile(config, target.id, target.id === leadId, providers);
+      const generated = renderRuleFile(config, target.id, target.isLead, providers);
       if (current === generated) return;
       if (current !== null) {
         const backup = path.join(paths.backupsDir, stamp, `${target.id}-${path.basename(file)}`);
@@ -724,16 +649,31 @@ export const syncRuleFiles = Effect.fn("VibeBoss.syncRuleFiles")(function* (
       if ((yield* Effect.result(sync))._tag === "Failure") pendingFiles.push(file);
     } else yield* sync;
   }
-  return { paths, config, backups, pendingFiles };
+  return { paths, config, targets, backups, pendingFiles };
 });
 
 export const syncRules = Effect.fn("VibeBoss.syncRules")(function* (
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  const { paths, config, backups } = yield* syncRuleFiles(providers, false);
-  const state = yield* buildState(paths, config, providers);
-  const result: VibeBossSyncResult = { state, backups };
-  return result;
+  const { paths, config, targets, backups, pendingFiles } = yield* syncRuleFiles(providers, true);
+  const state = yield* buildState(paths, config, providers, targets, pendingFiles);
+  return { state, backups, pendingFiles, externalFiles: [] } satisfies RulesWriteResult;
+});
+
+/** The caller holds the rules lock from checking expectedVersion through the final file write. */
+export const saveConfig = Effect.fn("VibeBoss.saveConfig")(function* (
+  config: VibeBossConfig,
+  providers: ReadonlyArray<ServerProvider>,
+  options: { readonly preserveOnboardingPending?: boolean; readonly settingsOnly?: boolean } = {},
+) {
+  yield* persistConfig(config, {
+    ruleSource: { kind: "manual" },
+    memoryChange: { author: "user", source: "" },
+    ...(options.preserveOnboardingPending === true ? { preserveOnboardingPending: true } : {}),
+  });
+  if (!options.settingsOnly) return yield* syncRules(providers);
+  const state = yield* getState(providers);
+  return { state, backups: [], pendingFiles: [], externalFiles: [] } satisfies RulesWriteResult;
 });
 
 const findFile: (

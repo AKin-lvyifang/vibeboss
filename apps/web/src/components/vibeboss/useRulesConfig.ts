@@ -167,9 +167,16 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
       store.setState({
         drafts: settled,
         memoryPageKeys: store.getState().memoryPageKeys.filter((key) => key in settled),
-        landed: landedOver === null ? null : { basis: landedOver, state: result.value },
+        landed: landedOver === null ? null : { basis: landedOver, state: result.value.state },
       });
       refresh();
+      if (result.value.pendingFiles.length > 0) {
+        toastManager.add({
+          type: "warning",
+          title: gt`Saved, but these rule files were not written: ${{ files: result.value.pendingFiles.join("、") }}`,
+        });
+        return false;
+      }
       return true;
     }
     if (isAtomCommandInterrupted(result)) return false;

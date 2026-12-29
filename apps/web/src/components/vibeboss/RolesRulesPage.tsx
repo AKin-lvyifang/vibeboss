@@ -1,13 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { CommandId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import type {
-  VibeBossConfig,
-  VibeBossReviewModel,
-  VibeBossRuleSuggestion,
-} from "@t3tools/contracts/vibeboss";
+import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT } from "gt-react";
 import { AtSignIcon, CrownIcon, FileTextIcon, HistoryIcon, MessagesSquareIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -20,7 +16,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { editsBetween, type ConfigEdits } from "../../vibebossConfigEdits";
-import { applyRuleSuggestion } from "../../vibebossRuleEdits";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
@@ -33,8 +28,6 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { LeadRulesHistoryAside, useLeadRulesHistory } from "./LeadRulesHistory";
 import { LeadRulesWorkflow, WorkflowNodeAside } from "./LeadRulesWorkflow";
 import { invalidMemberName, RolesSection } from "./RolesSection";
-import { RuleCheckButton } from "./RuleCheckButton";
-import { RuleReviewPanel } from "./RuleReviewPanel";
 import { useRulesConfig } from "./useRulesConfig";
 import { VibeBossPage } from "./VibeBossShared";
 
@@ -372,25 +365,12 @@ export function RolesRulesPage() {
     reloadAfterRestore,
   } = useRulesConfig(useRulesEnvironmentId(), "rules");
   const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
-  const reviewRules = useAtomCommand(vibeBossEnvironment.reviewRules);
-  const {
-    review,
-    handled,
-    applied,
-    checking,
-    modelStartedAt,
-    lastModelMs,
-    tab: selectedTab,
-  } = useRulesPageStore();
-  const modelReviewing = modelStartedAt !== null;
-  const saveEdits = () => saveDrafts("page");
+  const selectedTab = useRulesPageStore((current) => current.tab);
   const setTab = (next: string) => {
     setRulesPage({ tab: next });
     setAside(null);
   };
   const [busy, setBusy] = useState(false);
-  const [backups, setBackups] = useState<number | null>(null);
-  const [savedRules, setSavedRules] = useState(false);
   const [aside, setAside] = useState<Aside | null>(null);
   const [leadView, setLeadView] = useState<"text" | "workflow">("text");
   // Saving or restoring changes the rules these are drawn from.
@@ -399,7 +379,7 @@ export function RolesRulesPage() {
     environmentId === null ? null : vibeBossEnvironment.rulesWorkflow({ environmentId, input: {} }),
   );
   const files = data?.files ?? [];
-  const outOfSync = files.some((file) => !file.inSync);
+  const retryable = files.some((file) => file.status === "error");
   // Memory moved to Settings; a tab saved from before then opens the lead rules.
   const tab =
     selectedTab === null || selectedTab === "shared-rules" || selectedTab === "taste-memory"
@@ -414,81 +394,24 @@ export function RolesRulesPage() {
     if (config !== null) edit(next);
   };
 
-  // The check reads the saved rules, so unsaved edits are saved first. State goes to the store,
-  // so the check keeps going and its findings stay when the user leaves the page.
-  const runReview = async () => {
-    if (environmentId === null) return;
-    setRulesPage({ checking: true });
-    if (!(await saveEdits())) {
-      setRulesPage({ checking: false });
-      return;
-    }
-    const fixed = await reviewRules({ environmentId, input: {} });
-    if (fixed._tag !== "Success") {
-      setRulesPage({ checking: false });
-      return;
-    }
-    const startedAt = Date.now();
-    // The small model adds its findings when it answers; the fixed ones keep their ids.
-    setRulesPage({
-      checking: false,
-      review: fixed.value,
-      handled: [],
-      applied: 0,
-      modelStartedAt: startedAt,
-    });
-    const full = await reviewRules({ environmentId, input: { useModel: true } });
-    setRulesPage({
-      modelStartedAt: null,
-      ...(full._tag === "Success"
-        ? { review: full.value, lastModelMs: Date.now() - startedAt }
-        : {}),
-    });
-  };
-
-  const accept = (suggestions: ReadonlyArray<VibeBossRuleSuggestion>) => {
-    if (config === null) return;
-    const next = suggestions.reduce(applyRuleSuggestion, config);
-    edit(editsBetween(config, next));
-    setRulesPage({
-      handled: [...handled, ...suggestions.map((item) => item.id)],
-      applied: applied + suggestions.length,
-    });
-  };
-
-  // Saved at once and on its own, so unsaved rule edits stay a draft.
-  const saveReviewModel = async (reviewModel: VibeBossReviewModel) => {
-    edit({ reviewModel });
-    await saveDrafts(["reviewModel"]);
-  };
-
-  const labelOf = (target: string) =>
-    target === "shared"
-      ? gt`Personal memory`
-      : target === "lead"
-        ? gt`Lead rules`
-        : (files.find((item) => item.targetId === target)?.label ?? target);
-
-  const saveAndSync = async () => {
+  const save = async () => {
     if (environmentId === null) return;
     setBusy(true);
-    setBackups(null);
-    setSavedRules(false);
-    const savingRules = dirty;
-    if (!(await saveEdits())) {
+    try {
+      if (dirty) {
+        if (!(await saveDrafts("page"))) return;
+        rulesHistory.refresh();
+        rulesWorkflow.refresh();
+      } else if (retryable) {
+        const retry = await syncRules({ environmentId, input: {} });
+        if (retry._tag === "Success" && retry.value.pendingFiles.length > 0) {
+          toastManager.add({ type: "warning", title: gt`Some rule files not synced` });
+        }
+        refresh();
+      }
+    } finally {
       setBusy(false);
-      return;
     }
-    const synced = await syncRules({ environmentId, input: {} });
-    setBusy(false);
-    if (synced._tag === "Success") {
-      setBackups(synced.value.backups.length);
-      setSavedRules(savingRules);
-      setRulesPage({ applied: 0 });
-    }
-    refresh();
-    rulesHistory.refresh();
-    rulesWorkflow.refresh();
   };
 
   // Dropping edits to restore an earlier version can be taken back once.
@@ -525,7 +448,7 @@ export function RolesRulesPage() {
           <LeadRulesHistoryAside
             environmentId={environmentId}
             dirty={dirty}
-            onSave={() => void saveAndSync()}
+            onSave={() => void save()}
             onDiscard={discardEdits}
             onClose={() => setAside(null)}
             onRestored={onRestored}
@@ -547,40 +470,13 @@ export function RolesRulesPage() {
         )
       }
       actions={
-        <>
-          {backups !== null ? (
-            <span className="text-muted-foreground text-xs">
-              {savedRules ? (
-                <T>Rules saved and synced.</T>
-              ) : backups > 0 ? (
-                <T>
-                  Synced. Backed up <Var>{backups}</Var> original files.
-                </T>
-              ) : (
-                <T>Synced.</T>
-              )}
-            </span>
-          ) : null}
-          <div className="contents @max-lg/vbpage:flex @max-lg/vbpage:basis-full @max-lg/vbpage:flex-wrap @max-lg/vbpage:justify-end @max-lg/vbpage:gap-3">
-            {environmentId === null ? null : (
-              <RuleCheckButton
-                environmentId={environmentId}
-                reviewModel={config?.reviewModel}
-                checking={checking}
-                disabled={checking || modelReviewing}
-                onCheck={runReview}
-                onReviewModelChange={saveReviewModel}
-              />
-            )}
-            <Button
-              size="sm"
-              disabled={busy || (!dirty && !outOfSync) || hasInvalidName}
-              onClick={saveAndSync}
-            >
-              {dirty ? <T>Save</T> : <T>Sync rule files</T>}
-            </Button>
-          </div>
-        </>
+        <Button
+          size="sm"
+          disabled={busy || (!dirty && !retryable) || hasInvalidName}
+          onClick={save}
+        >
+          <T>Save</T>
+        </Button>
       }
     >
       {error ? <p className="text-destructive text-sm">{error}</p> : null}
@@ -605,19 +501,6 @@ export function RolesRulesPage() {
           <T>Rules</T>
         </SectionHeading>
       )}
-      {review !== null ? (
-        <RuleReviewPanel
-          review={review}
-          modelStartedAt={modelStartedAt}
-          lastModelMs={lastModelMs}
-          handled={new Set(handled)}
-          applied={applied}
-          labelOf={labelOf}
-          onAccept={accept}
-          onDismiss={(id) => setRulesPage({ handled: [...handled, id] })}
-          onClose={() => setRulesPage({ review: null })}
-        />
-      ) : null}
       {config === null ? null : (
         // The side panel narrows this column, not the window: the files list stacks above the editor.
         <div className="@container">

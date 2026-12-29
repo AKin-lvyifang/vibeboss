@@ -33,6 +33,11 @@ const server = vi.hoisted(() => {
 function toState(): VibeBossState {
   const file = (targetId: string, label: string, isLead: boolean) => ({
     targetId,
+    fileId: targetId,
+    fileVersion: "1",
+    status: "synced" as const,
+    current: "",
+    generated: "",
     label,
     driver: targetId === "claude" ? "claudeAgent" : "codex",
     providerInstanceIds: [targetId],
@@ -42,14 +47,23 @@ function toState(): VibeBossState {
     exists: true,
     inSync: true,
   });
+  const files = [file("claude", "Claude", true), file("codex", "Codex", false)];
   return {
     config: server.state.config,
     configVersion: `v${server.state.version}`,
-    files: [file("claude", "Claude", true), file("codex", "Codex", false)],
+    files,
+    targets: files.map(({ targetId, driver, label, isLead, providerInstanceIds }) => ({
+      id: targetId,
+      driver,
+      label,
+      isLead,
+      providerInstanceIds,
+      delivery: "file",
+    })),
     leadTargetId: "claude",
     previewOnly: false,
     configPath: "/home/me/config.json",
-  } as unknown as VibeBossState;
+  };
 }
 
 /** Another window saving: the page does not see it until it reads again. */
@@ -92,7 +106,7 @@ function receiveSave(input: VibeBossSaveConfigInput) {
     ? AsyncResult.failure(
         Cause.fail(new VibeBossError({ code: "config_conflict", detail: "changed" })),
       )
-    : AsyncResult.success(toState());
+    : AsyncResult.success({ state: toState(), backups: [], pendingFiles: [], externalFiles: [] });
   return new Promise((resolve) => {
     server.state.saves.push({ input, release: () => resolve(answer) });
   });
@@ -128,8 +142,6 @@ vi.mock(import("../../state/use-atom-command"), () => ({
     if (command.label === "saveConfig") {
       return receiveSave(request.input as VibeBossSaveConfigInput);
     }
-    if (command.label === "syncRules")
-      return AsyncResult.success({ state: toState(), backups: [] });
     return AsyncResult.success({});
   }) as never,
 }));
@@ -226,7 +238,25 @@ function PersonalMemoryEditor() {
   );
 }
 
-const checkModel = () => page.getByRole("dialog").getByRole("combobox", { name: "Agent" });
+// Exercise the shared save queue independently of where the model picker is mounted.
+const { ReviewModelFields } = await import("./ReviewModelFields");
+function RulesAndModel() {
+  const rules = useRulesConfig(null, "rules");
+  return (
+    <>
+      <RolesRulesPage />
+      <section aria-label="Model preference">
+        <ReviewModelFields
+          environmentId={ENV}
+          value={rules.config?.reviewModel}
+          onChange={(reviewModel) => void rules.saveSettings({ reviewModel })}
+        />
+      </section>
+    </>
+  );
+}
+const modelPicker = () =>
+  page.getByRole("region", { name: "Model preference" }).getByRole("combobox", { name: "Agent" });
 
 /** Lets the oldest held save answer; callers wait for what the page does with it. */
 function answerNextSave() {
@@ -258,7 +288,6 @@ function freshServer() {
     awaitingReload: null,
     inFlight: {},
     tab: "codex",
-    review: null,
   });
   return {
     [Symbol.dispose]: () => setRulesPage({ drafts: {}, landed: null, awaitingReload: null }),
@@ -266,19 +295,18 @@ function freshServer() {
 }
 
 describe("Rules page saves", () => {
-  it("keeps the newer rules-check model after the first choice hit a conflict", async () => {
+  it("keeps the newer model selection after the first choice hit a conflict", async () => {
     using _server = freshServer();
-    await using _screen = await render(<RolesRulesPage />);
+    await using _screen = await render(<RulesAndModel />);
     saveElsewhere({ leadRules: "另一个窗口改的" });
 
-    await userEvent.click(page.getByRole("button", { name: "Model used by the rules check" }));
-    await userEvent.click(checkModel());
+    await userEvent.click(modelPicker());
     await userEvent.click(page.getByRole("option", { name: "Claude" }));
     await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
     answerNextSave();
     await vi.waitFor(() => expect(pageVersion()).toBe("v2"));
 
-    await userEvent.click(checkModel());
+    await userEvent.click(modelPicker());
     await userEvent.click(page.getByRole("option", { name: "Antigravity" }));
     await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
     expect(server.state.saves[0]?.input.patch).toEqual({
@@ -288,10 +316,10 @@ describe("Rules page saves", () => {
 
     expect(server.state.config.reviewModel?.providerInstanceId).toBe("agy");
     await vi.waitFor(() => expect(useRulesPageStore.getState().drafts).toEqual({}));
-    await expect.element(checkModel()).toHaveTextContent("Antigravity");
+    await expect.element(modelPicker()).toHaveTextContent("Antigravity");
     await userEvent.keyboard("{Escape}");
     // Nothing is left to save, so there is no save that could carry Claude back.
-    await expect.element(page.getByRole("button", { name: "Sync rule files" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(server.state.saves).toHaveLength(0);
     expect(server.state.config.reviewModel?.providerInstanceId).toBe("agy");
   });
@@ -364,15 +392,14 @@ describe("Rules page saves", () => {
 
   it("holds saves queued behind a conflict until the newer version is read", async () => {
     using _server = freshServer();
-    await using _screen = await render(<RolesRulesPage />);
+    await using _screen = await render(<RulesAndModel />);
     saveElsewhere({ leadRules: "另一个窗口改的" });
     server.state.heldReloads = [];
 
     await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
     await userEvent.click(page.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
-    await userEvent.click(page.getByRole("button", { name: "Model used by the rules check" }));
-    await userEvent.click(checkModel());
+    await userEvent.click(modelPicker());
     await userEvent.click(page.getByRole("option", { name: "Claude" }));
 
     answerNextSave();
@@ -419,14 +446,13 @@ describe("Rules page saves", () => {
 
   it("resumes queued saves once the read after a conflict lands, even with no newer version", async () => {
     using _server = freshServer();
-    await using _screen = await render(<RolesRulesPage />);
+    await using _screen = await render(<RulesAndModel />);
     saveElsewhere({ leadRules: "另一个窗口改的" });
 
     await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
     await userEvent.click(page.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
-    await userEvent.click(page.getByRole("button", { name: "Model used by the rules check" }));
-    await userEvent.click(checkModel());
+    await userEvent.click(modelPicker());
     await userEvent.click(page.getByRole("option", { name: "Claude" }));
     reload();
     await vi.waitFor(() => expect(pageVersion()).toBe("v2"));
@@ -526,42 +552,48 @@ function landRead(version: number) {
 }
 
 describe("Rules page drafts from before the Memory page", () => {
-  it("leaves an old personal memory draft to the Memory page after an upgrade", async () => {
-    using _server = freshServer();
-    // What 0.1.45 kept: a personal memory draft, and no note of the page it was made on.
-    window.localStorage.setItem(
-      "vibeboss:rules-page:v4",
-      JSON.stringify({
-        state: {
-          drafts: {
-            sharedRules: { value: "# 旧草稿", base: "", rev: 1 },
-            "perAgent:claude": { value: "Claude 旧改动", base: "Claude 原文", rev: 2 },
+  it.each([0, 1])(
+    "preserves v%i drafts and keeps personal memory on its own page",
+    async (version) => {
+      using _server = freshServer();
+      // Before v1, a personal memory draft had no record of the page it belonged to.
+      window.localStorage.setItem(
+        "vibeboss:rules-page:v4",
+        JSON.stringify({
+          state: {
+            drafts: {
+              sharedRules: { value: "# 旧草稿", base: "", rev: 1 },
+              "perAgent:claude": { value: "Claude 旧改动", base: "Claude 原文", rev: 2 },
+            },
+            nextRev: 3,
+            ...(version === 1 ? { memoryPageKeys: ["sharedRules"] } : {}),
+            review: { suggestions: [] },
+            handled: [],
+            applied: 0,
+            lastModelMs: null,
           },
-          nextRev: 3,
-          review: null,
-          handled: [],
-          applied: 0,
-          lastModelMs: null,
-        },
-        version: 0,
-      }),
-    );
-    await useRulesPageStore.persist.rehydrate();
-    expect(useRulesPageStore.getState().memoryPageKeys).toEqual(["sharedRules"]);
-    await using _screen = await render(<RolesRulesPage />);
+          version,
+        }),
+      );
+      await useRulesPageStore.persist.rehydrate();
+      expect(useRulesPageStore.getState().memoryPageKeys).toEqual(["sharedRules"]);
+      expect(useRulesPageStore.getState().nextRev).toBe(3);
+      expect(useRulesPageStore.getState()).not.toHaveProperty("review");
+      await using _screen = await render(<RolesRulesPage />);
 
-    await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
-    await userEvent.click(page.getByRole("button", { name: "Save" }));
-    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
-    expect(server.state.saves[0]?.input.patch).toEqual({
-      perAgent: { codex: "B", claude: "Claude 旧改动" },
-    });
-    answerNextSave();
-    await vi.waitFor(() => expect(server.state.config.perAgent.codex).toBe("B"));
-    expect(server.state.config.sharedRules).toBe("");
-    expect(useRulesPageStore.getState().drafts.sharedRules?.value).toBe("# 旧草稿");
-    window.localStorage.removeItem("vibeboss:rules-page:v4");
-  });
+      await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
+      await userEvent.click(page.getByRole("button", { name: "Save" }));
+      await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+      expect(server.state.saves[0]?.input.patch).toEqual({
+        perAgent: { codex: "B", claude: "Claude 旧改动" },
+      });
+      answerNextSave();
+      await vi.waitFor(() => expect(server.state.config.perAgent.codex).toBe("B"));
+      expect(server.state.config.sharedRules).toBe("");
+      expect(useRulesPageStore.getState().drafts.sharedRules?.value).toBe("# 旧草稿");
+      window.localStorage.removeItem("vibeboss:rules-page:v4");
+    },
+  );
 });
 
 describe("Saves queued across both pages", () => {

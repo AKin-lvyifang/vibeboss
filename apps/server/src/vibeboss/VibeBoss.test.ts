@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
 import * as Effect from "effect/Effect";
@@ -8,17 +8,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Settings from "../serverSettings.ts";
 import * as Config from "../config.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
+import * as Settings from "../serverSettings.ts";
 import * as Team from "./OnboardingTeam.ts";
 import * as PersonalMemory from "./PersonalMemory.ts";
 import * as Versions from "./RulesVersions.ts";
 import * as Rules from "./VibeBoss.ts";
 
-import {
-  enabledRuleTargets,
-  migrateLegacyConfig,
-  renderRuleFile,
-  reviewModelSelection,
-} from "./VibeBoss.ts";
+import { migrateLegacyConfig, renderRuleFile, reviewModelSelection } from "./VibeBoss.ts";
 
 const provider = (instanceId: string, driver: string, extra: Partial<ServerProvider> = {}) =>
   ({ instanceId, driver, enabled: true, ...extra }) as unknown as ServerProvider;
@@ -47,13 +43,6 @@ const config: VibeBossConfig = {
     },
   ],
 };
-
-it("lists a rule file for each enabled agent whose file is known, Hermes included", () => {
-  assert.deepStrictEqual(
-    enabledRuleTargets(providers).map((target) => target.id),
-    ["claude", "codex", "hermes"],
-  );
-});
 
 it("writes lead rules only into the lead's file and keeps each agent's own rules verbatim", () => {
   const claude = renderRuleFile(config, "claude", true, providers);
@@ -254,7 +243,7 @@ it("passes a member's fast speed as the model's own speed option", () => {
   );
 });
 
-it("runs the rules check at low effort unless a level is picked", () => {
+it("resolves a saved model at low effort unless a level is picked", () => {
   const haiku = provider("claudeAgent", "claudeAgent", {
     models: [
       {
@@ -357,6 +346,145 @@ const withTeam = <A, E, R>(test: Effect.Effect<A, E, R>) =>
       ),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+it.effect(
+  "saves and clears common rules in all four files without changing declarations or lead history",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const paths = yield* Rules.resolvePaths;
+        assert.isTrue(paths.previewOnly);
+        const perAgent: VibeBossConfig["perAgent"] = {
+          ...config.perAgent,
+          agy: "Antigravity only",
+          hermes: "Hermes only",
+        };
+        const initial = { ...config, sharedRules: "Personal detail", perAgent };
+        yield* Versions.atomic(paths.configPath, JSON.stringify(initial));
+        const available = [
+          ...providers.filter((p) => p.enabled),
+          provider("antigravity", "antigravity"),
+          provider("d", "acpRegistry", { displayName: "Not Hermes" }),
+          provider("c", "acpRegistry", { displayName: "Custom" }),
+          provider("second", "acpRegistry"),
+          provider("disabled", "acpRegistry"),
+          provider("devReplay", "acpRegistry"),
+        ];
+        const first = yield* Rules.getState(available);
+        assert.deepStrictEqual(
+          first.files.map((file) => file.targetId),
+          ["claude", "codex", "hermes", "agy"],
+        );
+        assert.deepStrictEqual(
+          first.targets
+            .filter((t) => t.delivery === "firstMessage")
+            .map((t) => [t.id, t.label, t.providerInstanceIds]),
+          [
+            ["acp:other-acp", "other-acp", ["other-acp"]],
+            ["deepseek", "DeepSeek Harness", ["d", "second"]],
+            ["cxb", "程小帮", ["c"]],
+          ],
+        );
+        const renamed = available.map((p) => ({ ...p, displayName: "Renamed" }));
+        const common = "Always show the total";
+        const saved = yield* PersonalMemory.saveUserConfig(
+          {
+            expectedVersion: first.configVersion,
+            patch: { commonRules: common },
+          },
+          renamed,
+        );
+        assert.deepEqual(
+          saved.state.targets.map((t) => t.id),
+          first.targets.map((t) => t.id),
+        );
+        assert.notEqual(saved.state.configVersion, first.configVersion);
+        assert.deepEqual(saved.pendingFiles, []);
+        assert.deepEqual(saved.externalFiles, []);
+        for (const file of saved.state.files) {
+          const text = yield* fs.readFileString(file.path);
+          assert.include(
+            text,
+            [initial.sharedRules, common, perAgent[file.targetId]!].join("\n\n"),
+          );
+          assert.equal(file.status, "synced");
+        }
+        const cleared = yield* PersonalMemory.saveUserConfig(
+          {
+            expectedVersion: saved.state.configVersion,
+            patch: { commonRules: null },
+          },
+          renamed,
+        );
+        assert.equal(cleared.backups.length, 4);
+        assert.deepEqual(cleared.state.config.perAgent, perAgent);
+        assert.equal(cleared.state.configVersion, first.configVersion);
+        assert.isEmpty((yield* Versions.history(paths.dir, cleared.state.config)).versions);
+        for (const file of cleared.state.files) {
+          const text = yield* fs.readFileString(file.path);
+          assert.notInclude(text, common);
+          assert.include(text, perAgent[file.targetId]!);
+        }
+      }).pipe(
+        Effect.provide(
+          Settings.layerTest({
+            providerInstances: Object.fromEntries(
+              Object.entries({
+                "hermes-agent": { agentId: "hermes-agent" },
+                "other-acp": { source: "local", commandPath: "custom" },
+                d: { source: "local", commandPath: "/tools/dsh" },
+                c: { source: "local", commandPath: "cxb" },
+                second: { source: "local", commandPath: "C:\\cli\\DSH.cmd" },
+                disabled: { source: "local", commandPath: "doubao" },
+                devReplay: { source: "local", commandPath: "node" },
+              }).map(([id, value]) => [
+                id,
+                {
+                  driver: ProviderDriverKind.make("acpRegistry"),
+                  enabled: id !== "disabled",
+                  config: value,
+                },
+              ]),
+            ),
+          }),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "returns the saved config after a partial write and retries without losing the other files",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const paths = yield* Rules.resolvePaths;
+        assert.isTrue(paths.previewOnly);
+        yield* Versions.atomic(paths.configPath, JSON.stringify(config));
+        const blocked = paths.target("codex");
+        yield* fs.makeDirectory(blocked, { recursive: true });
+        const result = yield* PersonalMemory.saveUserConfig(
+          {
+            expectedVersion: Versions.configVersion(config),
+            patch: { commonRules: "Use metric units" },
+          },
+          providers,
+        );
+        assert.deepEqual(result.pendingFiles, [blocked]);
+        assert.equal(result.state.config.commonRules, "Use metric units");
+        assert.deepEqual(
+          result.state.files.map((file) => file.status),
+          ["synced", "error"],
+        );
+        yield* fs.remove(blocked, { recursive: true });
+        const retry = yield* Rules.syncRules(providers);
+        assert.isEmpty(retry.pendingFiles);
+        assert.isEmpty(retry.backups);
+        assert.include(yield* fs.readFileString(blocked), "Use metric units");
+      }),
+    ),
+);
 
 const installedInstanceIds = [
   ProviderInstanceId.make("coding"),
