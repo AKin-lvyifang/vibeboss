@@ -18,6 +18,12 @@ it("requires owner settings grants for global memory and a run grant to launch t
     WS_METHODS.vibebossTasteSetRelation,
     WS_METHODS.vibebossTasteRestore,
     WS_METHODS.vibebossTasteRemove,
+    WS_METHODS.vibebossSaveConfig,
+    WS_METHODS.vibebossSyncRules,
+    WS_METHODS.vibebossRulesOrganize,
+    WS_METHODS.vibebossRulesApplyOrganization,
+    WS_METHODS.vibebossRulesUndoOrganization,
+    WS_METHODS.vibebossRulesOverwriteFile,
     WS_METHODS.vibebossRulesRestore,
     WS_METHODS.vibebossPersonalMemoryRestore,
     WS_METHODS.vibebossPersonalMemoryResolvePreview,
@@ -62,7 +68,10 @@ it("bounds editable fields and batch reads and requires a version to edit", () =
 
 const decodePatch = Schema.decodeUnknownSync(VibeBossSaveConfigInput);
 it("preserves individual agent updates and deletions in the transmitted patch", () => {
-  const request = { expectedVersion: "base", patch: { perAgent: { codex: "", claude: null } } };
+  const request = {
+    expectedVersion: "base",
+    patch: { commonRules: null, perAgent: { codex: "", claude: null } },
+  };
   expect(decodePatch(request)).toEqual(request);
 });
 

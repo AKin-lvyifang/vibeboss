@@ -9,6 +9,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
+import { requireSelectedModel } from "@t3tools/provider-core/server/requireSelectedModel";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -698,6 +699,39 @@ describe("ACP Registry probe", () => {
       expect(requests.filter((request) => request.method === "session/delete")).toEqual([
         expect.objectContaining({ params: { sessionId: "mock-session-1" } }),
       ]);
+    }).pipe(Effect.scoped, Effect.provide(layerCatalog)),
+  );
+
+  it.live("sends nothing when the agent no longer offers the required model", () =>
+    Effect.gen(function* () {
+      const generate = () =>
+        makeAcpRegistryTextGeneration({
+          instanceId,
+          settings: localMockSettings,
+          environment: {
+            ...process.env,
+            T3_ACP_SESSION_LIFECYCLE: "1",
+            T3_ACP_V2_MANAGEMENT: "1",
+            T3_ACP_PROMPT_RESPONSE_TEXT: '{"transcription":"answer"}',
+          },
+        }).pipe(
+          Effect.flatMap((textGeneration) =>
+            textGeneration.generateTranscriptionPostProcessing({
+              cwd: process.cwd(),
+              prompt: "rules",
+              modelSelection: { instanceId, model: "retired-model" },
+            }),
+          ),
+        );
+      expect((yield* generate()).transcription).toBe("answer");
+      const refused = yield* generate().pipe(
+        Effect.provideService(requireSelectedModel, true),
+        Effect.result,
+      );
+      expect(refused).toMatchObject({
+        _tag: "Failure",
+        failure: { detail: "The ACP agent does not offer the model retired-model." },
+      });
     }).pipe(Effect.scoped, Effect.provide(layerCatalog)),
   );
 

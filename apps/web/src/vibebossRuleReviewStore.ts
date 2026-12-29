@@ -1,11 +1,5 @@
-// VibeBoss: the Rules page's check and unsaved edits live outside the page, so leaving the page,
-// reloading, or restarting keeps the findings and the accepted edits. A check still running is not
-// kept across a reload; its answer would have nowhere to go.
-import type {
-  VibeBossConfig,
-  VibeBossRuleReview,
-  VibeBossState,
-} from "@t3tools/contracts/vibeboss";
+// Preserve the original storage key so an upgrade keeps unsaved rules and memory drafts.
+import type { VibeBossConfig, VibeBossState } from "@t3tools/contracts/vibeboss";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -28,15 +22,6 @@ interface RulesPageState {
   readonly inFlight: Readonly<Record<string, number>>;
   /** A save that went through, shown until a reload of `basis` brings the server's copy. */
   readonly landed: { readonly basis: string; readonly state: VibeBossState } | null;
-  readonly review: VibeBossRuleReview | null;
-  /** Ids of findings already applied or kept as is. */
-  readonly handled: ReadonlyArray<string>;
-  readonly applied: number;
-  readonly checking: boolean;
-  /** When the small model was asked; null once it answers. */
-  readonly modelStartedAt: number | null;
-  /** How long the small model took last time, to size the progress bar. */
-  readonly lastModelMs: number | null;
   /** The open tab; null shows the lead rules. Set from outside to open a tab. */
   readonly tab: string | null;
   /** Fields last edited on the Memory page; the Rules page saves every draft but these. */
@@ -54,12 +39,6 @@ export const useRulesPageStore = create<RulesPageState>()(
       nextRev: 1,
       inFlight: {},
       landed: null,
-      review: null,
-      handled: [],
-      applied: 0,
-      checking: false,
-      modelStartedAt: null,
-      lastModelMs: null,
       tab: null,
       memoryPageKeys: [],
     }),
@@ -68,25 +47,20 @@ export const useRulesPageStore = create<RulesPageState>()(
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
-      partialize: ({ drafts, nextRev, review, handled, applied, lastModelMs, memoryPageKeys }) => ({
-        drafts,
-        memoryPageKeys,
-        nextRev,
-        review,
-        handled,
-        applied,
-        lastModelMs,
-      }),
-      // v1 adds memoryPageKeys. Personal memory is edited only on the Memory page now, so a draft
-      // of it saved before then belongs there: the Rules page must not send it.
-      version: 1,
+      partialize: ({ drafts, nextRev, memoryPageKeys }) => ({ drafts, nextRev, memoryPageKeys }),
+      // v0 predates the Memory page. v2 drops past findings, never the edits they produced.
+      version: 2,
       migrate: (persisted, version) => {
-        const state = (persisted ?? {}) as Partial<RulesPageState>;
-        if (version >= 1) return state as RulesPageState;
+        const {
+          drafts = {},
+          nextRev = 1,
+          memoryPageKeys = [],
+        } = (persisted ?? {}) as Partial<RulesPageState>;
         return {
-          ...state,
-          memoryPageKeys: migratedMemoryPageKeys(state.drafts ?? {}),
-        } as RulesPageState;
+          drafts,
+          nextRev,
+          memoryPageKeys: version < 1 ? migratedMemoryPageKeys(drafts) : memoryPageKeys,
+        };
       },
     },
   ),

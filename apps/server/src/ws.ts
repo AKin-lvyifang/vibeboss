@@ -393,6 +393,8 @@ import * as VibeBossMemory from "./vibeboss/ProjectMemory.ts";
 import * as VibeBossMemoryTidy from "./vibeboss/ProjectMemoryTidy.ts";
 import { memoryModelAsk } from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as RuleWorkflow from "./vibeboss/RuleWorkflow.ts";
+import * as RuleOrganization from "./vibeboss/RuleOrganization.ts";
+import * as RuleGeneration from "./vibeboss/RuleGeneration.ts";
 import * as RulesGuide from "./vibeboss/RulesGuide.ts";
 import * as RulesVersions from "./vibeboss/RulesVersions.ts";
 import * as TasteLinks from "./vibeboss/TasteLinks.ts";
@@ -4145,34 +4147,45 @@ const layerWsRpc = (
             withVibeBossServices(VibeBossBuiltins.installBuiltin(input)),
           [WS_METHODS.vibebossResolveNativeTranscript]: (input) =>
             withVibeBossServices(VibeBoss.resolveNativeTranscript(input)),
-          // The rules check asks the model picked on the Rules page, else the text generation model.
-          [WS_METHODS.vibebossReviewRules]: (input) =>
+          [WS_METHODS.vibebossRulesOrganize]: (input) =>
             withVibeBossServices(
-              providerRegistry.getProviders.pipe(
-                Effect.flatMap((providers) =>
-                  VibeBoss.reviewRuleConfig(
-                    providers,
-                    input.useModel !== true
-                      ? "skip"
-                      : Option.isNone(vibeBossTextGeneration)
-                        ? null
-                        : (prompt, reviewModel) =>
-                            serverSettings.getSettings.pipe(
-                              Effect.flatMap((settings) =>
-                                vibeBossTextGeneration.value.generateTranscriptionPostProcessing({
-                                  cwd: config.stateDir,
-                                  prompt,
-                                  modelSelection: VibeBoss.reviewModelSelection(
-                                    reviewModel,
-                                    providers,
-                                    settings.textGenerationModelSelection,
-                                  ),
-                                }),
-                              ),
-                              Effect.map((result) => result.transcription),
-                              Effect.timeout("10 minutes"),
-                            ),
-                  ),
+              RuleOrganization.organize(
+                input,
+                providerRegistry.getProviders,
+                (prompt, state, providers) =>
+                  Effect.gen(function* () {
+                    if (Option.isNone(vibeBossTextGeneration))
+                      return yield* RulesVersions.error("文本生成服务不可用，请检查设置。");
+                    const settings = yield* serverSettings.getSettings.pipe(
+                      Effect.mapError(() => RulesVersions.error("读取模型设置失败。")),
+                    );
+                    const selection = yield* RuleGeneration.select(
+                      state.config.reviewModel,
+                      providers,
+                      settings,
+                    );
+                    return yield* RuleGeneration.generate(
+                      vibeBossTextGeneration.value,
+                      selection,
+                      config.stateDir,
+                      prompt,
+                    );
+                  }),
+              ),
+            ),
+          [WS_METHODS.vibebossRulesApplyOrganization]: (input) =>
+            withVibeBossServices(
+              RuleOrganization.applyOrganization(input, providerRegistry.getProviders),
+            ),
+          [WS_METHODS.vibebossRulesUndoOrganization]: (input) =>
+            withVibeBossServices(
+              RuleOrganization.undoOrganization(input, providerRegistry.getProviders),
+            ),
+          [WS_METHODS.vibebossRulesOverwriteFile]: (input) =>
+            withVibeBossServices(
+              RulesVersions.serialized(
+                providerRegistry.getProviders.pipe(
+                  Effect.flatMap((p) => VibeBoss.syncRules(p, input)),
                 ),
               ),
             ),

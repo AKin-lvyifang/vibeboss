@@ -10,6 +10,7 @@ const SCALAR = [
   "lead",
   "members",
   "sharedRules",
+  "commonRules",
   "reviewModel",
   "memoryApi",
   "memoryAutoTidy",
@@ -158,7 +159,7 @@ export function pruneUnchanged(
   );
 }
 
-/** Fields of `next` that differ from `config`: what an applied suggestion changed. */
+/** Fields of `next` that differ from `config`: used to bring back discarded edits. */
 export function editsBetween(config: VibeBossConfig, next: VibeBossConfig): ConfigEdits {
   const edits: Record<string, unknown> = {};
   for (const key of SCALAR) if (!same(config[key], next[key])) edits[key] = next[key];

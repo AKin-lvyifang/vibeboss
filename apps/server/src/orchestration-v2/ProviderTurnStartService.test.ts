@@ -67,6 +67,8 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
@@ -103,6 +105,7 @@ const layerWorktreeLocation = (
 
 function makeLocalCommandHarness(input: {
   readonly turnNumber?: number;
+  readonly withRules?: boolean;
   readonly claude?: boolean;
   readonly text: string;
   readonly manualContinuation?: boolean;
@@ -1064,6 +1067,24 @@ function makeLocalCommandHarness(input: {
             }),
         }),
         layerWorktreeLocation(input.worktreesDir, input.stateDir, input.judgeModel),
+        input.withRules
+          ? Layer.merge(
+              Layer.mock(ProviderRegistry.ProviderRegistry)({
+                getProviders: Effect.succeed([
+                  {
+                    instanceId: newInstanceId,
+                    driver: providerThread.driver,
+                    enabled: true,
+                  } as ServerProvider,
+                ]),
+              }),
+              ServerSettings.layerTest({
+                providerInstances: {
+                  [newInstanceId]: { driver: providerThread.driver, enabled: true },
+                },
+              }),
+            )
+          : Layer.empty,
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -2382,14 +2403,15 @@ const projectTurns = Effect.gen(function* () {
     turnNumber: number,
     compacted: boolean | "failed" | "interrupted" = false,
     mode: "prompt" | "refused" | "slash" | "resume" | "member" | "provider" = "prompt",
+    withRules = false,
   ) {
     const h = makeLocalCommandHarness({
       text: mode === "slash" ? "/preview 继续" : "继续",
-      claude: true,
+      ...(withRules ? { withRules, nativeGoals: false } : { claude: true }),
       manualContinuation: mode === "resume",
       turnNumber,
       fileSystem,
-      workspaceRoot: root,
+      workspaceRoot: withRules ? root + "/absent" : root,
       stateDir,
       sideChat: { contextRun: "delivered" },
     });
@@ -2459,8 +2481,41 @@ const projectTurns = Effect.gen(function* () {
       drop: h.startRootRun.mock.calls[0]![0].loadDroppedInlineHandoffs!,
     };
   });
-  return { write, turn, root, fileSystem };
+  return { write, turn, root, fileSystem, stateDir };
 });
+
+effectIt.effect(
+  "delivers global rules once per session and after compaction even without project memory",
+  () =>
+    Effect.gen(function* () {
+      const { turn, fileSystem, stateDir } = yield* projectTurns;
+      yield* fileSystem.makeDirectory(stateDir + "/vibeboss");
+      yield* fileSystem.writeFileString(
+        stateDir + "/vibeboss/config.json",
+        JSON.stringify({
+          version: 2,
+          leadRules: "Leader only",
+          sharedRules: "Personal fact",
+          commonRules: "Show the total",
+          perAgent: { opencode: "OpenCode only" },
+          lead: { providerInstanceId: "codex-personal", note: "" },
+          members: [],
+        }),
+      );
+      const first = yield* turn(1, false, "prompt", true);
+      expect(first.text).toContain("Personal fact\n\nShow the total\n\nOpenCode only");
+      expect(first.text).toContain("Leader only");
+      expect(first.text).not.toContain("由 VibeBoss 生成");
+      expect(first.text).not.toContain("<project_memory>");
+      expect((yield* turn(2, false, "prompt", true)).text).not.toContain("<global_rules>");
+      expect((yield* turn(3, true, "slash", true)).text).not.toContain("<global_rules>");
+      const after = yield* turn(4, true, "prompt", true);
+      expect(after.text).toContain("Show the total");
+      yield* after.drop();
+      expect((yield* turn(5, true, "prompt", true)).text).toContain("Show the total");
+      expect((yield* turn(6, true, "prompt", true)).text).not.toContain("Show the total");
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
 
 effectIt.effect("resends the current overview after compaction until the prompt sticks", () =>
   Effect.gen(function* () {

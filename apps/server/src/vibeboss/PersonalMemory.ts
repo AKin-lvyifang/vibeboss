@@ -132,9 +132,10 @@ type Trigger = "user" | "daily";
 
 /** Reserve space for each source so a long declaration cannot displace the other exclusion lists. */
 export function exclusions(
-  config: Pick<VibeBossConfig, "leadRules" | "members" | "perAgent">,
+  config: Pick<VibeBossConfig, "leadRules" | "members" | "perAgent" | "commonRules">,
   taste: ReadonlyArray<Pick<TasteEntry, "title" | "avoid" | "want">>,
 ): string {
+  const common = (config.commonRules ?? "").slice(0, 8000);
   const declarations = Object.entries(config.perAgent)
     .filter(([, rules]) => rules.trim() !== "")
     .map(([target, rules]) => target + ": " + rules)
@@ -148,7 +149,8 @@ export function exclusions(
         .join("\n")
         .slice(0, 4800),
     ],
-    ["Agent declarations", declarations.join("\n").slice(0, 24000)],
+    ...(common ? [["Common rules", common]] : []),
+    ["Agent declarations", declarations.join("\n").slice(0, 24000 - common.length)],
     [
       "Design preferences",
       taste
@@ -218,10 +220,10 @@ const resumeSync = Effect.fn("PersonalMemory.resumeSync")(function* (
   const dir = (yield* files).dir;
   const pending = yield* History.finish(dir, (yield* VibeBoss.readDraftRevisions).memory);
   if (pending?.key !== key) return false;
-  yield* VibeBoss.syncRules(yield* providers);
+  const { externalFiles } = yield* VibeBoss.syncRuleFiles(yield* providers, false);
   if (pending.meta) yield* writeMeta(pending.meta);
   yield* History.synced(dir);
-  return true;
+  return { externalFiles };
 });
 
 const commit = Effect.fn("PersonalMemory.commit")(function* (
@@ -241,7 +243,7 @@ const commit = Effect.fn("PersonalMemory.commit")(function* (
     { ...config, sharedRules: text },
     { memoryChange: change, sync, ...(revision ? { revision } : {}) },
   );
-  yield* resumeSync(sync.key, Effect.succeed(providers));
+  return yield* resumeSync(sync.key, Effect.succeed(providers));
 });
 
 /** The Rules page's save: logs a hand edit of personal memory as the user's. */
@@ -258,6 +260,7 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
   }
   const {
     sharedRules,
+    commonRules,
     reviewModel,
     memoryApi,
     memoryAutoTidy,
@@ -268,13 +271,13 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
   } = patch;
   const declarations = new Map(Object.entries(current.perAgent));
   for (const [target, text] of Object.entries(perAgent ?? {})) {
-    if (text === null) declarations.delete(target);
-    else declarations.set(target, text);
+    declarations.set(target, text ?? "");
   }
   const config = {
     ...current,
     ...required,
     perAgent: Object.fromEntries(declarations),
+    commonRules: commonRules === null ? undefined : (commonRules ?? current.commonRules),
     sharedRules: sharedRules === null ? undefined : (sharedRules ?? current.sharedRules),
     reviewModel: reviewModel === null ? undefined : (reviewModel ?? current.reviewModel),
     memoryApi: memoryApi === null ? undefined : (memoryApi ?? current.memoryApi),
@@ -287,15 +290,16 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
     memoryAutoTidy:
       memoryAutoTidy === null ? undefined : (memoryAutoTidy ?? current.memoryAutoTidy),
   };
-  const isMemoryOnlyPatch =
+  const noRuleEdits =
     patch.lead === undefined &&
     patch.members === undefined &&
     patch.leadRules === undefined &&
     patch.perAgent === undefined &&
-    patch.leadRulesWriteMode === undefined &&
-    patch.reviewModel === undefined;
+    patch.commonRules === undefined;
   return yield* VibeBoss.saveConfig(config, providers, {
-    preserveOnboardingPending: isMemoryOnlyPatch,
+    preserveOnboardingPending:
+      noRuleEdits && patch.leadRulesWriteMode === undefined && patch.reviewModel === undefined,
+    settingsOnly: noRuleEdits && patch.sharedRules === undefined,
   });
 }, serialized);
 
@@ -314,8 +318,8 @@ export const update = Effect.fn("PersonalMemory.update")(function* (
   const cfg = yield* VibeBoss.readConfig();
   const before = cfg.sharedRules ?? "";
   const syncKey = updateSyncKey(change.threadId, input);
-  if (yield* resumeSync(syncKey, Effect.succeed(providers)))
-    return { status: "saved" as const, characters: before.length };
+  const resumed = yield* resumeSync(syncKey, Effect.succeed(providers));
+  if (resumed) return { status: "saved" as const, characters: before.length, ...resumed };
   const next = yield* Effect.try({
     try: () => applyUpdate(before, input),
     catch: (cause) =>
@@ -343,8 +347,8 @@ export const update = Effect.fn("PersonalMemory.update")(function* (
     );
     return card;
   }
-  yield* commit(next, change, providers, { key: syncKey });
-  return { status: "saved" as const, characters: next.length };
+  const synced = yield* commit(next, change, providers, { key: syncKey });
+  return { status: "saved" as const, characters: next.length, ...synced };
 }, serialized);
 
 export const confirm = Effect.fn("PersonalMemory.confirm")(function* (
@@ -366,6 +370,7 @@ export const confirm = Effect.fn("PersonalMemory.confirm")(function* (
     (saved.status === "saved" && current !== saved.after)
   )
     return yield* new VibeBossError({ detail: "个人记忆或写入模式已更新，请重新展示草稿。" });
+  let externalFiles: readonly string[] = [];
   if (saved.status !== "saved") {
     // Persist intent before the config write so retries can finish an interrupted log or sync.
     yield* Drafts.save(threadId, { ...session, memory: { ...saved, status: "applying" } });
@@ -378,13 +383,13 @@ export const confirm = Effect.fn("PersonalMemory.confirm")(function* (
         },
       );
     yield* History.finish((yield* files).dir, (yield* VibeBoss.readDraftRevisions).memory);
-    yield* VibeBoss.syncRules(providers);
+    externalFiles = (yield* VibeBoss.syncRuleFiles(providers, false)).externalFiles;
     yield* Drafts.save(threadId, {
       ...session,
       memory: { ...saved, status: "saved" },
     });
   }
-  return { status: "saved" as const, characters: saved.after.length };
+  return { status: "saved" as const, characters: saved.after.length, externalFiles };
 }, serialized);
 
 // One run at a time for the whole server; the page reads its progress.
@@ -503,8 +508,8 @@ export const restore = Effect.fn("PersonalMemory.restore")(function* (
       },
     );
   }
-  const { pendingFiles } = yield* VibeBoss.syncRuleFiles(providers, true);
-  return { revision: receipt, pendingFiles };
+  const { pendingFiles, externalFiles } = yield* VibeBoss.syncRuleFiles(providers, true);
+  return { revision: receipt, pendingFiles, ...(externalFiles.length ? { externalFiles } : {}) };
 }, serialized);
 
 interface MessageRow {

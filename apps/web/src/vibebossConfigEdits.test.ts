@@ -108,11 +108,20 @@ it("keeps a failed automatic save as a draft until a newer choice replaces it", 
 });
 
 it("sends a cleared optional field as null", () => {
-  const drafts = recordEdits({}, saved, { reviewModel: undefined, leadRules: "x" }, 1).drafts;
-  expect(toPatch(draftsToSend(drafts, "all"))).toEqual({ reviewModel: null, leadRules: "x" });
+  const drafts = recordEdits(
+    {},
+    { ...saved, commonRules: "one" },
+    { commonRules: undefined, reviewModel: undefined, leadRules: "x" },
+    1,
+  ).drafts;
+  expect(toPatch(draftsToSend(drafts, "all"))).toEqual({
+    commonRules: null,
+    reviewModel: null,
+    leadRules: "x",
+  });
 });
 
-it("finds what an applied suggestion changed", () => {
+it("finds the edits to restore after discarding a draft", () => {
   expect(editsBetween(saved, { ...saved, perAgent: { ...saved.perAgent, codex: "改" } })).toEqual({
     perAgent: { codex: "改" },
   });
