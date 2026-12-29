@@ -151,7 +151,11 @@ const signedInAuth = (
 
 const NO_ACCESS = "This GitHub account cannot use GitHub Copilot.";
 
-const readAccount = Effect.fnUntraced(function* (client: CopilotClientHandle, cwd: string) {
+const readAccount = Effect.fnUntraced(function* (
+  client: CopilotClientHandle,
+  cwd: string,
+  usageAccess: Effect.Effect<boolean>,
+) {
   const auth = yield* copilotCall("auth.status", () => client.auth());
   const own = {
     auth,
@@ -178,7 +182,7 @@ const readAccount = Effect.fnUntraced(function* (client: CopilotClientHandle, cw
       copilotCall("models.list", () => client.models()).pipe(Effect.result),
       // Without its tiers Fusion would turn back into "Auto", so a failure fails the check.
       copilotCall("models.autoTiers", () => client.autoTiers()).pipe(Effect.result),
-      optional("account.getQuota", () => client.quota()),
+      (yield* usageAccess) ? optional("account.getQuota", () => client.quota()) : Effect.undefined,
       optional("account.getCurrentAuth", () => client.account()),
       optional("skills.discover", () => client.skills(cwd)),
       optional("agents.discover", () => client.agents(cwd)),
@@ -207,6 +211,7 @@ export const checkCopilotProvider = Effect.fn("checkCopilotProvider")(function* 
   environment: NodeJS.ProcessEnv,
   cwd: string,
   compatibility: ProviderCompatibilityLookup,
+  usageAccess: Effect.Effect<boolean> = Effect.succeed(false),
 ) {
   if (!settings.enabled) return { provider: yield* makePendingCopilotProvider(settings) };
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -239,7 +244,9 @@ export const checkCopilotProvider = Effect.fn("checkCopilotProvider")(function* 
       version: found,
       advisory: yield* compatibility(COPILOT_PROVIDER, found),
     });
-    return broken === undefined ? { broken, ...(yield* readAccount(client, cwd)) } : { broken };
+    return broken === undefined
+      ? { broken, ...(yield* readAccount(client, cwd, usageAccess)) }
+      : { broken };
   }).pipe(
     Effect.scoped,
     Effect.timeoutOption(resolveProviderProbeTimeoutMs("copilot", PROBE_TIMEOUT_MS, environment)),

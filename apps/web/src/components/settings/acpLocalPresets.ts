@@ -148,11 +148,13 @@ const PRESET_ICON_KEY_PREFIX = "vibeboss-preset:";
 /** The preset a local command launches, matched by executable name so hand-made instances count too. */
 export function acpLocalPresetForCommand(commandPath: string | null | undefined) {
   const executable = (commandPath ?? "").trim().split(/[\\/]/).pop() ?? "";
-  const name = executable.replace(/\.(?:exe|cmd)$/i, "").toLowerCase();
+  const name = executable.replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase();
   return ACP_LOCAL_PRESETS.find(
     (preset) =>
       preset.commandPath.split("/").pop()?.toLowerCase() === name ||
-      (preset.id === "trae" && name === "traex"),
+      (preset.id === "trae" && name === "traex") ||
+      (preset.id === "workbuddy" && (name === "codebuddy-code" || name === "cbc")) ||
+      (preset.id === "qoder-cn" && name === "qoderclicn"),
   );
 }
 

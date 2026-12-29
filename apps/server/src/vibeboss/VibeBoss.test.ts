@@ -5,6 +5,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Settings from "../serverSettings.ts";
 import * as Config from "../config.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Team from "./OnboardingTeam.ts";
@@ -328,6 +329,7 @@ const withTeam = <A, E, R>(test: Effect.Effect<A, E, R>) =>
       });
     const available = [
       installed("devReplay", "acpRegistry"),
+      installed("discovered", "acpRegistry"),
       installed("doubao", "acpRegistry"),
       installed("deepseek", "acpRegistry"),
       provider("antigravity", "antigravity", { installed: false }),
@@ -348,6 +350,11 @@ const withTeam = <A, E, R>(test: Effect.Effect<A, E, R>) =>
         devUrl: new URL("http://localhost"),
       }),
       Effect.provideService(Providers.ProviderRegistry, registry),
+      Effect.provide(
+        Settings.layerTest({
+          vibebossAgentDiscovery: { opencode: ProviderInstanceId.make("discovered") },
+        }),
+      ),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
@@ -376,6 +383,8 @@ it.effect("keeps a fresh team pending until a real lead is installed and skips o
       assert.equal(saved.status, "success");
       const lead = yield* fs.readFileString(paths.target("claude"));
       assert.include(lead, "@coding");
+      assert.notInclude(lead, "@discovered");
+      assert.notInclude(yield* fs.readFileString(paths.configPath), "discovered");
       assert.include(lead, '"providerInstanceId":"coding","model":"chosen"');
       assert.include(lead, "职责：代码");
       assert.include(lead, "worktree");

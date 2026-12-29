@@ -515,6 +515,15 @@ describe("providerMaintenanceRunner", () => {
       yield* firstSweepAfterStart;
       assert.deepStrictEqual(installed, []);
       yield* TestClock.adjust("1 day");
+      yield* firstSweepAfterStart.pipe(
+        Effect.provide(
+          Settings.ServerSettingsService.layerTest({
+            autoUpdateProviders: true,
+            vibebossAgentDiscovery: { test: baseNativeCliProvider.instanceId },
+          }),
+        ),
+      );
+      assert.deepStrictEqual(installed, []);
       yield* firstSweepAfterStart;
       assert.deepStrictEqual(installed, ["native-agent"]);
     }).pipe(

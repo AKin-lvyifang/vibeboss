@@ -332,6 +332,7 @@ describe("MuseAdapter", () => {
       const reports: Array<ProviderUsageLimitsReport> = [];
       const { harness, thread } = yield* openMuse(fake, {
         adapterOverrides: {
+          usageAccess: Effect.succeed(true),
           onUsageLimits: (report) => Effect.sync(() => void reports.push(report)),
         },
       });

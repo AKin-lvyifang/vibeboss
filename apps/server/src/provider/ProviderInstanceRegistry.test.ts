@@ -16,6 +16,7 @@ import {
 import { SecretProviderId, type SecretReference } from "@t3tools/contracts/secretReference";
 import type { ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -210,6 +211,36 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     Layer.provideMerge(layerBaseInfra),
   );
   const layerBase = ProviderHostLive.layer.pipe(Layer.provideMerge(layerBaseDeps));
+  it.effect("limits automatic probes without queuing a manually configured account", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const { vibebossAgentDiscovery } = yield* settings.addInstalledAgents(
+        ["one", "two", "three"].map((id) => ({
+          id,
+          instance: { driver: ProviderDriverKind.make("acpRegistry"), enabled: true },
+        })),
+      );
+      const { withBackgroundProbe } = yield* ProviderHost.ProviderHost;
+      if (!withBackgroundProbe) return yield* Effect.die("Missing probe limiter");
+      const release = yield* Deferred.make<void>();
+      const entered: string[] = [];
+      const probes = yield* Effect.forEach(["one", "two", "three"], (id) =>
+        withBackgroundProbe(
+          vibebossAgentDiscovery[id]!,
+          Effect.sync(() => entered.push(id)).pipe(Effect.andThen(Deferred.await(release))),
+        ).pipe(Effect.forkScoped({ startImmediately: true })),
+      );
+      yield* withBackgroundProbe(
+        ProviderInstanceId.make("manual"),
+        Effect.sync(() => entered.push("manual")),
+      );
+      expect(entered).toEqual(["one", "two", "manual"]);
+      yield* Deferred.succeed(release, undefined);
+      yield* Effect.forEach(probes, Fiber.join);
+      expect(entered).toEqual(["one", "two", "manual", "three"]);
+    }).pipe(Effect.provide(layerBase)),
+  );
+
   const layerTest = ProviderOrchestrationAdapterInfrastructure.layer.pipe(
     Layer.provide(SqlitePersistence.layerMemory),
     Layer.provideMerge(PortScanner.layerTest),

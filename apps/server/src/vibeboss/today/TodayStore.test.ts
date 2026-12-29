@@ -119,24 +119,29 @@ const wakeProbe = (power: string, displays: string) =>
       Effect.succeed(processOutput(command === "/usr/bin/pmset" ? power : displays)),
   }) satisfies ProcessRunner.ProcessRunner["Service"];
 
-const insightLayers = Layer.mergeAll(
-  NodeServices.layer,
-  ServerConfig.layerTest(".", { prefix: "vb-today-insight-" }).pipe(
-    Layer.provide(NodeServices.layer),
-  ),
-  Layer.succeed(HostProcess.Platform, "darwin"),
-  Layer.succeed(ProcessRunner.ProcessRunner, wakeProbe(fullWake, "1 1")),
-  Settings.layerTest({
-    providerInstances: {
-      [ProviderInstanceId.make("doubao")]: {
-        driver: "acpRegistry",
-        enabled: true,
-        config: { source: "local", commandPath: "doubao" },
+const makeInsightLayers = (automatic = false) =>
+  Layer.mergeAll(
+    NodeServices.layer,
+    ServerConfig.layerTest(".", { prefix: "vb-today-insight-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
+    Layer.succeed(HostProcess.Platform, "darwin"),
+    Layer.succeed(ProcessRunner.ProcessRunner, wakeProbe(fullWake, "1 1")),
+    Settings.layerTest({
+      ...(automatic
+        ? { vibebossAgentDiscovery: { doubao: ProviderInstanceId.make("doubao") } }
+        : {}),
+      providerInstances: {
+        [ProviderInstanceId.make("doubao")]: {
+          driver: "acpRegistry",
+          enabled: true,
+          config: { source: "local", commandPath: "doubao" },
+        },
       },
-    },
-  }),
-);
+    }),
+  );
 
+const insightLayers = makeInsightLayers();
 const clock = (now: string) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
@@ -145,6 +150,29 @@ const clock = (now: string) => {
   });
 };
 const daily = { enabled: true, days: "daily", time: "20:00" } as const;
+
+it.effect("keeps both schedules off for discovered Doubao until each is saved", () =>
+  Effect.gen(function* () {
+    clock("2026-12-14T20:15:00");
+    using _installed = vi.spyOn(Agent, "installed").mockReturnValue(true);
+    using auth = vi.spyOn(Agent, "signedIn").mockResolvedValue(true);
+    yield* Today.touch();
+    assert.isFalse((yield* Today.getStateSnapshot()).schedule.enabled);
+    assert.isFalse((yield* Insight.insights(null)).schedule.enabled);
+    assert.isFalse(yield* Today.extractDue());
+    assert.isNull(yield* Insight.insightDue());
+    assert.strictEqual(auth.mock.calls.length, 0);
+    yield* Insight.setSchedule(daily);
+    assert.strictEqual(yield* Insight.insightDue(), "2026-12-14");
+    assert.isFalse(yield* Today.extractDue());
+    yield* Today.modifyStore((store) => ({
+      ...store,
+      extractSchedule: { enabled: true, days: "daily", times: ["08:30"] },
+    }));
+    assert.isTrue((yield* Today.getStateSnapshot()).schedule.enabled);
+    assert.isTrue(yield* Today.extractDue());
+  }).pipe(Effect.provide(makeInsightLayers(true))),
+);
 
 it.effect("lists unfinished reports and ignores legacy manual timestamps when scheduling", () =>
   Effect.gen(function* () {

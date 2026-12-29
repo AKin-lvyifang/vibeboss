@@ -79,6 +79,7 @@ export const CopilotDriver: ProviderDriver<CopilotSettings, CopilotDriverEnv, Pa
     accentColor,
     environment,
     enabled,
+    usageAccess = Effect.succeed(false),
     config,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -136,6 +137,7 @@ export const CopilotDriver: ProviderDriver<CopilotSettings, CopilotDriverEnv, Pa
             binaryPath: settings.binaryPath,
             environment: processEnv,
             getModels: () => models,
+            usageAccess,
             onUsageLimits: (update) => snapshot.applyUsageLimits(update),
           }),
       });
@@ -150,7 +152,9 @@ export const CopilotDriver: ProviderDriver<CopilotSettings, CopilotDriverEnv, Pa
 
     const checkProvider = fileSystem.makeDirectory(probeCwd, { recursive: true }).pipe(
       Effect.ignore,
-      Effect.andThen(checkCopilotProvider(settings, processEnv, probeCwd, host.compatibility)),
+      Effect.andThen(
+        checkCopilotProvider(settings, processEnv, probeCwd, host.compatibility, usageAccess),
+      ),
       Effect.map((result) => {
         // An empty answer must not cut the context window of threads already running.
         if (result.models?.length) models = result.models;

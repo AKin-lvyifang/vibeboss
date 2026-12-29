@@ -5,9 +5,49 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { noCompatibilityPolicy } from "@t3tools/provider-core/server/compatibility";
+import { CopilotDriver } from "./driver.ts";
+import { checkCopilotProvider } from "./status.ts";
 import { makeCopilotAuth } from "./auth.ts";
 import { COPILOT_TEST_LAYER, FakeCopilotRuntime } from "./fakeCopilotSdk.ts";
 import { CopilotSdk, type CopilotSignInStep } from "./sdk.ts";
+
+it.effect("reads Copilot quota only with permission while still checking login and models", () =>
+  Effect.gen(function* () {
+    const runtime = new FakeCopilotRuntime();
+    let reads = 0;
+    let allowed = false;
+    const check = checkCopilotProvider(
+      { ...CopilotDriver.defaultConfig(), enabled: true },
+      {},
+      "/tmp",
+      noCompatibilityPolicy,
+      Effect.sync(() => allowed),
+    ).pipe(
+      Effect.provideService(CopilotSdk, {
+        open: () =>
+          Effect.succeed({
+            ...runtime.client,
+            models: async () => [{ id: "demo-model", name: "Demo", capabilities: {} }],
+            quota: async () => {
+              reads++;
+              return { quotaSnapshots: {} };
+            },
+          }),
+      }),
+    );
+    const first = yield* check;
+    assert.equal(first.provider.auth.status, "authenticated");
+    assert.isTrue(first.provider.models.some((item) => item.slug === "demo-model"));
+    assert.equal(reads, 0);
+    allowed = true;
+    yield* check;
+    assert.equal(reads, 1);
+    allowed = false;
+    yield* check;
+    assert.equal(reads, 1);
+  }).pipe(Effect.provide(COPILOT_TEST_LAYER)),
+);
 
 const DEVICE_CODE: CopilotSignInStep = {
   kind: "device-code",

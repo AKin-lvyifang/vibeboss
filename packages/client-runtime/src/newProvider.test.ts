@@ -13,8 +13,12 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
+import { matchingNativeAgents, isFirstClassAcpAgent } from "./acpAgents.ts";
+import { deriveProviderInstanceRows } from "./providerInstanceSettings.ts";
+import { resolveProviderInstanceDisplayName } from "./state/providerInstanceDisplay.ts";
 import { settleFormSave, startFormSave } from "./environmentForm.ts";
 import {
+  NEW_PROVIDER_DEFINITIONS,
   addProviderTo,
   chooseAcpAgent,
   chooseNewProvider,
@@ -65,6 +69,77 @@ const view = (form: NewProviderForm, ...environments: ProvidersEnvironment[]) =>
   newProviderView(form, environments)!;
 
 describe("new provider", () => {
+  it("keeps a discovered native account removable and a second account distinguishable", () => {
+    const driver = ProviderDriverKind.make("pi");
+    const local = ProviderInstanceId.make("pi");
+    const work = ProviderInstanceId.make("pi_work");
+    const settings = {
+      providerInstances: {
+        [local]: { driver, enabled: true, displayName: "Pi" },
+        [work]: { driver, enabled: true, displayName: "Office" },
+      },
+      vibebossAgentDiscovery: { pi: local },
+    };
+    const accounts = deriveProviderInstanceRows(settings, []).filter(
+      (row) => row.driver === driver,
+    );
+    expect(
+      accounts.map(({ instanceId, explicitInstance, isDefault }) => [
+        resolveProviderInstanceDisplayName({
+          instanceId,
+          driver,
+          displayName: explicitInstance?.displayName,
+        }),
+        isDefault,
+      ]),
+    ).toEqual([
+      ["Pi", false],
+      ["Office", false],
+    ]);
+  });
+
+  it("offers native providers without creating empty rows and keeps both Grok CLI results", () => {
+    const options = newProviderOptions([environment("mac")]);
+    const labels = options.featured.map((item) => item.driverKind);
+    const empty = deriveProviderInstanceRows(DEFAULT_SERVER_SETTINGS, []);
+    for (const [query, driver] of [
+      ["OpenCode", "opencode"],
+      ["Copilot", "githubCopilot"],
+      ["Pi", "pi"],
+      ["Muse", "muse"],
+      ["Kiro", "kiro"],
+      ["fx", "fx"],
+      ["Grok Build", "cursor"],
+    ] as const) {
+      expect(labels).toContain(driver);
+      expect(empty.some((item) => item.driver === driver)).toBe(false);
+      if (driver === "cursor") continue;
+      const result = matchingNativeAgents(NEW_PROVIDER_DEFINITIONS, query);
+      expect(result.exact).toBe(true);
+      expect(result.matches.map((item) => item.driverKind)).toEqual([driver]);
+    }
+    for (const id of [
+      "opencode",
+      "opencode-v2",
+      "github-copilot-cli",
+      "kiro",
+      "muse-code",
+      "pi-acp",
+    ])
+      expect(isFirstClassAcpAgent({ id })).toBe(true);
+    for (const id of ["cursor", "grok-build"]) expect(isFirstClassAcpAgent({ id })).toBe(false);
+    const id = ProviderInstanceId.make("copilot_work");
+    expect(
+      deriveProviderInstanceRows(
+        {
+          providerInstances: {
+            [id]: { driver: ProviderDriverKind.make("githubCopilot"), enabled: false },
+          },
+        },
+        [],
+      ).some((row) => row.instanceId === id),
+    ).toBe(true);
+  });
   it("adds a signed-in config folder as another account, with an ID free on every environment", () => {
     const work = { driver: claude.driverKind, displayName: "Work" };
     const mac = environment("mac");

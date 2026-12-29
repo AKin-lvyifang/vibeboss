@@ -14,6 +14,7 @@ import {
   vendorCliBinary,
   vendorCliInstallCommand,
 } from "@t3tools/shared/vendorCliInstall";
+import * as VibeBossNpmInstall from "./VibeBossNpmInstall.ts";
 import * as VibeBossVendorPackage from "./VibeBossVendorPackage.ts";
 import { installDiagnostics } from "./VibeBossInstallDiagnostics.ts";
 import * as Cause from "effect/Cause";
@@ -166,6 +167,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const serviceScope = yield* Effect.scope;
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
   const installPackage = yield* VibeBossVendorPackage.make();
+  const installNpm = yield* VibeBossNpmInstall.make();
   const gate = yield* Semaphore.make(1);
   const resolveExecutable = yield* SpawnExecutableResolution;
 
@@ -476,6 +478,11 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
             yield* update({ phase: "verifying", message: `Checking the new ${name} CLI.` });
             return yield* verify;
           });
+          if (driver === "deepseek" || driver === "qoder-cn") {
+            const problem = yield* installNpm(driver, input.env);
+            if (problem) return yield* settle(problem);
+            return yield* succeed(yield* checkInstalled());
+          }
           const primary = yield* runScript(driver, input.env, append).pipe(
             Effect.flatMap((exit) =>
               exit === 0
@@ -509,9 +516,26 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           yield* runFallback(input.fallback);
         });
 
-        // Uninterruptible outside `run`, so the bookkeeping always finishes.
+        // The deadline covers both probes and all registry attempts, outside the retry handler.
+        const installation =
+          driver === "deepseek" || driver === "qoder-cn"
+            ? run.pipe(
+                Effect.timeoutOrElse({
+                  duration: VibeBossNpmInstall.installTimeoutMs,
+                  orElse: () =>
+                    Effect.fail(
+                      failure(
+                        driver,
+                        "timeout",
+                        `The ${name} installer took too long and was stopped.`,
+                      ),
+                    ),
+                }),
+              )
+            : run;
+        // Uninterruptible outside the installation, so the bookkeeping always finishes.
         const fiber = yield* Effect.forkIn(
-          Effect.interruptible(run).pipe(
+          Effect.interruptible(installation).pipe(
             Effect.onError((cause) => {
               if (Cause.hasInterruptsOnly(cause)) {
                 return settle({ phase: "cancelled", message: "Installation cancelled." });

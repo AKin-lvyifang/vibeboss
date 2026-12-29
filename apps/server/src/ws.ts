@@ -2665,6 +2665,15 @@ export const layerServerConfigWsRpc = (options: {
                 : input.instanceId !== undefined
                   ? providerRegistry.refreshInstance(input.instanceId)
                   : providerRegistry.refresh();
+            if (
+              canManageProviders &&
+              input.refreshModels &&
+              input.reloadSecrets &&
+              !input.instanceId &&
+              !input.cwd
+            ) {
+              yield* providerInstallation.discoverAgents;
+            }
             if (input.refreshModels) {
               const instances = yield* providerInstances.listInstances;
               for (const instance of instances) {

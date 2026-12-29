@@ -112,6 +112,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly invalidateUsageCache?: Effect.Effect<void>;
   readonly enrichSnapshot?: (input: {
     readonly settings: Settings;
+    readonly startup: boolean;
     readonly snapshot: ServerProvider;
     readonly getSnapshot: Effect.Effect<ServerProvider>;
     readonly publishSnapshot: (snapshot: ServerProvider) => Effect.Effect<void>;
@@ -212,6 +213,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     settings: Settings,
     snapshot: ServerProvider,
     generation: number,
+    startup = false,
   ) {
     const barrier =
       input.enrichSnapshot && snapshot.enabled
@@ -249,6 +251,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         const fiber = yield* Effect.interruptible(
           input.enrichSnapshot({
             settings,
+            startup,
             snapshot,
             getSnapshot: Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot)),
             publishSnapshot: (nextSnapshot) => publishEnrichedSnapshot(generation, nextSnapshot),
@@ -284,6 +287,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   const applySnapshotBase = Effect.fn("applySnapshot")(function* (
     nextSettings: Settings,
     options?: {
+      readonly startup?: boolean;
       readonly forceRefresh?: boolean;
       readonly deferFailure?: boolean;
       readonly deferPublish?: boolean;
@@ -417,9 +421,9 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         if (!deferPublish) {
           yield* PubSub.publish(changesPubSub, snapshot);
         }
-        yield* restore(restartSnapshotEnrichment(nextSettings, snapshot, generation)).pipe(
-          Effect.onInterrupt(() => publishPendingSnapshot(generation)),
-        );
+        yield* restore(
+          restartSnapshotEnrichment(nextSettings, snapshot, generation, options?.startup),
+        ).pipe(Effect.onInterrupt(() => publishPendingSnapshot(generation)));
         return snapshot;
       }),
     );
@@ -747,15 +751,16 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     Effect.forkScoped,
   );
 
-  // Probes spawn provider CLIs; starting them during server startup slows the first client load.
+  // Wait for a startup slot outside the instance lock so an explicit refresh can go first.
+  const startupCheck = refreshSemaphore.withPermit(
+    Effect.gen(function* () {
+      if ((yield* Ref.get(snapshotStateRef)).checked) return;
+      yield* applySnapshotBase(yield* Ref.get(settingsRef), { forceRefresh: true, startup: true });
+    }),
+  );
   yield* (host.awaitServerReady ?? Effect.void).pipe(
     Effect.andThen(
-      // Read under the lock, so a settings check in flight cannot be overwritten with older settings.
-      refreshSemaphore.withPermits(1)(
-        Ref.get(settingsRef).pipe(
-          Effect.flatMap((settings) => applySnapshotBase(settings, { forceRefresh: true })),
-        ),
-      ),
+      host.withBackgroundProbe?.(initialSnapshot.instanceId, startupCheck) ?? startupCheck,
     ),
     Effect.ignoreCause({ log: true }),
     Effect.ensuring(Deferred.succeed(firstCheck, undefined)),

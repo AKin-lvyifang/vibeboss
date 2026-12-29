@@ -1,9 +1,11 @@
 /* oxlint-disable shadcn/no-unknown-classes -- Classes are scoped in VibeBossOnboardingActions.css, which mirrors the approved demo's action pages. */
 import { useAtomValue } from "@effect/atom-react";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { T, useGT } from "gt-react";
 import { UserRoundIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
@@ -11,7 +13,9 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Success, TaskSheet, type ActionPageProps } from "./VibeBossOnboardingActions";
 import {
+  AgentMark,
   agentProvider,
+  instanceName,
   isAgentInstalled,
   ONBOARDING_AGENTS,
   useAgentName,
@@ -19,6 +23,7 @@ import {
   type OnboardingAgent,
   type OnboardingAgentKey,
 } from "./VibeBossOnboardingAgents";
+import { deepSeekInstallHint, installProblemText } from "./VibeBossInstallCopy";
 import { installStageLabel } from "./VibeBossOnboardingInstallDock";
 import {
   summarizeInstalls,
@@ -66,12 +71,35 @@ function waitForInstallable(environmentId: EnvironmentId, instanceId: ProviderIn
   });
 }
 
+async function installedOnDisk(environmentId: EnvironmentId, fresh: boolean) {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    serverEnvironment.refreshProviders,
+    { environmentId, input: { acpPresetsOnly: true, fresh } },
+    fresh ? { reportFailure: true } : QUIET,
+  );
+  if (result._tag !== "Success") return null;
+  return new Set(result.value.acpPresets?.filter((item) => item.installed).map((item) => item.id));
+}
+
 /** Chapter 1: pick agents and install them in the background; signing in waits for Settings. */
 export function InstallAgentsPage(props: ActionPageProps) {
   const gt = useGT();
   const nameOf = useAgentName();
   const { environmentId } = props;
-  const { providers, instances } = useOnboardingProviders(environmentId);
+  const { providers, instances, discovery } = useOnboardingProviders(environmentId);
+  const [onDisk, setOnDisk] = useState<ReadonlySet<string> | null>(null);
+  const [checking, setChecking] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host can have CLIs even when their provider is off or has been removed
+  useEffect(() => {
+    let current = true;
+    void installedOnDisk(environmentId, false).then((found) => {
+      if (current && found) setOnDisk((previous) => previous ?? found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [environmentId]);
   const installs = useOnboardingStore((state) => state.installs);
   const progress = useInstallProgress();
   const summary = summarizeInstalls(installs, progress);
@@ -85,11 +113,15 @@ export function InstallAgentsPage(props: ActionPageProps) {
   const storedPicked = useOnboardingStore((state) => state.drafts.installPicked);
   const addingMore = useOnboardingStore((state) => state.drafts.installAddingMore);
   const picked: ReadonlySet<OnboardingAgentKey> = new Set(
-    (storedPicked ?? DEFAULT_PICKS) as ReadonlyArray<OnboardingAgentKey>,
+    (storedPicked ??
+      DEFAULT_PICKS.filter(
+        (key) => !Object.hasOwn(discovery, key),
+      )) as ReadonlyArray<OnboardingAgentKey>,
   );
 
   const providerOf = (agent: OnboardingAgent) => agentProvider(agent, providers, instances);
   const installed = (agent: OnboardingAgent) =>
+    onDisk?.has(agent.key) ||
     isAgentInstalled(providerOf(agent)) ||
     summary.succeeded.some((install) => install.key === agent.key);
   const remaining = ONBOARDING_AGENTS.filter((agent) => picked.has(agent.key) && !installed(agent));
@@ -103,7 +135,9 @@ export function InstallAgentsPage(props: ActionPageProps) {
   const cancelled = !active && summary.cancelled;
   const failed = active || addingMore ? [] : summary.failed;
 
-  const startOne = async (agent: OnboardingAgent): Promise<OnboardingInstall | null> => {
+  const startOne = async (
+    agent: OnboardingAgent,
+  ): Promise<OnboardingInstall | { message: string } | null> => {
     const { key } = agent;
     if (agent.preset?.id === "doubao") {
       const instanceId = await ensurePreset(agent.preset);
@@ -122,22 +156,39 @@ export function InstallAgentsPage(props: ActionPageProps) {
     }
     if (instanceId === null) return null;
     const result = await startInstall({ environmentId, input: { instanceId } });
-    return result._tag === "Success"
-      ? { instanceId, key, doubao: false, operationId: result.value.operationId }
-      : null;
+    if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      return error instanceof Error ? { message: error.message } : null;
+    }
+    return { instanceId, key, doubao: false, operationId: result.value.operationId };
   };
 
-  const begin = () => {
-    if (remaining.length === 0 || active) return;
+  const begin = async () => {
+    if (remaining.length === 0 || active || checking) return;
+    setChecking(true);
+    const found = await installedOnDisk(environmentId, true);
+    setChecking(false);
+    if (!found || useOnboardingStore.getState().environmentId !== environmentId) return;
+    setOnDisk(found);
+    const latest = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+    if (!latest) return;
+    const missing = remaining.filter(
+      (agent) =>
+        !found.has(agent.key) &&
+        !isAgentInstalled(
+          agentProvider(agent, latest.providers, latest.settings.providerInstances),
+        ),
+    );
+    if (missing.length === 0) return;
     updateOnboardingDrafts({ installAddingMore: false });
     watchOnboardingInstalls(
       environmentId,
-      remaining.map((agent) => ({
+      missing.map((agent) => ({
         instanceId: (providerOf(agent)?.instanceId ?? agent.key) as ProviderInstanceId,
         key: agent.key,
         doubao: agent.key === "doubao",
       })),
-      (index) => startOne(remaining[index]!),
+      (index) => startOne(missing[index]!),
     );
   };
 
@@ -190,17 +241,36 @@ export function InstallAgentsPage(props: ActionPageProps) {
       : ONBOARDING_AGENTS;
 
   const rows = list.map((agent) => {
-    const failedHere = failed.some((install) => install.key === agent.key);
+    const install = installs.find((item) => item.key === agent.key);
+    const current = install && progress[install.instanceId];
+    const problem = current?.problem && installProblemText(current.problem, gt);
+    const failedHere = failed.some((item) => item.key === agent.key);
     if (installed(agent) || active) {
+      const pending = active && !installed(agent);
+      const hint =
+        pending &&
+        (problem ??
+          (agent.key === "deepseek" && current?.phase === "running"
+            ? deepSeekInstallHint(gt)
+            : null));
       return (
         <div key={agent.key} className="row">
           <span className="brand" aria-hidden="true">
             <agent.Icon />
           </span>
-          <div className="grow">{agentTitle(agent)}</div>
-          {active && !installed(agent) ? (
+          <div className="grow">
+            {agentTitle(agent)}
+            {hint ? <div className="mut wrap-anywhere">{hint}</div> : null}
+          </div>
+          {hint ? null : pending ? (
             <span className="mut">
-              <T>Installing</T>
+              {summary.indeterminate &&
+              agent.key === "antigravity" &&
+              current?.downloadPercent !== undefined ? (
+                `${current.downloadPercent}%`
+              ) : (
+                <T>Installing</T>
+              )}
             </span>
           ) : (
             <Success>
@@ -218,8 +288,8 @@ export function InstallAgentsPage(props: ActionPageProps) {
         <div className="grow">
           {agentTitle(agent)}
           {failedHere ? (
-            <div className="mut">
-              <T>Installation did not finish. Check the network and try again.</T>
+            <div className="mut wrap-anywhere">
+              {problem ?? <T>Installation did not finish. Check the network and try again.</T>}
             </div>
           ) : null}
         </div>
@@ -229,11 +299,31 @@ export function InstallAgentsPage(props: ActionPageProps) {
           aria-label={nameOf(agent.key)}
           checked={picked.has(agent.key)}
           hidden={!canInstall}
+          disabled={checking}
           onChange={(event) => toggle(agent.key, event.target.checked)}
         />
       </label>
     );
   });
+
+  if (!active) {
+    for (const [key, id] of Object.entries(discovery)) {
+      if (!id || ONBOARDING_AGENTS.some((agent) => agent.key === key)) continue;
+      const provider = providers.find((item) => item.instanceId === id);
+      if (!provider?.installed) continue;
+      rows.push(
+        <div key={id} className="row">
+          <AgentMark instanceId={id} providers={providers} instances={instances} />
+          <div className="grow">
+            <strong>{instanceName(id, providers)}</strong>
+          </div>
+          <Success>
+            <T>Installed</T>
+          </Success>
+        </div>,
+      );
+    }
+  }
 
   let extra = null;
   let cta = null;
@@ -268,7 +358,7 @@ export function InstallAgentsPage(props: ActionPageProps) {
             : again
               ? gt`Install again (${{ count }})`
               : gt`Start installing (${{ count }})`,
-        disabled: count === 0 || !hasLead,
+        disabled: checking || count === 0 || !hasLead,
         onClick: begin,
       };
     }
@@ -291,10 +381,14 @@ export function InstallAgentsPage(props: ActionPageProps) {
       <div className="summary">{rows}</div>
       {active ? (
         <div className="progressline">
-          <span>{`${installStageLabel(summary.percent, gt)} · ${summary.percent}%`}</span>
-          <div className="track">
-            <i style={{ width: `${summary.percent}%` }} />
-          </div>
+          {!summary.indeterminate ? (
+            <>
+              <span>{`${installStageLabel(summary.percent, gt)} · ${summary.percent}%`}</span>
+              <div className="track">
+                <i style={{ width: `${summary.percent}%` }} />
+              </div>
+            </>
+          ) : null}
           {canInstall && installs.some((install) => progress[install.instanceId]?.operationId) ? (
             <button type="button" className="textbtn" onClick={cancel}>
               <T>Cancel installation</T>

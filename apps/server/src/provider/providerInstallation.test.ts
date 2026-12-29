@@ -19,7 +19,9 @@ import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -231,11 +233,16 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
       }),
     ).pipe(Layer.provide(installationInfra)),
   );
-  const context = yield* Layer.build(ProviderInstallation.layer.pipe(Layer.provide(dependencies)));
+  const context = yield* Layer.build(
+    ProviderInstallation.layer.pipe(Layer.provideMerge(dependencies)),
+  );
   const router = yield* Effect.service(ProviderInstallation.ProviderInstallation).pipe(
     Effect.provide(context),
   );
   return {
+    settings: yield* Effect.service(ServerSettings.ServerSettingsService).pipe(
+      Effect.provide(context),
+    ),
     router,
     calls,
     vendorStarts,
@@ -354,6 +361,117 @@ describe("provider installation routing", () => {
   );
 
   it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "discovers installed agents by file without running them or accepting unrelated names",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+        const bin = home + "/bin";
+        yield* fs.makeDirectory(bin);
+        const program = (target: string) =>
+          fs.writeFileString(target, "#!/bin/sh\n/usr/bin/touch '" + home + "/ran'\n", {
+            mode: 0o755,
+          });
+        for (const command of [
+          "pi",
+          "goose",
+          "cbc",
+          "kimi",
+          "opencode",
+          "gemini",
+          "copilot",
+          "kiro-cli",
+          "sigit",
+          "code-acp",
+          "fx",
+          "doubao",
+          "dsh",
+        ])
+          yield* program(bin + "/" + command);
+        const { router, settings } = yield* makeHarness();
+        const env = { HOME: home, PATH: bin };
+        const scan = router.discoverAgents.pipe(
+          Effect.provideService(HostProcess.Environment, env),
+        );
+        const startup = yield* Deferred.make<void>();
+        yield* Layer.build(
+          ProviderHostPathWatcher.layer.pipe(
+            Layer.provide(ProviderRegistryMock.layer()),
+            Layer.provide(DesktopTelemetryReceiver.layerTest({})),
+            Layer.provide(
+              Layer.succeed(ProviderInstallation.ProviderInstallation, {
+                ...router,
+                discoverAgents: scan.pipe(Effect.tap(() => Deferred.succeed(startup, undefined))),
+              }),
+            ),
+          ),
+        );
+        yield* Deferred.await(startup);
+        const first = yield* settings.getSettings;
+        const entries = Object.values(first.providerInstances);
+        assert.deepInclude(
+          entries.find((item) => item.driver === "opencode"),
+          { config: { binaryPath: bin + "/opencode" }, enabled: true },
+        );
+        assert.isTrue(entries.some((item) => item.driver === "githubCopilot"));
+        assert.isTrue(entries.some((item) => item.driver === "kiro"));
+        assert.deepInclude(
+          entries.find((item) => item.displayName === "siGit"),
+          { config: { source: "local", commandPath: bin + "/sigit", commandArgs: ["--acp"] } },
+        );
+        for (const id of ["pi", "goose", "workbuddy", "kimi-code", "minimax-code", "fx"])
+          assert.notProperty(first.vibebossAgentDiscovery, id);
+        const local = yield* router.detectAcpPresets.pipe(
+          Effect.provideService(HostProcess.Environment, env),
+        );
+        assert.includeDeepMembers(
+          [...(local.acpPresets ?? [])],
+          [
+            { id: "doubao", installed: true },
+            { id: "deepseek", installed: true },
+          ],
+        );
+        const packageRoot = home + "/node_modules/@earendil-works/pi-coding-agent";
+        yield* fs.makeDirectory(packageRoot, { recursive: true });
+        yield* fs.writeFileString(
+          packageRoot + "/package.json",
+          JSON.stringify({ name: "@earendil-works/pi-coding-agent" }),
+        );
+        yield* program(packageRoot + "/cli.js");
+        yield* fs.remove(bin + "/pi");
+        yield* fs.symlink(packageRoot + "/cli.js", bin + "/pi");
+        yield* program(bin + "/mcode");
+        yield* fs.makeDirectory(home + "/.muse/bin", { recursive: true });
+        yield* program(home + "/.muse/bin/muse");
+        yield* fs.symlink(home + "/.muse/bin/muse", bin + "/muse");
+        yield* scan;
+        const second = yield* settings.getSettings;
+        for (const [agent, driver] of [
+          ["pi", "pi"],
+          ["opencode", "opencode"],
+          ["kiro", "kiro"],
+          ["github-copilot-cli", "githubCopilot"],
+          ["muse-code", "muse"],
+        ] as const) {
+          assert.strictEqual(second.vibebossAgentDiscovery[agent], ProviderInstanceId.make(driver));
+        }
+        assert.isTrue(
+          Object.values(second.providerInstances).some((item) => item.driver === "muse"),
+        );
+        assert.isString(second.vibebossAgentDiscovery["minimax-code"]);
+        assert.lengthOf(
+          Object.values(second.providerInstances).filter((entry) => entry.driver === "opencode"),
+          1,
+        );
+        assert.isFalse(yield* fs.exists(home + "/ran"));
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provide(NodeServices.layer),
+      ),
+  );
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "detects existing local CLIs without creating or running an instance",
     () =>
       Effect.gen(function* () {
@@ -376,6 +494,10 @@ describe("provider installation routing", () => {
             { id: "workbuddy", installed: true },
             { id: "deepseek", installed: true },
             { id: "qoder-cn", installed: false },
+            { id: "doubao", installed: false },
+            { id: "claudeAgent", installed: false },
+            { id: "codex", installed: false },
+            { id: "antigravity", installed: false },
           ],
         });
         assert.isFalse(yield* fs.exists(home + "/ran"));
@@ -536,7 +658,9 @@ describe("provider installation routing", () => {
     { kind: "codex", config: {}, expected: "vendor-start:codex" },
     { kind: "codex", config: { setupMode: "existing" }, expected: "vendor-start:codex" },
     { kind: "codex", config: { setupMode: "managed" }, expected: "codex-start" },
-    { kind: "antigravity", config: {}, expected: "vendor-start:antigravity" },
+    { kind: "antigravity", config: {}, platform: "win32", expected: "start" },
+    { kind: "antigravity", config: {}, platform: "darwin", expected: "vendor-start:antigravity" },
+    { kind: "antigravity", config: {}, platform: "linux", expected: "vendor-start:antigravity" },
     // Settings' Update and Reinstall keep maintaining a managed runtime that is already there.
     { kind: "antigravity", config: {}, managedRuntime: true, expected: "start" },
     // A runtime the running vendor install's fallback just made does not take the request over.
@@ -550,8 +674,8 @@ describe("provider installation routing", () => {
     // Settings' Install managed runtime next to a compatible `agy` on PATH, which the script would keep.
     { kind: "antigravity", config: {}, agyOnPath: true, expected: "start" },
   ] as const)(
-    "installs $kind with $config through $expected",
-    ({ kind, config, managedRuntime, agyOnPath, vendorPhase, expected }) =>
+    "installs $kind with $config on $platform through $expected",
+    ({ kind, config, managedRuntime, agyOnPath, vendorPhase, expected, platform }) =>
       Effect.gen(function* () {
         const id = ProviderInstanceId.make(kind);
         const harness = yield* makeHarness({
@@ -570,7 +694,11 @@ describe("provider installation routing", () => {
           harness.vendorStarts[0]?.fallback !== undefined,
           expected === "vendor-start:antigravity",
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.Platform, platform ?? "darwin"),
+        Effect.provide(NodeServices.layer),
+      ),
   );
 
   it.effect.each([

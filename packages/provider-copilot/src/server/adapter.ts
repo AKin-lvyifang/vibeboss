@@ -625,6 +625,7 @@ export interface CopilotAdapterOptions {
   readonly environment: NodeJS.ProcessEnv;
   /** The last catalog Copilot listed, which holds each model's context sizes. */
   readonly getModels?: () => ReadonlyArray<CopilotModel>;
+  readonly usageAccess?: Effect.Effect<boolean>;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
 }
 
@@ -939,6 +940,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
         const now = yield* DateTime.now;
         const at = DateTime.toEpochMillis(now);
         if (onUsageLimits === undefined || lost || at - usageReadAt < USAGE_INTERVAL_MS) return;
+        if (!options.usageAccess || !(yield* options.usageAccess)) return;
         usageReadAt = at;
         yield* copilotCall("account.getQuota", () =>
           Promise.all([client.quota(), client.account()]),
