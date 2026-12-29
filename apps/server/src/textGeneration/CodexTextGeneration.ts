@@ -17,7 +17,7 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
-import { requireSelectedModel } from "../vibeboss/RuleModelPolicy.ts";
+import { requireSelectedModel } from "@t3tools/provider-core/server/requireSelectedModel";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {

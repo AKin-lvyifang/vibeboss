@@ -9,7 +9,7 @@ import { VibeBossError, type VibeBossReviewModel } from "@t3tools/contracts/vibe
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Effect from "effect/Effect";
 import type * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import { requireSelectedModel } from "./RuleModelPolicy.ts";
+import { requireSelectedModel } from "@t3tools/provider-core/server/requireSelectedModel";
 import { reviewModelSelection } from "./VibeBoss.ts";
 
 type Generator = Pick<

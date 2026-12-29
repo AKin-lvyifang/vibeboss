@@ -1,11 +1,13 @@
 import { TextGenerationError } from "@t3tools/contracts/git";
 import { readCustomModelEntries } from "@t3tools/shared/model";
+import * as Duration from "effect/Duration";
 import * as FileSystem from "effect/FileSystem";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { requireSelectedModel } from "@t3tools/provider-core/server/requireSelectedModel";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import { findModelConfigOption } from "@t3tools/provider-acp/server/runtimeModel";
@@ -17,7 +19,7 @@ import {
   type AcpRegistryConfigurationProbeInput,
 } from "./probe.ts";
 
-const TIMEOUT = "3 minutes";
+const TIMEOUT = Duration.minutes(3);
 const isTextGenerationError = Schema.is(TextGenerationError);
 
 export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneration.make")(function* (
@@ -66,6 +68,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
         const isCustomModel = readCustomModelEntries(input.settings.customModels).some(
           (entry) => entry.slug === model,
         );
+        let selected = modelOption === undefined && modelState?.currentModelId === model;
         if (modelOption !== undefined) {
           if (
             isCustomModel ||
@@ -74,6 +77,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
             yield* runtime.setConfigOption(modelOption.id, model, {
               allowUnlistedValue: isCustomModel,
             });
+            selected = true;
           }
         } else if (
           modelState != null &&
@@ -81,6 +85,13 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
           (isCustomModel || modelState.availableModels.some((choice) => choice.modelId === model))
         ) {
           yield* runtime.setSessionModel(model);
+          selected = true;
+        }
+        if (!selected && (yield* requireSelectedModel)) {
+          return yield* new TextGenerationError({
+            operation: request.operation,
+            detail: `The ACP agent does not offer the model ${model}.`,
+          });
         }
       }
       // Agent startup can take as long as the answer on a loaded machine; only the answer is timed.
@@ -100,7 +111,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
       effect.pipe(
         Effect.scoped,
         Effect.timeoutOrElse({
-          duration: request.responseTimeout ?? TIMEOUT,
+          duration: Duration.sum(TIMEOUT, Duration.fromInputUnsafe(request.responseTimeout ?? 0)),
           orElse: () =>
             Effect.fail(
               new TextGenerationError({

@@ -15,7 +15,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 
 import { leaseEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
-import { requireSelectedModel } from "../vibeboss/RuleModelPolicy.ts";
+import { requireSelectedModel } from "@t3tools/provider-core/server/requireSelectedModel";
 import * as VibeBossClaudeEgress from "../vibeboss/ClaudeEgress.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
