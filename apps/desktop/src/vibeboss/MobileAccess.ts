@@ -49,6 +49,9 @@ type SavedTunnel = typeof SavedTunnel.Type;
 const encodeTunnel = Schema.encodeEffect(SavedTunnel);
 const decodeTunnel = Schema.decodeUnknownEffect(SavedTunnel);
 type Phase = VibeBossMobileAccessState["phase"];
+// A slow office network can stall public probes for tens of seconds while the connector stays
+// registered. Restarting then turns slowness into an outage, so wait this long first.
+const PUBLIC_PROBE_OUTAGE_LIMIT = Duration.toMillis("2 minutes");
 
 export class MobileAccess extends Context.Service<
   MobileAccess,
@@ -181,7 +184,7 @@ const make = Effect.gen(function* () {
     const probe = Effect.fnUntraced(function* (active: Runtime) {
       yield* set("starting");
       let admitted = false;
-      let confirming = false;
+      let failingSince: number | null = null;
       const deadline =
         (yield* Clock.currentTimeMillis) +
         Duration.toMillis(CloudflaredRuntime.CONNECTOR_REGISTRATION_TIMEOUT);
@@ -216,18 +219,19 @@ const make = Effect.gen(function* () {
         const result = yield* probeMobileEndpoint(
           config.localUrl,
           config.domain,
-          confirming ? "10 seconds" : undefined,
+          failingSince === null ? undefined : "10 seconds",
         ).pipe(Effect.provideService(HttpClient.HttpClient, client));
         if (result === "wrong-server") return result;
         if (managed && result === "offline") {
-          if (confirming) return result;
-          yield* checkLease;
-          if (!wasOnline) return result;
-          confirming = true;
+          const now = yield* Clock.currentTimeMillis;
+          if (failingSince === null) {
+            failingSince = now;
+            yield* checkLease;
+          } else if (now - failingSince >= PUBLIC_PROBE_OUTAGE_LIMIT) return result;
           yield* Effect.sleep("2 seconds");
           continue;
         }
-        confirming = false;
+        failingSince = null;
         if (result === "online") wasOnline = true;
         yield* set(result);
         yield* Effect.sleep(result === "online" ? "30 seconds" : "5 seconds");
