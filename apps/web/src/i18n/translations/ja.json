@@ -1,4 +1,5 @@
 {
+  "9cc4cba8f3fc794a": ["DeepSeek Harness のデスクトップ版をインストール済みなのに検出されない場合は、プロバイダーの「ランタイム」で実行ファイルに ", ["launcher"], " のフルパスを指定してください。インストール先フォルダー内の ", ["folder"], " にあります。"],
   "aba00bc39c08e837": [["environments"], " に追加済み"],
   "6b938dd7b55e7e27": [["environments"], " では利用できません"],
   "a412efdadf33bfca": "このモデルは音声に対応しています。音声設定で「音声をそのまま送信」をオンにできます。",
@@ -13529,7 +13530,6 @@
   "25f93ae055306f81": "Could not open the setup terminal. Reconnect this device and try again.",
   "df78cdcaa915a3f0": "Could not check the provider. Try again.",
   "491d0d0825d66b01": "Recheck provider",
-  "f4ce8f5b17070d8f": ["DeepSeek Harness のデスクトップ版をインストール済みの場合は、プロバイダーの「ランタイム」で実行ファイルに同梱の ", ["node"], " のフルパスを指定してください。引数には ", ["script"], " のフルパス、", ["profile"], "、", ["mode"], " をこの順に 1 行ずつ入力してください。"],
   "22fafd391beda8f6": "DeepSeek API キー",
   "820c3ac983ea2d1f": "API キーを保存済み",
   "df78708bfe34a57e": "API キー未設定",

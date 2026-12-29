@@ -39,7 +39,7 @@ import {
   isAcpThoughtLevelOption,
 } from "@t3tools/provider-acp/server/sessionConfig";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
-import { isWorkBuddy } from "./VibeBossWorkBuddy.ts";
+import { advertisesInstalledSkills, isWorkBuddy } from "./VibeBossWorkBuddy.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 
 const MAX_AUTH_METHODS = 32;
@@ -487,10 +487,15 @@ const discoverAcpRegistryModelOptions = Effect.fn("AcpRegistryProbe.discoverMode
 const isolateDeepSeekProbeHistory = Effect.fn("AcpRegistryProbe.isolateDeepSeekProbeHistory")(
   function* (commandPath: string, spawn: AcpSessionRuntime.AcpSpawnInput) {
     const executable = (commandPath || spawn.command).split(/[\\/]/u).at(-1) ?? "";
-    // Node launches (npm shim, desktop app, manual setup) pass dsh's bin.js first.
-    const scriptArgs = /[\\/]@deepseek-ai[\\/]dsh[\\/]lib[\\/]bin\.js$/iu.test(spawn.args[0] ?? "")
-      ? 1
-      : 0;
+    // Node launches (npm shim, desktop app, manual setup) pass dsh's script before its arguments.
+    const scriptArgs =
+      spawn.args
+        .slice(0, 2)
+        .findIndex((arg) =>
+          /[\\/]@deepseek-ai[\\/](?:dsh[\\/]lib[\\/]bin|dsh-desktop-host[\\/]lib[\\/]cli)\.js$/iu.test(
+            arg,
+          ),
+        ) + 1;
     if (scriptArgs === 0 && !/^dsh(?:\.cmd|\.exe)?$/iu.test(executable)) return spawn;
 
     const argumentSeparator = spawn.args.indexOf("--");
@@ -627,10 +632,17 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       yield* runtime.handleSessionUpdate((notification) => {
         const update = notification.update;
         if (update.sessionUpdate === "available_commands_update") {
+          const complete =
+            !isWorkBuddy(input.settings) || advertisesInstalledSkills(update.availableCommands);
           return Ref.set(
             commandsRef,
             normalizeAcpRegistryCommands(update.availableCommands, input.settings),
-          ).pipe(Effect.andThen(Deferred.succeed(commandsAdvertised, undefined)), Effect.asVoid);
+          ).pipe(
+            Effect.andThen(
+              complete ? Deferred.succeed(commandsAdvertised, undefined) : Effect.void,
+            ),
+            Effect.asVoid,
+          );
         }
         if (update.sessionUpdate === "config_option_update") {
           const hasAdvertisedModels = acpRegistryAdvertisesModelCatalog(update.configOptions);

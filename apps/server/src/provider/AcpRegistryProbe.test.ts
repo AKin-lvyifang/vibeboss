@@ -150,6 +150,25 @@ const npmRepairCases: ReadonlyArray<{
   },
 ];
 
+// Follows CodeBuddy 2.192.0: bundled skills first, then the full list about 0.4 seconds later.
+const twoStepCodeBuddy = `#!${process.execPath}
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+const skill = (name, isBuiltIn) => ({ name, description: name, _meta: { type: "skill", isBuiltIn } });
+const advertise = (availableCommands) =>
+  send({ method: "session/update", params: { sessionId: "s", update: { sessionUpdate: "available_commands_update", availableCommands } } });
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === "initialize") send({ id, result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } });
+  else if (method === "session/new") {
+    const model = (modelId) => ({ modelId, name: modelId });
+    send({ id, result: { sessionId: "s", models: { currentModelId: "a", availableModels: [model("a"), model("b")] } } });
+    advertise([skill("loop", true)]);
+    setTimeout(() => advertise([skill("loop", true), skill("ego-browser", false)]), 400);
+  } else send({ id, result: {} });
+});
+`;
+
 describe("ACP Registry probe", () => {
   it("returns advertised auth methods and de-duplicated models", () => {
     const result = acpRegistryProbeResult(instanceId, {
@@ -469,6 +488,26 @@ describe("ACP Registry probe", () => {
       });
       yield* logoutAcpRegistry(input);
     }).pipe(Effect.provide(layerCatalog)),
+  );
+
+  // The fake CLI is started through its shebang.
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "keeps the installed skills CodeBuddy advertises after its bundled commands",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "acp-workbuddy-" });
+        const commandPath = NodePath.join(directory, "codebuddy");
+        yield* fs.writeFileString(commandPath, twoStepCodeBuddy);
+        yield* fs.chmod(commandPath, 0o755);
+        const result = yield* probeAcpRegistryConfiguration({
+          instanceId,
+          settings: decodeSettings({ source: "local", commandPath, commandArgs: ["--acp"] }),
+          cwd: directory,
+          environment: process.env,
+        });
+        expect(result.skills.map((skill) => skill.name)).toEqual(["loop", "ego-browser"]);
+      }).pipe(Effect.scoped, Effect.provide(layerCatalog)),
   );
 
   it.live(

@@ -22,6 +22,7 @@ import {
 } from "@t3tools/shared/shell";
 import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
 import { npmNodeShimScript } from "@t3tools/shared/VibeBossNpmNodeShim";
+import { deepSeekDesktopLaunch, type LocalNodeLaunch } from "./VibeBossDeepSeekDesktop.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -2272,7 +2273,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     const node = (yield* fileSystem.exists(bundledNode).pipe(Effect.orElseSucceed(() => false)))
       ? bundledNode
       : yield* resolveExecutable("node", environment);
-    return node === undefined ? undefined : { node, script };
+    return node === undefined ? undefined : ({ node, args: [script] } as LocalNodeLaunch);
   });
 
   const resolveLocalLaunch = Effect.fn("AcpRegistryCatalog.resolveLocalLaunch")(function* (
@@ -2283,6 +2284,10 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     if (command !== undefined) {
       const shim = yield* npmNodeShimLaunch(command, environment);
       if (shim !== undefined) return shim;
+      if (platform === "win32") {
+        const desktop = yield* deepSeekDesktopLaunch(fileSystem, path, path.resolve(command));
+        if (desktop !== undefined) return desktop;
+      }
       yield* validateLocalExecutable(command);
       return command;
     }
@@ -2297,6 +2302,13 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       path,
     );
     if (!path.isAbsolute(resources)) return undefined;
+    const desktop = yield* deepSeekDesktopLaunch(
+      fileSystem,
+      path,
+      path.join(resources, "runtime", "cli", "bin", "dsh.cmd"),
+    );
+    if (desktop !== undefined) return desktop;
+    // Installations whose app.asar was unpacked have no such launcher target.
     const node = path.join(
       resources,
       "runtime",
@@ -2320,7 +2332,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       const info = yield* fileSystem.stat(file).pipe(Effect.option);
       if (Option.isNone(info) || info.value.type !== "File") return undefined;
     }
-    return { node, script };
+    return { node, args: [script] } as LocalNodeLaunch;
   });
 
   const inspect: AcpRegistryCatalog["Service"]["inspect"] = Effect.fn("AcpRegistryCatalog.inspect")(
@@ -2583,9 +2595,9 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
             distribution: "local",
             spawn: {
               command: command.node,
-              args: [command.script, ...settings.commandArgs],
+              args: [...command.args, ...settings.commandArgs],
               cwd,
-              env,
+              env: command.env === undefined ? env : { ...env, ...command.env },
               shell: false,
             },
           } satisfies ResolvedAcpRegistryAgent;

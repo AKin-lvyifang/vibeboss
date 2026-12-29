@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 const CodexRoutingConfig = Schema.Struct({
   model_provider: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -17,6 +18,20 @@ const CodexRoutingConfig = Schema.Struct({
 const decodeCodexRoutingConfig = Schema.decodeUnknownOption(CodexRoutingConfig);
 
 const decodeQueryParams = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String));
+
+/**
+ * The OPENAI_BASE_URL that can redirect this Codex. Codex 0.119.0 stopped reading the variable for
+ * model requests; an unknown version is treated as one that still reads it.
+ */
+export function codexEnvironmentBaseUrl(
+  environment: NodeJS.ProcessEnv | undefined,
+  userAgent: string | null | undefined,
+): string | undefined {
+  const version = userAgent && /\/(\S+)/u.exec(userAgent)?.[1];
+  return version && parseSemver(version) && compareSemverVersions(version, "0.119.0") >= 0
+    ? undefined
+    : environment?.OPENAI_BASE_URL;
+}
 
 // Null is Codex's auth-dependent OpenAI default; undefined is a route that cannot be read.
 export function codexRouteBaseUrl(

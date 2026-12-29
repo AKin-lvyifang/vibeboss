@@ -15,9 +15,19 @@ export function isWorkBuddy(settings: AcpRegistrySettings): boolean {
   );
 }
 
+const isSkill = (command: AcpSchema.AvailableCommand) => command._meta?.type === "skill";
+
+/**
+ * CodeBuddy advertises its bundled commands first and sends the full list again once it has
+ * read the skills installed on this computer, so the first list never contains them.
+ */
+export const advertisesInstalledSkills = (commands: ReadonlyArray<AcpSchema.AvailableCommand>) =>
+  commands.some((command) => isSkill(command) && command._meta?.isBuiltIn !== true);
+
 interface SessionSkills {
-  readonly skills: ReadonlyArray<InlineSkill>;
-  readonly ready?: Deferred.Deferred<void>;
+  skills: ReadonlyArray<InlineSkill>;
+  /** Installed skills have arrived, or a message already waited for them. */
+  readonly settled: Deferred.Deferred<void>;
 }
 
 export function makeWorkBuddySkills(grace: Duration.Input) {
@@ -31,39 +41,48 @@ export function makeWorkBuddySkills(grace: Duration.Input) {
     }
     return sessions;
   };
+  const sessionFor = ({ runtime, sessionId }: AcpCommandSession) => {
+    const sessions = sessionsFor(runtime);
+    let session = sessions.get(sessionId);
+    if (!session) {
+      session = { skills: [], settled: Deferred.makeUnsafe<void>() };
+      sessions.set(sessionId, session);
+    }
+    return session;
+  };
 
   return {
     replace: Effect.fn("WorkBuddy.replaceSkills")(function* (
-      { runtime, sessionId }: AcpCommandSession,
+      commandSession: AcpCommandSession,
       commands: ReadonlyArray<AcpSchema.AvailableCommand>,
     ) {
-      const sessions = sessionsFor(runtime);
-      const ready = sessions.get(sessionId)?.ready;
-      const skills = commands.filter((command) => command._meta?.type === "skill");
-      sessions.set(sessionId, { skills });
-      if (ready) yield* Deferred.succeed(ready, undefined);
+      const session = sessionFor(commandSession);
+      session.skills = commands.filter(isSkill);
+      if (advertisesInstalledSkills(commands)) yield* Deferred.succeed(session.settled, undefined);
     }),
     rewriteUserText: Effect.fn("WorkBuddy.rewriteUserText")(function* (
-      { runtime, sessionId }: AcpCommandSession,
+      commandSession: AcpCommandSession,
       text: string,
       inlineContextLength = 0,
     ) {
       const userText = text.slice(inlineContextLength);
       if (!userText.includes("$") || userText.trimStart().startsWith("/")) return text;
-      const sessions = sessionsFor(runtime);
-      if (!sessions.has(sessionId)) {
-        // An empty entry after timeout prevents a second wait without blocking late updates.
-        const ready = Deferred.makeUnsafe<void>();
-        sessions.set(sessionId, { skills: [], ready });
-        yield* Deferred.await(ready).pipe(Effect.timeoutOption(grace));
+      const session = sessionFor(commandSession);
+      const mentioned = () =>
+        matchInlineSkills(userText, session.skills).find(
+          ({ start }) => userText[start] === "$" && !isInsideMarkdownCode(userText, start),
+        );
+      let mention = mentioned();
+      if (!mention) {
+        yield* Deferred.await(session.settled).pipe(Effect.timeoutOption(grace));
+        // Only the first message waits; a later update still replaces the skills.
+        yield* Deferred.succeed(session.settled, undefined);
+        mention = mentioned();
       }
-      for (const { start, skill } of matchInlineSkills(userText, sessions.get(sessionId)!.skills)) {
-        if (userText[start] !== "$" || isInsideMarkdownCode(userText, start)) continue;
-        return inlineContextLength === 0 && start === 0
-          ? "/" + text.slice(1)
-          : `/${skill.name} ${text}`;
-      }
-      return text;
+      if (!mention) return text;
+      return inlineContextLength === 0 && mention.start === 0
+        ? "/" + text.slice(1)
+        : `/${mention.skill.name} ${text}`;
     }),
   };
 }
