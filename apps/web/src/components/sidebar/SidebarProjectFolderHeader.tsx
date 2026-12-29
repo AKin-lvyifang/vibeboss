@@ -4,7 +4,7 @@ import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-groupi
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
@@ -50,6 +50,7 @@ export function sidebarFolderRowId(projectKey: string) {
  */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
+  environmentBadge: ReactNode;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   onDragProject: ((key: string | null) => void) | undefined;
@@ -149,25 +150,28 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
           className="pointer-events-none size-4 shrink-0"
         />
-        <SharedTooltipTrigger
-          render={
-            <span
-              ref={(name) => {
-                if (name === null) return;
-                return observeResize(name, () =>
-                  setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
-                );
-              }}
-              className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
-              dir={textDirection(group.displayName)}
-            />
-          }
-          label={group.displayName}
-          align="start"
-          disabled={cutOffName !== group.displayName}
-        >
-          {group.displayName}
-        </SharedTooltipTrigger>
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <SharedTooltipTrigger
+            render={
+              <span
+                ref={(name) => {
+                  if (name === null) return;
+                  return observeResize(name, () =>
+                    setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
+                  );
+                }}
+                className="min-w-0 truncate text-sm font-medium text-sidebar-foreground/90"
+                dir={textDirection(group.displayName)}
+              />
+            }
+            label={group.displayName}
+            align="start"
+            disabled={cutOffName !== group.displayName}
+          >
+            {group.displayName}
+          </SharedTooltipTrigger>
+          {props.environmentBadge}
+        </span>
         {group.pinned ? (
           <PinIcon
             aria-label={gt`Pinned`}
