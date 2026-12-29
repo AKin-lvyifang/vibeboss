@@ -1,9 +1,10 @@
 import {
+  type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { VibeBossConfig, VibeBossState } from "@t3tools/contracts/vibeboss";
+import type { RulesWriteResult, VibeBossConfig, VibeBossState } from "@t3tools/contracts/vibeboss";
 import { useGT } from "gt-react";
 import { useEffect } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
@@ -24,6 +25,7 @@ import {
   type ConfigEdits,
 } from "../../vibebossConfigEdits";
 import { useRulesPageStore } from "../../vibebossRuleReviewStore";
+import { readRulesFlow, setRulesFlow } from "../../vibebossRulesFlow";
 import { toastManager } from "../ui/toast";
 import { useVibeBossStateFor } from "./VibeBossShared";
 
@@ -44,7 +46,11 @@ interface DraftState {
 type DraftStore = UseBoundStore<StoreApi<DraftState>>;
 
 const otherStores = new Map<EnvironmentId, DraftStore>();
-const chains = new Map<string, Promise<boolean>>();
+const chains = new Map<string, Promise<unknown>>();
+
+export type RulesWriteOutcome<A extends RulesWriteResult> =
+  | { readonly ok: true; readonly value: A }
+  | { readonly ok: false; readonly error: unknown };
 
 /** The primary environment's drafts are the Rules page's, kept across reloads; others live here. */
 function draftStoreFor(environmentId: EnvironmentId | null, primary: EnvironmentId | null) {
@@ -79,6 +85,7 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
   const state = useVibeBossStateFor(environmentId);
   const { data, dataUpdatedAt, refresh } = state;
   const saveConfig = useAtomCommand(vibeBossEnvironment.saveConfig, { reportFailure: false });
+  const syncRules = useAtomCommand(vibeBossEnvironment.syncRules, { reportFailure: false });
   const store = draftStoreFor(environmentId, primary);
   const drafts = store((current) => current.drafts);
   const landed = store((current) => current.landed);
@@ -130,6 +137,101 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
       });
     });
 
+  /** The version the next write goes out against, and the read it stands on. */
+  const versions = () => {
+    const { landed: over, dataVersion: basis } = store.getState();
+    return {
+      basis,
+      expected: over !== null && over.basis === basis ? over.state.configVersion : basis,
+    };
+  };
+
+  /** Shows a write's answer until a read brings it back. False when some files were not written. */
+  const land = (
+    target: EnvironmentId,
+    written: RulesWriteResult,
+    { basis, expected }: ReturnType<typeof versions>,
+    settled: Partial<DraftState> = {},
+  ): boolean => {
+    // The answer replaces the version this write went out against. A read of that very version
+    // may have landed while it was out; the answer still stands over it, so the next write in the
+    // queue goes out against the answer and not that read.
+    const current = store.getState();
+    const landedOver = current.dataVersion === expected ? expected : basis;
+    // With the config unchanged, an answer kept over its own version would hide later reads.
+    const keep = landedOver !== null && landedOver !== written.state.configVersion;
+    store.setState({
+      ...settled,
+      landed: keep ? { basis: landedOver, state: written.state } : null,
+    });
+    // A save of settings alone writes no files, so files that failed before still stand.
+    const behind = readRulesFlow(target).unwritten.filter((path) =>
+      written.state.files.some((file) => file.path === path && !file.inSync),
+    );
+    setRulesFlow(target, { unwritten: [...new Set([...written.pendingFiles, ...behind])] });
+    refresh();
+    if (written.pendingFiles.length === 0) return true;
+    const names = written.pendingFiles.map(
+      (path) => written.state.files.find((file) => file.path === path)?.label ?? path,
+    );
+    toastManager.add({
+      type: "warning",
+      title: gt`Saved, but these rule files were not written: ${{ files: [...new Set(names)].join("、") }}`,
+      actionProps: { children: gt`Retry`, onClick: () => void retryFiles() },
+    });
+    return false;
+  };
+
+  const enqueue = <A>(job: () => Promise<A>): Promise<A> => {
+    const chainKey = environmentId ?? "";
+    const run = (chains.get(chainKey) ?? Promise.resolve()).then(job);
+    chains.set(
+      chainKey,
+      run.catch(() => undefined),
+    );
+    return run;
+  };
+
+  /** Any other command that writes the rules, in the same queue as the saves. */
+  const write = <A extends RulesWriteResult>(
+    command: (
+      environmentId: EnvironmentId,
+      expectedVersion: string,
+    ) => Promise<AtomCommandResult<A, unknown>>,
+  ) =>
+    enqueue(async (): Promise<RulesWriteOutcome<A>> => {
+      await afterReload();
+      const at = versions();
+      const target = state.environmentId;
+      if (target === null || at.expected === null) return { ok: false, error: null };
+      const result = await command(target, at.expected);
+      if (result._tag === "Success") {
+        land(target, result.value, at);
+        return { ok: true, value: result.value };
+      }
+      const error = squashAtomCommandFailure(result);
+      if (isConfigConflict(error)) store.setState({ awaitingReload: store.getState().lastReadAt });
+      refresh();
+      return { ok: false, error };
+    });
+
+  const retryFiles = async () => {
+    const result = await write((target) => syncRules({ environmentId: target, input: {} }));
+    if (!result.ok) {
+      toastManager.add({
+        type: "error",
+        title: gt`Some rule files not synced`,
+        description: result.error instanceof Error ? result.error.message : undefined,
+      });
+    }
+  };
+
+  /** The saved version once no reload is owed, for a command that only reads the rules. */
+  const savedVersion = async () => {
+    await afterReload();
+    return versions().expected;
+  };
+
   /**
    * Sends the latest drafts of these fields, or of this page's edits. On success only the drafts
    * not edited since it went out are cleared; on failure every draft stays to save again.
@@ -139,11 +241,8 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
     const current = store.getState();
     const sent = draftsToSend(current.drafts, keys === "page" ? ownKeys(current) : keys);
     if (Object.keys(sent).length === 0) return true;
-    const basis = current.dataVersion;
-    const expected =
-      current.landed !== null && current.landed.basis === basis
-        ? current.landed.state.configVersion
-        : basis;
+    const at = versions();
+    const { expected } = at;
     const target = state.environmentId;
     if (target === null || expected === null) return false;
     const revs = Object.fromEntries(Object.entries(sent).map(([key, draft]) => [key, draft.rev]));
@@ -159,25 +258,10 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
     });
     if (result._tag === "Success") {
       const settled = settleSaved(store.getState().drafts, sent);
-      // The answer replaces the version this save went out against. A read of that very version
-      // may have landed while it was out; the answer still stands over it, so the next save in the
-      // queue goes out against the answer and not that read.
-      const latest = store.getState().dataVersion;
-      const landedOver = latest === expected ? latest : basis;
-      store.setState({
+      return land(target, result.value, at, {
         drafts: settled,
         memoryPageKeys: store.getState().memoryPageKeys.filter((key) => key in settled),
-        landed: landedOver === null ? null : { basis: landedOver, state: result.value.state },
       });
-      refresh();
-      if (result.value.pendingFiles.length > 0) {
-        toastManager.add({
-          type: "warning",
-          title: gt`Saved, but these rule files were not written: ${{ files: result.value.pendingFiles.join("、") }}`,
-        });
-        return false;
-      }
-      return true;
     }
     if (isAtomCommandInterrupted(result)) return false;
     const failure = squashAtomCommandFailure(result);
@@ -202,15 +286,7 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
   };
 
   /** Saves go out one at a time per environment, whichever page sends them. */
-  const saveDrafts = (keys: ReadonlyArray<string> | "page") => {
-    const chainKey = environmentId ?? "";
-    const run = (chains.get(chainKey) ?? Promise.resolve(true)).then(() => sendDrafts(keys));
-    chains.set(
-      chainKey,
-      run.catch(() => false),
-    );
-    return run;
-  };
+  const saveDrafts = (keys: ReadonlyArray<string> | "page") => enqueue(() => sendDrafts(keys));
 
   /** Drops this page's drafts of these fields; the saved values show again. */
   const discard = (keys: ReadonlyArray<string>) => {
@@ -253,6 +329,9 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
     discard,
     saveDrafts,
     saveSettings,
+    write,
+    retryFiles,
+    savedVersion,
     reloadAfterRestore,
   };
 }

@@ -33,8 +33,14 @@ export function providerName(provider: ServerProvider): string {
 }
 
 /** Branded from settings like the provider settings and the sidebar, so all three match. */
-export function ProviderIcon({ provider }: { provider: ServerProvider }) {
-  const environmentId = usePrimaryEnvironmentId();
+export function ProviderIcon(props: {
+  provider: ServerProvider;
+  /** Whose settings brand it; this machine's when left out. */
+  environmentId?: EnvironmentId | null;
+}) {
+  const { provider } = props;
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = props.environmentId === undefined ? primary : props.environmentId;
   const configs = useAtomValue(environmentPresentations.serverConfigsAtom);
   const settings = environmentId === null ? undefined : configs.get(environmentId)?.settings;
   const derived = deriveProviderInstanceEntries([provider]);

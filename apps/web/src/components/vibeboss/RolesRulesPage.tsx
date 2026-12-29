@@ -1,10 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import { CommandId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { AtSignIcon, CrownIcon, FileTextIcon, HistoryIcon, MessagesSquareIcon } from "lucide-react";
+import {
+  AtSignIcon,
+  CrownIcon,
+  FilesIcon,
+  FileTextIcon,
+  HistoryIcon,
+  MessagesSquareIcon,
+} from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { observeResize } from "../../lib/observeResize";
@@ -17,21 +23,34 @@ import { vibeBossEnvironment } from "../../state/vibeboss";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { editsBetween, type ConfigEdits } from "../../vibebossConfigEdits";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import {
+  Select,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { AgentRulesCard } from "./AgentRulesCard";
+import { CommonRulesCard } from "./CommonRulesCard";
 import { LeadRulesHistoryAside, useLeadRulesHistory } from "./LeadRulesHistory";
 import { LeadRulesWorkflow, WorkflowNodeAside } from "./LeadRulesWorkflow";
 import { invalidMemberName, RolesSection } from "./RolesSection";
+import { FirstMessageNote, ruleAgents, TargetName } from "./RulesCardParts";
 import { useRulesConfig } from "./useRulesConfig";
+import { isDeclarationDraft, useRulesOrganize } from "./useRulesOrganize";
 import { VibeBossPage } from "./VibeBossShared";
 
 const LEAD_TAB = "lead-rules";
+const COMMON_TAB = "common-rules";
 
 type Aside = { readonly kind: "node"; readonly id: string } | { readonly kind: "history" };
 
@@ -62,17 +81,6 @@ function NavButton({
 const TOOLBAR_FULL = 440;
 const TOOLBAR_ICONS = 330;
 
-/** Folder in muted text, file name in full, so the user sees exactly which file is written. */
-function FilePath({ path }: { path: string }) {
-  const cut = path.lastIndexOf("/") + 1;
-  return (
-    <span className="min-w-0 flex-1 truncate font-mono text-xs">
-      <span className="text-muted-foreground">{path.slice(0, cut)}</span>
-      <span className="font-medium text-foreground">{path.slice(cut)}</span>
-    </span>
-  );
-}
-
 /** Cut from the start when it does not fit, so the file name always shows. */
 function TailPath({ path }: { path: string }) {
   const cut = path.lastIndexOf("/") + 1;
@@ -90,33 +98,12 @@ function SectionHeading({ children }: { children: ReactNode }) {
   return <h2 className="font-medium text-sm">{children}</h2>;
 }
 
-function AppendedBlock({
-  label,
-  action,
-  children,
-}: {
-  label: ReactNode;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="border-t px-4 py-3">
-      <div className="mb-1 flex items-center gap-2 text-muted-foreground text-xs">
-        <span className="flex-1">{label}</span>
-        {action}
-      </div>
-      <pre className="whitespace-pre-wrap font-mono text-muted-foreground text-xs leading-6 @max-4xl:wrap-anywhere">
-        {children}
-      </pre>
-    </div>
-  );
-}
-
 /** The lead rules as text or as the workflow drawn from them; a guided chat can write them. */
 function LeadRulesCard(props: {
   readonly environmentId: EnvironmentId | null;
   readonly config: VibeBossConfig;
   readonly leadFile: { readonly agentPath: string } | null;
+  readonly leadInFirstMessage: boolean;
   readonly onChange: (leadRules: string) => void;
   readonly onSettingsChange: (next: Partial<VibeBossConfig>) => void;
   readonly view: "text" | "workflow";
@@ -315,6 +302,8 @@ function LeadRulesCard(props: {
             <FileTextIcon className="size-3.5 shrink-0" />
             <TailPath path={props.leadFile.agentPath} />
           </>
+        ) : props.leadInFirstMessage ? (
+          <FirstMessageNote />
         ) : (
           <span className="min-w-0 truncate text-warning">
             <T>The lead's agent is off or has no known rule file.</T>
@@ -349,11 +338,11 @@ function useRulesEnvironmentId(): EnvironmentId | null {
 /** Roles on top, rules below: both edit one config and save together. */
 export function RolesRulesPage() {
   const gt = useGT();
+  const rules = useRulesConfig(useRulesEnvironmentId(), "rules");
   const {
     environmentId,
     data,
     error,
-    refresh,
     server,
     config,
     dirty,
@@ -363,14 +352,16 @@ export function RolesRulesPage() {
     saveDrafts,
     saveSettings: saveMemorySettings,
     reloadAfterRestore,
-  } = useRulesConfig(useRulesEnvironmentId(), "rules");
-  const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
+    retryFiles,
+  } = rules;
+  const organizer = useRulesOrganize(environmentId, rules);
   const selectedTab = useRulesPageStore((current) => current.tab);
   const setTab = (next: string) => {
     setRulesPage({ tab: next });
     setAside(null);
   };
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [aside, setAside] = useState<Aside | null>(null);
   const [leadView, setLeadView] = useState<"text" | "workflow">("text");
   // Saving or restoring changes the rules these are drawn from.
@@ -378,41 +369,37 @@ export function RolesRulesPage() {
   const rulesWorkflow = useEnvironmentQuery(
     environmentId === null ? null : vibeBossEnvironment.rulesWorkflow({ environmentId, input: {} }),
   );
-  const files = data?.files ?? [];
-  const retryable = files.some((file) => file.status === "error");
-  // Memory moved to Settings; a tab saved from before then opens the lead rules.
-  const tab =
-    selectedTab === null || selectedTab === "shared-rules" || selectedTab === "taste-memory"
-      ? LEAD_TAB
-      : selectedTab;
-  const file = files.find((item) => item.targetId === tab) ?? null;
-  const leadFile = files.find((item) => item.isLead) ?? null;
+  const homeDirectory = useAtomValue(environmentPresentations.serverConfigsAtom).get(
+    environmentId ?? ("" as EnvironmentId),
+  )?.homeDirectory;
+  const agents = server === null ? [] : ruleAgents(server, organizer.unwritten, homeDirectory);
+  const agent = agents.find((item) => item.target.id === selectedTab) ?? null;
+  const tab = selectedTab === COMMON_TAB || agent !== null ? selectedTab : LEAD_TAB;
+  const lead = agents.find((item) => item.target.isLead) ?? null;
   const hasInvalidName =
     config !== null && config.members.some((member) => invalidMemberName(config, member.name));
 
   const update = (next: ConfigEdits) => {
-    if (config !== null) edit(next);
+    if (config === null) return;
+    setSaved(false);
+    edit(next);
   };
 
-  const save = async () => {
-    if (environmentId === null) return;
+  /** Runs one write from this page; the header says once it is saved. */
+  const writing = async (write: () => Promise<boolean>) => {
     setBusy(true);
+    setSaved(false);
     try {
-      if (dirty) {
-        if (!(await saveDrafts("page"))) return;
-        rulesHistory.refresh();
-        rulesWorkflow.refresh();
-      } else if (retryable) {
-        const retry = await syncRules({ environmentId, input: {} });
-        if (retry._tag === "Success" && retry.value.pendingFiles.length > 0) {
-          toastManager.add({ type: "warning", title: gt`Some rule files not synced` });
-        }
-        refresh();
-      }
+      if (!(await write())) return;
+      setSaved(true);
+      rulesHistory.refresh();
+      rulesWorkflow.refresh();
     } finally {
       setBusy(false);
     }
   };
+  const save = () => writing(() => saveDrafts("page"));
+  const heldBack = agents.filter((item) => item.external.length > 0);
 
   // Dropping edits to restore an earlier version can be taken back once.
   const discardEdits = () => {
@@ -470,13 +457,21 @@ export function RolesRulesPage() {
         )
       }
       actions={
-        <Button
-          size="sm"
-          disabled={busy || (!dirty && !retryable) || hasInvalidName}
-          onClick={save}
-        >
-          <T>Save</T>
-        </Button>
+        <>
+          {saved && !dirty && !busy ? (
+            <span
+              role="status"
+              className="text-muted-foreground text-xs @max-lg/vbpage:order-last @max-lg/vbpage:w-full"
+            >
+              {heldBack.length === 0
+                ? gt`Saved. New conversations start using it.`
+                : gt`Saved, except the files changed elsewhere: ${{ agents: heldBack.map((item) => item.target.label).join("、") }}`}
+            </span>
+          ) : null}
+          <Button size="sm" disabled={busy || !dirty || hasInvalidName} onClick={save}>
+            {busy ? <T context="the page is being saved">Saving</T> : <T>Save</T>}
+          </Button>
+        </>
       }
     >
       {error ? <p className="text-destructive text-sm">{error}</p> : null}
@@ -504,8 +499,8 @@ export function RolesRulesPage() {
       {config === null ? null : (
         // The side panel narrows this column, not the window: the files list stacks above the editor.
         <div className="@container">
-          <div className="grid grid-cols-1 gap-6 @xl:grid-cols-4">
-            <nav className="flex flex-col gap-1">
+          <div className="grid grid-cols-1 gap-3 @xl:grid-cols-[minmax(11.5rem,1fr)_minmax(0,3fr)] @xl:gap-6">
+            <nav className="@max-xl:hidden flex flex-col gap-1">
               <NavButton active={tab === LEAD_TAB} onClick={() => setTab(LEAD_TAB)}>
                 <CrownIcon className="size-4" />
                 <T>Lead rules</T>
@@ -513,28 +508,71 @@ export function RolesRulesPage() {
               <div className="mt-3 border-t px-2.5 pt-3 pb-0.5 text-muted-foreground text-xs">
                 <T>Global rules</T>
               </div>
-              {files.map((item) => (
+              <NavButton active={tab === COMMON_TAB} onClick={() => setTab(COMMON_TAB)}>
+                <FilesIcon className="size-4" />
+                <T context="rules every agent receives">Common</T>
+              </NavButton>
+              {agents.map(({ target }) => (
                 <NavButton
-                  key={item.targetId}
-                  active={tab === item.targetId}
-                  onClick={() => setTab(item.targetId)}
+                  key={target.id}
+                  active={tab === target.id}
+                  onClick={() => setTab(target.id)}
                 >
-                  <ProviderInstanceIcon
-                    driverKind={item.driver as ProviderDriverKind}
-                    displayName={item.label}
-                  />
-                  <span className="flex-1">{item.label}</span>
-                  {item.isLead ? <CrownIcon className="size-3.5 text-muted-foreground" /> : null}
+                  <span className="min-w-0 flex-1">
+                    <TargetName environmentId={environmentId} target={target} />
+                  </span>
+                  {target.isLead ? <CrownIcon className="size-3.5 text-muted-foreground" /> : null}
                 </NavButton>
               ))}
             </nav>
+            <div className="@xl:hidden">
+              <Select
+                value={tab}
+                onValueChange={(next) => {
+                  if (typeof next === "string") setTab(next);
+                }}
+              >
+                <SelectTrigger aria-label={gt`Rules`}>
+                  <SelectValue>
+                    {() =>
+                      agent !== null ? (
+                        <TargetName environmentId={environmentId} target={agent.target} />
+                      ) : tab === COMMON_TAB ? (
+                        <T context="rules every agent receives">Common</T>
+                      ) : (
+                        <T>Lead rules</T>
+                      )
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value={LEAD_TAB}>
+                    <T>Lead rules</T>
+                  </SelectItem>
+                  <SelectGroup>
+                    <SelectGroupLabel>
+                      <T>Global rules</T>
+                    </SelectGroupLabel>
+                    <SelectItem value={COMMON_TAB}>
+                      <T context="rules every agent receives">Common</T>
+                    </SelectItem>
+                    {agents.map(({ target }) => (
+                      <SelectItem key={target.id} value={target.id}>
+                        <TargetName environmentId={environmentId} target={target} />
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectPopup>
+              </Select>
+            </div>
 
-            <div className="@xl:col-span-3">
+            <div className="min-w-0">
               {tab === LEAD_TAB ? (
                 <LeadRulesCard
                   environmentId={environmentId}
                   config={config}
-                  leadFile={leadFile}
+                  leadFile={lead?.files[0] ?? null}
+                  leadInFirstMessage={lead?.target.delivery === "firstMessage"}
                   onSettingsChange={saveMemorySettings}
                   onChange={(leadRules) => update({ leadRules })}
                   view={leadView}
@@ -546,53 +584,35 @@ export function RolesRulesPage() {
                     setAside(aside?.kind === "history" ? null : { kind: "history" })
                   }
                 />
-              ) : file ? (
-                <div className="overflow-hidden rounded-xl border">
-                  <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
-                    <FilePath path={file.agentPath} />
-                    <span className={cn("text-xs", file.inSync ? "text-success" : "text-warning")}>
-                      {file.inSync ? <T>Synced</T> : <T>Not synced</T>}
-                    </span>
-                  </div>
-                  {/* What agents read now: the saved text, not a draft left on the Memory page. */}
-                  {(server?.config.sharedRules ?? "").trim() !== "" ? (
-                    <AppendedBlock
-                      label={<T>Personal memory, added first</T>}
-                      action={
-                        <Link
-                          to="/settings/memory"
-                          search={{ tab: "personal" }}
-                          className="text-muted-foreground text-xs underline-offset-2 hover:text-foreground hover:underline"
-                        >
-                          <T>Edit on the Memory page</T>
-                        </Link>
-                      }
-                    >
-                      {server?.config.sharedRules}
-                    </AppendedBlock>
-                  ) : null}
-                  <div className="p-3">
-                    <Textarea
-                      aria-label={gt`Global rules for ${{ agent: file.label }}`}
-                      fill
-                      className="h-80"
-                      value={config.perAgent[file.targetId] ?? ""}
-                      onChange={(event) =>
-                        update({
-                          perAgent: { [file.targetId]: event.target.value },
-                        })
-                      }
-                    />
-                  </div>
-                  {file.isLead ? (
-                    <AppendedBlock label={<T>Lead rules, added after</T>}>
-                      {config.leadRules}
-                    </AppendedBlock>
-                  ) : null}
-                  <AppendedBlock label={<T>Added to every agent</T>}>
-                    {gt`When the lead sends you a task, do only that task and do not delegate further.`}
-                  </AppendedBlock>
-                </div>
+              ) : agent !== null ? (
+                <AgentRulesCard
+                  environmentId={environmentId}
+                  agent={agent}
+                  config={config}
+                  // What agents read now: the saved text, not a draft left on the Memory page.
+                  personalMemory={server?.config.sharedRules ?? ""}
+                  onChange={(text) => update({ perAgent: { [agent.target.id]: text } })}
+                  onEditCommon={() => setTab(COMMON_TAB)}
+                  onEditLead={() => setTab(LEAD_TAB)}
+                  onOverwrite={organizer.overwrite}
+                  onRetry={retryFiles}
+                />
+              ) : environmentId !== null && server !== null ? (
+                <CommonRulesCard
+                  environmentId={environmentId}
+                  agents={agents}
+                  config={config}
+                  saved={server}
+                  organizer={organizer}
+                  busy={busy}
+                  blocked={dirty && hasInvalidName}
+                  undoBlocked={Object.keys(drafts).some(isDeclarationDraft)}
+                  onChange={(commonRules) => update({ commonRules })}
+                  onReviewModelChange={(reviewModel) => void saveMemorySettings({ reviewModel })}
+                  onApply={() => void writing(organizer.apply)}
+                  onUndo={() => void writing(organizer.undo)}
+                  onOpenAgent={setTab}
+                />
               ) : null}
             </div>
           </div>

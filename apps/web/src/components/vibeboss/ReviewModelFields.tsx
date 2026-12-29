@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { VibeBossReviewModel } from "@t3tools/contracts/vibeboss";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -9,9 +10,12 @@ import { ProviderSelect, useEnabledProviders } from "./VibeBossShared";
 export function ReviewModelFields(props: {
   readonly environmentId: EnvironmentId;
   readonly value: VibeBossReviewModel | undefined;
+  /** What can be picked; every enabled agent when left out. */
+  readonly providers?: ReadonlyArray<ServerProvider>;
   readonly onChange: (value: VibeBossReviewModel) => void;
 }) {
-  const providers = useEnabledProviders();
+  const enabled = useEnabledProviders();
+  const providers = props.providers ?? enabled;
   const fallback = useEnvironmentSettings(
     props.environmentId,
     (settings) => settings.textGenerationModelSelection,
