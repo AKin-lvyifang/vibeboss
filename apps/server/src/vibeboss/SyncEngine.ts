@@ -231,7 +231,14 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
             : !online && included
               ? [{ reason: "waiting_online", environmentId: env }]
               : [];
-      const status = !included ? "disconnected" : reasons.length ? "paused" : phase;
+      // These notices only concern an individual item. Other content is still in sync.
+      const blocked = reasons.some(
+        ({ reason }) =>
+          reason !== "member_unconfigured" &&
+          reason !== "skill_too_large" &&
+          reason !== "pitfall_limit",
+      );
+      const status = !included ? "disconnected" : blocked ? "paused" : phase;
       const line = env === local ? currentLine : remoteLines.get(env);
       devices.push({
         ...(line ? { line } : {}),

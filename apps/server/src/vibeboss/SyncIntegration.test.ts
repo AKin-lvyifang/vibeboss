@@ -1013,6 +1013,7 @@ it.live(
         note: "new",
       });
       expect(b.engine.state().issues.some((i) => i.reason === "member_unconfigured")).toBe(true);
+      expect(b.engine.state().phase).toBe("synced");
       const paths = yield* Rules.resolvePaths.pipe(Effect.provide(b.ctx));
       const generated = yield* fs.readFileString(paths.target("claude"));
       expect(generated).toContain("@writer（派给");
@@ -1109,6 +1110,7 @@ it.live("pauses an over-capacity pitfall merge without evicting any entry", () =
       ),
     ).toEqual([101, 100, 101]);
     expect(a.engine.state().issues.some((i) => i.reason === "pitfall_limit")).toBe(true);
+    expect(a.engine.state().phase).toBe("synced");
     expect((yield* a.history()).entries.some((e) => e.action === "skipped")).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
@@ -1283,6 +1285,8 @@ it.live(
       expect(yield* fs.readFileString(skill(b, "grows/SKILL.md"))).toBe("small");
       expect(yield* fs.exists(skill(b, "grows/blob"))).toBe(false);
       expect(yield* fs.readFileString(skill(a, "grows/SKILL.md"))).toBe("new");
+      expect(b.engine.state().issues.some((i) => i.reason === "skill_too_large")).toBe(true);
+      expect(b.engine.state().phase).toBe("synced");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
