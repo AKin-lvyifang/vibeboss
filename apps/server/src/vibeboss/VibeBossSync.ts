@@ -6,8 +6,6 @@ import * as Schema from "effect/Schema";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { DesktopTelemetryReceiver } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
-import * as Config from "../config.ts";
-import { syncPreviewEnabled } from "./SyncPreview.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
@@ -90,7 +88,6 @@ export const Runtime = Context.Reference<Engine | undefined>("vibeboss/Sync", {
 export const layer = Layer.effect(
   Runtime,
   Effect.gen(function* () {
-    if (!(yield* syncPreviewEnabled((yield* Config.ServerConfig).devUrl))) return undefined;
     const env = yield* (yield* ServerEnvironment.ServerEnvironment).getDescriptor;
     if (!env.capabilities.linkFileSync) return undefined;
     const desktop = yield* DesktopTelemetryReceiver;

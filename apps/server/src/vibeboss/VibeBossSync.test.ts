@@ -9,7 +9,6 @@ import { AuthSettingsWriteScope, AuthStandardClientScopes } from "@t3tools/contr
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { SYNC_DEVICE_LIMIT, SYNC_METHODS, syncPeer } from "@t3tools/contracts/vibebossSync";
 import { syncExamples } from "@t3tools/contracts/vibebossSync.examples";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -19,7 +18,6 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import { makeMobileIngress } from "./MobileIngress.ts";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import { syncPreviewEnabled } from "./SyncPreview.ts";
 import * as Sync from "./VibeBossSync.ts";
 
 it("keeps an offline seat, releases a disconnected seat and checks the incoming managed route", () => {
@@ -67,22 +65,6 @@ it("keeps an offline seat, releases a disconnected seat and checks the incoming 
   const custom = four.links.map((link) => ({ ...link, route: "custom" as const }));
   expect(Sync.deviceLimit({ ...three, links: custom }, { joining: fourth })).toBeNull();
 });
-
-it.effect("only advertises the preview with both a development URL and the server flag", () =>
-  Effect.gen(function* () {
-    const dev = new URL("http://localhost");
-    const enabled = ConfigProvider.layer(
-      ConfigProvider.fromUnknown({ VIBEBOSS_DEVICE_FILE_SYNC: "1" }),
-    );
-    expect(yield* syncPreviewEnabled(dev).pipe(Effect.provide(enabled))).toBe(true);
-    expect(yield* syncPreviewEnabled(undefined).pipe(Effect.provide(enabled))).toBe(false);
-    expect(
-      yield* syncPreviewEnabled(dev).pipe(
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-      ),
-    ).toBe(false);
-  }),
-);
 
 it.effect(
   "rejects partial grants and reports disabled reads, streams and writes without modifying settings",

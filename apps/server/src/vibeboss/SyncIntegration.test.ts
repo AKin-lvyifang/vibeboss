@@ -1534,7 +1534,6 @@ it.live("serves all sync routes through the CLI application with peer authentica
             T3CODE_HOME: root,
             CODEX_HOME: path.join(root, ".codex"),
             CLAUDE_CONFIG_DIR: path.join(root, ".claude"),
-            VIBEBOSS_DEVICE_FILE_SYNC: "1",
             DO_NOT_TRACK: "1",
           },
           extendEnv: false,
