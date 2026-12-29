@@ -1,14 +1,28 @@
 import type { FleetLayout } from "@t3tools/client-runtime/environments-map";
 import { useGT, useLocale } from "gt-react";
-import { ArrowUpDownIcon, Link2Icon, Link2OffIcon, PauseIcon, RefreshCwIcon } from "lucide-react";
+import {
+  ArrowUpDownIcon,
+  CircleAlertIcon,
+  Link2Icon,
+  Link2OffIcon,
+  PauseIcon,
+  RefreshCwIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../../../lib/utils";
 import { Button } from "../../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../ui/popover";
 import { CONTROL_HEIGHT, type SyncControlPlace, syncLines } from "./syncMap";
-import { controlState, isBusy, isFull, type SyncControlState, syncBlocker } from "./syncState";
-import { controlText, issueText, leaveText, listNames } from "./syncText";
+import {
+  controlState,
+  isBusy,
+  isFull,
+  joinProblem,
+  type SyncControlState,
+  syncBlocker,
+} from "./syncState";
+import { controlText, issueText, leaveText, listNames, problemText } from "./syncText";
 import type { LoadedSync } from "./useSync";
 
 const ICON = {
@@ -94,26 +108,29 @@ function SyncControl(props: {
   const joining = place.devices.find((device) => !device.included);
   const full = outside && state.enabled && isFull(state);
   const blocker = state.enabled ? null : syncBlocker(state);
-  const offline = place.devices.find((device) => !device.online);
-  const reason = !outside
-    ? null
-    : blocker !== null
-      ? issueText(gt, state, catalog, blocker)
-      : offline !== undefined
-        ? gt`Waiting for ${{ device: offline.label }} to come online.`
-        : null;
-  const disabled = sync.locked || isBusy(state) || reason !== null;
-  const text = controlText(gt, control);
-  const Icon = ICON[control];
+  const [problem = null] = place.devices.flatMap((device) =>
+    device.environmentId === state.environmentId ? [] : (joinProblem(device) ?? []),
+  );
+  // Another computer's problem stands on its line, unless something here stops them all.
+  const stopped =
+    blocker !== null &&
+    (blocker.reason === "device_limit" || blocker.environmentId === state.environmentId);
+  const kept = outside && problem !== null && !stopped;
+  const issue = stopped ? blocker : (problem ?? blocker);
+  const reason = issue === null ? null : issueText(gt, state, catalog, issue);
+  const disabled =
+    sync.locked || (outside && !kept && !full && (isBusy(state) || blocker !== null));
+  const text = kept ? problemText(gt, problem) : controlText(gt, control);
+  const Icon = kept ? CircleAlertIcon : ICON[control];
   const label =
-    reason !== null
+    outside && reason !== null
       ? gt`${{ names }}: connect sync. ${{ reason }}`
       : outside
         ? gt`${{ names }}: connect sync`
         : gt`${{ names }}: ${{ status: text }}. Disconnect sync`;
   const className = cn(
     "group/sync absolute inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full border bg-card px-1.5 text-xs leading-none outline-none ring-ring/40 before:absolute before:-inset-y-1.5 before:inset-x-0 hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-default disabled:hover:border-border",
-    TONE[control],
+    kept ? "border-dashed text-warning-foreground" : TONE[control],
     disabled && outside && "border-border text-muted-foreground",
   );
   const position = {
@@ -140,7 +157,7 @@ function SyncControl(props: {
       ) : null}
     </>
   );
-  if (outside && !full) {
+  if (outside && !full && !kept) {
     return (
       <button
         type="button"
@@ -187,11 +204,14 @@ function SyncControl(props: {
       <PopoverPopup data-fleet-item="" width="sm" padding="compact">
         <PopoverTitle>{names}</PopoverTitle>
         <p className="mt-2 mb-1 text-muted-foreground text-xs leading-relaxed">
-          {full
-            ? gt`The VibeBoss connection syncs up to ${{ limit: state.limit ?? state.count }} computers, and ${{ count: state.count }} are connected. Disconnect one first, or use your own Cloudflare tunnel.`
-            : leaveText(gt, locale, state, place.devices)}
+          {!outside && reason !== null ? <span className="mb-1.5 block">{reason}</span> : null}
+          {kept
+            ? reason
+            : full
+              ? gt`The VibeBoss connection syncs up to ${{ limit: state.limit ?? state.count }} computers, and ${{ count: state.count }} are connected. Disconnect one first, or use your own Cloudflare tunnel.`
+              : leaveText(gt, locale, state, place.devices)}
         </p>
-        {full ? (
+        {kept ? null : full ? (
           onTunnel === undefined ? null : (
             <Button
               size="sm"

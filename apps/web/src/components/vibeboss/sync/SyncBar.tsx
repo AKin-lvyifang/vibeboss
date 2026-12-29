@@ -19,7 +19,7 @@ import { cn } from "../../../lib/utils";
 import type { MobileAccess } from "../../settings/VibeBossMobileAccessProvider";
 import { Button } from "../../ui/button";
 import { Switch } from "../../ui/switch";
-import { includedDevices, isBusy, syncBlocker, syncIssues } from "./syncState";
+import { includedDevices, isBusy, keepSyncing, syncBlocker, syncIssues } from "./syncState";
 import { describeSync, issueText, listNames, stateText } from "./syncText";
 import type { LoadedSync } from "./useSync";
 
@@ -309,10 +309,10 @@ export function SyncBar(props: {
   const { sync } = props;
   const { state, catalog } = sync;
   const blocker = syncBlocker(state);
-  const busy = isBusy(state);
   const progress = state.enabled ? state.progress : null;
   const paused =
     state.enabled &&
+    !keepSyncing(state, state.devices) &&
     (state.phase === "paused" || state.phase === "disconnected" || blocker !== null);
   const trialEnd = includedDevices(state).find(
     (device) => device.line?.account === "trial" && device.line.endsAt !== undefined,
@@ -384,7 +384,7 @@ export function SyncBar(props: {
           <Switch
             aria-label={gt`Auto sync`}
             checked={state.enabled}
-            disabled={sync.locked || cannotStart || busy}
+            disabled={sync.locked || cannotStart}
             onCheckedChange={(checked) => (checked ? props.onStart() : props.onStop())}
           />
         </div>
