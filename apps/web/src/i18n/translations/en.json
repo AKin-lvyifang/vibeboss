@@ -1,4 +1,8 @@
 {
+  "c1448b1a11ddc95b": "Installing about 200 MB. This may take a few minutes.",
+  "02d77c5cd1e5c193": ["This agent requires Node.js ", ["range"], ". Install a compatible version and try again."],
+  "dc6079f3133800d2": "Could not download Antigravity. Use a network or proxy that can reach Google, then try again.",
+  "7e80a7d2470811ac": "Installation failed with both npm registries. Check the network or proxy, then try again.",
   "9cc4cba8f3fc794a": ["Already installed DeepSeek Harness for desktop, but it isn’t detected? In the provider’s Runtime settings, set the executable to the full path of ", ["launcher"], ". It is in ", ["folder"], " inside the installation folder."],
   "aba00bc39c08e837": ["Already added on ", ["environments"]],
   "6b938dd7b55e7e27": ["Not available on ", ["environments"]],

@@ -21,6 +21,7 @@ import { vibeBossEnvironment } from "../../state/vibeboss";
 import { ProviderAuthenticationSection } from "../settings/ProviderAuthenticationSection";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { deepSeekInstallHint, installProblemText } from "./VibeBossInstallCopy";
 import { DoubaoAccountRow } from "./DoubaoAccountRow";
 import { TodayLoginDialog } from "./TodayLoginDialog";
 
@@ -36,6 +37,7 @@ interface ProviderStepsProps {
   readonly binaryPath?: string | undefined;
   /** Doubao Work installs and signs in through its own QR login, not provider setup. */
   readonly doubao?: boolean;
+  readonly deepseek?: boolean;
   /** Replaces step 2, for agents that sign in through their own terminal flow. */
   readonly signIn?: ReactNode;
   readonly signInTitle?: string | undefined;
@@ -162,7 +164,13 @@ function installFailureText(
 function VibeBossInstallControl(
   props: Pick<
     ProviderStepsProps,
-    "environmentId" | "environmentLabel" | "instanceId" | "provider" | "displayName" | "readOnly"
+    | "environmentId"
+    | "environmentLabel"
+    | "instanceId"
+    | "provider"
+    | "displayName"
+    | "readOnly"
+    | "deepseek"
   > & {
     readonly installed: boolean;
     readonly binaryPath?: string | undefined;
@@ -205,7 +213,7 @@ function VibeBossInstallControl(
       const failure = squashAtomCommandFailure(result);
       setError(
         failure instanceof Error
-          ? (thrownErrorMessage(failure, m) ?? failure.message)
+          ? (installProblemText(failure, gt) ?? thrownErrorMessage(failure, m) ?? failure.message)
           : gt`Provider setup failed. Try again.`,
       );
     }
@@ -264,14 +272,17 @@ function VibeBossInstallControl(
           ? gt`Automatic installation unavailable. Set a binary path or use another environment.`
           : active
             ? installation.phase === "downloading"
-              ? gt`Downloading ${{ name }}…`
+              ? props.deepseek
+                ? deepSeekInstallHint(gt)
+                : gt`Downloading ${{ name }}…`
               : installation.phase === "extracting"
                 ? gt`Extracting ${{ name }}…`
                 : gt`Checking ${{ name }}…`
             : installation?.phase === "cancelled"
               ? gt`Installation cancelled.`
               : failed
-                ? installFailureText(installation.failureReason, installation.message, gt)
+                ? (installProblemText(installation, gt) ??
+                  installFailureText(installation.failureReason, installation.message, gt))
                 : gt`VibeBoss downloads and installs ${{ name }} for you.`;
 
   return (

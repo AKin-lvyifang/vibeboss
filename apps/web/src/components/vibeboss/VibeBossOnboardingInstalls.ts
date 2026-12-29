@@ -19,6 +19,11 @@ export type InstallPhase = "running" | "succeeded" | "failed" | "cancelled";
 
 export interface InstallProgress {
   readonly phase: InstallPhase;
+  readonly problem?: Pick<
+    ProviderInstallState,
+    "message" | "requiredNodeVersion" | "failureReason"
+  >;
+  readonly downloadPercent?: number;
   /** 0–100, the share of the work done, for the progress bar. */
   readonly percent: number;
   /** Set while the provider installer runs, for Cancel. */
@@ -39,7 +44,14 @@ function providerProgress(state: ProviderInstallState | null): InstallProgress {
     case "downloading": {
       const share =
         state.totalBytes && state.totalBytes > 0 ? state.downloadedBytes / state.totalBytes : 0.3;
-      return { phase: "running", percent: Math.max(1, Math.round(share * 64)), operationId };
+      return {
+        phase: "running",
+        percent: Math.max(1, Math.round(share * 64)),
+        operationId,
+        ...(state.totalBytes && state.totalBytes > 0
+          ? { downloadPercent: Math.floor(share * 100) }
+          : {}),
+      };
     }
     case "extracting":
       return { phase: "running", percent: 74, operationId };
@@ -47,8 +59,19 @@ function providerProgress(state: ProviderInstallState | null): InstallProgress {
       return { phase: "running", percent: 90, operationId };
     case "succeeded":
       return { phase: "succeeded", percent: 100, operationId: null };
-    case "failed":
-      return { phase: "failed", percent: 0, operationId: null };
+    case "failed": {
+      const { message, requiredNodeVersion, failureReason } = state;
+      return {
+        phase: "failed",
+        percent: 0,
+        operationId: null,
+        problem: {
+          message,
+          ...(requiredNodeVersion ? { requiredNodeVersion } : {}),
+          ...(failureReason ? { failureReason } : {}),
+        },
+      };
+    }
     case "cancelled":
       return { phase: "cancelled", percent: 0, operationId: null };
     default:
@@ -135,7 +158,7 @@ function followInstall(environmentId: EnvironmentId, install: OnboardingInstall)
 export function watchOnboardingInstalls(
   environmentId: EnvironmentId,
   requested: ReadonlyArray<OnboardingInstall>,
-  start: (index: number) => Promise<OnboardingInstall | null>,
+  start: (index: number) => Promise<OnboardingInstall | { message: string } | null>,
 ) {
   const installs = [...requested];
   useInstallProgress.setState(
@@ -147,8 +170,13 @@ export function watchOnboardingInstalls(
     requested.map(async (request, index) => {
       const install = await start(index);
       if (useOnboardingStore.getState().environmentId !== environmentId) return;
-      if (!install) {
-        report(request.instanceId, { phase: "failed", percent: 0, operationId: null });
+      if (!install || "message" in install) {
+        report(request.instanceId, {
+          phase: "failed",
+          percent: 0,
+          operationId: null,
+          ...(install ? { problem: install } : {}),
+        });
         return;
       }
       if (install.instanceId !== request.instanceId) {
@@ -173,6 +201,10 @@ export function summarizeInstalls(
       : Math.round(entries.reduce((sum, entry) => sum + (entry?.percent ?? 0), 0) / entries.length);
   return {
     active: running.length > 0,
+    // npm reports no byte counts, so no aggregate percentage is available while dsh installs.
+    indeterminate: installs.some(
+      (install) => install.key === "deepseek" && progress[install.instanceId]?.phase === "running",
+    ),
     percent: Math.min(running.length > 0 ? 99 : 100, Math.max(1, percent)),
     failed: installs.filter((install) => progress[install.instanceId]?.phase === "failed"),
     cancelled: installs.some((install) => progress[install.instanceId]?.phase === "cancelled"),

@@ -14,6 +14,7 @@ import {
   vendorCliBinary,
   vendorCliInstallCommand,
 } from "@t3tools/shared/vendorCliInstall";
+import * as VibeBossNpmInstall from "./VibeBossNpmInstall.ts";
 import * as VibeBossVendorPackage from "./VibeBossVendorPackage.ts";
 import { installDiagnostics } from "./VibeBossInstallDiagnostics.ts";
 import * as Cause from "effect/Cause";
@@ -166,6 +167,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const serviceScope = yield* Effect.scope;
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
   const installPackage = yield* VibeBossVendorPackage.make();
+  const installNpm = yield* VibeBossNpmInstall.make();
   const gate = yield* Semaphore.make(1);
   const resolveExecutable = yield* SpawnExecutableResolution;
 
@@ -476,6 +478,11 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
             yield* update({ phase: "verifying", message: `Checking the new ${name} CLI.` });
             return yield* verify;
           });
+          if (driver === "deepseek" || driver === "qoder-cn") {
+            const problem = yield* installNpm(driver, input.env);
+            if (problem) return yield* settle(problem);
+            return yield* succeed(yield* checkInstalled());
+          }
           const primary = yield* runScript(driver, input.env, append).pipe(
             Effect.flatMap((exit) =>
               exit === 0

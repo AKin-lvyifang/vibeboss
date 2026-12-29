@@ -19,6 +19,16 @@ const NATIVE_INSTALL_COMMANDS = {
 
 export const LEGACY_TRAE_WINDOWS_COMMAND = "%LOCALAPPDATA%/Programs/TraeCLI/bin/traecli.exe";
 
+export const npmCliPackages = {
+  deepseek: "@deepseek-ai/dsh",
+  "qoder-cn": "@qodercn-ai/qoderclicn",
+} as const;
+
+export const ANTIGRAVITY_DOWNLOAD_ERROR =
+  "Could not download Antigravity. Use a network or proxy that can reach Google, then try again.";
+export const NPM_REGISTRIES_ERROR =
+  "Installation failed with both npm registries. Check the network or proxy, then try again.";
+
 const ACP_CLI_PRESETS = {
   trae: {
     binary: "~/.local/bin/traecli",
@@ -39,15 +49,15 @@ const ACP_CLI_PRESETS = {
     windowsBinary: "dsh",
     args: ["--profile", "acp"],
     // A bare npm spec can exclude prereleases even when latest points to one.
-    posix: "npm install -g @deepseek-ai/dsh@latest",
-    windows: "npm install -g @deepseek-ai/dsh@latest",
+    posix: `npm install -g ${npmCliPackages.deepseek}@latest`,
+    windows: `npm install -g ${npmCliPackages.deepseek}@latest`,
   },
   "qoder-cn": {
     binary: "qodercn",
     windowsBinary: "qodercn",
     args: ["--acp"],
-    posix: "npm install -g @qodercn-ai/qoderclicn@latest",
-    windows: "npm install -g @qodercn-ai/qoderclicn@latest",
+    posix: `npm install -g ${npmCliPackages["qoder-cn"]}@latest`,
+    windows: `npm install -g ${npmCliPackages["qoder-cn"]}@latest`,
   },
 } as const;
 
