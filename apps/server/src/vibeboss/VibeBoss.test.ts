@@ -903,6 +903,17 @@ it.effect(
         assert.deepEqual(restored.state.config, initial);
         assert.equal(yield* fs.readFileString(file.path), file.generated);
         assert.equal((yield* Effect.result(undo))._tag, "Failure");
+        const blocked = first.state.files[1]!;
+        const folder = blocked.path.slice(0, blocked.path.lastIndexOf("/"));
+        yield* fs.chmod(folder, 0o500);
+        const kept = yield* apply((yield* organize).previewId);
+        assert.include(kept.pendingFiles, blocked.path);
+        const undone = yield* Organization.undoOrganization(
+          { undoId: kept.undoId, expectedVersion: kept.state.configVersion },
+          agents,
+        );
+        yield* fs.chmod(folder, 0o700);
+        assert.deepEqual(undone.state.config, initial);
         const escaped = JSON.stringify(JSON.stringify(body)).slice(1, -1);
         const replay = yield* Organization.organize({ expectedVersion }, agents, () =>
           Effect.succeed(escaped),
@@ -940,10 +951,11 @@ it.effect("never sends organization to a substitute for the selected model", () 
     const enabled = provider("claudeAgent", "claudeAgent", {
       installed: true,
       auth: { status: "authenticated" },
-      models: [],
+      models: [{ slug: "choose-this", name: "Chosen", isCustom: false, capabilities: null }],
     });
     for (const roster of [
       [],
+      [{ ...enabled, models: [{ ...enabled.models[0]!, slug: "available-default" }] }],
       [{ ...enabled, enabled: false }],
       [{ ...enabled, supportsTextGeneration: false }],
     ]) {

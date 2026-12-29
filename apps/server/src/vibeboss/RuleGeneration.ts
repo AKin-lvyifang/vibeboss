@@ -44,7 +44,8 @@ export const select = Effect.fn("RuleGeneration.select")(function* (
     !isProviderTextGenerationCapable(provider) ||
     provider.auth.status === "unauthenticated" ||
     provider.status === "error" ||
-    provider.models.find((m) => m.slug === model)?.supportsTextGeneration === false
+    // An unlisted model may be swapped for the agent's default, sending the rules elsewhere.
+    !provider.models.some((m) => m.slug === model && m.supportsTextGeneration !== false)
   )
     return yield* unavailable();
   return { ...selection, model };

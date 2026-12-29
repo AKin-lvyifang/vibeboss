@@ -11,7 +11,7 @@ import {
   HistoryIcon,
   MessagesSquareIcon,
 } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { observeResize } from "../../lib/observeResize";
 import { cn, randomUUID } from "../../lib/utils";
@@ -353,7 +353,10 @@ export function RolesRulesPage() {
     saveSettings: saveMemorySettings,
     reloadAfterRestore,
     retryFiles,
+    refresh,
   } = rules;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- rule files change on disk without notice, so each visit reads them again
+  useEffect(() => refresh(), [refresh]);
   const organizer = useRulesOrganize(environmentId, rules);
   const selectedTab = useRulesPageStore((current) => current.tab);
   const setTab = (next: string) => {
@@ -372,7 +375,7 @@ export function RolesRulesPage() {
   const homeDirectory = useAtomValue(environmentPresentations.serverConfigsAtom).get(
     environmentId ?? ("" as EnvironmentId),
   )?.homeDirectory;
-  const agents = server === null ? [] : ruleAgents(server, organizer.unwritten, homeDirectory);
+  const agents = server === null ? [] : ruleAgents(server, homeDirectory);
   const agent = agents.find((item) => item.target.id === selectedTab) ?? null;
   const tab = selectedTab === COMMON_TAB || agent !== null ? selectedTab : LEAD_TAB;
   const lead = agents.find((item) => item.target.isLead) ?? null;

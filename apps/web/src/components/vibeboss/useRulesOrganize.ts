@@ -211,7 +211,6 @@ export function useRulesOrganize(
 
   return {
     step: flow.step,
-    unwritten: flow.unwritten,
     /** The organizing that `undo` takes back. */
     lastRun: flow.undo,
     start,

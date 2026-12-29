@@ -119,7 +119,7 @@ function revision(state: VibeBossState) {
   return signature([
     state.configVersion,
     state.targets,
-    state.files.map((f) => [f.fileId, f.fileVersion, f.status]),
+    state.files.map((f) => [f.fileId, f.fileVersion]),
   ]);
 }
 type Providers = Effect.Effect<readonly ServerProvider[]>;

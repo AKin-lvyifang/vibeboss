@@ -27,11 +27,9 @@ interface RulesFlow {
     readonly configVersion: string;
     readonly agents: number;
   } | null;
-  /** Paths the last write could not reach; a later read of the state no longer tells. */
-  readonly unwritten: ReadonlyArray<string>;
 }
 
-const EMPTY: RulesFlow = { step: null, undo: null, unwritten: [] };
+const EMPTY: RulesFlow = { step: null, undo: null };
 
 /** Kept outside the page, so an organizing run survives leaving it. Gone after a reload. */
 const useStore = create<Readonly<Record<string, RulesFlow>>>()(() => ({}));

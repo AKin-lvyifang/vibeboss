@@ -295,6 +295,9 @@ function AnsweredItem(props: { readonly ctx: CardContext; readonly item: MemoryP
       {item.syncState === "pending" ? (
         <span className="whitespace-nowrap text-warning text-xs">{gt`Some rule files not synced`}</span>
       ) : null}
+      {item.syncState !== "pending" && item.externalFiles?.length ? (
+        <span className="whitespace-nowrap text-warning text-xs">{gt`Some rule files changed elsewhere, not updated`}</span>
+      ) : null}
       {saved ? (
         <Button size="sm" variant="ghost-muted" onClick={() => view(proposal, item)}>
           {gt({ context: "verb, opens where a memory was written" })`View`}

@@ -17,6 +17,7 @@ export interface RuleAgent {
   readonly files: ReadonlyArray<VibeBossRuleFile>;
   /** Files changed outside VibeBoss, left alone until the user overwrites them. */
   readonly external: ReadonlyArray<VibeBossRuleFile>;
+  /** Saved here but missing from the file, because the last write failed. */
   readonly unwritten: ReadonlyArray<VibeBossRuleFile>;
 }
 
@@ -25,7 +26,6 @@ export function ruleAgents(
     readonly targets: ReadonlyArray<RuleTarget>;
     readonly files: ReadonlyArray<VibeBossRuleFile>;
   },
-  unwritten: ReadonlyArray<string>,
   homeDirectory: string | undefined,
 ): ReadonlyArray<RuleAgent> {
   const inHome = (path: string) =>
@@ -42,10 +42,7 @@ export function ruleAgents(
       target,
       files,
       external: files.filter((file) => file.status === "external"),
-      unwritten: files.filter(
-        (file) =>
-          file.status === "error" || (file.status === "outdated" && unwritten.includes(file.path)),
-      ),
+      unwritten: files.filter((file) => file.status === "error" || file.status === "outdated"),
     };
   });
 }

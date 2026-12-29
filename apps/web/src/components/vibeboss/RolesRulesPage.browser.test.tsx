@@ -299,7 +299,7 @@ function freshServer() {
   server.state.saves = [];
   server.state.files = {};
   server.state.commands = {};
-  setRulesFlow(ENV, { step: null, undo: null, unwritten: [] });
+  setRulesFlow(ENV, { step: null, undo: null });
   server.state.heldReloads = null;
   reload();
   setRulesPage({
@@ -852,7 +852,6 @@ describe("Rule files that need the user", () => {
     using _server = freshServer();
     server.state.files.codex = { status: "outdated", inSync: false };
     reload();
-    setRulesFlow(ENV, { unwritten: ["/home/me/.codex/RULES.md"] });
     server.state.commands.syncRules = async () => {
       server.state.files = {};
       return written({});

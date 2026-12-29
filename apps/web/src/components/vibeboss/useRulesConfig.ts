@@ -25,7 +25,6 @@ import {
   type ConfigEdits,
 } from "../../vibebossConfigEdits";
 import { useRulesPageStore } from "../../vibebossRuleReviewStore";
-import { readRulesFlow, setRulesFlow } from "../../vibebossRulesFlow";
 import { toastManager } from "../ui/toast";
 import { useVibeBossStateFor } from "./VibeBossShared";
 
@@ -148,7 +147,6 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
 
   /** Shows a write's answer until a read brings it back. False when some files were not written. */
   const land = (
-    target: EnvironmentId,
     written: RulesWriteResult,
     { basis, expected }: ReturnType<typeof versions>,
     settled: Partial<DraftState> = {},
@@ -164,11 +162,6 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
       ...settled,
       landed: keep ? { basis: landedOver, state: written.state } : null,
     });
-    // A save of settings alone writes no files, so files that failed before still stand.
-    const behind = readRulesFlow(target).unwritten.filter((path) =>
-      written.state.files.some((file) => file.path === path && !file.inSync),
-    );
-    setRulesFlow(target, { unwritten: [...new Set([...written.pendingFiles, ...behind])] });
     refresh();
     if (written.pendingFiles.length === 0) return true;
     const names = written.pendingFiles.map(
@@ -206,7 +199,7 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
       if (target === null || at.expected === null) return { ok: false, error: null };
       const result = await command(target, at.expected);
       if (result._tag === "Success") {
-        land(target, result.value, at);
+        land(result.value, at);
         return { ok: true, value: result.value };
       }
       const error = squashAtomCommandFailure(result);
@@ -258,7 +251,7 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
     });
     if (result._tag === "Success") {
       const settled = settleSaved(store.getState().drafts, sent);
-      return land(target, result.value, at, {
+      return land(result.value, at, {
         drafts: settled,
         memoryPageKeys: store.getState().memoryPageKeys.filter((key) => key in settled),
       });
