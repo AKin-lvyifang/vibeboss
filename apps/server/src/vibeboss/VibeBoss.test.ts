@@ -1,3 +1,5 @@
+import * as Guide from "./RulesGuide.ts";
+import * as RuleFileStartup from "./RuleFileStartup.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -434,7 +436,7 @@ it.effect(
                 "hermes-agent": { agentId: "hermes-agent" },
                 "other-acp": { source: "local", commandPath: "custom" },
                 d: { source: "local", commandPath: "/tools/dsh" },
-                c: { source: "local", commandPath: "cxb" },
+                [ProviderInstanceId.make("c")]: { source: "local", commandPath: "cxb" },
                 second: { source: "local", commandPath: "C:\\cli\\DSH.cmd" },
                 disabled: { source: "local", commandPath: "doubao" },
                 devReplay: { source: "local", commandPath: "node" },
@@ -632,4 +634,136 @@ it.effect("keeps onboardingPending when saving memory-only config before team in
       assert.isTrue(yield* fs.exists(paths.target("codex")));
     }),
   ),
+);
+
+it.effect(
+  "protects external edits through save, personal memory and rule confirmation until a versioned overwrite",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const paths = yield* Rules.resolvePaths;
+        yield* Rules.saveConfig(config, providers);
+        const file = paths.target("codex");
+        const original = yield* fs.readFileString(file);
+        yield* fs.writeFileString(file, original + "external\n");
+        const saved = yield* PersonalMemory.saveUserConfig(
+          { expectedVersion: Versions.configVersion(config), patch: { commonRules: "shared" } },
+          providers,
+        );
+        assert.deepEqual(saved.externalFiles, [file]);
+        assert.isEmpty(saved.pendingFiles);
+        const memory = yield* PersonalMemory.update(
+          { add: ["Likes numbers."] },
+          { author: "agent", source: "thread", threadId: "t" },
+          providers,
+        );
+        assert.deepEqual("externalFiles" in memory && memory.externalFiles, [file]);
+        const id = "rules-test";
+        yield* Guide.read(id);
+        const draft = yield* Guide.propose(id, { leadRules: "Updated", members: [] });
+        const receipt = yield* Guide.confirm(id, draft.draftId, providers);
+        assert.deepEqual(receipt.externalFiles, [file]);
+        assert.isEmpty(receipt.pendingFiles);
+        assert.equal(yield* fs.readFileString(file), original + "external\n");
+        const state = yield* Rules.getState(providers);
+        const entry = state.files.find((f) => f.status === "external")!;
+        const input = {
+          fileId: entry.fileId,
+          expectedVersion: state.configVersion,
+          expectedFileVersion: entry.fileVersion,
+        };
+        yield* fs.writeFileString(file, "edited again");
+        assert.equal((yield* Effect.result(Rules.syncRules(providers, input)))._tag, "Failure");
+        const current = (yield* Rules.getState(providers)).files.find(
+          (f) => f.fileId === entry.fileId,
+        )!;
+        const result = yield* Rules.syncRules(providers, {
+          ...input,
+          expectedFileVersion: current.fileVersion,
+        });
+        assert.equal(yield* fs.readFileString(result.backups[0]!), "edited again");
+        assert.equal(yield* fs.readFileString(file), current.generated);
+        assert.isEmpty(result.externalFiles);
+      }),
+    ),
+);
+
+it.effect(
+  "imports a newly enabled family once, resolves account aliases and protects distinct account files",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const paths = yield* Rules.resolvePaths;
+        const a = paths.dir + "/main",
+          b = paths.dir + "/shadow",
+          c = paths.dir + "/other";
+        const instances = [provider("a", "codex"), provider("b", "codex"), provider("c", "codex")];
+        const server = yield* Config.ServerConfig;
+        const { devUrl: _, ...local } = server;
+        yield* Effect.gen(function* () {
+          yield* Versions.atomic(
+            paths.configPath,
+            JSON.stringify({ ...config, perAgent: { claude: "Keep me" } }),
+          );
+          yield* Versions.atomic(a + "/AGENTS.md", "Original declaration\n");
+          yield* fs.makeDirectory(b);
+          yield* fs.symlink("../main/AGENTS.md", b + "/AGENTS.md");
+          yield* Versions.atomic(c + "/AGENTS.md", "Different");
+          const registry = yield* Providers.ProviderRegistry;
+          yield* RuleFileStartup.start().pipe(
+            Effect.provideService(Providers.ProviderRegistry, {
+              ...registry,
+              getProviders: Effect.succeed(instances),
+            }),
+            Effect.scoped,
+          );
+          assert.equal((yield* Rules.readConfig()).perAgent.codex, "Original declaration\n");
+          const result = yield* Rules.syncRules(instances);
+          assert.deepEqual(result.state.config.perAgent, {
+            claude: "Keep me",
+            codex: "Original declaration\n",
+          });
+          assert.lengthOf(result.state.files, 2);
+          assert.deepEqual(result.state.files[0]?.providerInstanceIds, ["a", "b"]);
+          assert.equal(yield* fs.readLink(b + "/AGENTS.md"), "../main/AGENTS.md");
+          assert.equal(
+            yield* fs.readFileString(a + "/AGENTS.md"),
+            yield* fs.readFileString(b + "/AGENTS.md"),
+          );
+          assert.deepEqual(result.externalFiles, [c + "/AGENTS.md"]);
+          assert.equal(yield* fs.readFileString(c + "/AGENTS.md"), "Different");
+          const cleared = yield* PersonalMemory.saveUserConfig(
+            { expectedVersion: result.state.configVersion, patch: { perAgent: { codex: null } } },
+            instances,
+          );
+          assert.equal(cleared.state.config.perAgent.codex, "");
+          yield* fs.writeFileString(a + "/AGENTS.md", "Later external edit");
+          const restart = yield* Rules.syncRules(instances);
+          assert.equal(restart.state.config.perAgent.codex, "");
+          assert.equal(yield* fs.readFileString(a + "/AGENTS.md"), "Later external edit");
+        }).pipe(
+          Effect.provideService(Config.ServerConfig, local),
+          Effect.provide(
+            Settings.layerTest({
+              providerInstances: {
+                [ProviderInstanceId.make("a")]: {
+                  driver: ProviderDriverKind.make("codex"),
+                  config: { homePath: a },
+                },
+                [ProviderInstanceId.make("b")]: {
+                  driver: ProviderDriverKind.make("codex"),
+                  config: { homePath: a, shadowHomePath: b },
+                },
+                [ProviderInstanceId.make("c")]: {
+                  driver: ProviderDriverKind.make("codex"),
+                  environment: [{ name: "CODEX_HOME", value: c, sensitive: false }],
+                },
+              },
+            }),
+          ),
+        );
+      }),
+    ),
 );

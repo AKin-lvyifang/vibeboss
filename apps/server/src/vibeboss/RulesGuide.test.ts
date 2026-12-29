@@ -182,7 +182,7 @@ it.effect("rejects interleaved page saves, then changes only the re-read fields"
 );
 
 it.effect(
-  "merges agent declarations after another window saves, including individual deletions",
+  "merges agent declarations after another window saves, keeping explicit clears for first import",
   () =>
     inPreview(
       Effect.gen(function* () {
@@ -210,6 +210,7 @@ it.effect(
         expect((yield* Rules.readConfig()).perAgent).toEqual({
           codex: "first window",
           claude: "",
+          hermes: "",
           agy: "keep",
         });
       }),

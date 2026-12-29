@@ -4147,8 +4147,14 @@ const layerWsRpc = (
             RulesVersions.error("确认整理功能尚未实现。"),
           [WS_METHODS.vibebossRulesUndoOrganization]: () =>
             RulesVersions.error("撤销整理功能尚未实现。"),
-          [WS_METHODS.vibebossRulesOverwriteFile]: () =>
-            RulesVersions.error("覆盖规则文件功能尚未实现。"),
+          [WS_METHODS.vibebossRulesOverwriteFile]: (input) =>
+            withVibeBossServices(
+              RulesVersions.serialized(
+                providerRegistry.getProviders.pipe(
+                  Effect.flatMap((p) => VibeBoss.syncRules(p, input)),
+                ),
+              ),
+            ),
           [WS_METHODS.vibebossDemoSubscribe]: demo.subscribe,
           [WS_METHODS.vibebossDemoVersions]: demo.versions,
           [WS_METHODS.vibebossDemoArrange]: demo.arrange,

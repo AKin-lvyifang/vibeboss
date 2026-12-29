@@ -242,6 +242,7 @@ export const VibeBossApplyOnboardingTeamResult = Schema.Struct({
   configVersion: Schema.String,
   leadInstanceId: Schema.NullOr(Schema.String),
   pendingFiles: Schema.Array(Schema.String),
+  externalFiles: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type VibeBossApplyOnboardingTeamResult = typeof VibeBossApplyOnboardingTeamResult.Type;
 

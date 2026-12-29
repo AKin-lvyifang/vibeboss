@@ -1,4 +1,5 @@
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
 import { VibeBossError, type RuleTarget } from "@t3tools/contracts/vibeboss";
@@ -75,16 +76,28 @@ function identity(provider: ServerProvider, config: unknown): readonly [string, 
 }
 
 /** Global settings exclude project-only enablement. Snapshots alone do not carry ACP commands. */
-export const enabledRuleTargets = Effect.fn("RuleTargets.enabled")(function* (
-  providers: readonly ServerProvider[],
-  leadInstanceId: string,
-) {
+export type RuleInstances = ServerSettings["providerInstances"];
+export type RuleInstance = RuleInstances[keyof RuleInstances];
+export const readSettings = Effect.gen(function* () {
   const service = yield* Effect.serviceOption(Settings.ServerSettingsService);
   const settings = Option.isSome(service)
     ? yield* service.value.getSettings.pipe(
         Effect.mapError((cause) => new VibeBossError({ detail: "读取智能体设置失败。", cause })),
       )
     : undefined;
+  return settings;
+});
+export const enabledRuleTargets = Effect.fn("RuleTargets.enabled")(function* (
+  providers: readonly ServerProvider[],
+  leadInstanceId: string,
+) {
+  return resolve(providers, leadInstanceId, yield* readSettings);
+});
+export function resolve(
+  providers: readonly ServerProvider[],
+  leadInstanceId: string,
+  settings: ServerSettings | undefined,
+) {
   const targets = new Map<string, RuleTarget>();
   for (const provider of providers) {
     const { instanceId, driver } = provider;
@@ -108,4 +121,4 @@ export const enabledRuleTargets = Effect.fn("RuleTargets.enabled")(function* (
     });
   }
   return [...targets.values()];
-});
+}

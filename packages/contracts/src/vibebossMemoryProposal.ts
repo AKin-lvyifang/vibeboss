@@ -64,6 +64,7 @@ export const MemoryProposalItem = Schema.Struct({
   allowedActions: Schema.Array(MemoryProposalAction),
   error: Schema.optionalKey(MemoryProposalError),
   syncState: Schema.optionalKey(Schema.Literals(["synced", "pending"])),
+  externalFiles: Schema.optionalKey(Schema.Array(Schema.String)),
   tasteResult: Schema.optionalKey(
     Schema.Struct({
       kind: Schema.Literals(["new", "duplicate", "merge", "supersede"]),

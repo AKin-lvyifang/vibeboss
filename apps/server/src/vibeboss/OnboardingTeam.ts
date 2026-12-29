@@ -104,22 +104,23 @@ function result(
 }
 
 const sync = Effect.fn("OnboardingTeam.sync")(
-  function* (config: VibeBossConfig, providers: readonly ServerProvider[]) {
-    const { pendingFiles, targets } = yield* Rules.syncRuleFiles(providers, true);
-    if (pendingFiles.length > 0) {
-      return result(
-        config,
-        pendingFiles.length === targets.filter(RuleTargets.isFileTarget).length
+  function* (_config: VibeBossConfig, providers: readonly ServerProvider[]) {
+    const {
+      pendingFiles,
+      externalFiles,
+      fileCount,
+      config: saved,
+    } = yield* Rules.syncRuleFiles(providers, true);
+    const status =
+      pendingFiles.length === 0
+        ? "success"
+        : pendingFiles.length === fileCount
           ? "syncFailed"
-          : "partial",
-        pendingFiles,
-      );
-    }
-    const { files } = yield* Rules.getState(providers);
-    const failed = files.filter((file) => !file.inSync).map((file) => file.path);
-    if (!files.some((file) => file.isLead && file.inSync))
-      return result(config, "syncFailed", failed);
-    return result(config, failed.length ? "partial" : "success", failed);
+          : "partial";
+    return {
+      ...result(saved, status, pendingFiles),
+      ...(externalFiles.length ? { externalFiles } : {}),
+    };
   },
   (effect, config) => Effect.orElseSucceed(effect, () => result(config, "syncFailed")),
 );
