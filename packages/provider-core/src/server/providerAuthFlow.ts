@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type * as ProviderAuth from "./auth.ts";
+import * as ProviderHost from "./ProviderHost.ts";
 
 export interface ProviderAuthFlowContext {
   readonly flowId: string;
@@ -146,7 +147,10 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
       })),
     ),
   );
-  yield* refreshMethods.pipe(Effect.forkIn(scope));
+  const host = Option.getOrUndefined(yield* Effect.serviceOption(ProviderHost.ProviderHost));
+  const initialMethods =
+    host?.withBackgroundProbe?.(options.instanceId, refreshMethods) ?? refreshMethods;
+  yield* initialMethods.pipe(Effect.forkIn(scope));
 
   const controller: ProviderAuth.ProviderAuthController = {
     credentialBinding: options.credentialBinding,

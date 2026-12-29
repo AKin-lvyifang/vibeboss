@@ -1071,6 +1071,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       checkProvider,
       enrichSnapshot: Effect.fn("enrichSnapshot")(function* ({
         snapshot,
+        startup,
         getSnapshot,
         publishSnapshot,
       }) {
@@ -1152,7 +1153,8 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           );
         // The live configuration subscriptions outlast the probe and must not hold its slot.
         const probe = enrichProviderCached(targetSnapshot, publishEnriched);
-        const enrichment = host.withBackgroundProbe?.(instanceId, probe) ?? probe;
+        const enrichment =
+          startup && host.withBackgroundProbe ? host.withBackgroundProbe(instanceId, probe) : probe;
         const publishEnrichment = (
           Option.isSome(runtimeCoordinator)
             ? runtimeCoordinator.value.runBackgroundProbe(

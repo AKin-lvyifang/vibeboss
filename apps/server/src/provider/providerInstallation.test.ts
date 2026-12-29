@@ -446,7 +446,15 @@ describe("provider installation routing", () => {
         yield* fs.symlink(home + "/.muse/bin/muse", bin + "/muse");
         yield* scan;
         const second = yield* settings.getSettings;
-        assert.isString(second.vibebossAgentDiscovery.pi);
+        for (const [agent, driver] of [
+          ["pi", "pi"],
+          ["opencode", "opencode"],
+          ["kiro", "kiro"],
+          ["github-copilot-cli", "githubCopilot"],
+          ["muse-code", "muse"],
+        ] as const) {
+          assert.strictEqual(second.vibebossAgentDiscovery[agent], ProviderInstanceId.make(driver));
+        }
         assert.isTrue(
           Object.values(second.providerInstances).some((item) => item.driver === "muse"),
         );

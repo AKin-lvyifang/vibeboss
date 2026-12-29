@@ -300,11 +300,15 @@ export function applyProviderInstanceMutation(
     providerInstances[mutation.instanceId] = mutation.instance;
     return { ...settings, providerInstances };
   }
+  const discovered = Object.values(settings.vibebossAgentDiscovery).includes(mutation.instanceId);
   settings = rememberRemovedAgent(settings, mutation.instanceId);
   const driver = providerInstances[mutation.instanceId]?.driver;
   delete providerInstances[mutation.instanceId];
   // Resetting a built-in default keeps its per-project switches; a custom id may be reused.
-  if (driver === undefined || mutation.instanceId === defaultInstanceIdForDriver(driver)) {
+  if (
+    driver === undefined ||
+    (!discovered && mutation.instanceId === defaultInstanceIdForDriver(driver))
+  ) {
     return { ...settings, providerInstances };
   }
   // A new instance given the same id must not inherit anything that named the removed one.

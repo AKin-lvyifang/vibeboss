@@ -15,6 +15,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { matchingNativeAgents, isFirstClassAcpAgent } from "./acpAgents.ts";
 import { deriveProviderInstanceRows } from "./providerInstanceSettings.ts";
+import { resolveProviderInstanceDisplayName } from "./state/providerInstanceDisplay.ts";
 import { settleFormSave, startFormSave } from "./environmentForm.ts";
 import {
   NEW_PROVIDER_DEFINITIONS,
@@ -68,6 +69,35 @@ const view = (form: NewProviderForm, ...environments: ProvidersEnvironment[]) =>
   newProviderView(form, environments)!;
 
 describe("new provider", () => {
+  it("keeps a discovered native account removable and a second account distinguishable", () => {
+    const driver = ProviderDriverKind.make("pi");
+    const local = ProviderInstanceId.make("pi");
+    const work = ProviderInstanceId.make("pi_work");
+    const settings = {
+      providerInstances: {
+        [local]: { driver, enabled: true, displayName: "Pi" },
+        [work]: { driver, enabled: true, displayName: "Office" },
+      },
+      vibebossAgentDiscovery: { pi: local },
+    };
+    const accounts = deriveProviderInstanceRows(settings, []).filter(
+      (row) => row.driver === driver,
+    );
+    expect(
+      accounts.map(({ instanceId, explicitInstance, isDefault }) => [
+        resolveProviderInstanceDisplayName({
+          instanceId,
+          driver,
+          displayName: explicitInstance?.displayName,
+        }),
+        isDefault,
+      ]),
+    ).toEqual([
+      ["Pi", false],
+      ["Office", false],
+    ]);
+  });
+
   it("offers native providers without creating empty rows and keeps both Grok CLI results", () => {
     const options = newProviderOptions([environment("mac")]);
     const labels = options.featured.map((item) => item.driverKind);

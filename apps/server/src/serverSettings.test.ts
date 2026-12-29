@@ -434,6 +434,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         [nativeId]: native,
         [catalogId]: catalog,
       });
+      const pi = ProviderInstanceId.make("pi");
+      yield* settings.addInstalledAgents([
+        { id: "pi", instance: { driver: ProviderDriverKind.make("pi"), enabled: true } },
+      ]);
+      yield* settings.updateSettings({ favorites: [{ provider: pi, model: "local" }] });
+      const removed = yield* settings.updateProviderInstance({
+        operation: "remove",
+        instanceId: pi,
+      });
+      assert.isNull(removed.vibebossAgentDiscovery.pi);
+      assert.deepEqual(removed.favorites, []);
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

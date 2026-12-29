@@ -7,7 +7,7 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as Effect from "effect/Effect";
 import * as Host from "@t3tools/shared/HostProcess";
 import * as Agent from "./src/vibeboss/today/LarkAgent.ts";
-import { doubaoProviderCommand } from "./src/vibeboss/today/TodayLogic.ts";
+import { doubaoProvider } from "./src/vibeboss/today/TodayLogic.ts";
 import { DOUBAO_MAC_COMMAND } from "@t3tools/shared/VibeBossDoubao";
 
 for (const file of [
@@ -85,9 +85,9 @@ esac
     driver: "acpRegistry",
     config: { source: "local", commandPath },
   });
-  NodeAssert.equal(
-    doubaoProviderCommand({ a: { ...provider(first), enabled: false }, b: provider(second) }),
-    second,
+  NodeAssert.deepEqual(
+    doubaoProvider({ a: { ...provider(first), enabled: false }, b: provider(second) }),
+    { id: "b", command: second },
   );
   NodeAssert.equal((await Agent.loginState(first)).signedIn, true);
   NodeAssert.equal((await Agent.loginState(second)).signedIn, false);

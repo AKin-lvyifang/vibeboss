@@ -320,7 +320,8 @@ export interface ProviderInstanceRow {
 
 /** Every instance Settings → Providers lists for an environment; `targetInstanceId` always shows. */
 export function deriveProviderInstanceRows(
-  settings: Pick<ServerSettings, "providerInstances">,
+  settings: Pick<ServerSettings, "providerInstances"> &
+    Partial<Pick<ServerSettings, "vibebossAgentDiscovery">>,
   serverProviders: ReadonlyArray<Pick<ServerProvider, "instanceId">>,
   targetInstanceId?: ProviderInstanceId,
 ): ReadonlyArray<ProviderInstanceRow> {
@@ -337,6 +338,7 @@ export function deriveProviderInstanceRows(
   }
 
   const rows: ProviderInstanceRow[] = [];
+  const discovered = new Set(Object.values(settings.vibebossAgentDiscovery ?? {}));
   for (const definition of providerClients.definitions) {
     const driver = definition.driverKind;
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
@@ -360,7 +362,12 @@ export function deriveProviderInstanceRows(
         resolveProviderInstanceEnabled({ driver }) ||
         defaultInstanceId === targetInstanceId)
     ) {
-      rows.push({ instanceId: defaultInstanceId, explicitInstance, driver, isDefault: true });
+      rows.push({
+        instanceId: defaultInstanceId,
+        explicitInstance,
+        driver,
+        isDefault: !discovered.has(defaultInstanceId),
+      });
     }
     rows.push(
       ...(byDriver.get(driver) ?? []).filter((row) => row.instanceId !== defaultInstanceId),

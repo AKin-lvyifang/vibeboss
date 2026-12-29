@@ -271,7 +271,11 @@ export function mergeInstalledAgents(current: ServerSettings, found: readonly In
   }
   for (const { id, instance } of found) {
     if (Object.hasOwn(history, id)) continue;
-    const base = instance.driver + "_" + id.replaceAll("-", "_");
+    // When displayName is the driver's label, clients show the account id as words.
+    const base =
+      instance.driver === "acpRegistry"
+        ? "acpRegistry_" + id.replaceAll("-", "_")
+        : instance.driver;
     let key = base;
     for (let suffix = 2; Object.hasOwn(providerInstances, key); suffix++) key = base + "_" + suffix;
     const instanceId = ProviderInstanceId.make(key);
