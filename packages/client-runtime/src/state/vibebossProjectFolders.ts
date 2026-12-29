@@ -1,0 +1,54 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
+import type { EnvironmentProject } from "./models.ts";
+import { derivePhysicalProjectKey } from "./projectGrouping.ts";
+import { inferProjectTitleFromPath } from "./projects.ts";
+
+type Member = EnvironmentProject & {
+  readonly physicalProjectKey: string;
+  readonly environmentLabel: string | null;
+};
+
+export interface MergedProjectFolder {
+  readonly project: Member;
+  readonly key: string;
+  readonly name: string;
+  readonly machine: string;
+  readonly duplicate: boolean;
+  readonly remote: boolean;
+  readonly memberProjectRefs: readonly ScopedProjectRef[];
+}
+
+export function mergedProjectFolders(
+  members: readonly Member[],
+  refs: readonly ScopedProjectRef[],
+  projects: readonly EnvironmentProject[],
+  primary: EnvironmentId | null,
+): readonly MergedProjectFolder[] | undefined {
+  if (members.length < 2 || members[0]?.isScratch) return undefined;
+  // Older project IDs can still own threads in the same physical checkout.
+  const aliases =
+    refs.length === members.length
+      ? null
+      : new Map(
+          projects.map((project) => [
+            scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
+            derivePhysicalProjectKey(project),
+          ]),
+        );
+  const names = members.map((member) => inferProjectTitleFromPath(member.workspaceRoot));
+  return members
+    .map((project, index) => ({
+      project,
+      key: project.physicalProjectKey,
+      name: names[index]!,
+      machine: project.environmentLabel ?? project.environmentId,
+      duplicate: names.indexOf(names[index]!) !== names.lastIndexOf(names[index]!),
+      remote: primary !== null && project.environmentId !== primary,
+      memberProjectRefs: aliases
+        ? refs.filter((ref) => aliases.get(scopedProjectKey(ref)) === project.physicalProjectKey)
+        : [scopeProjectRef(project.environmentId, project.id)],
+    }))
+    .sort((left, right) => Number(left.remote) - Number(right.remote));
+}

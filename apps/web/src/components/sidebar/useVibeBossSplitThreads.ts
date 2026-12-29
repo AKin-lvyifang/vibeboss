@@ -71,14 +71,17 @@ function splitOverview(
   const allThreads = filterVisibleThreadListThreads(threads, { delegatedUnderParent });
   const categoryByKey = new Map<string, SplitCategory | null>();
   const countsByProject = new Map<string, Record<SplitCategory, number>>();
+  const folderCounts = new Map<string, number>();
   const waiting: Array<{ entry: AttentionThread; at: string }> = [];
   for (const thread of allThreads) {
     if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now: nowIso })) continue;
     const key = splitThreadKey(thread);
     const category = liveCategory(thread, localVisits[key]);
     categoryByKey.set(key, category);
+    const ref = `${thread.environmentId}:${thread.projectId}`;
+    folderCounts.set(ref, (folderCounts.get(ref) ?? 0) + 1);
     if (category === null) continue;
-    const projectKey = projectKeys.get(`${thread.environmentId}:${thread.projectId}`);
+    const projectKey = projectKeys.get(ref);
     if (projectKey !== undefined) {
       let counts = countsByProject.get(projectKey);
       if (counts === undefined) {
@@ -95,7 +98,7 @@ function splitOverview(
     }
   }
   const queue = waiting.sort((a, b) => a.at.localeCompare(b.at)).map(({ entry }) => entry);
-  return { categoryByKey, countsByProject, queue };
+  return { categoryByKey, countsByProject, folderCounts, queue };
 }
 
 function extraSplitCategories(
@@ -131,7 +134,7 @@ export function useVibeBossThreadClasses(input: ThreadClassesInput) {
   const localVisits = useUiStateStore((store) => store.threadLastVisitedAtById);
 
   const nowIso = `${nowMinute}:00.000Z`;
-  const { categoryByKey, countsByProject, queue } = splitOverview(
+  const { categoryByKey, countsByProject, folderCounts, queue } = splitOverview(
     input.threads,
     input.delegatedUnderParent,
     input.projectKeys,
@@ -189,6 +192,7 @@ export function useVibeBossThreadClasses(input: ThreadClassesInput) {
     categoryByKey,
     localVisits,
     countsByProject,
+    folderCounts,
     /** Null in the split view, whose arranged list applies the time filter itself. */
     cutOlder: split
       ? null

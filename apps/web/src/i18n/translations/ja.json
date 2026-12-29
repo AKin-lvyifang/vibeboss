@@ -15026,5 +15026,8 @@
   "bae809ffe29d4294": ["Codex は ", ["environment"], " の Codex CLI のサインインを使用します。別のアカウントや API キーの場合があります。切り替え後にアカウントを確認し、必要に応じてサインインしてください。"],
   "75d24dfc61fcfbae": "このページから元に戻せます。",
   "2da3572558e5c856": "切り替える",
-  "eba18fc603437205": [["provider"], " を ChatGPT 接続に戻しますか？"]
+  "eba18fc603437205": [["provider"], " を ChatGPT 接続に戻しますか？"],
+  "584aa60c3998456b": "Switch workspace environment",
+  "42fd019de2a0fb96": ["No threads in ", ["folder"], " (", ["machine"], ") yet"],
+  "65d1a8c3a4b656a4": ["New thread on ", ["machine"]]
 }
