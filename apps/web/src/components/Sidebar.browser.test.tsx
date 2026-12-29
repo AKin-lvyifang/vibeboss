@@ -1331,7 +1331,11 @@ describe("sidebar rename", () => {
     await userEvent.keyboard("er");
     await expect.element(title).toHaveValue("Newer");
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(row(idle)).toBeNull());
+    await expect.element(title).not.toBeInTheDocument();
+    // VibeBoss hides the Working shelf by default, so the running thread stays in its project.
+    await expect
+      .element(screen.getByRole("button", { name: /^Thread 0, Working\b/ }))
+      .toBeVisible();
 
     await rename(other);
     await screen.rerender(show(running, { ...other, archivedAt: "2026-01-02T00:00:00.000Z" }));
