@@ -11,6 +11,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
+import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as PeerHttp from "./PeerHttpClient.ts";
 import { makeEngine, type Engine } from "./SyncEngine.ts";
@@ -91,7 +92,11 @@ export const layer = Layer.effect(
     if (!(yield* syncPreviewEnabled((yield* Config.ServerConfig).devUrl))) return undefined;
     const env = yield* (yield* ServerEnvironment.ServerEnvironment).getDescriptor;
     if (!env.capabilities.linkFileSync) return undefined;
-    const engine = yield* makeEngine(env, yield* Projects.ProjectService);
+    const engine = yield* makeEngine(
+      env,
+      yield* Projects.ProjectService,
+      (yield* Providers.ProviderRegistry).getProviders,
+    );
     yield* start(engine);
     return engine;
   }),

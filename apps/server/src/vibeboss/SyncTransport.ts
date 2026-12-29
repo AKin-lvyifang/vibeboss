@@ -130,7 +130,7 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       for (const key of new Set([...ours.keys(), ...theirs.keys()])) {
         const a = ours.get(key),
           b = theirs.get(key);
-        if (blocked.has((a ?? b)!.scopeId)) continue;
+        if (blocked.has((a ?? b)!.scopeId) || engine.blocked(peer, (a ?? b)!.scopeId)) continue;
         if (a && b && sameVersion(a.version, b.version)) continue;
         const order = a && b ? compareVersions(a.version, b.version) : null;
         if (b && (!a || order?.remote || order?.concurrent)) {

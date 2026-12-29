@@ -133,6 +133,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
+import { namedMember, rosterCheck } from "../vibeboss/SyncMembers.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ContextHandoffService from "../orchestration-v2/ContextHandoffService.ts";
@@ -1892,7 +1893,7 @@ function threadListRowsWithinBudget(
 }
 
 const make = Effect.gen(function* () {
-  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
   const observe = yield* HistoryReads.HistoryReads;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
@@ -3737,6 +3738,13 @@ const make = Effect.gen(function* () {
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const title = firstLineTitle(input.title);
+      const name = namedMember(title);
+      const check = rosterCheck.get(stateDir);
+      if (name && check && (yield* check(name)))
+        return yield* failure(
+          "invalid_request",
+          "@" + name + " 尚未配置智能体，请在「分工 & 规则」中选择后再派活。",
+        );
       const environmentId =
         input.target === undefined
           ? undefined

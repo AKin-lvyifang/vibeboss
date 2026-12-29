@@ -18,6 +18,9 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { hashOf } from "./ProjectMemory.ts";
 import { makeFiles, problem, failure, type ProjectSource } from "./SyncFiles.ts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { capacity } from "./SyncLimits.ts";
+import { makeSettings, settingsScopes } from "./SyncSettings.ts";
 import { makeItems } from "./SyncItems.ts";
 import {
   compareVersions,
@@ -71,6 +74,7 @@ const validGroup = (group: Group) => {
 export const makeEngine = Effect.fn("Sync.engine")(function* (
   self: Local,
   projects: ProjectSource,
+  providers: Effect.Effect<readonly ServerProvider[]> = Effect.succeed([]),
 ) {
   const local = self.environmentId;
   const store = yield* makeStore;
@@ -107,7 +111,9 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     data.clockOffset
       ? DateTime.formatIso(DateTime.makeUnsafe(Date.parse(time) + data.clockOffset))
       : time;
-  const items = makeItems(local, store, files, {
+  const settings = yield* makeSettings(local, providers);
+  const limits = new Map<EnvironmentId, Map<string, SyncIssue>>();
+  const items = makeItems(local, store, files, settings, {
     group: () => data.group,
     active,
     corrected,
@@ -190,7 +196,11 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       const online = env === local || !!conn?.online || (!conn && included && onlineViaGroup(env));
       const reasons: SyncIssue[] =
         env === local
-          ? [...items.issues.values()]
+          ? [
+              ...items.issues.values(),
+              ...settings.issues.values(),
+              ...[...limits.values()].flatMap((m) => [...m.values()]),
+            ]
           : conn?.issues?.length
             ? [...conn.issues]
             : !online && included
@@ -322,6 +332,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   });
   const install = Effect.fn("Sync.install")(function* (group: Group) {
     const previous = data.group;
+    limits.clear();
     const participating = group.enabled && member(group, local);
     const newMerge =
       participating &&
@@ -370,8 +381,9 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   });
   const checkVersion = (version: string) =>
     version === state().version ? Effect.void : Effect.fail(failure("version_conflict"));
-  const newScopes = (base: Group, proposed: Group, fresh: boolean) =>
-    proposed.pairs
+  const newScopes = (base: Group, proposed: Group, fresh: boolean) => [
+    ...settingsScopes(base, proposed, fresh),
+    ...proposed.pairs
       .filter((p) => p.enabled)
       .map((p) => {
         const old = base.pairs.find((prev) => prev.pairId === p.pairId);
@@ -380,7 +392,8 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
             ? scope(base, p.pairId)
             : undefined;
         return existing ?? { scopeId: p.pairId, joinId: id() };
-      });
+      }),
+  ];
   const autoPair = Effect.gen(function* () {
     const group = data.group;
     if (
@@ -656,11 +669,28 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         group.members.every((m) => remote.merge?.ready?.includes(m.environmentId)) &&
         !items.issues.size
       ) {
-        const ownEntries = items.forPeer(peer);
+        const all = items.forPeer(peer);
+        const barriers = capacity(local, all, remote.entries);
+        const old = limits.get(peer);
+        limits.set(peer, barriers);
+        for (const [key] of barriers) {
+          if (old?.has(key)) continue;
+          const skipped = remote.entries.find((e) => e.scopeId === key);
+          const rec = yield* store.log({
+            action: "skipped",
+            source: peer,
+            ...(skipped ? { item: skipped.item } : {}),
+            ...(mergeId() ? { mergeId: mergeId()! } : {}),
+          });
+          historyVersion = rec.recordId;
+          dirty();
+        }
+        const ownEntries = all.filter((e) => !barriers.has(e.scopeId));
+        const otherEntries = remote.entries.filter((e) => !barriers.has(e.scopeId));
         const ours = new Map(ownEntries.map((e) => [itemKey(e), e]));
         if (
-          ours.size === remote.entries.length &&
-          remote.entries.every((entry) => {
+          ours.size === otherEntries.length &&
+          otherEntries.every((entry) => {
             const oursEntry = ours.get(itemKey(entry));
             return (
               !!oursEntry &&
@@ -694,6 +724,8 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     serial(
       Effect.gen(function* () {
         if (sessionId) yield* store.register(sessionId, request.sender.environmentId, false);
+        const peer = sessionId ? request.sender.environmentId : request.receiver.environmentId;
+        if (limits.get(peer)?.has(request.entry.scopeId)) return yield* failure("too_large");
         return yield* items.transfer(request, request, !!sessionId).pipe(
           Effect.tapError((e) => {
             const reason = problem(e).reason;
@@ -767,6 +799,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         { concurrency: "unbounded" },
       ),
     ),
+    Stream.merge(settings.changes),
     Stream.debounce("1 second"),
     Stream.runForEach(() => rescan(true).pipe(Effect.ignore)),
   );
@@ -788,6 +821,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     disconnect,
     discover,
     rescan,
+    blocked: (peer: EnvironmentId, scopeId: string) => !!limits.get(peer)?.has(scopeId),
     reconnect: serial(refreshOnConnect),
     refreshAll,
     watch,

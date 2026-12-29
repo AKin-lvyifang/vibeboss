@@ -14,7 +14,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
-import { ProjectId, CommandId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { type SyncState, syncPeer, SYNC_METHODS as methods } from "@t3tools/contracts/vibebossSync";
 import * as Clock from "effect/Clock";
@@ -34,6 +34,15 @@ import * as Secrets from "../auth/ServerSecretStore.ts";
 import * as AuthHttp from "../auth/http.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as McpOAuthHttp from "../auth/mcpOAuthHttp.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
+import * as Rules from "./VibeBoss.ts";
+import * as Versions from "./RulesVersions.ts";
+import * as Personal from "./PersonalMemory.ts";
+import * as Taste from "./TasteStore.ts";
+import * as Changes from "./TasteChanges.ts";
+import { namedMember, rosterCheck } from "./SyncMembers.ts";
 import * as Config from "../config.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
 import * as ServerHttp from "../http.ts";
@@ -150,7 +159,11 @@ const machine = Effect.fn("SyncTest.machine")(function* (
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
     Layer.fresh,
   );
-  const ctx = yield* Layer.build(layers);
+  const base = yield* Layer.build(layers);
+  const ctx = Context.add(base, Config.ServerConfig, {
+    ...Context.get(base, Config.ServerConfig),
+    devUrl: new URL("http://127.0.0.1"),
+  });
   const projects = Context.get(ctx, Projects.ProjectService);
   const projectId = ProjectId.make("project" + label);
   if (!restart?.port)
@@ -160,7 +173,32 @@ const machine = Effect.fn("SyncTest.machine")(function* (
       title: label,
       workspaceRoot: root,
     });
-  const engine = yield* makeEngine(descriptor, projects).pipe(Effect.provide(ctx));
+  if (!restart?.port) {
+    const isolated = path.join(Context.get(ctx, Config.ServerConfig).stateDir, "vibeboss");
+    yield* fs.makeDirectory(isolated, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(isolated, "config.json"),
+      json({
+        version: 2,
+        leadRules: "",
+        perAgent: {},
+        lead: { providerInstanceId: "", note: "" },
+        members: [],
+      }),
+    );
+  }
+  const providers = ["codex", "claude"].map(
+    (driver) =>
+      ({
+        driver: driver === "claude" ? "claudeAgent" : driver,
+        instanceId: driver,
+        enabled: true,
+        models: [],
+      }) as unknown as ServerProvider,
+  );
+  const engine = yield* makeEngine(descriptor, projects, Effect.succeed(providers)).pipe(
+    Effect.provide(ctx),
+  );
   const transport = yield* makeTransport(engine).pipe(Effect.provide(ctx));
   const socket = yield* Layer.build(
     NodeHttpServer.layer(NodeHttp.createServer, {
@@ -210,6 +248,17 @@ const machine = Effect.fn("SyncTest.machine")(function* (
     });
   return {
     label,
+    providers,
+    db: Context.get(ctx, SqlClient.SqlClient),
+    config: Rules.readConfig().pipe(Effect.provide(ctx)),
+    edit: (patch: Partial<VibeBossConfig>) =>
+      Effect.gen(function* () {
+        const cfg = yield* Rules.readConfig();
+        yield* Rules.persistConfig(
+          { ...cfg, ...patch },
+          { memoryChange: { author: "user", source: "integration" } },
+        );
+      }).pipe(Versions.serialized, Effect.provide(ctx)),
     port: address.port,
     advertise: (d: typeof descriptor) => {
       advertised = d;
@@ -831,4 +880,169 @@ it.live(
       expect(yield* a.read("current.md")).toBe("local");
       expect(yield* b.read("current.md")).not.toBe("local");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const tasteFields = {
+  scene: "doc" as const,
+  title: "Review",
+  want: "Keep clear steps",
+  avoid: "Ambiguous labels",
+  recallWhen: "Writing a guide",
+};
+const teammate = (id: string, name: string, note: string) => ({
+  id,
+  name,
+  note,
+  model: "model-" + id,
+  providerInstanceId: "codex",
+  effort: "high",
+});
+const settle = ([a, b, c]: Machine[]) =>
+  Effect.gen(function* () {
+    for (let n = 0; n < 3; n++) {
+      yield* net(a!, b!);
+      yield* net(a!, c!);
+      yield* net(b!, c!);
+    }
+  });
+it.live(
+  "synchronizes selected fields and safe memories across three independent homes, preserving local providers",
+  () =>
+    Effect.gen(function* () {
+      const { a, b, c, nodes, enable, turn } = yield* trio;
+      const fs = yield* FileSystem.FileSystem;
+      yield* a.edit({
+        lead: { providerInstanceId: "codex", note: "local" },
+        members: [teammate("a", "writer", "old"), teammate("a2", "helper", "assist")],
+        sharedRules: "left",
+        leadRules: "Use @writer and @helper",
+        perAgent: { codex: "first" },
+      });
+      yield* b.edit({
+        lead: { providerInstanceId: "claude", note: "private" },
+        members: [teammate("b", "writer", "new")],
+        sharedRules: "right",
+        perAgent: { claude: "second" },
+      });
+      const first = yield* Taste.create(a.db, tasteFields, {
+        quote: "private extract",
+        threadId: ThreadId.make("private-thread"),
+        threadTitle: "private title",
+        at: yield* now,
+      });
+      yield* enable;
+      yield* settle(nodes);
+      const cfg = yield* b.config;
+      expect(cfg.lead).toEqual({ providerInstanceId: "claude", note: "private" });
+      expect(cfg.members.find((m) => m.name === "writer")).toMatchObject({
+        model: "model-b",
+        note: "new",
+      });
+      expect(cfg.members.find((m) => m.name === "helper")).toMatchObject({
+        providerInstanceId: "",
+        model: "",
+      });
+      expect((yield* a.config).members.find((m) => m.name === "writer")).toMatchObject({
+        model: "model-a",
+        note: "new",
+      });
+      expect(b.engine.state().issues.some((i) => i.reason === "member_unconfigured")).toBe(true);
+      const paths = yield* Rules.resolvePaths.pipe(Effect.provide(b.ctx));
+      const generated = yield* fs.readFileString(paths.target("claude"));
+      expect(generated).toContain("@writer（派给");
+      expect(generated).not.toContain("@helper（派给");
+      expect(generated).not.toContain("- @helper");
+      const guard = rosterCheck.get(Context.get(b.ctx, Config.ServerConfig).stateDir)!;
+      expect(yield* guard(namedMember("@helper：review")!)).toBe(true);
+      for (const node of nodes) {
+        const state = yield* node.config;
+        expect(state.sharedRules).toBe("right");
+        expect(state.perAgent).toEqual({ codex: "first", claude: "second" });
+        const entry = yield* Taste.get(node.db, first.id);
+        expect(entry?.sources.length).toBe(node === a ? 1 : 0);
+      }
+      const draft = Versions.configVersion(cfg);
+      const changed = { ...tasteFields, want: "Numbered steps" };
+      yield* a.edit({
+        members: (yield* a.config).members.map((m) =>
+          m.name === "writer" ? { ...m, name: "editor" } : m,
+        ),
+        sharedRules: "offline A",
+      });
+      yield* Taste.change(a.db, { id: first.id, expectedVersion: first.version, fields: changed });
+      yield* a.engine.rescan();
+      yield* c.edit({ sharedRules: "offline C" });
+      yield* c.engine.rescan();
+      yield* net(a, b);
+      expect((yield* c.config).members.some((m) => m.name === "writer")).toBe(true);
+      yield* settle(nodes);
+      expect((yield* b.config).members.find((m) => m.name === "editor")?.model).toBe("model-b");
+      expect((yield* b.config).sharedRules).toBe("offline C");
+      expect((yield* Taste.get(c.db, first.id))?.want).toBe("Numbered steps");
+      expect(
+        yield* Personal.saveUserConfig(
+          { patch: { leadRules: "stale" }, expectedVersion: draft },
+          b.providers,
+        ).pipe(Effect.provide(b.ctx), Effect.flip),
+      ).toMatchObject({ code: "config_conflict" });
+      const conflict = (yield* a.history()).entries.find(
+        (e) => e.item?.kind === "personalMemory" && e.action === "conflict",
+      )!;
+      const diff = yield* a.handlers[methods.vibebossSyncDiff]({ recordId: conflict.recordId });
+      yield* a.handlers[methods.vibebossSyncRestore]({
+        recordId: conflict.recordId,
+        expectedVersion: a.engine.state().version,
+        expectedItemVersion: diff.currentVersion,
+      });
+      yield* settle(nodes);
+      expect((yield* c.config).sharedRules).toBe("offline A");
+      const include = (included: boolean) =>
+        a.handlers[methods.vibebossSyncSetMember]({
+          environmentId: c.env,
+          included,
+          expectedVersion: a.engine.state().version,
+        });
+      yield* include(false);
+      yield* turn([0, 1, 2]);
+      yield* a.edit({ members: [], perAgent: {}, sharedRules: "" });
+      const existing = (yield* Taste.get(a.db, first.id))!;
+      yield* Taste.change(a.db, { id: first.id, expectedVersion: existing.version });
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect((yield* b.config).members).toEqual([]);
+      expect(yield* Taste.get(b.db, first.id)).toBeNull();
+      expect((yield* c.config).members).toHaveLength(2);
+      yield* include(true);
+      yield* settle(nodes);
+      expect((yield* a.config).members).toHaveLength(2);
+      expect((yield* Taste.get(b.db, first.id))?.want).toBe("Numbered steps");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("pauses an over-capacity pitfall merge without evicting any entry", () =>
+  Effect.gen(function* () {
+    const { a, b, c, nodes, enable } = yield* trio;
+    for (const n of [a, b]) {
+      yield* n.db.withTransaction(
+        Effect.gen(function* () {
+          for (let i = 0; i < (n === a ? 101 : 100); i++) {
+            yield* Changes.syncEntry(n.db, n.label + i, null, {
+              kind: "pitfall",
+              ...tasteFields,
+              title: n.label + i,
+            });
+          }
+        }),
+      );
+    }
+    yield* enable;
+    yield* settle(nodes);
+    expect(
+      yield* Effect.forEach([a, b, c], (n) =>
+        Taste.entries(n.db).pipe(Effect.map((entries) => entries.length)),
+      ),
+    ).toEqual([101, 100, 101]);
+    expect(a.engine.state().issues.some((i) => i.reason === "pitfall_limit")).toBe(true);
+    expect((yield* a.history()).entries.some((e) => e.action === "skipped")).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

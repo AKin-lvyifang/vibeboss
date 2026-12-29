@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
+import { isSyncMemberUnconfigured } from "@t3tools/contracts/vibebossSync";
 import { DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -407,7 +408,7 @@ function expandMentions(
 ): string {
   return text.replace(MENTION, (token, name: string) => {
     const member = members.find((item) => item.name === name);
-    return member === undefined
+    return member === undefined || isSyncMemberUnconfigured(member)
       ? token
       : `@${name}（派给 ${providerLabel(providers, member.providerInstanceId)}）`;
   });
@@ -420,7 +421,7 @@ export function renderRuleFile(
   providers: ReadonlyArray<ServerProvider>,
 ): string {
   const team = config.members
-    .filter((member) => member.name.trim() !== "")
+    .filter((member) => member.name.trim() !== "" && !isSyncMemberUnconfigured(member))
     .map((member) => {
       const note = member.note.trim();
       const responsibility = note ? `职责：${note}。` : "";

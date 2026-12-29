@@ -18,6 +18,13 @@ import {
   type Session,
   type Transfer,
 } from "./SyncModel.ts";
+import {
+  decodeText,
+  encodeText,
+  sectionOf,
+  type makeSettings,
+  type Snapshot,
+} from "./SyncSettings.ts";
 import { now, type Store } from "./SyncStore.ts";
 
 type Files = Effect.Success<ReturnType<typeof makeFiles>>;
@@ -27,6 +34,7 @@ export function makeItems(
   local: EnvironmentId,
   store: Store,
   files: Files,
+  settings: Effect.Success<ReturnType<typeof makeSettings>>,
   ctx: {
     log: (
       record: Omit<SyncHistory["entries"][number], "recordId" | "at" | "restorable">,
@@ -128,6 +136,82 @@ export function makeItems(
     }
   }, Memory.serialized);
 
+  const record = Effect.fn("Sync.record")(function* (
+    group: Group,
+    scopeId: string,
+    values: readonly Snapshot[],
+  ) {
+    const generation = scope(group, scopeId)?.joinId;
+    if (!generation) return;
+    const missing = new Map(
+      entries(scopeId, generation)
+        .filter((e) => e.digest !== null)
+        .map((e) => [itemKey(e), e]),
+    );
+    for (const { item, text, at } of values) {
+      const key = itemKey({ item });
+      missing.delete(key);
+      const old = store.items.get(key)?.entry;
+      const prev = old?.scopeJoinId === generation ? old : undefined;
+      const digest = Memory.hashOf(text);
+      if (prev?.digest === digest) continue;
+      yield* store.backup(text).pipe(Effect.mapError(() => failure("backup_failed")));
+      const entry: Entry = {
+        item,
+        scopeId,
+        scopeJoinId: generation,
+        digest,
+        sizeBytes: Buffer.byteLength(text),
+        version: tick(local, ctx.corrected(at), prev?.version),
+      };
+      yield* ctx.log({ item, action: prev?.digest ? "updated" : "created", source: local }, prev);
+      yield* store.put(entry, at);
+      ctx.changed();
+    }
+    for (const entry of missing.values()) {
+      yield* store.read(entry).pipe(Effect.mapError(() => failure("backup_failed")));
+      yield* ctx.log({ item: entry.item, action: "deleted", source: local }, entry);
+      yield* store.put(
+        {
+          ...entry,
+          digest: null,
+          sizeBytes: 0,
+          version: tick(local, ctx.corrected(yield* now), entry.version),
+        },
+        null,
+      );
+      ctx.changed();
+    }
+  });
+  const read = Effect.fn("Sync.read")(function* (entry: Entry) {
+    if (entry.item.kind !== "projectMemory") return yield* settings.read(entry.item);
+    const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
+    const project = pair && projectFor(pair, local);
+    if (!project) return yield* failure("not_restorable");
+    const location = yield* files.locate(project, ctx.seen(project));
+    return yield* files.read(location.folder, entry.item.path);
+  });
+  const write = Effect.fn("Sync.write")(function* (
+    entry: Entry,
+    text: string | null,
+    current: string | null,
+    source: string,
+  ) {
+    if (entry.item.kind !== "projectMemory")
+      return yield* settings.write(entry.item, text, current, source);
+    const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
+    const project = pair && projectFor(pair, local);
+    if (!project) return yield* failure("not_restorable");
+    const exists = yield* files.write({
+      id: project,
+      seen: ctx.seen(project),
+      entry,
+      expected: current === null ? null : Memory.hashOf(current),
+      text,
+      source,
+    });
+    if (exists) yield* ctx.markSeen(project);
+  });
   const scan = Effect.fn("Sync.scan")(function* (group: Group, force = false) {
     issues.clear();
     statuses.clear();
@@ -152,11 +236,46 @@ export function makeItems(
           status: ctx.seen(project) ? "ready" : "not_created",
         });
     }
+    const groups = group.scopes.filter((s) => !group.pairs.some((p) => p.pairId === s.scopeId));
+    if (groups.length) {
+      const result = yield* Effect.result(settings.list(group));
+      for (const { scopeId } of groups) {
+        const outcome =
+          result._tag === "Failure"
+            ? result
+            : yield* Effect.result(
+                record(
+                  group,
+                  scopeId,
+                  result.success.filter((s) => sectionOf(s.item) === scopeId),
+                ),
+              );
+        if (outcome._tag === "Failure") {
+          issues.set(scopeId, {
+            environmentId: local,
+            reason:
+              problem(outcome.failure).reason === "backup_failed" ? "backup_failed" : "read_failed",
+          });
+          statuses.set(scopeId, { scopeId, status: "read_failed" });
+        } else statuses.set(scopeId, { scopeId, status: "ready" });
+      }
+    }
   });
   const allowed = (peer: EnvironmentId, entry: Entry) => {
     const group = ctx.group();
     if (!group?.enabled || !member(group, peer) || !member(group, local) || !ctx.active())
       return false;
+    if (entry.item.kind !== "projectMemory") {
+      const section = sectionOf(entry.item);
+      return (
+        entry.item.kind !== "skill" &&
+        entry.item.kind !== "commonRules" &&
+        section === entry.scopeId &&
+        group.selection[section as keyof Group["selection"]] === true &&
+        scope(group, section)?.joinId === entry.scopeJoinId &&
+        !issues.has(section)
+      );
+    }
     const pair = group.pairs.find((p) => p.pairId === entry.scopeId);
     if (
       !pair ||
@@ -188,15 +307,12 @@ export function makeItems(
       peer === local
     )
       return yield* failure("stale_join");
-    if (!allowed(peer, entry) || entry.item.kind !== "projectMemory")
-      return yield* failure("invalid_scope");
+    if (!allowed(peer, entry)) return yield* failure("invalid_scope");
     const key = itemKey(entry);
     const saved = store.items.get(key)?.entry;
     const current = saved?.scopeJoinId === entry.scopeJoinId ? saved : undefined;
-    const pair = group.pairs.find((p) => p.pairId === entry.scopeId)!;
-    const project = projectFor(pair, local)!;
-    const location = yield* files.locate(project, ctx.seen(project));
-    const disk = yield* files.read(location.folder, entry.item.path);
+    const pair = group.pairs.find((p) => p.pairId === entry.scopeId);
+    const disk = yield* read(entry);
     if ((disk === null ? null : Memory.hashOf(disk)) !== (current?.digest ?? null))
       return yield* failure("version_conflict");
     if (request.action === "read") {
@@ -206,14 +322,12 @@ export function makeItems(
         !sameVersion(current.version, entry.version)
       )
         return yield* failure("version_conflict");
-      const content =
-        disk === null ? { kind: "deleted" as const } : { kind: "text" as const, text: disk };
+      const content = yield* decodeText(entry.item, disk);
       return { action: "read" as const, content, entry: current };
     }
     const content = request.content;
-    if (content.kind !== "deleted" && content.kind !== "text")
-      return yield* failure("invalid_request");
-    const text = content.kind === "text" ? content.text : null;
+    const text = encodeText(entry.item, content);
+    if (text === undefined) return yield* failure("invalid_request");
     if (
       (text === null ? null : Memory.hashOf(text)) !== entry.digest ||
       Buffer.byteLength(text ?? "") !== entry.sizeBytes
@@ -239,20 +353,15 @@ export function makeItems(
             ? "updated"
             : "created";
       yield* ctx.log(
-        { action, item: entry.item, source: next.version.author, title: pair.title },
+        {
+          action,
+          item: entry.item,
+          source: next.version.author,
+          ...(pair ? { title: pair.title } : {}),
+        },
         opposite,
       );
-      if (comparison.remote) {
-        const exists = yield* files.write({
-          id: project,
-          seen: ctx.seen(project),
-          entry,
-          expected: current?.digest ?? null,
-          text,
-          source: ctx.source(entry.version.author),
-        });
-        if (exists) yield* ctx.markSeen(project);
-      }
+      if (comparison.remote) yield* write(entry, text, disk, ctx.source(entry.version.author));
     }
     yield* store.put(next, null);
     ctx.changed();
@@ -261,12 +370,8 @@ export function makeItems(
 
   const preview = Effect.fn("Sync.preview")(function* (recordId: string) {
     const { entry } = yield* store.get(recordId);
-    if (entry.item.kind !== "projectMemory") return yield* failure("not_restorable");
     const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
-    const project = pair && projectFor(pair, local);
-    if (!project || !pair) return yield* failure("not_restorable");
-    const location = yield* files.locate(project, ctx.seen(project));
-    const current = yield* files.read(location.folder, entry.item.path);
+    const current = yield* read(entry);
     const saved = yield* store.read(entry);
     const cached = store.items.get(itemKey(entry))?.entry;
     const digest = current === null ? null : Memory.hashOf(current);
@@ -287,10 +392,10 @@ export function makeItems(
         modifiedAt: entry.version.modifiedAt,
       },
     };
-    return { diff, project, pair, current, saved, cached, entry, digest };
+    return { diff, pair, current, saved, cached, entry, digest };
   });
   const restore = Effect.fn("Sync.restore")(function* (recordId: string, expected: string) {
-    const { diff, project, pair, current, saved, cached, entry, digest } = yield* preview(recordId);
+    const { diff, pair, current, saved, cached, entry, digest } = yield* preview(recordId);
     if (expected !== diff.currentVersion) return yield* failure("version_conflict");
     const previous: Entry = {
       ...entry,
@@ -300,7 +405,7 @@ export function makeItems(
     };
     if (current !== null) yield* store.backup(current);
     const group = ctx.group()!;
-    const generation = check(group, pair);
+    const generation = pair ? check(group, pair) : scope(group, entry.scopeId)?.joinId;
     const next = {
       ...entry,
       scopeJoinId: generation || entry.scopeJoinId,
@@ -311,18 +416,15 @@ export function makeItems(
       ),
     };
     yield* ctx.log(
-      { action: "restored", item: entry.item, source: local, title: pair.title },
+      {
+        action: "restored",
+        item: entry.item,
+        source: local,
+        ...(pair ? { title: pair.title } : {}),
+      },
       previous,
     );
-    const exists = yield* files.write({
-      id: project,
-      seen: ctx.seen(project),
-      entry: next,
-      expected: digest,
-      text: saved,
-      source: ctx.source(local),
-    });
-    if (exists) yield* ctx.markSeen(project);
+    yield* write(next, saved, current, ctx.source(local));
     if (group.enabled && member(group, local) && generation) yield* store.put(next, null);
     ctx.changed();
   }, Memory.serialized);
