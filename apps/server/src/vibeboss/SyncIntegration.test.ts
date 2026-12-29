@@ -1481,3 +1481,91 @@ it.live(
       yield* check([a, b], "current.md", "return");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.live(
+  "pauses missing skill libraries and configuration files without exporting their absence",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const fs = yield* FileSystem.FileSystem;
+      yield* pair(a, b);
+      yield* net(a, b);
+      yield* a.edit({ leadRules: "retain", members: [teammate("a", "writer", "retain")] });
+      yield* putSkill(a, "kept/SKILL.md", "retain");
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled: true,
+        expectedVersion: a.engine.state().version,
+      });
+      yield* net(a, b);
+      yield* net(a, b);
+      yield* net(a, b);
+      const config = (yield* Rules.resolvePaths.pipe(Effect.provide(a.ctx))).configPath;
+      const dir = skillDir(a);
+      yield* fs.rename(dir, dir + "-moved");
+      yield* fs.rename(config, config + ".moved");
+      yield* a.engine.rescan();
+      expect(a.engine.state().issues.some((i) => i.reason === "folder_missing")).toBe(true);
+      yield* net(a, b);
+      expect(yield* fs.exists(config)).toBe(false);
+      expect((yield* b.config).leadRules).toBe("retain");
+      expect((yield* b.config).members).toHaveLength(1);
+      expect(yield* fs.readFileString(skill(b, "kept/SKILL.md"))).toBe("retain");
+      yield* fs.rename(dir + "-moved", dir);
+      yield* fs.rename(config + ".moved", config);
+      yield* a.edit({ leadRules: "back" });
+      yield* putSkill(a, "kept/SKILL.md", "back");
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect((yield* b.config).leadRules).toBe("back");
+      expect(yield* fs.readFileString(skill(b, "kept/SKILL.md"))).toBe("back");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "skips absent agents and merges a selected skill again after exclusion without replaying its old deletion",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const fs = yield* FileSystem.FileSystem;
+      b.providers.pop();
+      yield* pair(a, b);
+      yield* net(a, b);
+      yield* putSkill(a, "kept/SKILL.md", "codex");
+      yield* putSkill(a, "kept/SKILL.md", "claude", "claude");
+      yield* putSkill(a, "kept/data.md", "retained");
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled: true,
+        expectedVersion: a.engine.state().version,
+      });
+      yield* net(a, b);
+      yield* net(a, b);
+      yield* net(a, b);
+      expect(yield* fs.readFileString(skill(b, "kept/SKILL.md"))).toBe("codex");
+      expect(yield* fs.exists(skill(b, "kept/SKILL.md", "claude"))).toBe(false);
+      const select = (excludedSkillIds: string[]) =>
+        a.handlers[methods.vibebossSyncSetContent]({
+          expectedVersion: a.engine.state().version,
+          selection: { ...a.engine.state().selection, excludedSkillIds },
+        });
+      const saved = (yield* a.engine.offer(b.env)).entries.find(
+        (e) => e.item.kind === "skill" && e.item.path === "data.md",
+      )!;
+      yield* select(["codex:kept"]);
+      yield* net(a, b);
+      yield* fs.remove(skill(a, "kept/data.md"));
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect(yield* fs.readFileString(skill(b, "kept/data.md"))).toBe("retained");
+      yield* select([]);
+      yield* net(a, b);
+      yield* net(a, b);
+      yield* net(a, b);
+      expect(yield* fs.readFileString(skill(a, "kept/data.md"))).toBe("retained");
+      const newer = (yield* a.engine.offer(b.env)).entries.find(
+        (e) => e.item.kind === "skill" && e.item.path === "data.md",
+      )!;
+      expect(newer.scopeJoinId).not.toBe(saved.scopeJoinId);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

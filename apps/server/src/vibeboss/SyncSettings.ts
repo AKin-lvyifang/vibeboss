@@ -153,6 +153,11 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
           name: m.name,
         });
   };
+  let hasConfig =
+    (yield* db`SELECT 1 FROM vibeboss_sync_group WHERE key='sync-config' `).length > 0;
+  const checkConfig = Effect.gen(function* () {
+    if (hasConfig && !(yield* fs.exists(paths.configPath))) return yield* failure("folder_missing");
+  });
   const pending = "sync-rules-pending";
   let retry = (yield* db`SELECT 1 FROM vibeboss_sync_group WHERE key=${pending}`).length > 0;
   const regenerate = Effect.gen(function* () {
@@ -188,8 +193,13 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
             at: e.updatedAt,
           });
         }
+    yield* checkConfig;
     if (retry) yield* regenerate;
     const cfg = yield* Rules.readConfig().pipe(Effect.provide(env));
+    if (!hasConfig) {
+      yield* db`INSERT OR IGNORE INTO vibeboss_sync_group(key,value) VALUES('sync-config','1')`;
+      hasConfig = true;
+    }
     updateMembers(cfg);
     const stat = yield* fs.stat(paths.configPath);
     const stamp = stat.mtime._tag === "Some" ? stat.mtime.value.toISOString() : yield* now;
@@ -233,6 +243,7 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
       const e = yield* Taste.get(db, item.entryId);
       return e && !e.supersededBy ? json(Changes.syncFields(e)) : null;
     }
+    yield* checkConfig;
     return fieldValue(yield* Rules.readConfig().pipe(Effect.provide(env)), item);
   });
   const write = Effect.fn("Sync.writeSetting")(function* (
@@ -248,6 +259,7 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
       yield* Changes.syncEntry(db, item.entryId, expected, body.kind === "deleted" ? null : body);
       return;
     }
+    yield* checkConfig;
     const cfg = yield* Rules.readConfig().pipe(Effect.provide(env));
     if (fieldValue(cfg, item) !== expected) return yield* failure("version_conflict");
     let next: VibeBossConfig;

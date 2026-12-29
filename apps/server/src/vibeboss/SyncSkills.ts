@@ -8,6 +8,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import ignore from "ignore";
@@ -137,6 +138,20 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
         () => Effect.succeed(null),
       ),
     );
+  const db = yield* SqlClient.SqlClient;
+  // A removed agent directory must never be treated as a deletion of all its skills.
+  const seen = new Set(
+    (yield* db<{
+      value: string;
+    }>`SELECT value FROM vibeboss_sync_group WHERE key LIKE 'skill-root:%'`).map(
+      (row) => row.value,
+    ),
+  );
+  const rememberRoot = Effect.fn("Sync.rememberSkillRoot")(function* (dir: string) {
+    if (seen.has(dir)) return;
+    yield* db`INSERT OR IGNORE INTO vibeboss_sync_group(key,value) VALUES(${"skill-root:" + dir},${dir})`;
+    seen.add(dir);
+  });
   const installed = new Set<Agent>();
   const ignored = new Map<string, ReturnType<typeof ignore>>();
   const allowed = (item: SkillFile) => {
@@ -215,6 +230,7 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     yield* fs.makeDirectory(path.dirname(target.file), { recursive: true });
     if (!target.exists) {
       const dir = path.dirname(target.entry);
+      yield* rememberRoot(dir);
       yield* SubscriptionRef.update(watching, (paths) =>
         paths.includes(dir) ? paths : [...paths, dir],
       );
@@ -275,18 +291,35 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
         statuses.set("agent:" + agent, { scopeId: "agent:" + agent, status: "agent_missing" });
         continue;
       }
-      installed.add(agent);
       const ids = new Set<string>();
-      for (const dir of roots(agent)) {
-        if (!(yield* stat(dir))) continue;
-        if (selected) watches.add(dir);
-        for (const name of yield* fs.readDirectory(dir)) {
-          const key = agent + ":" + name;
-          const st = yield* stat(path.join(dir, name));
-          if (identity(key) && (st?.type === "Directory" || st?.type === "SymbolicLink"))
-            ids.add(key);
-        }
+      const listing = yield* Effect.result(
+        Effect.gen(function* () {
+          for (const dir of roots(agent)) {
+            if (!(yield* stat(dir))) {
+              if (selected && seen.has(dir)) return yield* failure("folder_missing");
+              continue;
+            }
+            if (selected) watches.add(dir);
+            for (const name of yield* fs.readDirectory(dir)) {
+              const key = agent + ":" + name;
+              const st = yield* stat(path.join(dir, name));
+              if (identity(key) && (st?.type === "Directory" || st?.type === "SymbolicLink")) {
+                ids.add(key);
+                if (selected) yield* rememberRoot(dir);
+              }
+            }
+          }
+        }),
+      );
+      if (listing._tag === "Failure") {
+        const scopeId = "agent:" + agent;
+        const reason =
+          problem(listing.failure).reason === "folder_missing" ? "folder_missing" : "read_failed";
+        statuses.set(scopeId, { scopeId, status: reason });
+        if (selected) issues.set(scopeId, { environmentId: local, reason });
+        continue;
       }
+      installed.add(agent);
       if (selected)
         for (const {
           entry: { item },
