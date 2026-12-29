@@ -7,6 +7,7 @@ import {
   NPM_REGISTRIES_ERROR,
   npmCliPackages,
 } from "@t3tools/shared/vendorCliInstall";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
@@ -17,6 +18,9 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { installDiagnostics } from "./VibeBossInstallDiagnostics.ts";
+
+// Leave time for the process group to stop and its exit to be observed before reporting failure.
+export const installTimeoutMs = Duration.toMillis("15 minutes") - 500;
 
 const official = "https://registry.npmjs.org";
 const mirror = "https://registry.npmmirror.com";
@@ -67,7 +71,7 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
             extendEnv: false,
             shell: resolved.shell,
             stdin: "ignore",
-            forceKillAfter: "5 seconds",
+            forceKillAfter: "250 millis",
           }),
         );
         const [code, output] = yield* Effect.all(
@@ -90,7 +94,7 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
       },
       Effect.scoped,
       (effect, _command, args) =>
-        effect.pipe(Effect.timeout(args[0] === "install" ? "15 minutes" : "15 seconds")),
+        args[0] === "install" ? effect : effect.pipe(Effect.timeout("15 seconds")),
     );
 
     const node = yield* run("node", ["--version"]).pipe(Effect.orElseSucceed(() => ""));

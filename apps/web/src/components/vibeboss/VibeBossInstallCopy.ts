@@ -32,5 +32,8 @@ export function installProblemText(
   if (problem.message === NPM_REGISTRIES_ERROR) {
     return gt`Installation failed with both npm registries. Check the network or proxy, then try again.`;
   }
+  if (problem.failureReason === "network_timeout") {
+    return gt`The download timed out. Check the network or proxy, then try again.`;
+  }
   return null;
 }

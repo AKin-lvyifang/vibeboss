@@ -516,9 +516,26 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           yield* runFallback(input.fallback);
         });
 
-        // Uninterruptible outside `run`, so the bookkeeping always finishes.
+        // The deadline covers both probes and all registry attempts, outside the retry handler.
+        const installation =
+          driver === "deepseek" || driver === "qoder-cn"
+            ? run.pipe(
+                Effect.timeoutOrElse({
+                  duration: VibeBossNpmInstall.installTimeoutMs,
+                  orElse: () =>
+                    Effect.fail(
+                      failure(
+                        driver,
+                        "timeout",
+                        `The ${name} installer took too long and was stopped.`,
+                      ),
+                    ),
+                }),
+              )
+            : run;
+        // Uninterruptible outside the installation, so the bookkeeping always finishes.
         const fiber = yield* Effect.forkIn(
-          Effect.interruptible(run).pipe(
+          Effect.interruptible(installation).pipe(
             Effect.onError((cause) => {
               if (Cause.hasInterruptsOnly(cause)) {
                 return settle({ phase: "cancelled", message: "Installation cancelled." });

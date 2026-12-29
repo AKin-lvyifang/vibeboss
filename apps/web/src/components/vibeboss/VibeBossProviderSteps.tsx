@@ -144,8 +144,6 @@ function installFailureText(
   gt: ReturnType<typeof useGT>,
 ) {
   switch (reason) {
-    case "network_timeout":
-      return gt`The download timed out. Check the network or proxy, then try again.`;
     case "other":
       return gt`The installation did not finish. Try again, or open the log below.`;
     default:
