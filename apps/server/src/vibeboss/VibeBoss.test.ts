@@ -1,3 +1,6 @@
+import * as Organization from "./RuleOrganization.ts";
+import * as Generation from "./RuleGeneration.ts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Delivery from "./RuleDelivery.ts";
 import * as Guide from "./RulesGuide.ts";
 import * as RuleFileStartup from "./RuleFileStartup.ts";
@@ -813,4 +816,157 @@ it.effect(
         assert.isDefined(yield* prepare("new"));
       }),
     ),
+);
+
+it.effect(
+  "organizes only eligible numbered lines, preserves remaining bytes, checks all revisions and undoes once",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const initial = {
+          ...config,
+          sharedRules: "Personal",
+          commonRules: "Original",
+          perAgent: {
+            claude: "Merge\r\n\r\n  Keep spaces  \r\nConflict\r\n",
+            codex: "Also merge\n\nLast line",
+            hidden: "Not enabled",
+          },
+        };
+        const first = yield* Rules.saveConfig(initial, providers);
+        const fs = yield* FileSystem.FileSystem;
+        const agents = Effect.succeed(providers);
+        const expectedVersion = first.state.configVersion;
+        const body = {
+          common: "Combined",
+          remove: { codex: [1], claude: [1, 3], personal: [1], lead: [1] },
+          merged: [
+            {
+              text: "Combined",
+              from: [
+                { id: "claude", line: 1 },
+                { id: "codex", line: 1 },
+              ],
+            },
+          ],
+          conflicts: [
+            {
+              reason: "Different",
+              from: [
+                { id: "claude", line: 3 },
+                { id: "personal", line: 1 },
+              ],
+            },
+          ],
+        };
+        const organize = Organization.organize({ expectedVersion }, agents, (prompt) => {
+          assert.include(prompt, "1| Merge\n2|   Keep spaces  \n3| Conflict");
+          assert.include(prompt, "1| Personal");
+          assert.notInclude(prompt, "Not enabled");
+          return Effect.succeed(JSON.stringify(body));
+        });
+        const result = yield* organize;
+        assert.equal(result.conflicts[0]?.from[0]?.text, "Conflict");
+        assert.deepEqual(result.changes.find((c) => c.targetId === "claude")?.remove, [1]);
+        assert.deepEqual((yield* Rules.readConfig()).perAgent, initial.perAgent);
+        const apply = (previewId: string, common = "Edited common", current = agents) =>
+          Organization.applyOrganization({ previewId, expectedVersion, common }, current);
+        assert.equal((yield* Effect.result(apply(result.previewId, "")))._tag, "Failure");
+        assert.equal(
+          (yield* Effect.result(
+            apply(result.previewId, "Edited", Effect.succeed(providers.slice(1))),
+          ))._tag,
+          "Failure",
+        );
+        const file = first.state.files[0]!;
+        yield* fs.writeFileString(file.path, "Other edit");
+        assert.equal((yield* Effect.result(apply(result.previewId)))._tag, "Failure");
+        yield* fs.writeFileString(file.path, file.generated);
+        yield* Rules.saveConfig({ ...initial, commonRules: "Updated elsewhere" }, providers);
+        assert.equal((yield* Effect.result(apply(result.previewId)))._tag, "Failure");
+        yield* Rules.saveConfig(initial, providers);
+        const saved = yield* apply((yield* organize).previewId);
+        assert.deepEqual(saved.state.config, {
+          ...initial,
+          commonRules: "Edited common",
+          perAgent: {
+            claude: "\r\n  Keep spaces  \r\nConflict\r\n",
+            codex: "\nLast line",
+            hidden: "Not enabled",
+          },
+        });
+        const undo = Organization.undoOrganization(
+          { undoId: saved.undoId, expectedVersion: saved.state.configVersion },
+          agents,
+        );
+        const restored = yield* undo;
+        assert.deepEqual(restored.state.config, initial);
+        assert.equal(yield* fs.readFileString(file.path), file.generated);
+        assert.equal((yield* Effect.result(undo))._tag, "Failure");
+        const escaped = JSON.stringify(JSON.stringify(body)).slice(1, -1);
+        const replay = yield* Organization.organize({ expectedVersion }, agents, () =>
+          Effect.succeed(escaped),
+        );
+        assert.deepEqual(replay.changes, result.changes);
+        assert.equal(replay.common, body.common);
+        for (const bad of [
+          "not json",
+          escaped.slice(0, -1),
+          JSON.stringify({ ...body, common: "" }),
+          JSON.stringify({ ...body, remove: { codex: [3] } }),
+          JSON.stringify({ ...body, remove: { hidden: [1] } }),
+          JSON.stringify({ ...body, merged: [{ text: "x", from: [{ id: "lead", line: 99 }] }] }),
+        ]) {
+          const attempted = yield* Effect.result(
+            Organization.organize({ expectedVersion }, agents, () => Effect.succeed(bad)),
+          );
+          assert.equal(attempted._tag, "Failure");
+        }
+        assert.deepEqual(yield* Rules.readConfig(), initial);
+      }),
+    ),
+);
+
+it.effect("never sends organization to a substitute for the selected model", () =>
+  Effect.gen(function* () {
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      textGenerationModelSelection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "other",
+      },
+    };
+    const selection = { providerInstanceId: "claudeAgent", model: "choose-this", effort: "low" };
+    const enabled = provider("claudeAgent", "claudeAgent", {
+      installed: true,
+      auth: { status: "authenticated" },
+      models: [],
+    });
+    for (const roster of [
+      [],
+      [{ ...enabled, enabled: false }],
+      [{ ...enabled, supportsTextGeneration: false }],
+    ]) {
+      assert.equal(
+        (yield* Effect.result(Generation.select(selection, roster, settings)))._tag,
+        "Failure",
+      );
+    }
+    const picked = yield* Generation.select(selection, [enabled], settings);
+    const output = yield* Generation.generate(
+      {
+        generateTranscriptionPostProcessing: (input) => {
+          assert.equal(input.modelSelection.instanceId, "claudeAgent");
+          assert.equal(input.modelSelection.model, selection.model);
+          assert.equal(input.responseTimeout, "10 minutes");
+          assert.include(input.prompt, '{"transcription":');
+          return Effect.succeed({ transcription: "answer" });
+        },
+      },
+      picked,
+      "/tmp",
+      "rules",
+    );
+    assert.equal(output, "answer");
+  }),
 );

@@ -17,6 +17,7 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
+import { requireSelectedModel } from "../vibeboss/RuleModelPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
@@ -325,6 +326,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         listed[0]?.slug ??
         requestedModel;
       // The selection's options were chosen for the requested model and may not fit a fallback.
+      if (model !== requestedModel && (yield* requireSelectedModel))
+        return yield* new TextGenerationError({
+          operation,
+          detail: "当前账号无法使用所选模型，请更换模型。",
+        });
       const fellBack = matchedModel === undefined && model !== requestedModel;
       const launchArgs = resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
       const reasoningEffort =
