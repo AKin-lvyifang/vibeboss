@@ -412,6 +412,8 @@ const Inventory = Schema.Struct({
       mergeId: Id,
       backedUp: Schema.Boolean,
       manifestReady: Schema.Boolean,
+      /** Backup acknowledgements relayed across one-way connections for this merge only. */
+      ready: Schema.optionalKey(Schema.Array(EnvironmentId)),
     }),
   ),
   scopes: Schema.Array(ScopeStatus),
