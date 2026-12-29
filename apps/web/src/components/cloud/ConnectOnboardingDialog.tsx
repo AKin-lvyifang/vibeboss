@@ -12,6 +12,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "~/vibeboss";
 
 import {
   CONNECT_ONBOARDING_OPT_OUT_STORAGE_KEY,
@@ -101,7 +102,9 @@ function ConfiguredConnectOnboardingDialog() {
   const canReadRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope);
   const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay && connectAllowed;
-  const canRequireDeviceApproval = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
+  const hasAccessWriteScope = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
+  const canRequireDeviceApproval =
+    hasAccessWriteScope && !VIBEBOSS_HIDDEN_SETTING_ROWS.has("connect-device-approval");
   const deviceApprovalRequired =
     usePrimaryEnvironment()?.serverConfig?.settings.requireConnectDeviceApproval === true;
   const updatePrimarySettings = useUpdatePrimarySettings();
@@ -204,7 +207,7 @@ function ConfiguredConnectOnboardingDialog() {
     if (isApplying) return;
     // Onboarding only turns approval on; turning it off stays in Settings. Publishing waits
     // for the save, so a failed save cannot leave the machine reachable without approval.
-    if (requireDeviceApproval && !deviceApprovalRequired) {
+    if (canRequireDeviceApproval && requireDeviceApproval && !deviceApprovalRequired) {
       setIsApplying(true);
       const saved = await new Promise<boolean>((resolve) =>
         updatePrimarySettings(
@@ -401,7 +404,11 @@ function PublishStep({
           />
         ) : null}
       </div>
-      {operationError ? <p className="text-xs text-destructive">{operationError}</p> : null}
+      {operationError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {operationError}
+        </p>
+      ) : null}
       {tunnelLimit !== null ? (
         <OnboardingTunnelLimitAlert onOpenAccountPage={onOpenAccountPage} />
       ) : null}
