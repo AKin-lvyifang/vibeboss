@@ -23,6 +23,7 @@ import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   AuthSettingsWriteScope,
   type AuthAccessStreamEvent,
 } from "@t3tools/contracts/auth";
@@ -137,6 +138,7 @@ import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
+import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as TestProviderInstallation from "./provider/testUtils/providerInstallation.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
@@ -2307,6 +2309,55 @@ it.effect("access changes made while the snapshot loads reach the client after i
       payload: { pairingLinks: [], clientSessions: [], connectDevices: [] },
     });
     yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
+);
+
+it.effect("only a provider manager can add installed agents by refreshing the list", () =>
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const before = yield* settings.getSettings;
+    const services = Layer.mergeAll(
+      layerServerConfigRpcServices("refresh"),
+      overrideService(ProviderInstallation.ProviderInstallation, {
+        discoverAgents: settings
+          .addInstalledAgents([
+            {
+              id: "opencode",
+              instance: { driver: ProviderDriverKind.make("opencode"), enabled: true },
+            },
+          ])
+          .pipe(Effect.orDie, Effect.asVoid),
+      }),
+    );
+    for (const manage of [false, true]) {
+      const scopes = manage
+        ? [AuthOrchestrationReadScope, AuthProvidersManageScope]
+        : [AuthOrchestrationReadScope];
+      const replies = yield* Queue.unbounded<boolean>();
+      const server = yield* RpcServer.makeNoSerialization(
+        RpcGroup.make(WsServerRefreshProvidersRpc),
+        {
+          ...WS_RPC_SERVER_OPTIONS,
+          onFromServer: (response) =>
+            response._tag === "Exit"
+              ? Queue.offer(replies, response.exit._tag === "Success").pipe(Effect.asVoid)
+              : Effect.void,
+        },
+      ).pipe(
+        Effect.provide(makeServerConfigRpcLayer("refresh", scopes).pipe(Layer.provide(services))),
+      );
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId("refresh"),
+        tag: WS_METHODS.serverRefreshProviders,
+        payload: { refreshModels: true, reloadSecrets: true },
+        headers: Headers.empty,
+      });
+      assert.isTrue(yield* Queue.take(replies));
+      const after = yield* settings.getSettings;
+      if (manage) assert.isString(after.vibebossAgentDiscovery.opencode);
+      else assert.deepEqual(after, before);
+    }
   }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
 );
 

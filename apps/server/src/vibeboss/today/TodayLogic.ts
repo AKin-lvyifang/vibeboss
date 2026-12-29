@@ -616,8 +616,8 @@ interface ProviderInstanceLike {
 /**
  * The first enabled local Doubao command, matched by executable name like the web preset.
  */
-export function doubaoProviderCommand(instances: Readonly<Record<string, ProviderInstanceLike>>) {
-  for (const instance of Object.values(instances)) {
+export function doubaoProvider(instances: Readonly<Record<string, ProviderInstanceLike>>) {
+  for (const [id, instance] of Object.entries(instances)) {
     const config = instance.config as Readonly<Record<string, unknown>> | undefined;
     const command = typeof config?.commandPath === "string" ? config.commandPath : "";
     const executable = command.trim().split(/[\\/]/).pop() ?? "";
@@ -627,7 +627,7 @@ export function doubaoProviderCommand(instances: Readonly<Record<string, Provide
       config?.source === "local" &&
       executable.replace(/\.(?:exe|cmd)$/i, "").toLowerCase() === "doubao"
     )
-      return command.trim();
+      return { id, command: command.trim() };
   }
   return undefined;
 }

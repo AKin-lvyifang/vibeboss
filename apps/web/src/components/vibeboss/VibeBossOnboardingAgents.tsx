@@ -81,7 +81,11 @@ export function useAgentName() {
 export function useOnboardingProviders(environmentId: EnvironmentId) {
   const providers = useEnvironmentProviders().get(environmentId) ?? EMPTY_SERVER_PROVIDERS;
   const instances = useEnvironmentSettings(environmentId, (settings) => settings.providerInstances);
-  return { providers, instances: instances ?? {} };
+  const discovery = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.vibebossAgentDiscovery,
+  );
+  return { providers, instances: instances ?? {}, discovery: discovery ?? {} };
 }
 
 type Instances = Readonly<Record<string, ProviderInstanceConfig>>;
@@ -104,7 +108,7 @@ export function agentProvider(
 }
 
 export const isAgentInstalled = (provider: ServerProvider | undefined) =>
-  provider !== undefined && provider.enabled && provider.installed;
+  provider?.installed === true;
 
 /** An instance's official mark: the built-in brands and presets, else the provider's own icon. */
 export function AgentMark({
@@ -128,6 +132,7 @@ export function AgentMark({
         <ProviderInstanceIcon
           driverKind={provider.driver}
           displayName={resolveProviderInstanceDisplayName(provider)}
+          acpRegistryIconUrl={provider.iconUrl}
         />
       ) : null}
     </span>

@@ -7,6 +7,7 @@ import {
   resolveOfficialAcpRegistryIconUrl,
 } from "@t3tools/contracts/acpRegistry";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -14,22 +15,44 @@ import * as Atom from "effect/reactivity/Atom";
 import { type M, msg, type Msg } from "gt-i18n";
 
 import { errorDisplayMessage } from "./errors/translatable.ts";
-import { copilotClient } from "@t3tools/provider-copilot/client";
 import { providerClients } from "./providerClients.ts";
 import { readProviderConfigText } from "./providerInstanceSettings.ts";
 import type { ProvidersEnvironment } from "./providersMatrix.ts";
 
 const ACP_REGISTRY_DRIVER = "acpRegistry";
 
-const FIRST_CLASS_AGENT_IDS: ReadonlySet<string> = new Set([
-  ...providerClients.definitions.flatMap((definition) => definition.acpRegistryAgentIds ?? []),
-  // VibeBoss also hides the built-in Copilot driver from ACP discovery.
-  ...(copilotClient.acpRegistryAgentIds ?? []),
-]);
+const FIRST_CLASS_AGENT_IDS: ReadonlySet<string> = new Set(
+  providerClients.definitions.flatMap((definition) => definition.acpRegistryAgentIds ?? []),
+);
 
 /** Whether VibeBoss runs this registry agent as a provider of its own, so the search leaves it out. */
 export const isFirstClassAcpAgent = ({ id }: Pick<AcpRegistrySearchAgent, "id">): boolean =>
   FIRST_CLASS_AGENT_IDS.has(id);
+
+export function matchingNativeAgents(options: readonly ProviderClientDefinition[], query: string) {
+  const text = query.trim().toLowerCase();
+  const candidates = options.filter(
+    (option) =>
+      option.hasDefaultInstance === false &&
+      option.driverKind !== "cursor" &&
+      option.driverKind !== "acpRegistry",
+  );
+  // "Pi" is also a substring of "Copilot".
+  const exact = candidates.find(
+    ({ driverKind, label }) =>
+      driverKind.toLowerCase() === text ||
+      label.toLowerCase() === text ||
+      (driverKind === "githubCopilot" && text === "copilot"),
+  );
+  return {
+    exact: Boolean(exact),
+    matches: exact
+      ? [exact]
+      : text
+        ? candidates.filter(({ label }) => label.toLowerCase().includes(text))
+        : [],
+  };
+}
 
 export const isConfiguredAcpRegistryAgent = (
   instances: Readonly<Record<string, Pick<ProviderInstanceConfig, "config"> & { driver: string }>>,

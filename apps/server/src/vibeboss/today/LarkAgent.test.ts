@@ -26,6 +26,7 @@ it.effect(
       });
       assert.deepEqual(yield* Today.doubaoAgent, {
         added: true,
+        automatic: false,
         binary: String.raw`D:\用户 数据\doubao_cli\app\current\doubao.exe`,
       });
       const custom = String.raw`D:\Program Files\Work\doubao.exe`;

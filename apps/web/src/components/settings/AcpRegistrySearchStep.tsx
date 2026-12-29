@@ -2,6 +2,7 @@ import {
   acpRegistrySearchInput,
   isConfiguredAcpRegistryAgent,
   isFirstClassAcpAgent,
+  matchingNativeAgents,
 } from "@t3tools/client-runtime/acp-agents";
 import {
   isAtomCommandInterrupted,
@@ -18,6 +19,7 @@ import {
   ProviderDriverKind,
   type ProviderInstanceConfig,
 } from "@t3tools/contracts/providerInstance";
+import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import { type M, msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, ExternalLinkIcon, SearchIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -159,6 +161,8 @@ interface AcpRegistrySearchStepProps {
   readonly onManualConfiguration: () => void;
   readonly onLocalConfiguration: () => void;
   readonly onPresetSelected?: (preset: AcpLocalPreset) => void;
+  readonly nativeOptions?: readonly ProviderClientDefinition[];
+  readonly onNativeSelected?: (driver: ProviderDriverKind) => void;
   readonly searchInputRef?: Ref<HTMLInputElement>;
 }
 
@@ -170,6 +174,8 @@ export function AcpRegistrySearchStep({
   onManualConfiguration,
   onLocalConfiguration,
   onPresetSelected,
+  nativeOptions,
+  onNativeSelected,
   searchInputRef,
 }: AcpRegistrySearchStepProps) {
   const m = useMessages();
@@ -186,16 +192,19 @@ export function AcpRegistrySearchStep({
     void registry.prepare(agent, onPrepared);
   };
 
-  const results =
-    search.data?.agents
-      .filter((agent) => agent.id !== "kimi" && !isFirstClassAcpAgent(agent))
-      .map((agent) => localizeRegistryAgent(agent, m)) ?? null;
+  const { matches: native, exact } = matchingNativeAgents(nativeOptions ?? [], query);
+  const results = exact
+    ? []
+    : (search.data?.agents
+        .filter((agent) => agent.id !== "kimi" && !isFirstClassAcpAgent(agent))
+        .map((agent) => localizeRegistryAgent(agent, m)) ?? null);
   const isInitialSearch = search.isPending && results === null;
   const isRefreshing = search.isPending && results !== null;
-  const presets = onPresetSelected
-    ? ACP_LOCAL_PRESETS.filter((preset) => matchesAcpLocalPreset(preset, query))
-    : [];
-  const resultCount = (results?.length ?? 0) + presets.length;
+  const presets =
+    onPresetSelected && !exact
+      ? ACP_LOCAL_PRESETS.filter((preset) => matchesAcpLocalPreset(preset, query))
+      : [];
+  const resultCount = (results?.length ?? 0) + presets.length + native.length;
 
   return (
     <section className="grid gap-3" aria-labelledby="acp-registry-search-heading">
@@ -274,7 +283,7 @@ export function AcpRegistrySearchStep({
               : ""}
       </div>
 
-      {search.error ? (
+      {search.error && !exact ? (
         <Alert variant="error" role="status" aria-live="polite">
           <AlertDescription>
             {search.error.includes("Could not fetch ACP Registry index")
@@ -301,7 +310,7 @@ export function AcpRegistrySearchStep({
         </div>
       ) : null}
 
-      {results || presets.length ? (
+      {results || presets.length || native.length ? (
         resultCount === 0 ? (
           <div className="flex min-h-28 flex-col items-center justify-center rounded-2xl border border-dashed px-4 text-center">
             <p className="text-sm font-medium">
@@ -314,6 +323,27 @@ export function AcpRegistrySearchStep({
         ) : (
           <ScrollArea scrollFade className="max-h-64">
             <div className="pr-2.5">
+              {native.map(({ driverKind, label }) => (
+                <AgentRow
+                  key={driverKind}
+                  icon={
+                    <ProviderInstanceIcon
+                      driverKind={driverKind}
+                      displayName={label}
+                      iconClassName="size-6 text-muted-foreground"
+                    />
+                  }
+                  name={label}
+                  description={null}
+                  aboutUrl={null}
+                  alreadyAdded={false}
+                  canAdd={canManageProviders && preparingId === null}
+                  isPreparing={false}
+                  progressLabel=""
+                  preparingAriaLabel=""
+                  onAdd={() => onNativeSelected?.(driverKind)}
+                />
+              ))}
               {presets.map((preset) => {
                 const alreadyAdded =
                   acpLocalPresetInstanceId(providerInstances, preset.id) !== undefined;

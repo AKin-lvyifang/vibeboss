@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, it, assert } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -14,6 +15,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderHost from "./ProviderHost.ts";
+import * as ProviderAuthFlow from "./providerAuthFlow.ts";
 import { makeManagedServerProvider } from "./managedProvider.ts";
 
 const emptyCapabilities = createModelCapabilities({ optionDescriptors: [] });
@@ -139,6 +141,57 @@ const enrichedSnapshotSecond: ServerProvider = {
 };
 
 describe("makeManagedServerProvider", () => {
+  it.effect("queues startup checks and sign-in discovery but not refresh or sign-in", () =>
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const queued = yield* Queue.unbounded<void>();
+      const release = yield* Deferred.make<void>();
+      const signedIn = yield* Deferred.make<void>();
+      const calls: string[] = [];
+      const { provider, auth } = yield* Effect.gen(function* () {
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: () => false,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Effect.sync(() => calls.push("check")).pipe(Effect.as(refreshedSnapshot)),
+        });
+        const auth = yield* ProviderAuthFlow.make({
+          instanceId: initialSnapshot.instanceId,
+          credentialBinding: { owner: "provider", key: "test" },
+          methods: Effect.sync(() => calls.push("methods")).pipe(
+            Effect.as([
+              { id: "browser", name: "Browser", type: "agent" as const, description: null },
+            ]),
+          ),
+          authenticate: () => Deferred.succeed(signedIn, undefined).pipe(Effect.asVoid),
+          logout: Effect.void,
+        });
+        return { provider, auth };
+      }).pipe(
+        Effect.provideService(ProviderHost.ProviderHost, {
+          ...host,
+          withBackgroundProbe: (_, probe) =>
+            Queue.offer(queued, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(probe),
+            ),
+        }),
+      );
+      yield* Queue.take(queued);
+      yield* Effect.yieldNow;
+      assert.deepStrictEqual(calls, []);
+      yield* Queue.take(queued);
+      yield* provider.refresh;
+      yield* auth.refreshMethods!;
+      yield* auth.start("user");
+      yield* Deferred.await(signedIn);
+      assert.deepStrictEqual(calls, ["check", "methods", "methods"]);
+      yield* Deferred.succeed(release, undefined);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerAlwaysRunTest, NodeCrypto.layer))),
+  );
+
   it.effect(
     "runs the initial provider check in the background and streams the refreshed snapshot",
     () =>

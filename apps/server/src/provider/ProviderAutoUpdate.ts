@@ -35,7 +35,10 @@ export const sweep = Effect.fn("ProviderAutoUpdate.sweep")(function* (
   const runner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
   const now = yield* Clock.currentTimeMillis;
   const skippedInstallations = new Set<string>();
-  for (const { instanceId } of yield* registry.refresh()) {
+  const providers = yield* registry.refresh();
+  const automatic = new Set(Object.values((yield* settings.getSettings).vibebossAgentDiscovery));
+  for (const { instanceId } of providers) {
+    if (automatic.has(instanceId)) continue;
     // Re-read: an update's result lands on every instance sharing its installation.
     const next = (yield* registry.getProviders).find((p) => p.instanceId === instanceId);
     const latest = next?.versionAdvisory?.latestVersion;
