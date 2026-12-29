@@ -32,15 +32,46 @@ const BLOCKERS: ReadonlyArray<SyncReason> = [
 /** These hold up part of the work, and do not keep sync from being turned on. */
 const HOLDUPS: ReadonlyArray<SyncReason> = ["rules_pending", "agent_missing"];
 
-/** The same problem is reported on the group, its computer and its link; each is kept once. */
+/** These keep one computer from joining. The rest of its problems are about single files. */
+const JOIN_BLOCKERS: ReadonlyArray<SyncReason> = BLOCKERS.filter(
+  (reason) =>
+    reason !== "device_limit" &&
+    reason !== "backup_failed" &&
+    reason !== "write_failed" &&
+    reason !== "read_failed" &&
+    reason !== "folder_missing",
+);
+
+const mostUrgent = (
+  issues: ReadonlyArray<SyncIssue>,
+  reasons: ReadonlyArray<SyncReason>,
+): SyncIssue | null =>
+  issues
+    .filter((issue) => reasons.includes(issue.reason))
+    .toSorted((a, b) => reasons.indexOf(a.reason) - reasons.indexOf(b.reason))[0] ?? null;
+
+/**
+ * The problems of the computers in the group. The same one is reported on the group, its computer
+ * and its link, and is kept once. A computer outside the group shows its own on its line.
+ */
 export function syncIssues(state: SyncState): ReadonlyArray<SyncIssue> {
+  const outside = new Set(
+    state.devices
+      .filter((device) => !device.included && device.environmentId !== state.environmentId)
+      .map((device) => device.environmentId),
+  );
   const seen = new Map<string, SyncIssue>();
   for (const issue of [
     ...state.issues,
     ...state.devices.flatMap((device) => device.issues),
     ...state.links.flatMap((link) => link.issues),
   ]) {
-    const key = JSON.stringify(Object.entries(issue).toSorted(([a], [b]) => (a < b ? -1 : 1)));
+    if ("environmentId" in issue && outside.has(issue.environmentId)) continue;
+    // Both computers report that their entries do not fit together.
+    const key =
+      issue.reason === "pitfall_limit"
+        ? issue.reason
+        : JSON.stringify(Object.entries(issue).toSorted(([a], [b]) => (a < b ? -1 : 1)));
     if (!seen.has(key)) seen.set(key, issue);
   }
   return [...seen.values()];
@@ -49,28 +80,57 @@ export function syncIssues(state: SyncState): ReadonlyArray<SyncIssue> {
 export const includedDevices = (state: SyncState) =>
   state.devices.filter((device) => device.included);
 
-/** Why sync waits, or why it cannot be turned on. Null while the whole group is working. */
+/** Why this computer cannot join now. */
+export const joinProblem = (device: SyncDevice): SyncIssue | null =>
+  mostUrgent(device.issues, JOIN_BLOCKERS) ??
+  (device.online ? null : { reason: "waiting_online", environmentId: device.environmentId });
+
+/** The computers that sync once it is turned on: the chosen ones that can join now. */
+export function startingDevices(state: SyncState): ReadonlyArray<SyncDevice> {
+  const able = state.devices.filter((device) => joinProblem(device) === null);
+  const chosen = able.filter((device) => device.included);
+  return chosen.length > 1 ? chosen : able;
+}
+
+/** Why the group waits, or why it cannot be turned on. One computer's problem holds up no other. */
 export function syncBlocker(state: SyncState): SyncIssue | null {
-  const reasons = !state.enabled
-    ? BLOCKERS
-    : state.phase === "paused"
-      ? [...BLOCKERS, ...HOLDUPS]
-      : (["device_limit"] satisfies ReadonlyArray<SyncReason>);
-  const [first] = syncIssues(state)
-    .filter((issue) => reasons.includes(issue.reason))
-    .toSorted((a, b) => reasons.indexOf(a.reason) - reasons.indexOf(b.reason));
-  if (first !== undefined) return first;
-  if (state.enabled && state.phase !== "paused") return null;
+  if (!state.enabled) {
+    const starting = startingDevices(state);
+    const limit = state.issues.find((issue) => issue.reason === "device_limit");
+    if (limit?.reason === "device_limit" && starting.length > limit.limit) return limit;
+    const own = state.devices.find((device) => device.environmentId === state.environmentId);
+    const here = own === undefined ? null : (mostUrgent(own.issues, BLOCKERS) ?? joinProblem(own));
+    if (here !== null || starting.length > 1) return here;
+    return mostUrgent(
+      state.devices.flatMap((device) => joinProblem(device) ?? []),
+      BLOCKERS,
+    );
+  }
+  if (state.phase !== "paused") return mostUrgent(syncIssues(state), ["device_limit"]);
+  const issue = mostUrgent(syncIssues(state), [...BLOCKERS, ...HOLDUPS]);
+  if (issue !== null) return issue;
   const offline = includedDevices(state).find((device) => !device.online);
   return offline === undefined
     ? null
     : { reason: "waiting_online", environmentId: offline.environmentId };
 }
 
+/** Two computers that reach each other keep syncing while another one is held up. */
+export const keepSyncing = (state: SyncState, devices: ReadonlyArray<SyncDevice>) =>
+  state.enabled &&
+  !state.issues.some((issue) => issue.reason === "device_limit") &&
+  devices.filter(
+    (device) =>
+      device.included &&
+      device.online &&
+      device.phase !== "paused" &&
+      device.phase !== "disconnected",
+  ).length > 1;
+
 const MERGING: ReadonlyArray<SyncState["phase"]> = ["backing_up", "initial_merge", "rejoining"];
 
 export const isMerging = (phase: SyncState["phase"]) => MERGING.includes(phase);
-/** Long steps the group should finish before its members change. */
+/** Long steps the group should finish before another computer joins. Leaving is always possible. */
 export const isBusy = (state: SyncState) =>
   state.enabled && (isMerging(state.phase) || state.phase === "catching_up");
 

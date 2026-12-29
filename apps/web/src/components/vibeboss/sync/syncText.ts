@@ -11,6 +11,7 @@ import {
   deviceLabel,
   includedDevices,
   isMerging,
+  keepSyncing,
   type SyncControlState,
   type SyncDevice,
 } from "./syncState";
@@ -40,7 +41,7 @@ export function issueText(
     case "skill_too_large":
       return gt`Skill “${{ skill: skillName(issue.skillId) }}” is ${{ size: formatBytes(issue.sizeBytes) }}, over the ${{ limit: formatBytes(issue.limitBytes) }} limit, and is not synced.`;
     case "pitfall_limit":
-      return gt`Pitfall memory on ${{ device }} is full at ${{ limit: issue.limit }} entries. ${{ count: issue.overflow }} more are kept in the sync history.`;
+      return gt`Pitfall memory would have ${{ count: issue.limit + issue.overflow }} entries after merging, over the limit of ${{ limit: issue.limit }}, so it is paused. Every environment keeps its own entries, and the sync history has nothing to restore. It continues once you delete down to ${{ limit: issue.limit }} in total.`;
     case "member_unconfigured":
       return gt`New member @${{ name: issue.name }} has no agent set yet.`;
     default:
@@ -53,7 +54,8 @@ export function issueText(
         : null;
   switch (issue.reason) {
     case "waiting_online":
-      return state.enabled
+      return state.enabled &&
+        includedDevices(state).some((member) => member.environmentId === issue.environmentId)
         ? gt`Waiting for ${{ device }} to come online. Changes are recorded and sent once it is back.`
         : gt`Waiting for ${{ device }} to come online.`;
     case "login_required":
@@ -103,13 +105,34 @@ export function issueText(
   }
 }
 
+/** The few words that fit on a line of the map. */
+export function problemText(gt: GT, issue: SyncIssue): string {
+  switch (issue.reason) {
+    case "update_required":
+      return gt({ context: "a computer runs a version too old to sync" })`Needs update`;
+    case "permission_denied":
+      return gt({ context: "the link with a computer lacks full access" })`No full access`;
+    case "waiting_online":
+      return gt({ context: "a computer cannot be reached now" })`Offline`;
+    case "relink_required":
+    case "identity_mismatch":
+      return gt({ context: "a computer has to be linked again" })`Needs relinking`;
+    case "policy_disabled":
+      return gt({ context: "organization policy does not allow sync" })`Not allowed`;
+    default:
+      return gt({ context: "a computer cannot join sync now" })`Cannot connect`;
+  }
+}
+
 export function stateText(gt: GT, state: SyncState, blocker: SyncIssue | null): string {
   if (!state.enabled) {
     if (blocker?.reason === "login_required") return gt`Sign-in required`;
     if (blocker?.reason === "subscription_required") return gt`Subscription or trial required`;
     return gt({ context: "auto sync is turned off" })`Off`;
   }
-  if (blocker !== null) return gt({ context: "auto sync waits and continues later" })`Paused`;
+  const others = keepSyncing(state, state.devices);
+  if (blocker !== null && !others)
+    return gt({ context: "auto sync waits and continues later" })`Paused`;
   switch (state.phase) {
     case "off":
       return gt({ context: "auto sync is turned off" })`Off`;
@@ -129,7 +152,9 @@ export function stateText(gt: GT, state: SyncState, blocker: SyncIssue | null): 
       return gt({ context: "auto sync has nothing left to copy" })`Synced`;
     case "disconnected":
     case "paused":
-      return gt({ context: "auto sync waits and continues later" })`Paused`;
+      return others
+        ? gt({ context: "auto sync has nothing left to copy" })`Synced`
+        : gt({ context: "auto sync waits and continues later" })`Paused`;
   }
 }
 
@@ -141,14 +166,19 @@ export function describeSync(
   blocker: SyncIssue | null,
 ): string {
   if (state.devices.length < 2) return gt`Link another machine on the map first.`;
-  if (blocker !== null) return issueText(gt, state, catalog, blocker);
+  const others = keepSyncing(state, state.devices);
+  if (blocker !== null) {
+    const reason = issueText(gt, state, catalog, blocker);
+    return others ? gt`${{ reason }} The other environments keep syncing.` : reason;
+  }
   if (!state.enabled) return gt`Syncs both ways through environment tunnels, including deletions.`;
   if (state.phase === "backing_up") return gt`Backing up the files on every environment.`;
   if (isMerging(state.phase)) return gt`Backed up. Merging the files from every environment.`;
   if (state.phase === "catching_up") return gt`Sending the changes made while sync was paused.`;
   const inside = includedDevices(state);
   if (inside.length < 2) return gt`Connect at least two environments to continue.`;
-  if (state.phase === "paused") return gt`Sync is paused. Files stay on every environment.`;
+  if (state.phase === "paused" && !others)
+    return gt`Sync is paused. Files stay on every environment.`;
   const out = state.devices.filter((device) => !device.included).map((device) => device.label);
   return out.length === 0
     ? gt`${{ count: inside.length }} environments connected. Edits and deletions sync in real time.`
@@ -192,7 +222,7 @@ export function leaveText(
   if (staying.length < 2) {
     return gt`Only one environment is left, so auto sync pauses. Files stay on every environment, and full access and delegated tasks are not affected. Connecting again backs up and merges first, then syncs in real time.`;
   }
-  return state.phase === "paused"
+  return state.phase === "paused" && !keepSyncing(state, staying)
     ? gt`${{ names }} keep their sync settings. Files stay on every environment, and full access and delegated tasks are not affected. Connecting again backs up and merges first, then syncs in real time.`
     : gt`${{ names }} keep syncing. Files stay on every environment, and full access and delegated tasks are not affected. Connecting again backs up and merges first, then syncs in real time.`;
 }

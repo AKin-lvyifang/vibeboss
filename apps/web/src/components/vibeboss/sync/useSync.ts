@@ -15,7 +15,7 @@ import { useEnvironmentQuery } from "../../../state/query";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../../state/vibeboss";
 import { toastManager } from "../../ui/toast";
-import type { SyncPair, SyncSelection } from "./syncState";
+import { startingDevices, type SyncPair, type SyncSelection } from "./syncState";
 import { issueText } from "./syncText";
 
 const isDeviceLimit = Schema.is(SyncDeviceLimitError);
@@ -112,16 +112,31 @@ export function useSync(environmentId: EnvironmentId) {
       enabled: boolean,
       titles?: ReadonlyArray<{ readonly pairId: string; readonly title: string }>,
     ) =>
-      send((expectedVersion) =>
-        setEnabled({
+      send(async (current) => {
+        let expectedVersion = current;
+        // Turning on needs everyone in the group online, so those that cannot join step out first.
+        if (enabled && state !== null) {
+          const starting = startingDevices(state);
+          for (const device of state.devices) {
+            const included = starting.includes(device);
+            if (included === device.included) continue;
+            const changed = await setMember({
+              environmentId,
+              input: { expectedVersion, environmentId: device.environmentId, included },
+            });
+            if (changed._tag !== "Success") return changed;
+            expectedVersion = changed.value.version;
+          }
+        }
+        return setEnabled({
           environmentId,
           input: {
             expectedVersion,
             enabled,
             ...(titles === undefined || titles.length === 0 ? {} : { titles }),
           },
-        }),
-      ),
+        });
+      }),
     setContent: (next: SyncSelection) => {
       setSelection(next);
       return send((expectedVersion) =>

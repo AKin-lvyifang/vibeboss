@@ -3,6 +3,7 @@ import { useGT, useLocale } from "gt-react";
 import {
   ArchiveRestoreIcon,
   ArrowRightIcon,
+  CircleAlertIcon,
   BrainIcon,
   FolderIcon,
   HistoryIcon,
@@ -23,15 +24,17 @@ import { SyncEmpty, SyncMachineIcon, SyncNote } from "./SyncParts";
 import {
   chosenSkills,
   deviceLabel,
+  joinProblem,
   pairTitles,
   projectIn,
   selectSkills,
+  startingDevices,
   type SyncPair,
   type SyncProject,
   type SyncSkill,
   unpairedProjects,
 } from "./syncState";
-import { listNames } from "./syncText";
+import { issueText, listNames } from "./syncText";
 import type { LoadedSync } from "./useSync";
 
 interface PanelProps {
@@ -96,6 +99,11 @@ export function StartPanel({ sync, onClose }: PanelProps) {
   const locale = useLocale();
   const { state, catalog } = sync;
   const again = state.lastMerge !== null;
+  const starting = startingDevices(state);
+  const absent = state.devices.flatMap((device) => {
+    const problem = joinProblem(device);
+    return problem === null ? [] : [{ device, problem }];
+  });
   const [titles, setTitles] = useState<Readonly<Record<string, string>>>({});
   const renamed = again
     ? []
@@ -122,16 +130,35 @@ export function StartPanel({ sync, onClose }: PanelProps) {
         </Footer>
       }
     >
-      {state.devices.length > 2 ? (
+      {state.devices.length > 2 && starting.length > 1 ? (
         <p className="text-muted-foreground text-xs leading-relaxed">
           {gt`${{
             names: listNames(
               locale,
-              state.devices.map((device) => device.label),
+              starting.map((device) => device.label),
             ),
           }} will sync both ways.`}
         </p>
       ) : null}
+      {absent.length === 0 ? null : (
+        <SyncNote
+          icon={CircleAlertIcon}
+          title={gt`${{
+            names: listNames(
+              locale,
+              absent.map(({ device }) => device.label),
+            ),
+          }} will not join`}
+          warn
+        >
+          {absent.map(({ device, problem }) => (
+            <span key={device.environmentId} className="block">
+              {issueText(gt, state, catalog, problem)}
+            </span>
+          ))}
+          {gt`Once that is solved, choose “Connect sync” on its line.`}
+        </SyncNote>
+      )}
       <SyncNote icon={ArchiveRestoreIcon} title={gt`Back up first, then merge`}>
         {gt`After an automatic backup, files only one environment has are kept. When the same file differs, the newer version is kept.`}
       </SyncNote>
@@ -142,7 +169,7 @@ export function StartPanel({ sync, onClose }: PanelProps) {
         {gt`The last edit is kept. The version it replaced can be recovered in “Sync history”.`}
       </SyncNote>
       <p className="text-muted-foreground text-xs leading-relaxed">
-        {gt`Keys, .env files and dependencies are not synced.`}
+        {gt`Key files, .env files and dependencies are not synced. Keys written in the text of a document still are, so check first.`}
       </p>
       {renamed.length === 0 ? null : (
         <div>
