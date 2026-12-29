@@ -15,7 +15,6 @@ import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
 import * as Sse from "effect/encoding/Sse";
 import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -185,7 +184,9 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
   });
   const connected = Effect.fn("Sync.connected")(function* (peer: EnvironmentId) {
     const remote = yield* open(peer);
+    if (!engine.wantsConnection(peer)) return;
     yield* engine.reconnect;
+    let sharing = engine.sharing(peer);
     yield* remote.exchange;
     const session = engine.session(peer);
     const response = yield* remote.post(syncPeer.events.path, session);
@@ -198,14 +199,16 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       Stream.pipeThroughChannel(Sse.decode()),
       Stream.map(() => true),
     );
-    yield* Stream.merge(
-      events,
-      SubscriptionRef.changes(engine.signals).pipe(Stream.map(() => false)),
-      { haltStrategy: "left" },
-    ).pipe(
+    yield* Stream.merge(events, engine.connectionSignals.pipe(Stream.map(() => false)), {
+      haltStrategy: "left",
+    }).pipe(
       Stream.debounce("30 millis"),
+      Stream.takeUntil(() => !engine.wantsConnection(peer)),
       Stream.runForEach(() =>
         Effect.gen(function* () {
+          // Finish an existing session with its stop/removal revision. Closing
+          // a page used only for discovery needs no further network request.
+          if (!sharing && !engine.wantsConnection(peer)) return;
           const current = yield* links.get(peer);
           if (
             current._tag === "None" ||
@@ -214,6 +217,7 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
             DateTime.isLessThanOrEqualTo(current.value.expiresAt, yield* DateTime.now)
           )
             return yield* failure("relink_required");
+          sharing = engine.sharing(peer);
           yield* remote.exchange;
         }),
       ),
@@ -221,6 +225,11 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
   }, Effect.scoped);
   const connect = Effect.fn("Sync.connect")(
     function* (peer: EnvironmentId) {
+      if (!engine.wantsConnection(peer))
+        yield* engine.connectionSignals.pipe(
+          Stream.filter(() => engine.wantsConnection(peer)),
+          Stream.runHead,
+        );
       const result = yield* Effect.result(connected(peer));
       const error = result._tag === "Failure" ? result.failure : null;
       yield* engine.disconnect(peer, reason(peer, error)).pipe(Effect.ignore);

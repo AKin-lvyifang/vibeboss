@@ -82,7 +82,7 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
           environmentId: local,
           projectId: project.id,
           title: project.title,
-          displayPath: project.workspaceRoot,
+          displayPath: path.basename(project.workspaceRoot),
           ...(repositoryKey &&
           relative !== null &&
           relative !== ".." &&
@@ -90,7 +90,7 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
           !path.isAbsolute(relative)
             ? {
                 repositoryKey: Memory.hashOf(repositoryKey),
-                repositoryFolder: relative.split(path.sep).join("/"),
+                repositoryFolder: Memory.hashOf(relative.split(path.sep).join("/")),
               }
             : {}),
         });

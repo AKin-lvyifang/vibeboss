@@ -558,6 +558,69 @@ it.live(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live("keeps unchanged items live and merges reselected items with a late peer", () =>
+  Effect.gen(function* () {
+    const { a, b, c, nodes, turn, enable } = yield* trio;
+    yield* enable;
+    for (let i = 0; i < 3; i++) yield* turn([0, 1, 2]);
+    const select = (globalRules: boolean) =>
+      a.handlers[methods.vibebossSyncSetContent]({
+        expectedVersion: a.engine.state().version,
+        selection: { ...a.engine.state().selection, globalRules },
+      });
+    yield* a.engine.disconnect(c.env, { reason: "waiting_online", environmentId: c.env });
+    yield* select(false);
+    yield* net(a, b);
+    yield* a.write("tasks/kept.md", "after deselection");
+    yield* a.edit({ perAgent: { codex: "A" } });
+    yield* b.edit({ perAgent: { claude: "B" } });
+    yield* c.edit({ perAgent: { gemini: "C" } });
+    for (const n of nodes) yield* n.engine.rescan();
+    yield* net(a, b);
+    expect(yield* b.read("tasks/kept.md")).toBe("after deselection");
+    expect((yield* b.config).perAgent).toEqual({ claude: "B" });
+    yield* select(true);
+    yield* net(a, b);
+    for (const n of [a, b]) {
+      expect(n.engine.state().progress).toBeNull();
+      expect((yield* n.config).perAgent).toEqual({ codex: "A", claude: "B" });
+    }
+    yield* b.edit({ leadRules: "still live", perAgent: { codex: "A", claude: "B2" } });
+    yield* b.engine.rescan();
+    yield* net(a, b);
+    expect(yield* a.config).toMatchObject({ leadRules: "still live", perAgent: { claude: "B2" } });
+    for (let i = 0; i < 2; i++) yield* turn([1, 0, 2]);
+    for (const n of nodes)
+      expect((yield* n.config).perAgent).toEqual({ codex: "A", claude: "B2", gemini: "C" });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("keeps the surviving pair in sync when the initiating host disconnects itself", () =>
+  Effect.gen(function* () {
+    const { a, b, c, enable, turn } = yield* trio;
+    yield* enable;
+    for (let i = 0; i < 3; i++) yield* turn([0, 1, 2]);
+    yield* a.handlers[methods.vibebossSyncSetMember]({
+      expectedVersion: a.engine.state().version,
+      environmentId: a.env,
+      included: false,
+    });
+    yield* turn([0, 1, 2]);
+    yield* b.write("tasks/remaining.md", "remaining pair");
+    yield* b.engine.rescan();
+    yield* turn([2]);
+    yield* check([b, c], "tasks/remaining.md", "remaining pair");
+    expect(yield* a.read("tasks/remaining.md")).toBeNull();
+    yield* a.handlers[methods.vibebossSyncSetMember]({
+      expectedVersion: a.engine.state().version,
+      environmentId: a.env,
+      included: true,
+    });
+    for (let i = 0; i < 3; i++) yield* turn([0, 1, 2]);
+    expect(yield* a.read("tasks/remaining.md")).toBe("remaining pair");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live("does not apply the first merge until every participant has a readable backup", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem,
@@ -1130,6 +1193,88 @@ const putSkill = Effect.fn("SyncTest.skill")(function* (
   yield* fs.makeDirectory(path.dirname(target), { recursive: true });
   yield* fs.writeFile(target, typeof value === "string" ? Buffer.from(value) : value);
 });
+it.live("keeps the caller's catalog private before joining and after leaving", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    const catalog = (node: Machine) =>
+      node.handlers[methods.vibebossSyncCatalog]({ version: node.engine.state().catalogVersion });
+    for (const n of [a, b]) {
+      yield* putSkill(n, "private-" + n.label + "/SKILL.md", "description of " + n.label);
+      yield* n.engine.refreshAll;
+    }
+    yield* pair(a, b);
+    const requests = b.received();
+    yield* a.start;
+    yield* a.handlers[methods.vibebossSyncGetState]();
+    expect(a.engine.wantsConnection(b.env)).toBe(false);
+    expect(b.received()).toBe(requests);
+    yield* a.wait((s) => s.devices.some((d) => d.environmentId === b.env && d.online));
+    const proposal = yield* a.engine.offer(b.env);
+    expect(proposal).toMatchObject({
+      catalog: { projects: [], skills: [] },
+      group: null,
+      entries: [],
+      scopes: [],
+    });
+    expect((yield* catalog(a)).projects).toHaveLength(2);
+    expect((yield* catalog(a)).skills).toHaveLength(2);
+    expect((yield* catalog(b)).projects).toHaveLength(1);
+    expect((yield* catalog(b)).skills).toHaveLength(1);
+    expect((yield* catalog(a)).projects.find((p) => p.environmentId === b.env)?.displayPath).toBe(
+      "project",
+    );
+    // The short-lived page subscription on A has ended. Observe the incoming
+    // stream closing from B, which has no credentials with which to dial A.
+    expect(a.engine.wantsConnection(b.env)).toBe(false);
+    yield* b.wait((s) => !s.devices.some((d) => d.environmentId === a.env && d.online));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("sends only stop information when disconnecting or disabling during a pending merge", () =>
+  Effect.gen(function* () {
+    const { a, b, c, enable, turn } = yield* trio;
+    yield* enable;
+    yield* turn([0]);
+    expect(a.engine.state().phase).toBe("initial_merge");
+    expect((yield* a.engine.offer(b.env)).catalog.projects[0]?.displayPath).toBe("project");
+    yield* a.handlers[methods.vibebossSyncSetMember]({
+      expectedVersion: a.engine.state().version,
+      environmentId: b.env,
+      included: false,
+    });
+    expect(yield* a.engine.offer(b.env)).toMatchObject({
+      catalog: { projects: [], skills: [] },
+      group: { pairs: [], scopes: [] },
+      entries: [],
+      scopes: [],
+    });
+    yield* turn([0]);
+    expect(b.engine.state().phase).toBe("disconnected");
+    const view = yield* b.handlers[methods.vibebossSyncCatalog]({
+      version: b.engine.state().catalogVersion,
+    });
+    expect(view.projects.map((p) => p.environmentId)).toEqual([b.env]);
+    expect((yield* b.engine.offer(a.env)).catalog.projects).toEqual([]);
+    yield* a.engine.disconnect(c.env, { reason: "waiting_online", environmentId: c.env });
+    yield* a.handlers[methods.vibebossSyncSetEnabled]({
+      expectedVersion: a.engine.state().version,
+      enabled: false,
+    });
+    expect(a.engine.state().phase).toBe("off");
+    expect(yield* a.engine.offer(c.env)).toMatchObject({
+      catalog: { projects: [], skills: [] },
+      group: { enabled: false, pairs: [], scopes: [] },
+    });
+    expect(
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        expectedVersion: a.engine.state().version,
+        enabled: true,
+      }).pipe(Effect.flip),
+    ).toMatchObject({ reason: "waiting_online" });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live(
   "syncs linked skills, filters dependencies and secrets, pauses lost targets, and restores a conflict",
   () =>

@@ -74,7 +74,7 @@ export const projectFor = (pair: Pair, id: EnvironmentId) =>
   pair.projects.find((p) => p.environmentId === id)?.projectId;
 export const itemKey = (entry: Pick<Entry, "item">) => JSON.stringify(entry.item);
 export const mergeKey = (group: Group) =>
-  JSON.stringify(group.scopes.map((s) => s.joinId).toSorted());
+  JSON.stringify(group.members.map((m) => m.joinId).toSorted());
 
 export function matchingProjects(
   projects: readonly Project[],

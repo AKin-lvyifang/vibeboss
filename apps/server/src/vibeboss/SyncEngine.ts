@@ -105,6 +105,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     outgoing = new Map<EnvironmentId, Connection>();
   const observed = new Map<EnvironmentId, readonly Link[]>();
   const signals = yield* SubscriptionRef.make(id());
+  const viewers = yield* SubscriptionRef.make(0);
   const watches = yield* SubscriptionRef.make<readonly [string, boolean][]>([]);
   let changed = true;
   const dirty = () => {
@@ -118,6 +119,8 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   });
   const mergeId = () =>
     data.merge && data.merge.mergeId !== data.lastMerge?.mergeId ? data.merge.mergeId : undefined;
+  const sharing = (peer: EnvironmentId) =>
+    !!data.group?.enabled && !!member(data.group, local) && !!member(data.group, peer);
   const active = () =>
     !!data.group?.enabled &&
     !!member(data.group, local) &&
@@ -386,15 +389,23 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     const previous = data.group;
     limits.clear();
     const participating = group.enabled && member(group, local);
+    // Only admission needs the group-wide backup barrier. A selection change
+    // already gets a fresh scope joinId and a serialized backup in scan(true)
+    // before either side can exchange that generation, even after reconnecting.
     const newMerge =
       participating &&
       (!previous?.enabled || !member(previous, local) || mergeKey(previous) !== mergeKey(group));
+    const removing =
+      previous?.enabled &&
+      group.members.every((m) => member(previous, m.environmentId)?.joinId === m.joinId);
     const merge = newMerge
       ? {
           mergeId: hash([group.groupId, mergeKey(group)]),
           backedUp: false,
           manifestReady: false,
-          ready: [],
+          ready: removing
+            ? (data.merge?.ready?.filter((env) => member(group, env) && env !== local) ?? [])
+            : [],
         }
       : participating
         ? data.merge
@@ -402,11 +413,16 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     yield* save({
       group,
       merge,
-      participants: [
-        ...new Set([...(data.participants ?? []), ...group.members.map((m) => m.environmentId)]),
-      ],
+      participants: participating
+        ? [...new Set([...(data.participants ?? []), ...group.members.map((m) => m.environmentId)])]
+        : (data.participants ?? []),
       known: [...names].map(([environmentId, label]) => ({ environmentId, label })),
     });
+    for (const env of data.participants ?? []) {
+      if (env === local || sharing(env)) continue;
+      catalogs.delete(env);
+      skills.catalogs.delete(env);
+    }
     if (previous?.enabled !== group.enabled)
       yield* addHistory(group.enabled ? "enabled" : "disabled", group.version.author);
     if (previous) {
@@ -491,6 +507,10 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         const scopes = newScopes(base, proposed, fresh);
         const group: Group = {
           ...proposed,
+          members:
+            fresh && !base.enabled
+              ? proposed.members.map((m) => ({ ...m, joinId: id() }))
+              : proposed.members,
           scopes,
           version: tick(local, corrected(yield* now), data.group?.version),
         };
@@ -531,7 +551,13 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     );
   const handlers = {
     [SYNC_METHODS.vibebossSyncGetState]: () => serial(refresh.pipe(Effect.map(state))),
-    [SYNC_METHODS.vibebossSyncSubscribe]: () => SubscriptionRef.changes(snapshots),
+    [SYNC_METHODS.vibebossSyncSubscribe]: () =>
+      Stream.unwrap(
+        Effect.acquireRelease(
+          SubscriptionRef.update(viewers, (count) => count + 1),
+          () => SubscriptionRef.update(viewers, (count) => count - 1),
+        ).pipe(Effect.as(SubscriptionRef.changes(snapshots))),
+      ),
     [SYNC_METHODS.vibebossSyncCatalog]: (input: Input<2>) =>
       serial(
         Effect.gen(function* () {
@@ -575,10 +601,17 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     [SYNC_METHODS.vibebossSyncSaveProject]: (input: Input<8>) =>
       mutate(input, (g) =>
         Effect.gen(function* () {
+          const previous = g.pairs.find((p) => p.pairId === input.pairId);
+          if (input.pairId && !previous) return yield* failure("not_found");
+          // A restart while a member is offline leaves its catalog empty. An
+          // existing pairing can still be toggled, but no new ID can be added.
           if (
-            input.projects.some(
-              (r) => !catalogs.get(r.environmentId)?.some((p) => p.projectId === r.projectId),
-            )
+            input.projects.some((r) => {
+              const known = catalogs.get(r.environmentId);
+              return known
+                ? !known.some((p) => p.projectId === r.projectId)
+                : !previous || projectFor(previous, r.environmentId) !== r.projectId;
+            })
           )
             return yield* failure("not_found");
           const pair = {
@@ -587,8 +620,6 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
             projects: input.projects,
             enabled: input.enabled,
           };
-          if (input.pairId && !g.pairs.some((p) => p.pairId === input.pairId))
-            return yield* failure("not_found");
           return { ...g, pairs: [...g.pairs.filter((p) => p.pairId !== pair.pairId), pair] };
         }),
       ),
@@ -603,15 +634,20 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   };
 
   const session = (env: EnvironmentId): Session => {
-    const g =
-      data.group && member(data.group, env) && member(data.group, local) ? data.group : null;
+    const g = sharing(env) ? data.group : null;
     const ref = (environmentId: EnvironmentId) =>
       (g && member(g, environmentId)) || { environmentId, joinId: "idle" };
     return { groupId: g?.groupId ?? "idle", sender: ref(local), receiver: ref(env) };
   };
-  const manifest = Effect.fn("Sync.manifest")(function* (peer: EnvironmentId) {
+  const manifest = Effect.fn("Sync.manifest")(function* (peer: EnvironmentId, responding = false) {
     const group = data.group;
-    const both = group && member(group, peer) && member(group, local);
+    const both = sharing(peer);
+    const former = data.participants?.includes(peer);
+    // A caller with full access may inspect this machine for pairing. The caller
+    // does not grant the reverse permission by sending an exchange request.
+    const disclose = both || (responding && !former);
+    const projects = disclose ? (catalogs.get(local) ?? []) : [];
+    const list = disclose ? (skills.catalogs.get(local) ?? []) : [];
     const current = state();
     const inventory: Inventory = {
       environmentId: local,
@@ -619,15 +655,26 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       protocol: 1,
       publicOrigin: publicOrigin(),
       publicKey: identity.publicKey,
-      devices: current.devices,
-      links: current.links,
-      group: both || data.participants?.includes(peer) ? group : null,
+      devices: current.devices
+        .filter((d) => (both ? d.included : d.environmentId === local))
+        .map(({ line, issues, ...device }) => ({
+          ...device,
+          issues: both && device.environmentId === local ? issues : [],
+          ...(both && device.environmentId === local && line?.account === "trial" ? { line } : {}),
+        })),
+      links:
+        both && group
+          ? current.links.filter((l) => member(group, l.to))
+          : current.links.filter((l) => l.to === peer).map((l) => ({ ...l, issues: [] })),
+      // Former members need the stop/removal revision, never the paired
+      // projects or the skill identifiers in the current selection.
+      group: both
+        ? group
+        : former && group
+          ? { ...group, pairs: [], scopes: [], selection: defaultSelection }
+          : null,
       merge: both ? data.merge : null,
-      catalog: {
-        ...catalog(),
-        projects: catalogs.get(local) ?? [],
-        skills: skills.catalogs.get(local) ?? [],
-      },
+      catalog: { version: hash([projects, list]), projects, skills: list },
       entries: both ? items.forPeer(peer) : [],
       scopes: both ? [...items.statuses.values(), ...skills.statuses.values()] : [],
     };
@@ -652,24 +699,26 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       peer,
       remote.links.filter((l) => l.to === peer || l.from === peer),
     );
-    skills.catalogs.set(
-      peer,
-      remote.catalog.skills.filter((s) => s.environmentIds.includes(peer)),
-    );
-    catalogs.set(
-      peer,
-      remote.catalog.projects.filter((p) => p.environmentId === peer),
-    );
     const current = data.group;
     if (
       remoteGroup &&
       (current?.groupId === remoteGroup.groupId ||
-        (!current && member(remoteGroup, local) && member(remoteGroup, peer)))
+        (!current &&
+          isIncoming &&
+          remoteGroup.enabled &&
+          member(remoteGroup, local) &&
+          member(remoteGroup, peer)))
     ) {
       const choice = current ? compareVersions(current.version, remoteGroup.version) : null;
       if (!choice || choice.remote) {
-        if (current && !member(current, peer) && !member(remoteGroup, peer))
-          return yield* failure("permission_denied");
+        // A stale peer cannot undo a removal by returning its old membership.
+        // A new invitation from a full-access caller must follow that removal.
+        if (
+          current &&
+          !member(current, peer) &&
+          (!isIncoming || !member(remoteGroup, peer) || choice?.concurrent)
+        )
+          return;
         const count = current?.members.length ?? 0;
         const requestedCount = remoteGroup.members.length;
         if (
@@ -695,13 +744,33 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           const delta = Date.parse(remote.time) - (yield* Clock.currentTimeMillis);
           if (Math.abs(delta) > 1000) yield* save({ clockOffset: delta });
         }
-        yield* install({ ...remoteGroup, version: choice?.version ?? remoteGroup.version });
+        const keepSelection =
+          current &&
+          member(remoteGroup, local) &&
+          (!remoteGroup.enabled || !member(remoteGroup, peer));
+        yield* install({
+          ...remoteGroup,
+          ...(keepSelection
+            ? { pairs: current.pairs, scopes: current.scopes, selection: current.selection }
+            : {}),
+          version: choice?.version ?? remoteGroup.version,
+        });
       } else if (choice.concurrent)
         yield* save({ group: { ...current!, version: choice.version } });
     }
     const group = data.group;
+    if (sharing(peer) || (!isIncoming && !data.participants?.includes(peer))) {
+      skills.catalogs.set(
+        peer,
+        remote.catalog.skills.filter((s) => s.environmentIds.includes(peer)),
+      );
+      catalogs.set(
+        peer,
+        remote.catalog.projects.filter((p) => p.environmentId === peer),
+      );
+    }
     if (
-      !group ||
+      !group?.enabled ||
       !member(group, peer) ||
       !member(group, local) ||
       remoteGroup?.groupId !== group.groupId
@@ -784,7 +853,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           if (!incoming.has(remote.environmentId)) yield* refreshOnConnect;
         }
         yield* accept(remote, route, !!sessionId, managed);
-        return yield* manifest(remote.environmentId);
+        return yield* manifest(remote.environmentId, !!sessionId);
       }),
     );
   const transfer = (request: Transfer, sessionId?: string) =>
@@ -889,7 +958,13 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     handleCheck,
     events,
     transfer,
-    signals,
+    connectionSignals: Stream.merge(
+      SubscriptionRef.changes(signals),
+      SubscriptionRef.changes(viewers),
+    ),
+    wantsConnection: (peer: EnvironmentId) =>
+      sharing(peer) || SubscriptionRef.getUnsafe(viewers) > 0,
+    sharing,
     session,
     disconnect,
     discover,
