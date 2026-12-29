@@ -350,6 +350,15 @@ export function renderRuleFile(
   isLead: boolean,
   providers: ReadonlyArray<ServerProvider>,
 ): string {
+  return `${GENERATED_MARKER}\n\n${renderRuleBody(config, targetId, isLead, providers)}\n`;
+}
+
+export function renderRuleBody(
+  config: VibeBossConfig,
+  targetId: string,
+  isLead: boolean,
+  providers: ReadonlyArray<ServerProvider>,
+): string {
   const team = config.members
     .filter((member) => member.name.trim() !== "")
     .map((member) => {
@@ -379,7 +388,7 @@ export function renderRuleFile(
     MEMORY_PROPOSAL_RULE,
     WORKER_RULES,
   ].filter((section) => section !== "");
-  return `${GENERATED_MARKER}\n\n${sections.join("\n\n")}\n`;
+  return sections.join("\n\n");
 }
 
 // Reads outside the rules transaction can also create or migrate the file on first access.

@@ -81,6 +81,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as KnowledgeTurn from "../vibeboss/knowledge/TurnRecall.ts";
 import * as VibeBossKnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
+import * as RuleDelivery from "../vibeboss/RuleDelivery.ts";
 import * as VibeBossProjectMemory from "../vibeboss/ProjectMemory.ts";
 import * as VibeBossProjectMemoryCompaction from "../vibeboss/ProjectMemoryCompaction.ts";
 import { compactionIds } from "../vibeboss/TasteContext.ts";
@@ -2056,6 +2057,12 @@ export const layer: Layer.Layer<
           ],
         });
         if (!settled.committed && !(yield* isCurrentAttemptInStatus("starting"))) return;
+        yield* withMemoryServices(
+          RuleDelivery.drop(
+            { threadId, instanceId: run.providerInstanceId, providerThreadId: providerThread.id },
+            droppedCutTurns.flatMap(({ turn }) => turn.runAttemptId ?? []),
+          ),
+        );
         const root = yield* memoryRoot;
         if (root)
           yield* withMemoryServices(
@@ -3428,6 +3435,14 @@ export const layer: Layer.Layer<
             (hasFullSummary || isForkHistoryOfRewoundRun(handoff)) && !deliveredToTarget(handoff),
         );
       };
+      const ruleDelivery =
+        !slashCommand && Option.isSome(providerRegistry)
+          ? yield* RuleDelivery.forInstance(
+              run.providerInstanceId,
+              yield* providerRegistry.value.getProviders,
+              serverSettings,
+            )
+          : undefined;
       const carriesPendingContext =
         projectRoot !== undefined ||
         knowledgeNote !== "" ||
@@ -3776,6 +3791,28 @@ export const layer: Layer.Layer<
             attemptId: attempt.id,
             runId: run.id,
           };
+          const rules =
+            prompt && ruleDelivery
+              ? yield* withMemoryServices(
+                  RuleDelivery.prepare(
+                    ruleDelivery,
+                    {
+                      threadId,
+                      instanceId: run.providerInstanceId,
+                      providerThreadId: targetThread.id,
+                    },
+                    {
+                      ...memoryTarget,
+                      compactionId: yield* readCompaction.pipe(
+                        Effect.map((ids) => ids.completed),
+                        Effect.orElseSucceed(() => null),
+                      ),
+                    },
+                    resumeFellBack,
+                  ),
+                )
+              : undefined;
+          const ruleNote = rules?.note ?? "";
           // A Claude background notification continues inside the SDK without sending message.text.
           const projectMemory =
             prompt &&
@@ -3788,7 +3825,7 @@ export const layer: Layer.Layer<
                     maxBytes: TurnMemory.availableBytes(
                       yield* targetBudget.pipe(Effect.orElseSucceed(() => 0)),
                       delivery.injectedBytes ?? 0,
-                      [delivery.context, sideChatContext, knowledgeNote, guideNote],
+                      [delivery.context, sideChatContext, ruleNote, knowledgeNote, guideNote],
                     ),
                     recovered: resumeFellBack,
                     first: (providerThread.firstRunOrdinal ?? run.ordinal) === run.ordinal,
@@ -3813,7 +3850,14 @@ export const layer: Layer.Layer<
             ? TurnMemory.availableBytes(
                 yield* targetBudget.pipe(Effect.orElseSucceed(() => 0)),
                 delivery.injectedBytes ?? 0,
-                [delivery.context, sideChatContext, projectNote, knowledgeNote, guideNote],
+                [
+                  delivery.context,
+                  sideChatContext,
+                  ruleNote,
+                  projectNote,
+                  knowledgeNote,
+                  guideNote,
+                ],
               )
             : 0;
           // One UTF-16 code unit needs at most three UTF-8 bytes. Check the
@@ -3867,6 +3911,7 @@ export const layer: Layer.Layer<
             delivery.context,
             sideChatContext,
             turnContext,
+            ruleNote,
             prompt ? projectNote : "",
             prompt && (!finishKnowledge || finishKnowledge.current()) ? knowledgeNote : "",
             memory?.note ?? "",
@@ -4017,6 +4062,12 @@ export const layer: Layer.Layer<
               if (projectMemory?.note) {
                 yield* projectMemory.accepted;
                 droppedMemory = projectMemory.dropped;
+              }
+              if (rules && !ranBareCommand) {
+                yield* rules.accepted;
+                droppedMemory = droppedMemory
+                  ? Effect.andThen(droppedMemory, rules.dropped)
+                  : rules.dropped;
               }
               if (memory) {
                 yield* recordReceipts(
@@ -4197,6 +4248,7 @@ export const layer: Layer.Layer<
       // Either memory can be the sole reason for the wrapper. Keep native resumes intact.
       const deliverySession =
         carriesPendingContext ||
+        ruleDelivery !== undefined ||
         session.driver === CLAUDE_PROVIDER ||
         finishKnowledge !== null ||
         TasteRecall.enabled(vibeBossServerConfig.stateDir)

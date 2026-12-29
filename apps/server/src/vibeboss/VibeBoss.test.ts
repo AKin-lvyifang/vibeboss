@@ -1,3 +1,4 @@
+import * as Delivery from "./RuleDelivery.ts";
 import * as Guide from "./RulesGuide.ts";
 import * as RuleFileStartup from "./RuleFileStartup.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -764,6 +765,52 @@ it.effect(
             }),
           ),
         );
+      }),
+    ),
+);
+
+it.effect(
+  "binds late native IDs, distinguishes rebuilt and forked sessions, and keeps switch-back receipts",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const target = {
+          id: "opencode",
+          driver: "opencode",
+          providerInstanceIds: ["p"],
+          isLead: false,
+          delivery: "firstMessage" as const,
+          label: "OpenCode",
+        };
+        const destination = { threadId: "t", instanceId: "p", providerThreadId: "pt" };
+        const prepare = (
+          nativeThreadId: string | null,
+          providerThreadId = "pt",
+          recovered = false,
+        ) =>
+          Delivery.prepare(
+            { target, providers },
+            { ...destination, providerThreadId },
+            {
+              providerThreadId,
+              nativeThreadId,
+              compactionId: null,
+              resetRunId: null,
+              attemptId: "a",
+              runId: "r",
+            },
+            recovered,
+          );
+        const first = yield* prepare(null);
+        assert.isDefined(first);
+        yield* first!.accepted;
+        assert.isUndefined(yield* prepare("native"));
+        assert.isDefined(yield* prepare("native", "pt", true));
+        const other = yield* prepare("native", "other");
+        assert.isDefined(other);
+        yield* other!.accepted;
+        assert.isUndefined(yield* prepare("native"));
+        assert.isDefined(yield* prepare("new"));
       }),
     ),
 );
