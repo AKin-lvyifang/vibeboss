@@ -130,7 +130,9 @@ def check(sheet, project, final):
         fresh = src.startswith('新写')
         origins = []
         if fresh:
-            if not re.match(r'新写[：:；;]\s*\S{4,}', src):
+            # 原因：单独写一句，或写在查过的组件后面的括号里
+            parts = [x.strip() for x in re.split(r'[；;]', re.sub(r'^新写[：:；;\s]*', '', src))]
+            if not any(re.search(r'（[^）]+）|\([^)]+\)', x) if re.match(r'(素材库|Shotcraft|OpenMotion)[：:]', x) else x for x in parts):
                 bad.append(f'{name}写了新写，但没写原因。格式：新写：原因')
             for label, root in (('素材库', LIB), ('Shotcraft', SHOT), ('OpenMotion', OPEN)):
                 if root is None:

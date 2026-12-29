@@ -19,10 +19,10 @@ def peaks(a,thr_pct=85,mind=0.09):
 res={'sr':sr,'duration':round(len(x)/sr,2)}
 allf=sum(B.values())
 ac=np.correlate(allf-allf.mean(),allf-allf.mean(),'full')[len(allf)-1:]; ac/=ac[0]
-c=[(round(60/(i*hop/sr),1),round(float(ac[i]),3)) for i in range(int(sr/hop*60/200),int(sr/hop*60/60)) if ac[i]>ac[i-1] and ac[i]>=ac[i+1]]
+c=[(round(60/(i*hop/sr),1),round(float(ac[i]),3)) for i in range(int(sr/hop*60/200),min(int(sr/hop*60/60),len(ac)-1)) if ac[i]>ac[i-1] and ac[i]>=ac[i+1]]
 res['tempo_candidates']=sorted(c,key=lambda p:-p[1])[:5]
 for k,a in B.items(): res['onsets_'+k]=peaks(a)
 rms=np.sqrt((fr**2).mean(1))
-res['rms_per_half_second']=[round(float(20*np.log10(rms[(t>=s)&(t<s+.5)].mean()+1e-9)),1) for s in np.arange(0,len(x)/sr,.5)]
-res['low_vs_high_energy_per_second']=[[round(float(energy(30,150)[(t>=s)&(t<s+1)].mean()),3),round(float(energy(4000,11000)[(t>=s)&(t<s+1)].mean()),3)] for s in range(int(len(x)/sr))]
-json.dump(res,open(out,'w'),ensure_ascii=False,indent=1); print(json.dumps(res,ensure_ascii=False))
+res['rms_per_half_second']=[round(float(20*np.log10(rms[(t>=s)&(t<s+.5)].mean()+1e-9)),1) for s in np.arange(0,len(x)/sr,.5) if ((t>=s)&(t<s+.5)).any()]
+res['low_vs_high_energy_per_second']=[[round(float(energy(30,150)[(t>=s)&(t<s+1)].mean()),3),round(float(energy(4000,11000)[(t>=s)&(t<s+1)].mean()),3)] for s in range(int(len(x)/sr)) if ((t>=s)&(t<s+1)).any()]
+json.dump(res,open(out,'w',encoding='utf-8'),ensure_ascii=False,indent=1,allow_nan=False); print(json.dumps(res,ensure_ascii=False))
