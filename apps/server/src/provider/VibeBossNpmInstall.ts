@@ -2,8 +2,13 @@ import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStr
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { satisfiesSemverRange } from "@t3tools/shared/semver";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { NPM_REGISTRIES_ERROR, npmCliPackages } from "@t3tools/shared/vendorCliInstall";
+import {
+  NPM_DISK_FULL_ERROR,
+  NPM_REGISTRIES_ERROR,
+  npmCliPackages,
+} from "@t3tools/shared/vendorCliInstall";
 import * as Effect from "effect/Effect";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
@@ -85,7 +90,7 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
       },
       Effect.scoped,
       (effect, _command, args) =>
-        effect.pipe(Effect.timeout(args[0] === "install" ? "5 minutes" : "15 seconds")),
+        effect.pipe(Effect.timeout(args[0] === "install" ? "15 minutes" : "15 seconds")),
     );
 
     const node = yield* run("node", ["--version"]).pipe(Effect.orElseSucceed(() => ""));
@@ -117,17 +122,37 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
           message: `Install Node.js ${range}, then try again.`,
         } as const;
       }
-      yield* run("npm", [
+      log = "";
+      const result = yield* run("npm", [
         "install",
         "-g",
         name + "@" + data.version,
         ...(registry ? ["--registry=" + registry] : []),
-        "--fetch-retries=0",
+        "--fetch-retries=1",
+        // npm streams tarballs with a socket idle timeout. A slow transfer can take several minutes.
         "--fetch-timeout=60000",
         "--no-audit",
         "--no-fund",
-      ]);
-      return null;
+      ]).pipe(Effect.result);
+      if (result._tag === "Success") return null;
+      const diagnostics = installDiagnostics(
+        log,
+        env,
+        PlatformError.isPlatformError(result.failure) &&
+          result.failure.reason._tag === "PermissionDenied"
+          ? "permission_denied"
+          : undefined,
+      );
+      const message =
+        diagnostics.failureReason === "permission_denied"
+          ? "The installer was not allowed to write its files. Check the folder permissions, then try again."
+          : diagnostics.failureReason === "missing_node_or_npm"
+            ? "Install Node.js and npm, then try again."
+            : /\bENOSPC\b|no space left on device/iu.test(log)
+              ? NPM_DISK_FULL_ERROR
+              : null;
+      if (message) return { phase: "failed" as const, message, ...diagnostics };
+      return yield* Effect.fail(result.failure);
     });
 
     if (!usePublic) {

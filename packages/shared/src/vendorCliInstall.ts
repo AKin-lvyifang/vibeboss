@@ -26,6 +26,8 @@ export const npmCliPackages = {
 
 export const ANTIGRAVITY_DOWNLOAD_ERROR =
   "Could not download Antigravity. Use a network or proxy that can reach Google, then try again.";
+export const NPM_DISK_FULL_ERROR =
+  "The file could not be saved on this computer. Check its free disk space.";
 export const NPM_REGISTRIES_ERROR =
   "Installation failed with both npm registries. Check the network or proxy, then try again.";
 

@@ -146,10 +146,6 @@ function installFailureText(
   switch (reason) {
     case "network_timeout":
       return gt`The download timed out. Check the network or proxy, then try again.`;
-    case "missing_node_or_npm":
-      return gt`This computer needs Node.js (with npm) first. Install Node.js, then try again.`;
-    case "permission_denied":
-      return gt`The installer was not allowed to write its files. Check the folder permissions, then try again.`;
     case "other":
       return gt`The installation did not finish. Try again, or open the log below.`;
     default:
