@@ -81,6 +81,7 @@ function SimpleSelect(props: {
 export function ModelSelect(props: {
   provider: ServerProvider | undefined;
   value: string;
+  disabled?: boolean;
   onChange: (slug: string) => void;
 }) {
   const gt = useGT();
@@ -94,6 +95,7 @@ export function ModelSelect(props: {
       value={model?.slug ?? ""}
       display={model?.name ?? (props.value === "" ? gt`Default` : props.value)}
       options={options}
+      disabled={props.disabled ?? false}
       onChange={props.onChange}
     />
   );

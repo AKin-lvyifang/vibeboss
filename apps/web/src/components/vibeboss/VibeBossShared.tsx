@@ -84,7 +84,11 @@ export function ProviderSelect({
                 <span className="truncate">{providerName(selected)}</span>
               </span>
             ) : (
-              <span className="truncate text-warning">{gt`${{ agent: value }} is off`}</span>
+              <span className="truncate text-warning">
+                {value === ""
+                  ? gt({ context: "a team member without an agent" })`Not set up`
+                  : gt`${{ agent: value }} is off`}
+              </span>
             )
           }
         </SelectValue>
