@@ -13743,7 +13743,7 @@
   "8377fb69d1d3d44b": ["Kimi Code 需要 Node.js ", ["range"], "。请升级这台电脑上的 Node.js 后重试。"],
   "7b2cf67a086dc3dd": "请先升级这台电脑上的 Node.js，再安装 Kimi Code。",
   "da46e5a2c5f37469": "国内版，使用 qoder.cn 账号",
-  "043e57065ed6dba5": "在输入框显示圆环，点开可查看用量和压缩",
+  "f52a674c4ddc6d35": "在输入框显示圆环，可查看用量和压缩",
   "9fb6905796986f19": "将上下文用量显示恢复为默认值",
   "edf1ee8c3bf390ee": "Kimi 开放平台 API 密钥",
   "41731ad61a013378": "启动 kimi 后输入 /login，选择 Kimi Platform API key。开放平台单独计费。",

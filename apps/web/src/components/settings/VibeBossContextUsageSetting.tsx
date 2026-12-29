@@ -16,7 +16,7 @@ export function VibeBossContextUsageSetting() {
   return (
     <SettingsRow
       {...setting}
-      description={gt`Show a ring in the composer. Click it to view usage and compact context.`}
+      description={gt`Show a ring in the composer to view usage and compact context.`}
       resetAction={
         enabled !== defaultValue ? (
           <SettingResetButton

@@ -14828,7 +14828,7 @@
   "8377fb69d1d3d44b": ["Kimi Code requires Node.js ", ["range"], ". Update Node.js on this computer and try again."],
   "7b2cf67a086dc3dd": "Update Node.js on this computer and try installing Kimi Code again.",
   "da46e5a2c5f37469": "China edition for qoder.cn accounts",
-  "043e57065ed6dba5": "Show a ring in the composer. Click it to view usage and compact context.",
+  "f52a674c4ddc6d35": "Afficher un anneau dans la zone de saisie pour consulter l’utilisation du contexte et le compacter.",
   "9fb6905796986f19": "Reset context usage display to default",
   "edf1ee8c3bf390ee": "Kimi Platform API key",
   "41731ad61a013378": "Run kimi, enter /login and choose Kimi Platform API key. API usage is billed separately.",
