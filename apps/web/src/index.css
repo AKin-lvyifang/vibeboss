@@ -2657,6 +2657,17 @@ code {
   overflow-wrap: break-word;
 }
 
+/* CJK text can shrink to a single character beside long file names. */
+.chat-markdown table:has(.chat-markdown-file-link) :is(th, td) {
+  min-width: 5em;
+}
+
+.chat-markdown table .chat-markdown-file-link,
+.chat-markdown table .chat-markdown-file-link > [data-slot="context-chip-label"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .chat-markdown [data-markdown-math] {
   font-weight: normal;
   font-style: normal;
