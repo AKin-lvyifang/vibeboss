@@ -510,9 +510,9 @@ import {
   draftAnnotationCountsBySurface,
   useDelayedEditingSurfaceIds,
 } from "./vibeboss/activeFileEdits";
+import { DemoPanelAutoOpen } from "./vibeboss/DemoPanelAutoOpen";
 import { DemoVersionsButton } from "./vibeboss/DemoVersionsButton";
 import { countDraftFileAnnotations } from "./vibeboss/filePreviewAnnotation";
-import { useDemoPanelAutoOpen } from "./vibeboss/useDemoPanelAutoOpen";
 
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
@@ -2070,7 +2070,6 @@ export default function ChatView(props: ChatViewProps) {
       ? selectThreadStartCheckpointInPagedHistory
       : selectThreadStartCheckpointInFullHistory,
   );
-  useDemoPanelAutoOpen(activeThreadRef, routeThreadDetailRef);
 
   const gitStatusCwd = activeThread?.worktreePath ?? gitCwd;
   const gitStatusAtom =
@@ -5179,6 +5178,17 @@ export default function ChatView(props: ChatViewProps) {
       {embedded || backgroundThread || poppedOut ? null : (
         <ThreadHandoffFollower shell={activeThreadShell} />
       )}
+      {isServerThread && !backgroundThread && activeThreadRef ? (
+        <DemoPanelAutoOpen
+          threadRef={activeThreadRef}
+          isSubagent={isSubagentThread}
+          workspaceRoot={
+            serverConfig?.environment.capabilities.vibebossDemoStatus
+              ? activeWorkspaceRoot
+              : undefined
+          }
+        />
+      ) : null}
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
