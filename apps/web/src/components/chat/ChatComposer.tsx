@@ -4388,9 +4388,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onComposerPasteStable = useStableCallback(onComposerPaste);
   const insertContextReferencesAtCaret = (
     references: ReadonlyArray<ComposerContextReference>,
+    focus = true,
   ): boolean =>
     insertComposerText(`${references.map(formatInlineContextReference).join(" ")} `, "cursor", {
       ensureLeadingBoundary: true,
+      focus,
     });
   const insertContextReferencesAtCaretStable = useStableCallback(insertContextReferencesAtCaret);
   const setContextInsertionHandler = useComposerDraftStore(

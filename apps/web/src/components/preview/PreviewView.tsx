@@ -111,7 +111,10 @@ import {
 } from "~/browser/previewRuntime";
 import { ServerBrowserSurface, type ServerBrowserHandle } from "~/browser/ServerBrowserSurface";
 import { cn } from "~/lib/utils";
-import { useBrowserSurfaceStore } from "~/browser/browserSurfaceStore";
+import {
+  acquireBrowserSurfaceActivity,
+  useBrowserSurfaceStore,
+} from "~/browser/browserSurfaceStore";
 import { usePreviewSession } from "./usePreviewSession";
 import { ZoomIndicator } from "./ZoomIndicator";
 import { AgentBrowserCursor } from "./AgentBrowserCursor";
@@ -888,7 +891,7 @@ export function PreviewView({
       const cropDropped = screenshotFailed || capture.status === "failed";
       const annotation = capture.status === "failed" ? { ...picked, screenshot: null } : picked;
       if (capture.status === "captured") await readComposerImageBytes(capture.file);
-      addPreviewAnnotation(threadRef, annotation);
+      addPreviewAnnotation(threadRef, annotation, { focus: false });
       if (cropDropped) {
         toastManager.add(
           stackedThreadToast({
@@ -922,23 +925,29 @@ export function PreviewView({
       }
     };
     const bridge = previewBridge;
+    // A tab switch can hide the guest before its last submitted crop has finished painting.
+    const releaseSurface = acquireBrowserSurfaceActivity(runtimeTabId);
     void settlePromise(async () => {
       await bridge.setAnnotationSendEnabled(
         runtimeTabId,
         Boolean(onSendAnnotation) &&
           readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       );
+      if (finishPickRef.current !== finishPick) return;
+      // Hand keys to the guest once. A click back into chat during a capture must keep focus.
+      focusPreviewWebview(runtimeTabId);
       let deliveries = Promise.resolve();
       while (finishPickRef.current === finishPick) {
-        // Only focusing the embedder's <webview> hands key presses to the guest.
-        focusPreviewWebview(runtimeTabId);
         const result = await bridge.pickElement(runtimeTabId, voice);
         if (!result) return;
         // Keep accepted crops in order across exit or tab changes without delaying the next pick.
         deliveries = deliveries.then(() => deliver(result)).catch(() => undefined);
         if (result.stopped) return;
       }
-    }).then(finishPick);
+    }).then(() => {
+      releaseSurface();
+      finishPick();
+    });
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the preview bridge whether an element pick may send annotations

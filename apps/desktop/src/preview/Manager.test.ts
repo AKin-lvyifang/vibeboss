@@ -2488,8 +2488,11 @@ describe("PreviewManager", () => {
             toDataURL: () => (emptyImage === "viewport" ? "data:," : "data:image/png;base64,full"),
             crop,
           }));
+          const paint = Promise.withResolvers<void>();
+          const wc = makeTestStillImageWebContents(capturePage);
+          holdStillImagePaint(wc, paint.promise);
           fromId.mockReturnValue(
-            Object.assign(makeTestPreviewWebContents(capturePage), {
+            Object.assign(wc, {
               isFocused: () => true,
               once: vi.fn(),
               ipc: {
@@ -2527,8 +2530,10 @@ describe("PreviewManager", () => {
           );
 
           if (exitAfterSubmit) yield* manager.cancelPickElement("tab_1");
+          yield* TestClock.adjust(0);
+          expect(crop).not.toHaveBeenCalled();
+          paint.resolve();
           const result = yield* Fiber.join(pick);
-          expect(capturePage).toHaveBeenCalledExactlyOnceWith();
           expect(result?.annotation.comment).toBe("Tighten this spacing");
           expect(result?.submission).toBe("attach");
           return { result, crop };
