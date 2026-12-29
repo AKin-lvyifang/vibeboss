@@ -12994,6 +12994,7 @@
   "fd3a990eb88d142e": "Running",
   "bf8b8abf5e68ebe9": ["Time range for read threads: ", ["range"]],
   "8cf42ef95d7d5615": "New section",
+  "20322f360811bbdb": "Collapse older threads",
   "cafad6ca2b66c12d": "Thread list tabs",
   "56ce71e4e9b514c8": ["Show ", ["count"], " older threads"],
   "1d6025aaa4fed62d": "No threads waiting on you",

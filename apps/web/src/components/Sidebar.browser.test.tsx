@@ -620,7 +620,7 @@ it("filters the single column by tab and time, and picks projects from its title
   document.head.append(style);
   stack.defer(() => style.remove());
   await using _viewport = await useDesktopViewport(720);
-  const keys = ["split-by-project", "split-thread-tab", "list-time-range"].map(
+  const keys = ["split-by-project", "split-thread-tab", "list-time-range", "split-time-range"].map(
     (key) => `vibeboss:${key}`,
   );
   const clear = () => keys.forEach((key) => window.localStorage.removeItem(key));
@@ -650,13 +650,15 @@ it("filters the single column by tab and time, and picks projects from its title
   using _clock = vi
     .spyOn(await import("../hooks/useNowMinute"), "useNowMinute")
     .mockReturnValue("2036-01-01T00:00");
-  await using screen = await render(
-    <div className="w-64">
-      <SidebarProvider>
+  const sidebar = (mount: number) => (
+    <SidebarProvider key={mount}>
+      <div className="flex h-screen w-full flex-col md:w-64">
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>
-    </div>,
+      </div>
+      <div ref={setSplitColumnElement} className="hidden h-screen w-72 shrink-0 flex-col md:flex" />
+    </SidebarProvider>
   );
+  await using screen = await render(sidebar(0));
   const folders = () => screen.getByTestId("sidebar-project-folder").elements().length;
   const row = (index: number) =>
     screen.container.querySelector(`[data-sidebar-row="local:thread-${index}"]`);
@@ -684,17 +686,45 @@ it("filters the single column by tab and time, and picks projects from its title
   await expect.element(screen.getByText("No running threads")).toBeVisible();
 
   await userEvent.click(screen.getByRole("button", { name: /^All\s*3$/ }));
-  await userEvent.click(screen.getByRole("button", { name: /^Time range for read threads/ }));
-  await userEvent.click(page.getByRole("menuitemradio", { name: "Last 3 days" }));
+  const range = screen.getByRole("button", { name: /^Time range for read threads/ });
+  const toggleSplit = screen.getByRole("button", { name: "Split by project" });
+  const showOlder = screen.getByRole("button", { name: "Show 2 older threads" });
+  const collapseOlder = screen.getByRole("button", { name: "Collapse older threads" });
+  const today = screen.getByRole("button", { name: "Time range for read threads: Today" });
+  const lastThreeDays = screen.getByRole("button", {
+    name: "Time range for read threads: Last 3 days",
+  });
+  await userEvent.click(range);
+  await userEvent.click(page.getByRole("menuitemradio", { name: "Today" }));
   await vi.waitFor(() =>
     expect([row(0), row(1), row(2)].map(Boolean)).toEqual([true, false, false]),
   );
-  await userEvent.click(screen.getByRole("button", { name: "Show 2 older threads" }));
+  await userEvent.click(showOlder);
   await vi.waitFor(() => expect([row(1), row(2)].every(Boolean)).toBe(true));
+  await expect.element(today).toBeVisible();
+  await userEvent.click(collapseOlder);
+  await vi.waitFor(() => expect(row(1)).toBeNull());
+
+  // Only the menu changes the saved range. Expanding older rows belongs to this view.
+  await userEvent.click(toggleSplit);
+  await userEvent.click(today);
+  await userEvent.click(page.getByRole("menuitemradio", { name: "Last 3 days" }));
+  await userEvent.click(showOlder);
+  await expect.element(lastThreeDays).toBeVisible();
+  await vi.waitFor(() => expect([row(1), row(2)].every(Boolean)).toBe(true));
+  await screen.rerender(sidebar(1));
+  await expect.element(lastThreeDays).toBeVisible();
+  await expect.element(showOlder).toBeVisible();
+  await userEvent.click(showOlder);
+  await userEvent.click(toggleSplit);
+  await expect.element(lastThreeDays).toBeVisible();
+  await userEvent.click(showOlder);
 
   await userEvent.click(screen.getByRole("combobox", { name: "Projects", exact: true }));
   await userEvent.click(page.getByRole("option", { name: /bravo/ }));
   await expect.element(screen.getByRole("combobox", { name: "Projects: bravo" })).toBeVisible();
+  await vi.waitFor(() => expect(row(1)).toBeNull());
+  await userEvent.click(screen.getByRole("button", { name: /^Show 1 older/ }));
   await vi.waitFor(() =>
     expect([row(0), row(1), row(2)].map(Boolean)).toEqual([false, true, false]),
   );

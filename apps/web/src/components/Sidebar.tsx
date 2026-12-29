@@ -4501,14 +4501,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       true,
                     );
                   }
-                  if (!splitTabFiltering && olderThreadCount > 0) {
+                  if (!splitTabFiltering && (olderThreadCount > 0 || threadClasses.olderExpanded)) {
                     addWindowRow(
                       "split:older",
                       2,
                       () => (
                         <SplitOlderThreadsRow
+                          key="split:older"
                           count={olderThreadCount}
-                          onShow={() => threadClasses.setRange("all")}
+                          expanded={threadClasses.olderExpanded}
+                          onToggle={() => {
+                            if (threadClasses.olderExpanded) clearSelection();
+                            threadClasses.toggleOlder();
+                          }}
                         />
                       ),
                       true,
