@@ -29,7 +29,6 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
-import { backgroundProbeOptions } from "./VibeBossGeminiProbe.ts";
 import {
   findModelConfigOption,
   parseSessionModeState,
@@ -562,14 +561,16 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       const runtimeCoordinator = yield* Effect.serviceOption(
         AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
       );
+      // Kilo persists session/new immediately and does not advertise session/delete.
+      const probeSpawn = {
+        ...spawn,
+        env: { ...(spawn.env ?? input.environment), KILO_DB: ":memory:" },
+      };
       const runtimeContext = yield* Layer.build(
         AcpSessionRuntime.layer({
-          // Kilo persists session/new immediately and does not advertise session/delete.
-          ...backgroundProbeOptions(
-            input.settings,
-            { ...spawn, env: { ...(spawn.env ?? input.environment), KILO_DB: ":memory:" } },
-            input.environment,
-          ),
+          ...(catalog.backgroundProbeOptions?.(probeSpawn, input.environment) ?? {
+            spawn: probeSpawn,
+          }),
           cwd: input.cwd,
           clientCapabilities: {
             auth: { terminal: Option.isSome(pty) },

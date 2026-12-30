@@ -5,7 +5,7 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { AcpTransportError } from "effect-acp/errors";
-import type { AcpRegistrySettings } from "../settings.ts";
+import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 
 // Gemini 0.35 treats ACP as interactive even over pipes. NO_BROWSER replaces the
 // browser with a terminal prompt on stdout, before the URL and a five-minute wait.
@@ -27,7 +27,7 @@ const stopAtLogin: NonNullable<AcpSessionRuntimeOptions["transformStdout"]> = (s
     Stream.encodeText,
   );
 
-export function backgroundProbeOptions(
+export function geminiProbeOptions(
   settings: AcpRegistrySettings,
   spawn: AcpSpawnInput,
   environment: NodeJS.ProcessEnv,

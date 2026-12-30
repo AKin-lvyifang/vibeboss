@@ -573,6 +573,11 @@ export type AcpRegistryInspection =
 export class AcpRegistryCatalog extends Context.Service<
   AcpRegistryCatalog,
   {
+    /** Per-instance launch options for passive checks only, never for sign-in or chat. */
+    readonly backgroundProbeOptions?: (
+      spawn: AcpSessionRuntime.AcpSpawnInput,
+      environment: NodeJS.ProcessEnv,
+    ) => Pick<AcpSessionRuntime.AcpSessionRuntimeOptions, "spawn" | "transformStdout">;
     readonly search: (
       input: AcpRegistrySearchInput,
     ) => Effect.Effect<AcpRegistrySearchResult, AcpRegistryError>;
