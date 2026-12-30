@@ -77,6 +77,14 @@ const shared = {
  */
 const ProjectListRow = Schema.Struct({
   ...Project.fields,
+  handoffRepositories: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        key: TrimmedNonEmptyString,
+        root: Schema.Boolean,
+      }),
+    ),
+  ),
   repositoryIdentity: Schema.optional(
     Schema.NullOr(RepositoryIdentity.mapFields(Struct.mapPick(["locator"], Schema.optional))),
   ),
@@ -97,6 +105,7 @@ const ProjectListTool = Tool.make("t3_project_list", {
   description: "List projects. Pages can shift.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    handoff: Schema.optional(Schema.Literal(true)),
     cursor: Schema.optional(NonNegativeInt),
     limit: Schema.optional(clampedPositiveInt(100)),
   }),

@@ -22,6 +22,11 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import {
+  AgentChatFileAttachment,
+  ChatImageAttachment,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "./chatAttachment.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import {
   ScheduledTask,
@@ -966,6 +971,20 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
         commit: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
       }),
     ).check(Schema.isMaxLength(MAX_HANDOFF_SUBAGENT_BRANCHES)),
+  ),
+  targetRepositoryKey: Schema.optional(TrimmedNonEmptyString),
+  messageAttachments: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        messageIndex: NonNegativeInt,
+        attachments: Schema.Array(
+          Schema.Union([
+            ChatImageAttachment.mapFields(Struct.omit(["source"])),
+            AgentChatFileAttachment,
+          ]),
+        ).check(Schema.isMinLength(1), Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS)),
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
   ),
   messages: Schema.Array(OrchestratorMcpImportedMessage).check(Schema.isMaxLength(2_000)),
   /** Set when a message has `context`, so an older receiver refuses instead of dropping it. */

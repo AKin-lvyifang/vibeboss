@@ -21,7 +21,11 @@ import {
 } from "@t3tools/contracts/orchestratorMcp";
 import { ThreadHandoffError } from "@t3tools/contracts/peerLink";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
-import type { ThreadHandoffOption, ThreadHandoffProjectChoice } from "@t3tools/contracts/rpc";
+import type {
+  ThreadHandoffOption,
+  ThreadHandoffProjectChoice,
+  ThreadHandoffSummary,
+} from "@t3tools/contracts/rpc";
 import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -83,8 +87,13 @@ export class ThreadHandoff extends Context.Service<
     /** Where the thread can go: linked environments that can accept the move. */
     readonly options: (
       threadId: ThreadId,
+      includeContents?: boolean,
     ) => Effect.Effect<
-      { readonly options: ReadonlyArray<ThreadHandoffOption>; readonly scratch: boolean },
+      {
+        readonly options: ReadonlyArray<ThreadHandoffOption>;
+        readonly scratch: boolean;
+        readonly summary?: ThreadHandoffSummary;
+      },
       ThreadHandoffError
     >;
     /**
@@ -111,6 +120,8 @@ export class ThreadHandoff extends Context.Service<
       readonly threadId: ThreadId;
       readonly environmentId: EnvironmentId;
       readonly projectId?: ProjectId | undefined;
+      readonly contents?: "conversation" | "full" | undefined;
+      readonly repositoryPath?: string | undefined;
       readonly turnItemId?: TurnItemId | undefined;
     }) => Effect.Effect<OrchestrationV2ThreadHandoff, ThreadHandoffError>;
     /**
