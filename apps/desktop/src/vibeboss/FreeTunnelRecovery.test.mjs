@@ -894,6 +894,28 @@ it.effect("stops the connector and its retry timer when the issuer revokes acces
   ),
 );
 
+it.effect.each([
+  ["binding-superseded", "device-mismatch"],
+  ["device-mismatch", "verification-failed"],
+])("tells a %s rejection apart as %s", ([error, phase]) =>
+  withFreeTunnel(
+    { renew: (reply) => Effect.succeed(reply({ error }, 403)) },
+    ({ connected, status, resume, releases }) =>
+      Effect.gen(function* () {
+        yield* connected;
+        resume();
+        yield* Queue.take(releases);
+        const settled = yield* status.pipe(
+          Effect.tap(() => TestClock.withLive(Effect.sleep("10 millis"))),
+          Effect.repeat({ while: (state) => state.phase === "pending-release" }),
+        );
+        NodeAssert.equal(settled.phase, phase);
+        NodeAssert.equal(settled.enabled, false);
+        NodeAssert.equal(settled.account.otherComputer, undefined);
+      }),
+  ),
+);
+
 it.effect("resumes an enabled lease after the keychain was locked at backend restart", () =>
   withFreeTunnel({}, ({ connected, failures, mobile, backend, setupFaults, claims, status }) =>
     Effect.gen(function* () {

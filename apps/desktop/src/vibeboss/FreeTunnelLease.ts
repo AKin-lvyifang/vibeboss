@@ -67,7 +67,7 @@ export const canEncrypt = Effect.fn("FreeTunnelLease.canEncrypt")(function* (
 export const makeLease = Effect.fnUntraced(function* (options: {
   stateDir: string;
   packaged: boolean;
-  recheck?: (reason: "expired" | "binding" | "released") => void;
+  recheck?: (reason: "expired" | "binding" | "identity" | "released") => void;
   set: (phase: Phase) => Effect.Effect<void>;
   run: (
     config: { localUrl: string; domain: string; encryptedToken: string; enabled: boolean },
@@ -184,9 +184,11 @@ export const makeLease = Effect.fnUntraced(function* (options: {
     switch (error) {
       case "access-expired":
         return "expired";
-      case "device-mismatch":
       case "binding-superseded":
         return "binding";
+      // The account accepted this computer, but the line belongs to another identity or account.
+      case "device-mismatch":
+        return "identity";
       case "invalid":
       case "invalid-proof":
       case "invalid-entitlement":

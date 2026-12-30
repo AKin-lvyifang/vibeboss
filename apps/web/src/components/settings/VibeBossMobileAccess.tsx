@@ -37,7 +37,7 @@ export function VibeBossMobileAccess({
   const status = {
     "subscription-required": gt`Subscription or trial required`,
     "device-mismatch": gt`Linked to another computer`,
-    "verification-failed": gt`Could not verify this connection.`,
+    "verification-failed": gt`This computer’s identity could not be confirmed. Sign out, sign in again, then turn on phone access. If it still fails, contact support@vibeboss.io.`,
     full: gt`All connections are in use. Retrying automatically…`,
     retrying: gt`Reconnecting…`,
     "pending-release": gt`Disconnecting…`,
