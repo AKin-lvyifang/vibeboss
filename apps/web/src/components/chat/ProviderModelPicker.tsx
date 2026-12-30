@@ -286,6 +286,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const focusSearchOnOpen = () => {
     const popup = popupRef.current;
     if (popup && !popup.contains(popup.ownerDocument.activeElement)) {
+      // Animate UI keeps the preloaded popup hidden until its first frame, too late for focus.
+      popup.style.removeProperty("visibility");
       searchInputRef.current?.focus({ preventScroll: true });
     }
     return false;
