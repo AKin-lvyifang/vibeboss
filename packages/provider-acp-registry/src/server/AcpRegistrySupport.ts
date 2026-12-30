@@ -587,6 +587,7 @@ export interface AcpCommandSkills {
 export class AcpRegistryCatalog extends Context.Service<
   AcpRegistryCatalog,
   {
+    readonly skipAuthDiscovery?: boolean;
     readonly commandSkills?: ((grace: Duration.Input) => AcpCommandSkills) | undefined;
     /** Per-instance launch options for passive checks only, never for sign-in or chat. */
     readonly backgroundProbeOptions?: (

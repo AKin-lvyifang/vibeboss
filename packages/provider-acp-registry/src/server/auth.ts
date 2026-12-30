@@ -1,5 +1,4 @@
 import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
-import { isDoubaoAcpCommand } from "@t3tools/shared/VibeBossDoubao";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderSetupError, type ProviderAuthMethod } from "@t3tools/contracts/providerSetup";
@@ -439,8 +438,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
     instanceId: options.instanceId,
     // ACP omits credential scope; assume an agent's instances share credentials in this environment.
     credentialBinding: { owner: "provider", key: `acp:${agentKey}` },
-    // Doubao signs in by QR code. A second ACP process can race the health probe on cold start.
-    methods: isDoubaoAcpCommand(options.settings) ? Effect.succeed([]) : methods,
+    methods: catalog.skipAuthDiscovery ? Effect.succeed([]) : methods,
     ...(options.settings.authMethodId ? { defaultMethodId: options.settings.authMethodId } : {}),
     authenticate,
     logout: signOut,

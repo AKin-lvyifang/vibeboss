@@ -8,6 +8,7 @@ import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/setting
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import type * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import { isDoubaoAcpCommand } from "@t3tools/shared/VibeBossDoubao";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { listExistingPosixCliDirs, mergePathEntries, setWindowsPath } from "@t3tools/shared/shell";
 import { matchAcpCliPreset } from "@t3tools/shared/vendorCliInstall";
@@ -79,6 +80,8 @@ const verifyDeepSeekKey = Effect.fn("VibeBossAcpRegistryDriver.verifyDeepSeekKey
 export const withAcpInstanceOptions = (settings: AcpRegistrySettings) =>
   Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
     ...catalog,
+    // Doubao signs in by QR code. A second ACP process can race the health probe on cold start.
+    skipAuthDiscovery: isDoubaoAcpCommand(settings),
     commandSkills: workBuddyCommandSkills(settings),
     backgroundProbeOptions: (spawn, environment) =>
       geminiProbeOptions(settings, spawn, environment),
