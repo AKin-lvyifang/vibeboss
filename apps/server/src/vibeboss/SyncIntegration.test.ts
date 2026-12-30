@@ -112,7 +112,7 @@ const machine = Effect.fn("SyncTest.machine")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const descriptor = descriptorOf(label, label, { linkFileSync: true });
+  const descriptor = descriptorOf(label, label, { linkFileSync: true, linkFileSyncGzip: true });
   let advertised = descriptor;
   let received = 0;
   let desktopLine: VibeBossLineStatus | undefined;
@@ -919,6 +919,14 @@ it.live(
           entry: { ...entry, item: { ...entry.item, path: "../current.md" } },
         }),
       ).toMatchObject({ reason: "invalid_request" });
+      // This is a valid exchange after inflation, far smaller than the wire
+      // limit when compressed. Reject it before registration or merge.
+      expect(
+        yield* rejected(syncPeer.check.path, {
+          action: "exchange",
+          inventory: { ...inventory, publicKey: "a".repeat(16 * 1024 * 1024) },
+        }),
+      ).toMatchObject({ reason: "invalid_request" });
       expect(
         yield* rejected(syncPeer.check.path, {
           action: "exchange",
@@ -934,6 +942,10 @@ it.live(
           (e) => e.item?.kind === "projectMemory" && e.item.path === name,
         ),
       ).toHaveLength(1);
+      b.advertise(descriptorOf("B", "B", { linkFileSync: true }));
+      const legacy = yield* a.transport.open(b.env);
+      const plain = yield* legacy.post(syncPeer.check.path, { action: "exchange", inventory });
+      expect(yield* plain.json).toMatchObject({ action: "exchange" });
       const received = b.received();
       b.advertise(descriptorOf("other", "other", { linkFileSync: true }));
       expect((yield* net(a, b).pipe(Effect.result))._tag).toBe("Failure");

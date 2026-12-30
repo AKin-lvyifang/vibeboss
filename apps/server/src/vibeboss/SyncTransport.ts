@@ -1,3 +1,4 @@
+import { compress, gzipType, parseManifest, readManifest } from "./SyncCompression.ts";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   SyncDeviceLimitError,
@@ -89,9 +90,12 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
     if (target.link.access !== "full-access") return yield* failure("permission_denied");
     const route = routeFor(target.url);
     const post = Effect.fn("Sync.post")(function* (path: string, body: unknown) {
+      const gzip = path === syncPeer.check.path && target.capabilities.linkFileSyncGzip;
       const request = HttpClientRequest.post(target.url + path).pipe(
         HttpClientRequest.setHeader("authorization", "Bearer " + target.token),
-        HttpClientRequest.bodyJsonUnsafe(body),
+        gzip
+          ? HttpClientRequest.bodyUint8Array(yield* compress(body), gzipType)
+          : HttpClientRequest.bodyJsonUnsafe(body),
       );
       const response = yield* HttpClient.withScope(client)
         .execute(request)
@@ -120,10 +124,14 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
     });
     const read = Effect.fn("Sync.postJson")(function* (path: string, payload: unknown) {
       const response = yield* post(path, payload);
+      if (path === syncPeer.check.path && response.headers["content-type"] === gzipType)
+        return yield* parseManifest(yield* readManifest(response.stream, "response"), true);
       return yield* response.json.pipe(Effect.timeout("30 seconds"));
     }, Effect.scoped);
     const content = (payload: Transfer) =>
       read(syncPeer.content.path, payload).pipe(Effect.flatMap(decodeContent));
+    const stale = (error: unknown) =>
+      isFailure(error) && error.reason === "version_conflict" && engine.sharing(peer);
     const exchange = Effect.gen(function* () {
       const inventory = yield* engine.offer(peer);
       const reply = yield* decodeCheck(
@@ -187,7 +195,17 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
             yield* content({ ...session, action: "write", entry: a, content: result.content });
         }
       }
-    });
+    }).pipe(
+      // A stale content request already triggers a disk rescan at the failing
+      // endpoint. Recheck the inventories without tearing down the event stream.
+      Effect.retry({
+        while: stale,
+        times: 3,
+        schedule: Schedule.spaced("100 millis"),
+      }),
+      // Continuous edits will also produce fresh local or remote change signals.
+      Effect.catchIf(stale, () => engine.rescan(true)),
+    );
     return { post, exchange, linkedAt: target.link.linkedAt };
   });
   const connected = Effect.fn("Sync.connected")(function* (peer: EnvironmentId) {

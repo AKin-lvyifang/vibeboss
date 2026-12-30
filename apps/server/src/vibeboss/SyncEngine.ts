@@ -878,15 +878,21 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     managed: boolean,
     sessionId?: string,
   ) =>
-    serial(
-      Effect.gen(function* () {
-        if (sessionId) {
-          yield* store.register(sessionId, remote.environmentId, true);
-          if (!incoming.has(remote.environmentId)) yield* refreshOnConnect;
-        }
-        yield* accept(remote, route, !!sessionId, managed);
-        return yield* manifest(remote.environmentId, !!sessionId);
-      }),
+    Effect.flatMap(Clock.currentTimeMillis, (started) =>
+      serial(
+        Effect.gen(function* () {
+          if (sessionId) {
+            yield* Effect.annotateCurrentSpan(
+              "sync.lockWaitMs",
+              (yield* Clock.currentTimeMillis) - started,
+            );
+            yield* store.register(sessionId, remote.environmentId, true);
+            if (!incoming.has(remote.environmentId)) yield* refreshOnConnect;
+          }
+          yield* accept(remote, route, !!sessionId, managed);
+          return yield* manifest(remote.environmentId, !!sessionId);
+        }),
+      ),
     );
   const transfer = (request: Transfer, sessionId?: string) =>
     serial(
