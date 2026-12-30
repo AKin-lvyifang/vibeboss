@@ -19,7 +19,7 @@ A local Wrangler process can still make real outbound requests. Use the Miniflar
 
 **切换签发地址时，先备好桌面新版。** 在同一发布窗口部署 Worker，将 `AUDIENCE` 切到 `https://tunnels.vibeboss.io`，用新版验证签名登记和领取成功后立即发桌面版。期间旧版会在下次登记或续约时断线，必须升级才能恢复。
 
-只切域名时复用原 Worker 和 D1。第 3 步找不到原库就停止。第 4 步在临时配置中保留原验签公钥，确认已应用 0004 后跳过迁移。第 5 步跳过 `secret put`，沿用现有运行令牌。匿名探测返回 401 只能说明请求被拒绝，仍需验证带签名的请求。
+只切域名时复用原 Worker 和 D1。第 3 步找不到原库就停止。第 4 步在临时配置中保留原验签公钥，确认已应用 0005 后跳过迁移。第 5 步跳过 `secret put`，沿用现有运行令牌。匿名探测返回 401 只能说明请求被拒绝，仍需验证带签名的请求。
 
 以下命令只用于已获授权的部署。先在本分支根目录安装工作区依赖，使用仓库指定的 Node 和 pnpm，并准备 Bash、curl、jq、git。只在第一次使用这台电脑时安装固定版本的 Wrangler。安装阶段不要注入令牌。
 
@@ -114,7 +114,7 @@ grep -Fq "\"AUDIENCE\": \"$VIBEBOSS_TUNNEL_ISSUER\"" "$CFG"
 
 在临时配置 `$CFG` 的 `vars.ECHOINK_KEYS` 中填入从可信 EchoInk 服务 `/api/keys` 核对过的完整 JSON 对象。其 `keys` 数组每项含唯一 `kid`、`alg`（ES256）和 `publicKey`（EC、P-256 公共 JWK）。不要放私钥。模板留空时拒绝全部新登记、领取和续约。轮换先在 Worker 配齐新旧两项，再切换签发版本。旧版最后签发满 6 小时且全部失效后再移除。
 
-已有库须先确认恢复点，在隔离副本记录已登记机器数、各状态数量、固定地址和代次，验证迁移后逐项一致。暂停旧 Worker 写入和调度，在同一维护窗口做迁移和发布。首次部署顺序应用 0001 至 0004，旧库只补未执行的迁移。0004 移除邀请码，旧活动线路因未核验资格立即进入到期队列。只恢复已登记机器的身份和地址，重新领取须通过双重校验。
+已有库须先确认恢复点，在隔离副本记录已登记机器数、各状态数量、固定地址和代次，验证迁移后逐项一致。暂停旧 Worker 写入和调度，在同一维护窗口做迁移和发布。首次部署顺序应用 0001 至 0005，旧库只补未执行的迁移。0004 移除邀请码，旧活动线路因未核验资格立即进入到期队列。只恢复已登记机器的身份和地址，重新领取须通过双重校验。
 
 ```bash
 if grep -Eq '"keys"[[:space:]]*:[[:space:]]*\[[[:space:]]*\]' "$CFG"; then exit 1; fi
@@ -123,7 +123,7 @@ issuer_wrangler d1 migrations apply "$DB_NAME" --remote
 issuer_wrangler d1 migrations list "$DB_NAME" --remote
 issuer_wrangler d1 execute "$DB_NAME" --remote --json \
   --command "SELECT name FROM d1_migrations ORDER BY id" |
-  jq -e '[.[].results[].name] == ["0001_tunnels.sql","0002_recovery.sql","0003_last_alive.sql","0004_line_credentials.sql"]'
+  jq -e '[.[].results[].name] == ["0001_tunnels.sql","0002_recovery.sql","0003_last_alive.sql","0004_line_credentials.sql","0005_shared_machine_key.sql"]'
 issuer_wrangler d1 execute "$DB_NAME" --remote --json --command "PRAGMA foreign_key_check" |
   jq -e '.[0].results | length == 0'
 issuer_wrangler d1 execute "$DB_NAME" --remote --json \
