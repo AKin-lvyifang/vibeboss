@@ -3848,11 +3848,21 @@ const make = Effect.gen(function* () {
           );
         } else {
           const repositories = yield* childRepositories();
-          // A plain project folder has no commit of its own: each repository starts from the
-          // parent's branch where it has it, and `HEAD` leaves it on its default branch.
+          // A moved checkout can be detached even when its project is a plain folder.
+          // An ordinary task folder has no HEAD of its own.
+          const baseRef =
+            parent.thread.branch ??
+            (parent.thread.worktreePath === null
+              ? "HEAD"
+              : yield* gitDriver
+                  .resolveCommit({ cwd: parent.thread.worktreePath, revision: "HEAD" })
+                  .pipe(
+                    Effect.map(({ commitSha }) => commitSha),
+                    Effect.orElseSucceed(() => "HEAD"),
+                  ));
           workspaceStrategy = {
             type: "worktree",
-            baseRef: parent.thread.branch ?? "HEAD",
+            baseRef,
             ...repositories,
           };
         }

@@ -29,6 +29,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { makeMoveWorktrees } from "../vibeboss/MoveWorktrees.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import {
@@ -116,6 +117,28 @@ const withState = <A, E>(
   const state: TaskFoldersTestState = { workspaceRoot: "/unset", trackedFolders: [], thread: null };
   return test(state).pipe(Effect.provide(layerFor(state, policy)), Effect.scoped);
 };
+
+it.live(
+  "starts a worktree child at the detached parent checkout commit in the selected repository",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { path, tmp, run, repository } = yield* fixture;
+        const repo = yield* repository("shop/api");
+        state.workspaceRoot = path.join(tmp, "shop");
+        state.trackedFolders = tracked(repo);
+        yield* run(repo, "checkout", "--detach");
+        yield* run(repo, "commit", "--allow-empty", "-m", "parent work");
+        const tip = yield* run(repo, "rev-parse", "HEAD");
+        yield* run(repo, "checkout", "main");
+        const { taskFolder } = yield* create("child", undefined, tip);
+        assert.equal(
+          yield* run(taskFolder.repositories[0]!.worktreePath, "rev-parse", "HEAD"),
+          tip,
+        );
+      }),
+    ),
+);
 
 it.live("lays a plain wrapper out as links around its repositories' worktrees", () =>
   withState((state) =>
@@ -577,6 +600,35 @@ it.live("keeps a checkout that gained work while its folder's remove command wai
         path: path.join(second.root, "api"),
         reason: "has a draft",
       });
+    }),
+  ),
+);
+
+it.live("removes an unused moved checkout through its inner repository and forgets the owner", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run, repository, worktreeCount } = yield* fixture;
+      const repo = yield* repository("shop/api");
+      state.workspaceRoot = path.join(tmp, "shop");
+      const worktreePath = path.join(tmp, "handoff-012345");
+      yield* run(repo, "worktree", "add", "-q", "-b", "feature", worktreePath);
+      const owners = yield* makeMoveWorktrees;
+      yield* owners.save({
+        worktreePath,
+        projectRoot: state.workspaceRoot,
+        repositoryPath: repo,
+        tip: yield* run(repo, "rev-parse", "HEAD"),
+      });
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      yield* taskFolders.removeWorktree({
+        cwd: state.workspaceRoot,
+        path: worktreePath,
+        force: false,
+        projectCommands: "permitted",
+      });
+      assert.isFalse(yield* fileSystem.exists(worktreePath));
+      assert.equal(yield* worktreeCount(repo), 1);
+      assert.isNull(yield* owners.read(worktreePath));
     }),
   ),
 );

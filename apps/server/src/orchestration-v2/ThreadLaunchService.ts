@@ -41,6 +41,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { makeMoveWorktrees } from "../vibeboss/MoveWorktrees.ts";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -384,6 +385,7 @@ const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const movedOwners = yield* makeMoveWorktrees;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -2121,8 +2123,19 @@ const make = Effect.gen(function* () {
         input.parentWorktreePath === null
           ? null
           : yield* taskFolders.find(input.parentWorktreePath);
-      if (parentFolder !== null) {
-        const repositories = parentFolder.repositories.map((repository) => ({
+      const owner =
+        input.parentWorktreePath === null
+          ? null
+          : yield* movedOwners.read(input.parentWorktreePath);
+      // TaskFolders compares project paths, while the owner stores the real Git path.
+      // Reuse the spelling of the project root (e.g. /var versus /private/var on macOS).
+      const inherited =
+        parentFolder?.repositories ??
+        (owner
+          ? [{ repositoryPath: path.join(owner.projectRoot, path.basename(owner.repositoryPath)) }]
+          : undefined);
+      if (inherited) {
+        const repositories = inherited.map((repository) => ({
           path: repository.repositoryPath,
         }));
         yield* TaskFolders.requireSomeRepository(

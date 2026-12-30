@@ -13,6 +13,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { createAttachmentId, resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import {
   linkOriginIsFenced,
@@ -22,7 +23,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { Project } from "@t3tools/contracts/project";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -58,6 +59,7 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
@@ -67,6 +69,7 @@ import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import { WrapFetch } from "../../vibeboss/PeerHttpClient.ts";
 import { MEMORY_FOLDER } from "../../vibeboss/ProjectMemory.ts";
 import { VIBEBOSS_THREAD_HANDOFF } from "../../vibeboss/ThreadHandoff.ts";
+import { makeRestoreMissingWorktree } from "../../workspace/restoreMissingWorktree.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "../PeerLinks.testkit.ts";
@@ -217,6 +220,7 @@ const layerOrchestration = (
   workspace: string,
   captured: Ref.Ref<ReadonlyArray<CapturedTurn>>,
   holdTurn?: Effect.Effect<void>,
+  serverConfig?: ServerConfig.ServerConfig["Service"],
 ) => {
   const layerDatabase = SqlitePersistence.layerMemory;
   const layerStores = Layer.mergeAll(
@@ -240,7 +244,7 @@ const layerOrchestration = (
         ...(holdTurn === undefined ? {} : { holdTurn }),
       }),
     ),
-    { databaseLayer: layerDatabase },
+    { databaseLayer: layerDatabase, ...(serverConfig ? { serverConfig } : {}) },
   );
   return ThreadManagement.layer.pipe(
     Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
@@ -259,9 +263,12 @@ const serveBox = (
   descriptor = box,
 ) =>
   Effect.gen(function* () {
+    const serverConfig = yield* ServerConfig.ServerConfig.pipe(
+      Effect.provide(ServerConfig.layerTest(process.cwd(), stateDir)),
+    );
     const core = yield* Layer.mergeAll(
       ThreadImportService.layer.pipe(
-        Layer.provideMerge(layerOrchestration("box", boxRepo, captured)),
+        Layer.provideMerge(layerOrchestration("box", boxRepo, captured, undefined, serverConfig)),
       ),
       VcsProcess.layer,
     ).pipe(
@@ -314,11 +321,35 @@ const serveBox = (
       Layer.provide(layerUploads),
       Layer.provide(NodeCrypto.layer),
     );
-    const served = yield* servePeer(descriptor, tools, ServerHttp.layerAttachmentUploadRoute).pipe(
-      Effect.provide(Layer.merge(layerCore, layerUploads)),
-    );
+    const served = yield* servePeer(
+      descriptor,
+      tools,
+      ServerHttp.layerAttachmentUploadRoute,
+      stateDir,
+    ).pipe(Effect.provide(Layer.merge(layerCore, layerUploads)));
     return {
       ...served,
+      attachmentsDir: serverConfig.attachmentsDir,
+      // Open the sending side over the same database as the receiving MCP endpoint.
+      asSender: Effect.gen(function* () {
+        const services = yield* McpToolkitSupport.layerMcpToolkitSupport.pipe(
+          Layer.provideMerge(layerCore),
+          Layer.provideMerge(ServerConfig.layer(serverConfig)),
+          Layer.provideMerge(layerLinkingEnvironment(descriptor)),
+          Layer.provide(FetchHttpClient.layer),
+          Layer.fresh,
+          Layer.build,
+        );
+        return {
+          handoff: Context.get(services, ThreadHandoff.ThreadHandoff),
+          launches: Context.get(services, ThreadLaunch.ThreadLaunchService),
+          links: Context.get(services, PeerLinks.PeerLinks),
+          orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
+          restore: yield* makeRestoreMissingWorktree(() => Effect.void).pipe(
+            Effect.provideContext(services),
+          ),
+        };
+      }),
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
     };
   });
@@ -349,6 +380,10 @@ const makeLaptop = (
   afterSettleReadsTurns?: Effect.Effect<void>,
   // An import argument the box is too old to know.
   unknownImportArgument?: string,
+  faults?: {
+    readonly discard?: Effect.Effect<void>;
+    readonly missThenFailUpload?: boolean;
+  },
 ) =>
   Effect.gen(function* () {
     const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
@@ -368,7 +403,9 @@ const makeLaptop = (
       Layer.build,
     );
     const forwarding =
-      importReplyFailures === undefined && unknownImportArgument === undefined
+      importReplyFailures === undefined &&
+      unknownImportArgument === undefined &&
+      faults === undefined
         ? PeerForwarding.layer
         : Layer.effect(
             PeerForwarding.PeerForwarding,
@@ -377,24 +414,51 @@ const makeLaptop = (
               const failures = [...(importReplyFailures ?? [])];
               // A link the box stopped accepting refuses every later call too.
               let refused: OrchestratorMcpFailure | undefined;
+              let missed = false;
               return PeerForwarding.PeerForwarding.of({
                 ...peer,
-                readThread: (scope, environmentId, input) =>
-                  refused === undefined
+                readThread: (scope, environmentId, input) => {
+                  if (faults?.missThenFailUpload && !missed) {
+                    missed = true;
+                    return Effect.fail(
+                      new OrchestratorMcpFailure({
+                        code: "thread_not_found",
+                        message: "Thread " + input.threadId + " is no longer available.",
+                      }),
+                    );
+                  }
+                  return refused === undefined
                     ? peer.readThread(scope, environmentId, input)
-                    : Effect.fail(refused),
+                    : Effect.fail(refused);
+                },
                 call: (scope, tool, environmentId, input) =>
-                  (tool.name === "t3_thread_import" &&
-                  unknownImportArgument !== undefined &&
-                  Predicate.hasProperty(input, unknownImportArgument)
-                    ? Effect.fail(
-                        new OrchestratorMcpFailure({
-                          code: "invalid_request",
-                          message: `Invalid parameters for tool 't3_thread_import': Unknown argument "${unknownImportArgument}". Accepted arguments: source, messages.`,
-                        }),
-                      )
-                    : peer.call(scope, tool, environmentId, input)
+                  (tool.name === "t3_attachment_prepare_upload" && missed
+                    ? Effect.fail(linkRefused)
+                    : tool.name === "t3_project_list" &&
+                        unknownImportArgument === "messageAttachments" &&
+                        Predicate.hasProperty(input, "handoff")
+                      ? Effect.fail(
+                          new OrchestratorMcpFailure({
+                            code: "invalid_request",
+                            message: `Invalid parameters for tool 't3_project_list': Unknown argument "handoff". Accepted arguments: limit, cursor.`,
+                          }),
+                        )
+                      : tool.name === "t3_thread_import" &&
+                          unknownImportArgument !== undefined &&
+                          Predicate.hasProperty(input, unknownImportArgument)
+                        ? Effect.fail(
+                            new OrchestratorMcpFailure({
+                              code: "invalid_request",
+                              message: `Invalid parameters for tool 't3_thread_import': Unknown argument "${unknownImportArgument}". Accepted arguments: source, messages.`,
+                            }),
+                          )
+                        : peer.call(scope, tool, environmentId, input)
                   ).pipe(
+                    Effect.ensuring(
+                      tool.name === "t3_attachment_discard" && faults?.discard
+                        ? faults.discard
+                        : Effect.void,
+                    ),
                     Effect.result,
                     Effect.tap(() => {
                       const failure =
@@ -486,6 +550,7 @@ const makeLaptop = (
     );
     const here = yield* Layer.build(layerHere);
     return {
+      attachmentsDir: Context.get(core, ServerConfig.ServerConfig).attachmentsDir,
       links: Context.get(linking, PeerLinks.PeerLinks),
       sink: Context.get(core, EventSink.EventSinkV2),
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
@@ -498,7 +563,7 @@ const threadId = ThreadId.make("thread:laptop-login");
 
 /** The laptop's thread: one finished turn about the bug, on the laptop's checkout. */
 const createThread = (
-  laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
+  laptopEnv: Pick<Effect.Success<ReturnType<typeof makeLaptop>>, "orchestrator">,
   laptopRepo: string,
   id = threadId,
 ) =>
@@ -517,7 +582,10 @@ const createThread = (
     worktreePath: laptopRepo,
   });
 
-const seedThread = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, laptopRepo: string) =>
+const seedThread = (
+  laptopEnv: Pick<Effect.Success<ReturnType<typeof makeLaptop>>, "orchestrator">,
+  laptopRepo: string,
+) =>
   Effect.gen(function* () {
     yield* createThread(laptopEnv, laptopRepo);
     yield* laptopEnv.orchestrator.dispatch({
@@ -1331,6 +1399,21 @@ it.live("moves only this No project folder and resumes once after a lost reply",
       expect(yield* fs.readFileString(path.join(cwd, "results", "notes.md"))).toBe("# findings");
       expect(yield* fs.exists(path.join(cwd, "private.txt"))).toBe(false);
       expect(yield* fs.exists(path.join(cwd, "other-thread.txt"))).toBe(false);
+      const chatId = ThreadId.make("thread:empty-scratch");
+      yield* fs.makeDirectory(folder);
+      yield* fs.writeFileString(path.join(folder, "local.md"), "not moved");
+      yield* createThread(a, folder, chatId);
+      const chat = yield* a.handoff.start({
+        threadId: chatId,
+        environmentId: box.environmentId,
+        contents: "conversation",
+      });
+      expect(chat.state).toBe("departed");
+      if (chat.state !== "departed") return;
+      const empty = yield* b.orchestrator.getThreadProjection(chat.threadId);
+      expect(empty.runs).toHaveLength(0);
+      expect(path.dirname(empty.thread.worktreePath!)).toBe(destination);
+      expect(yield* fs.readDirectory(empty.thread.worktreePath!)).toEqual([]);
       expect(there.runs).toHaveLength(1);
     }),
   ).pipe(Effect.provide(layerTestHost)),
@@ -2335,4 +2418,933 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
       ).toContain(lastError);
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "a conversation survives truncation and lost replies with its own attachments, without an automatic turn",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "move-files-" });
+        const from = path.join(root, "from");
+        const to = path.join(root, "to");
+        yield* fs.makeDirectory(from);
+        yield* fs.makeDirectory(to);
+        yield* fs.writeFileString(path.join(from, "stay.txt"), "local");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(to, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(
+          from,
+          yield* Ref.make<ReadonlyArray<CapturedTurn>>([]),
+          undefined,
+          [lostImportReply, lostImportReply],
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, from);
+        const seeded = yield* a.orchestrator.getThreadProjection(threadId);
+        const asked = seeded.turnItems.find((item) => item.type === "user_message")!;
+        const image = {
+          type: "image" as const,
+          id: createAttachmentId(threadId)!,
+          name: "map.png",
+          mimeType: "image/png",
+          sizeBytes: 4,
+        };
+        const file = {
+          type: "file" as const,
+          id: createAttachmentId(threadId, "txt")!,
+          name: "notes.txt",
+          mimeType: "text/plain",
+          sizeBytes: 6,
+        };
+        const missing = { ...file, id: createAttachmentId(threadId, "txt")!, name: "absent.txt" };
+        const large = {
+          ...missing,
+          id: createAttachmentId(threadId, "txt")!,
+          name: "large.txt",
+          sizeBytes: 60 * 1024 * 1024,
+        };
+        const stored = (attachment: typeof image | typeof file) =>
+          resolveAttachmentPath({ attachmentsDir: a.attachmentsDir, attachment })!;
+        yield* fs.writeFileString(stored(image), "abcd");
+        yield* fs.writeFileString(stored(file), "secret");
+        const rows = [
+          ...Array.from({ length: 22 }, (_, i) => ({
+            text: ("history " + i).padEnd(198000, "x"),
+            attachments: [],
+          })),
+          { text: "", attachments: [image] },
+          {
+            text: "RECENT [Notes](t3-context://v1/file/notes)",
+            attachments: [missing, file, image, large],
+            context: {
+              version: 1 as const,
+              records: [
+                {
+                  kind: "file" as const,
+                  version: 1 as const,
+                  contextId: ComposerContextId.make("notes"),
+                  label: "Notes",
+                  attachmentId: file.id,
+                  name: file.name,
+                  mimeType: file.mimeType,
+                  sizeBytes: file.sizeBytes,
+                },
+              ],
+            },
+          },
+        ];
+        const now = yield* DateTime.now;
+        yield* a.sink.write({
+          events: rows.map((row, index) => ({
+            type: "turn-item.updated" as const,
+            threadId,
+            id: EventId.make("event:files:" + index),
+            occurredAt: now,
+            payload: {
+              ...asked,
+              ...row,
+              id: TurnItemId.make("item:files:" + index),
+              messageId: MessageId.make("message:files:" + index),
+              ordinal: index + 100,
+            },
+          })),
+        });
+        const preview = yield* a.handoff.options(threadId, true);
+        expect(preview.summary).toMatchObject({
+          attachmentCount: 3,
+          truncated: true,
+          skippedAttachments: [
+            { name: "absent.txt", reason: "missing" },
+            { name: "large.txt", reason: "too_large" },
+          ],
+        });
+        yield* Effect.flip(
+          a.handoff.start({
+            threadId,
+            environmentId: box.environmentId,
+            projectId: ProjectId.make("project:box"),
+            contents: "conversation",
+          }),
+        );
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+          "departing",
+        );
+        yield* fs.remove(stored(image));
+        yield* a.handoff.settle(threadId);
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+          "departed",
+        );
+        const { threads } = yield* b.orchestrator.getShellSnapshot();
+        expect(threads).toHaveLength(1);
+        const id = threads[0]!.id;
+        const moved = yield* b.orchestrator.getThreadProjection(id);
+        expect(moved.runs).toHaveLength(0);
+        expect(moved.thread.worktreePath).toBeNull();
+        expect(yield* fs.exists(path.join(to, "stay.txt"))).toBe(false);
+        expect(moved.messages).toHaveLength(preview.summary!.messageCount + 1);
+        const last = moved.messages.slice(-3);
+        expect(last[0]).toMatchObject({
+          text: "",
+          attachments: [{ name: image.name, type: "image" }],
+        });
+        expect(last[1]?.attachments).toMatchObject([{ name: file.name }, { name: image.name }]);
+        const received = last[1]!.attachments[0]!;
+        expect(received.id).not.toBe(file.id);
+        expect(last[1]?.context?.records[0]).toMatchObject({ attachmentId: received.id });
+        expect(last[2]?.text).toContain("截断");
+        expect(last[2]?.text).toContain("absent.txt");
+        expect(last[2]?.text).toContain("large.txt");
+        expect(last[2]?.text).toContain("50 MB");
+        expect(last[2]?.text).toContain("t3-thread://");
+        const local = resolveAttachmentPath({
+          attachmentsDir: b.attachmentsDir,
+          attachment: received,
+        })!;
+        expect(yield* fs.readFileString(local)).toBe("secret");
+        expect(
+          yield* fs.readFileString(
+            resolveAttachmentPath({
+              attachmentsDir: b.attachmentsDir,
+              attachment: last[0]!.attachments[0]!,
+            })!,
+          ),
+        ).toBe("abcd");
+        expect(yield* fs.readDirectory(b.attachmentsDir)).toHaveLength(3);
+        yield* b.orchestrator.dispatch({
+          type: "message.dispatch",
+          threadId: id,
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:continue"),
+          messageId: MessageId.make("message:continue"),
+          text: "read the notes",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* idle(b.orchestrator, id);
+        const [turn] = yield* Ref.get(turns);
+        expect(turn?.text).toContain("RECENT");
+        expect(turn?.text).toContain(local);
+        expect(turn?.text).not.toContain(a.attachmentsDir);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+const addUserImage = (a: Effect.Success<ReturnType<typeof makeLaptop>>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const asked = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.find(
+      (item) => item.type === "user_message",
+    )!;
+    const image = {
+      type: "image" as const,
+      id: createAttachmentId(threadId)!,
+      name: "map.png",
+      mimeType: "image/png",
+      sizeBytes: 4,
+    };
+    yield* fs.writeFileString(
+      resolveAttachmentPath({ attachmentsDir: a.attachmentsDir, attachment: image })!,
+      "abcd",
+    );
+    yield* a.sink.write({
+      events: [
+        {
+          type: "turn-item.updated",
+          threadId,
+          id: EventId.make("event:files:legacy"),
+          occurredAt: yield* DateTime.now,
+          payload: { ...asked, attachments: [image] },
+        },
+      ],
+    });
+  });
+
+it.live(
+  "a peer refusing messageAttachments does not receive a stripped retry or lock the sender",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "move-refused-" });
+        const from = path.join(root, "from");
+        const to = path.join(root, "to");
+        yield* fs.makeDirectory(from);
+        yield* fs.makeDirectory(to);
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(to, path.join(root, "box-state"), turns);
+        const cleaning = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const a = yield* makeLaptop(
+          from,
+          turns,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          "messageAttachments",
+          {
+            discard: Deferred.succeed(cleaning, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+            ),
+          },
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, from);
+        yield* addUserImage(a);
+        expect((yield* a.handoff.options(threadId, true)).options[0]?.reasonCode).toBe(
+          "update_required",
+        );
+        const move = yield* a.handoff
+          .start({
+            threadId,
+            environmentId: box.environmentId,
+            projectId: ProjectId.make("project:box"),
+            contents: "conversation",
+          })
+          .pipe(Effect.flip, Effect.forkScoped);
+        yield* Deferred.await(cleaning);
+        const duringCleanup = (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff
+          ?.state;
+        yield* Deferred.succeed(release, undefined);
+        const reason = yield* Fiber.join(move);
+        expect(duringCleanup).toBe("failed");
+        expect(reason.message).toContain("更新");
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+          "failed",
+        );
+        expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(0);
+        expect(yield* fs.readDirectory(b.attachmentsDir)).toEqual([]);
+        yield* a.orchestrator.dispatch({
+          type: "message.dispatch",
+          threadId,
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:again"),
+          messageId: MessageId.make("message:again"),
+          text: "stay here",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        expect(
+          (yield* idle(a.orchestrator, threadId)).messages.some((m) => m.text === "stay here"),
+        ).toBe(true);
+        const plain = ThreadId.make("thread:plain");
+        yield* createThread(a, from, plain);
+        expect((yield* a.handoff.options(plain, true)).options[0]?.reasonCode).toBeUndefined();
+        const moved = yield* a.handoff.start({
+          threadId: plain,
+          environmentId: box.environmentId,
+          projectId: ProjectId.make("project:box"),
+          contents: "conversation",
+        });
+        expect(moved.state).toBe("departed");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "moves from a wrapper to its clone and back to the inner repository, including checkout recreation",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const wrapper = path.join(root, "wrapper");
+        const repo = path.join(wrapper, "app");
+        yield* fs.makeDirectory(wrapper);
+        yield* fs.rename(laptopRepo, repo);
+        yield* fs.writeFileString(path.join(repo, "local.ts"), "not pushed");
+        yield* git(repo, ["add", "local.ts"]);
+        yield* git(repo, ["commit", "-qm", "local"]);
+        yield* fs.writeFileString(path.join(repo, "app.ts"), "local changes");
+        const tip = (yield* git(repo, ["rev-parse", "HEAD"])).trim();
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const second = yield* Layer.build(Layer.fresh(NodeHttpServer.layerTest));
+        const a = yield* serveBox(
+          wrapper,
+          path.join(root, "laptop-state"),
+          turns,
+          [projectAt("project:laptop", wrapper)],
+          laptop,
+        ).pipe(Effect.provideContext(second));
+        const send = yield* a.asSender;
+        const back = yield* b.asSender;
+        yield* linkTo(send.links, b, "full-access");
+        yield* linkTo(back.links, a, "full-access");
+        yield* seedThread(send, wrapper);
+        const preview = yield* send.handoff.options(threadId, true);
+        const source = yield* fs.realPath(repo);
+        expect(preview.summary?.repositories).toMatchObject([
+          { path: source, selectable: true, uncommitted: 1, unpushed: 1 },
+        ]);
+        expect(preview.options[0]?.repositoryMatches).toMatchObject([
+          { repositoryPath: source, projects: [{ id: "project:box" }] },
+        ]);
+        const moved = yield* send.handoff.start({
+          threadId,
+          environmentId: box.environmentId,
+          contents: "full",
+          repositoryPath: source,
+        });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        const there = yield* idle(b.orchestrator, moved.threadId);
+        const checkout = there.thread.worktreePath!;
+        expect(checkout).not.toBe(boxRepo);
+        expect((yield* git(checkout, ["rev-parse", "HEAD"])).trim()).toBe(tip);
+        expect(yield* fs.readFileString(path.join(checkout, "app.ts"))).toBe("local changes");
+        expect(yield* fs.exists(path.join(boxRepo, "local.ts"))).toBe(false);
+        // The existing first turn initializes project memory in a fresh test project.
+        expect(
+          yield* git(boxRepo, ["status", "--short", "--", ".", ":(exclude)" + MEMORY_FOLDER]),
+        ).toBe("");
+        yield* fs.writeFileString(path.join(checkout, "app.ts"), "edited on the other machine");
+        const options = yield* back.handoff.options(moved.threadId, true);
+        expect(options.options[0]?.repositoryMatches).toMatchObject([
+          { projects: [{ id: "project:laptop" }] },
+        ]);
+        const returned = yield* back.handoff.start({
+          threadId: moved.threadId,
+          environmentId: laptop.environmentId,
+          contents: "full",
+        });
+        expect(returned.state).toBe("departed");
+        if (returned.state !== "departed") return;
+        const home = yield* idle(a.orchestrator, returned.threadId);
+        const copy = home.thread.worktreePath!;
+        expect(yield* fs.readFileString(path.join(copy, "app.ts"))).toBe(
+          "edited on the other machine",
+        );
+        expect(yield* fs.readFileString(path.join(repo, "app.ts"))).toBe("local changes");
+        expect(yield* fs.exists(path.join(wrapper, ".git"))).toBe(false);
+        expect(yield* git(repo, ["worktree", "list", "--porcelain"])).toContain(
+          yield* fs.realPath(copy),
+        );
+        yield* git(repo, ["worktree", "remove", "--force", copy]);
+        expect(yield* fs.exists(copy)).toBe(false);
+        const restored = yield* send.restore(home.thread);
+        expect(
+          yield* send.launches.childWorktreeRepositories({
+            projectId: home.thread.projectId,
+            parentWorktreePath: copy,
+          }),
+        ).toEqual([{ path: repo }]);
+        expect(restored?.worktreePath).toBe(copy);
+        expect((yield* git(copy, ["rev-parse", "HEAD"])).trim()).toBe(tip);
+        expect(yield* fs.readFileString(path.join(copy, "local.ts"))).toBe("not pushed");
+        // A manual deletion leaves the later detached tip in the Git registration.
+        yield* git(copy, ["commit", "--quiet", "--allow-empty", "-m", "later work"]);
+        const latest = yield* git(copy, ["rev-parse", "HEAD"]);
+        yield* fs.remove(copy, { recursive: true });
+        yield* send.restore(home.thread);
+        expect(yield* git(copy, ["rev-parse", "HEAD"])).toBe(latest);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "moves only the chosen direct child and reports untouched siblings and deeper repositories",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const wrapper = path.join(root, "wrapper");
+        const repo = path.join(wrapper, "app");
+        yield* fs.makeDirectory(wrapper);
+        yield* fs.rename(laptopRepo, repo);
+        const other = [
+          path.join(wrapper, "lib"),
+          path.join(wrapper, "docs"),
+          path.join(wrapper, "extra", "deep"),
+        ];
+        for (const dir of other) {
+          yield* fs.makeDirectory(dir, { recursive: true });
+          yield* git(dir, ["init", "--quiet", "--initial-branch=main"]);
+          yield* git(dir, ["commit", "--quiet", "--allow-empty", "-m", "start"]);
+          yield* fs.writeFileString(path.join(dir, "other.txt"), "staged here");
+          yield* git(dir, ["add", "other.txt"]);
+          yield* fs.writeFileString(path.join(dir, "other.txt"), "changed here");
+        }
+        yield* fs.writeFileString(path.join(repo, "picked.txt"), "chosen");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(wrapper, turns);
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, wrapper);
+        const preview = yield* a.handoff.options(threadId, true);
+        const repos = preview.summary!.repositories;
+        const source = yield* fs.realPath(repo);
+        expect(repos.filter((r) => r.selectable)).toHaveLength(3);
+        expect(repos.find((repo) => !repo.selectable)?.reasonCode).toBe("nested");
+        expect(repos.filter((r) => r.path !== source)).toHaveLength(3);
+        for (const dir of other) {
+          const rootPath = yield* fs.realPath(dir);
+          expect(repos.find((r) => r.path === rootPath)).toMatchObject({
+            selectable: dir !== other[2],
+            uncommitted: 1,
+            unpushed: 1,
+          });
+        }
+        const refused = yield* Effect.flip(
+          a.handoff.start({
+            threadId,
+            environmentId: box.environmentId,
+            contents: "full",
+            repositoryPath: yield* fs.realPath(other[2]!),
+          }),
+        );
+        expect(refused.reason).toBe("refused");
+        const moved = yield* a.handoff.start({
+          threadId,
+          environmentId: box.environmentId,
+          contents: "full",
+          repositoryPath: source,
+        });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        const there = yield* idle(b.orchestrator, moved.threadId);
+        const checkout = there.thread.worktreePath!;
+        expect(yield* fs.readFileString(path.join(checkout, "picked.txt"))).toBe("chosen");
+        expect(yield* fs.exists(path.join(checkout, "other.txt"))).toBe(false);
+        const notice = there.messages.find((m) => m.text.includes("打开原会话"))!.text;
+        for (const dir of other) {
+          expect(notice).toContain(path.basename(dir));
+          expect(yield* fs.readFileString(path.join(dir, "other.txt"))).toBe("changed here");
+          expect(yield* git(dir, ["show", ":other.txt"])).toBe("staged here");
+        }
+        expect(notice.match(/未提交 1，当前分支未推送 1/g)).toHaveLength(3);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "rechecks the receiving repository after upload and rolls back claims when a second clone appears",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo, origin, forgeUrl } = yield* makeRepos;
+        const wrapper = path.join(root, "wrapper");
+        const repo = path.join(wrapper, "app");
+        const duplicate = path.join(wrapper, "second");
+        yield* fs.makeDirectory(wrapper);
+        yield* fs.rename(boxRepo, repo);
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(wrapper, path.join(root, "box-state"), turns);
+        const other = path.join(root, "other");
+        yield* git(root, ["clone", "--quiet", origin, other]);
+        yield* git(other, ["remote", "set-url", "origin", forgeUrl]);
+        const addClone = fs.rename(other, duplicate).pipe(Effect.orDie);
+        const discarded = yield* Queue.unbounded<void>();
+        const a = yield* makeLaptop(
+          laptopRepo,
+          turns,
+          undefined,
+          undefined,
+          addClone,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { discard: Queue.offer(discarded, undefined).pipe(Effect.asVoid) },
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, laptopRepo);
+        yield* addUserImage(a);
+        const failure = yield* Effect.flip(
+          a.handoff.start({ threadId, environmentId: box.environmentId, contents: "full" }),
+        );
+        expect(failure.message).toContain("ambiguous");
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+          "failed",
+        );
+        expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(0);
+        yield* Queue.take(discarded);
+        yield* Queue.take(discarded);
+        expect(yield* fs.readDirectory(b.attachmentsDir)).toEqual([]);
+        expect(
+          (yield* a.handoff.options(threadId, true)).options[0]?.repositoryMatches?.[0],
+        ).toMatchObject({ projects: [], reasonCode: "ambiguous" });
+        const ambiguous = yield* Effect.flip(
+          a.handoff.start({
+            threadId,
+            environmentId: box.environmentId,
+            contents: "full",
+            projectId: ProjectId.make("project:box"),
+          }),
+        );
+        expect(ambiguous.reason).toBe("project_required");
+        yield* fs.rename(duplicate, path.join(root, "out-of-project"));
+        const moved = yield* a.handoff.start({
+          threadId,
+          environmentId: box.environmentId,
+          contents: "full",
+        });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        const arrived = yield* idle(b.orchestrator, moved.threadId);
+        expect(arrived.runs).toHaveLength(1);
+        const image = arrived.messages.find((m) => m.attachments.length)!.attachments[0]!;
+        expect(
+          yield* fs.readFileString(
+            resolveAttachmentPath({ attachmentsDir: b.attachmentsDir, attachment: image })!,
+          ),
+        ).toBe("abcd");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each(["legacy", "modern", "different remote"] as const)(
+  "moves an unmatched root only to a manually selected project (%s)",
+  (peer) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo, origin } = yield* makeRepos;
+        if (peer === "different remote") {
+          const fork = "https://github.com/acme/fork.git";
+          yield* git(laptopRepo, ["config", "url." + origin + ".insteadOf", fork]);
+          yield* git(laptopRepo, ["remote", "set-url", "origin", fork]);
+        } else yield* git(laptopRepo, ["remote", "remove", "origin"]);
+        yield* fs.writeFileString(path.join(laptopRepo, "local.md"), "unpublished");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(
+          laptopRepo,
+          turns,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          peer === "legacy" ? "messageAttachments" : undefined,
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, laptopRepo);
+        const option = (yield* a.handoff.options(threadId, true)).options[0]!;
+        expect(option.repositoryMatches).toMatchObject([
+          { projects: [], reasonCode: "choose_project" },
+        ]);
+        const input = { threadId, environmentId: box.environmentId, contents: "full" as const };
+        expect((yield* Effect.flip(a.handoff.start(input))).reason).toBe("project_required");
+        const moved = yield* a.handoff.start({
+          ...input,
+          projectId: ProjectId.make("project:box"),
+        });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        const copy = (yield* idle(b.orchestrator, moved.threadId)).thread.worktreePath!;
+        expect(yield* fs.readFileString(path.join(copy, "local.md"))).toBe("unpublished");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "moves from one repository subdirectory to another with edits outside both subdirectories",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const from = path.join(laptopRepo, "src");
+        const to = path.join(boxRepo, "other");
+        yield* fs.makeDirectory(from);
+        yield* fs.makeDirectory(to);
+        yield* fs.writeFileString(path.join(laptopRepo, "outside.md"), "root edit");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(to, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(from, turns);
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, from);
+        const preview = yield* a.handoff.options(threadId, true);
+        expect(preview.summary!.repositories).toMatchObject([
+          { path: yield* fs.realPath(laptopRepo), selectable: true },
+        ]);
+        expect(preview.options[0]?.projectId).toBe("project:box");
+        const moved = yield* a.handoff.start({
+          threadId,
+          environmentId: box.environmentId,
+          contents: "full",
+        });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        const copy = (yield* idle(b.orchestrator, moved.threadId)).thread.worktreePath!;
+        expect(yield* fs.readFileString(path.join(copy, "outside.md"))).toBe("root edit");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "names a checkout after its repository and lists only changed sibling worktrees as unavailable",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const folder = path.join(root, "wrapper");
+        const child = path.join(folder, "app");
+        const empty = path.join(folder, "new");
+        const dirty = path.join(folder, "w123");
+        const clean = path.join(folder, "w456");
+        const ahead = path.join(folder, "w789");
+        yield* fs.makeDirectory(folder);
+        yield* fs.rename(laptopRepo, child);
+        yield* git(folder, ["init", "--quiet", empty]);
+        for (const dir of [dirty, clean, ahead])
+          yield* git(child, ["worktree", "add", "--quiet", "--detach", dir]);
+        yield* git(ahead, ["commit", "--allow-empty", "-m", "unpublished"]);
+        yield* fs.writeFileString(path.join(dirty, "untracked"), "edit");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(folder, turns);
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, folder);
+        const otherId = ThreadId.make("thread:checkout");
+        yield* createThread(a, dirty, otherId);
+        expect((yield* a.handoff.options(otherId, true)).summary!.repositories).toMatchObject([
+          { name: "app", selectable: true },
+        ]);
+        const preview = yield* a.handoff.options(threadId, true);
+        const repos = preview.summary!.repositories;
+        expect(repos).toHaveLength(4);
+        expect(repos).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              path: yield* fs.realPath(empty),
+              reasonCode: "no_commit",
+              selectable: false,
+              unpushed: 0,
+            }),
+            expect.objectContaining({
+              path: yield* fs.realPath(dirty),
+              name: "w123",
+              reasonCode: "worktree",
+              selectable: false,
+              uncommitted: 1,
+            }),
+            expect.objectContaining({
+              path: yield* fs.realPath(ahead),
+              reasonCode: "worktree",
+              selectable: false,
+              unpushed: 1,
+            }),
+          ]),
+        );
+        const moved = yield* a.handoff.start({
+          threadId,
+          environmentId: box.environmentId,
+          contents: "full",
+        });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        const there = yield* idle(b.orchestrator, moved.threadId);
+        const notice = there.messages.find((m) => m.text.includes("打开原会话"))!.text;
+        expect(notice).toContain("未提交 1，当前分支未推送 0");
+        expect(notice).toContain("未提交 0，当前分支未推送 1");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("keeps an unidentified inner repository strict even with an explicit project", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      yield* git(laptopRepo, ["remote", "remove", "origin"]);
+      const wrapper = path.join(root, "wrapper");
+      yield* fs.makeDirectory(wrapper);
+      yield* fs.rename(laptopRepo, path.join(wrapper, "app"));
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(
+        wrapper,
+        turns,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "messageAttachments",
+      );
+      yield* linkTo(a.links, b, "full-access");
+      yield* seedThread(a, wrapper);
+      expect(
+        (yield* a.handoff.options(threadId, true)).options[0]?.repositoryMatches,
+      ).toMatchObject([{ projects: [], reasonCode: "no_match" }]);
+      const refused = yield* Effect.flip(
+        a.handoff.start({
+          threadId,
+          environmentId: box.environmentId,
+          contents: "full",
+          projectId: ProjectId.make("project:box"),
+        }),
+      );
+      expect(refused.reason).toBe("project_required");
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "moves a scratch checkout as an empty scratch chat or a Git bundle, excluding scratch from choices",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const scratch = path.join(root, "laptop-state", "scratch");
+        const checkout = path.join(scratch, "session");
+        yield* fs.makeDirectory(scratch, { recursive: true });
+        yield* fs.rename(laptopRepo, checkout);
+        yield* git(checkout, ["remote", "remove", "origin"]);
+        yield* fs.writeFileString(path.join(checkout, "local.md"), "work");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const boxState = path.join(root, "box-state");
+        const destination = path.join(boxState, "scratch");
+        yield* fs.makeDirectory(destination, { recursive: true });
+        const b = yield* serveBox(boxRepo, boxState, turns, [
+          projectAt("project:box", boxRepo),
+          projectAt("project:scratch", destination),
+        ]);
+        const a = yield* makeLaptop(laptopRepo, turns, undefined, undefined, undefined, [
+          projectAt("project:laptop", scratch),
+        ]);
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, checkout);
+        expect((yield* a.handoff.options(threadId)).scratch).toBe(false);
+        const preview = yield* a.handoff.options(threadId, true);
+        expect(preview.scratch).toBe(true);
+        expect(preview.options[0]?.repositoryMatches).toMatchObject([
+          { reasonCode: "choose_project" },
+        ]);
+        expect(preview.options[0]?.projectChoices).toMatchObject([{ id: "project:box" }]);
+        const moved = yield* a.handoff.start({
+          threadId,
+          environmentId: box.environmentId,
+          contents: "conversation",
+        });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        const empty = yield* b.orchestrator.getThreadProjection(moved.threadId);
+        expect(path.dirname(empty.thread.worktreePath!)).toBe(destination);
+        expect(yield* fs.readDirectory(empty.thread.worktreePath!)).toEqual([]);
+        const fullId = ThreadId.make("thread:full");
+        yield* createThread(a, checkout, fullId);
+        const full = yield* a.handoff.start({
+          threadId: fullId,
+          environmentId: box.environmentId,
+          contents: "full",
+          projectId: ProjectId.make("project:box"),
+        });
+        expect(full.state).toBe("departed");
+        if (full.state !== "departed") return;
+        const copy = (yield* idle(b.orchestrator, full.threadId)).thread.worktreePath!;
+        expect(yield* fs.readFileString(path.join(copy, "local.md"))).toBe("work");
+        expect(yield* git(copy, ["rev-parse", "HEAD"])).toBe(
+          yield* git(checkout, ["rev-parse", "HEAD"]),
+        );
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "reports only the independent child checkout as left behind when moving an inner repository",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const wrapper = path.join(root, "wrapper");
+        const repo = path.join(wrapper, "app");
+        const other = path.join(root, "own");
+        yield* fs.makeDirectory(wrapper);
+        yield* fs.rename(laptopRepo, repo);
+        yield* git(repo, ["worktree", "add", "--quiet", "--detach", other]);
+        yield* fs.writeFileString(path.join(other, "child.md"), "child edit");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(wrapper, turns);
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, wrapper);
+        for (const [name, folder] of [
+          ["shared", wrapper],
+          ["independent", other],
+        ] as const) {
+          const childThreadId = ThreadId.make("thread:" + name);
+          yield* createThread(a, folder, childThreadId);
+          const now = yield* DateTime.now;
+          yield* a.sink.write({
+            events: [
+              {
+                type: "subagent.updated",
+                threadId,
+                id: EventId.make("event:" + name),
+                occurredAt: now,
+                payload: {
+                  id: NodeId.make("node:" + name),
+                  threadId,
+                  runId: null,
+                  parentNodeId: NodeId.make("node:parent"),
+                  origin: "app_owned",
+                  createdBy: "agent",
+                  driver: ProviderDriverKind.make("codex"),
+                  providerInstanceId: modelSelection.instanceId,
+                  providerThreadId: null,
+                  childThreadId,
+                  nativeTaskRef: null,
+                  prompt: name,
+                  title: name,
+                  model: modelSelection.model,
+                  status: "completed",
+                  result: "Done",
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                },
+              },
+            ],
+          });
+        }
+        const moved = yield* a.handoff.start({
+          threadId,
+          environmentId: box.environmentId,
+          contents: "full",
+        });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        const there = yield* idle(b.orchestrator, moved.threadId);
+        const text = there.messages.find((m) => m.text.includes("Task: independent"))!.text;
+        expect(text).toContain("Task: shared");
+        expect(text).not.toContain("stayed on the source machine");
+        expect(text).not.toContain("no longer available");
+        expect(text.match(/stayed on that machine/g)).toHaveLength(1);
+        expect(text).not.toContain("here as the branch");
+        expect(yield* fs.readFileString(path.join(other, "child.md"))).toBe("child edit");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "stays locked when a lost import reply is followed by a missing probe and failed attachment retry",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(
+          laptopRepo,
+          turns,
+          undefined,
+          [lostImportReply, lostImportReply],
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { missThenFailUpload: true },
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, laptopRepo);
+        yield* addUserImage(a);
+        yield* Effect.flip(
+          a.handoff.start({
+            threadId,
+            environmentId: box.environmentId,
+            contents: "conversation",
+            projectId: ProjectId.make("project:box"),
+          }),
+        );
+        const state = () =>
+          a.orchestrator
+            .getThreadProjection(threadId)
+            .pipe(Effect.map((p) => p.thread.handoff?.state));
+        expect(yield* state()).toBe("departing");
+        yield* a.handoff.settle(threadId);
+        expect(yield* state()).toBe("departing");
+        yield* a.handoff.settle(threadId);
+        expect(yield* state()).toBe("departed");
+        expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );

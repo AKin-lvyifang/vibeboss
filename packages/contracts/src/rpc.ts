@@ -441,6 +441,7 @@ import {
   OrchestrationV2RpcSchemas,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadHandoff,
+  ThreadHandoffContents,
   OrchestrationV2ThreadLaunchError,
 } from "./orchestrationV2.ts";
 import {
@@ -1296,7 +1297,44 @@ const ThreadHandoffProjectChoice = Schema.Struct({
 });
 export type ThreadHandoffProjectChoice = typeof ThreadHandoffProjectChoice.Type;
 
+const ThreadHandoffSummary = Schema.Struct({
+  messageCount: NonNegativeInt,
+  attachmentCount: NonNegativeInt,
+  truncated: Schema.Boolean,
+  skippedAttachments: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      reason: Schema.Literals(["too_large", "missing"]),
+    }),
+  ),
+  repositories: Schema.Array(
+    Schema.Struct({
+      path: TrimmedNonEmptyString,
+      name: Schema.String,
+      selectable: Schema.Boolean,
+      reasonCode: Schema.optionalKey(Schema.Literals(["no_commit", "nested", "worktree"])),
+      uncommitted: Schema.NullOr(NonNegativeInt),
+      unpushed: Schema.NullOr(NonNegativeInt),
+    }),
+  ),
+});
+export type ThreadHandoffSummary = typeof ThreadHandoffSummary.Type;
+
 const ThreadHandoffOption = Schema.Struct({
+  reasonCode: Schema.optionalKey(
+    Schema.Literals(["expired", "unreachable", "read_only", "update_required"]),
+  ),
+  repositoryMatches: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        repositoryPath: TrimmedNonEmptyString,
+        projects: Schema.Array(ThreadHandoffProjectChoice),
+        reasonCode: Schema.optionalKey(
+          Schema.Literals(["no_match", "ambiguous", "update_required", "choose_project"]),
+        ),
+      }),
+    ),
+  ),
   environmentId: EnvironmentId,
   label: Schema.String,
   projectId: Schema.NullOr(ProjectId),
@@ -1307,9 +1345,13 @@ const ThreadHandoffOption = Schema.Struct({
 export type ThreadHandoffOption = typeof ThreadHandoffOption.Type;
 
 const WsThreadHandoffOptionsRpc = Rpc.make(WS_METHODS.threadHandoffOptions, {
-  payload: Schema.Struct({ threadId: ThreadId }),
+  payload: Schema.Struct({
+    threadId: ThreadId,
+    includeContents: Schema.optional(Schema.Literal(true)),
+  }),
   success: Schema.Struct({
     options: Schema.Array(ThreadHandoffOption),
+    summary: Schema.optionalKey(ThreadHandoffSummary),
     scratch: Schema.optionalKey(Schema.Boolean),
   }),
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
@@ -1320,6 +1362,8 @@ const WsThreadHandoffStartRpc = Rpc.make(WS_METHODS.threadHandoffStart, {
     threadId: ThreadId,
     environmentId: EnvironmentId,
     projectId: Schema.optional(ProjectId),
+    contents: Schema.optional(ThreadHandoffContents),
+    repositoryPath: Schema.optional(TrimmedNonEmptyString),
     /** The agent's request this accepts, when the move answers one. */
     turnItemId: Schema.optional(TurnItemId),
   }),

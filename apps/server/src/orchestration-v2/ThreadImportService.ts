@@ -71,6 +71,12 @@ export type ThreadImportError =
   | ThreadImportOtherLinkError
   | ThreadImportProjectMismatchError;
 
+export interface ImportedHistoryClaim {
+  readonly messages: readonly ImportedHistory.ImportedHistoryMessage[];
+  readonly commit: Effect.Effect<void>;
+  readonly undo: Effect.Effect<void>;
+}
+
 /** A checkout an import prepared for its thread. */
 export interface ImportedWorkspace {
   readonly worktreePath: string;
@@ -94,6 +100,9 @@ export class ThreadImportService extends Context.Service<
         readonly runtimeMode: RuntimeMode;
         readonly interactionMode: ProviderInteractionMode;
         readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+        readonly claimHistory?:
+          | ((threadId: ThreadId) => Effect.Effect<ImportedHistoryClaim, OrchestratorMcpFailure>)
+          | undefined;
         /** Prepares the thread's checkout, only when this import creates the thread. */
         readonly workspace?: (
           threadId: ThreadId,
@@ -140,7 +149,7 @@ const make = Effect.gen(function* () {
 
   const historyEvents = (
     threadId: ThreadId,
-    messages: OrchestratorMcpThreadImportInput["messages"],
+    messages: readonly ImportedHistory.ImportedHistoryMessage[],
   ): ReadonlyArray<OrchestrationV2DomainEvent> =>
     messages.flatMap((message, index) =>
       ImportedHistory.importedMessageEvents({
@@ -171,13 +180,16 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
     let landed = existing;
     let workspace: ImportedWorkspace | undefined;
+    let history: ImportedHistoryClaim | undefined;
     if (existing === null) {
+      history = yield* input.claimHistory?.(threadId) ?? Effect.undefined;
       workspace =
         input.workspace === undefined
           ? undefined
-          : yield* input
-              .workspace(threadId)
-              .pipe(Effect.tapError((failure) => keepFailure(threadId, input, failure)));
+          : yield* input.workspace(threadId).pipe(
+              Effect.tapError((failure) => keepFailure(threadId, input, failure)),
+              Effect.onError(() => history?.undo ?? Effect.void),
+            );
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         createdBy: "agent",
@@ -232,33 +244,23 @@ const make = Effect.gen(function* () {
               occurredAt: now,
               payload: thread,
             },
-            ...historyEvents(threadId, input.messages),
+            ...historyEvents(threadId, history?.messages ?? input.messages),
           ],
         })
         .pipe(
           Effect.as(null),
-          // A concurrent retry may have written the same events first.
+          // A write can commit before interruption or loss of the reply. Never delete on a failed lookup.
           Effect.catchCause((cause) =>
-            threads.getThreadShell(threadId).pipe(
-              Effect.orElseSucceed(() => null),
-              Effect.filterOrElse(
-                (raced): raced is NonNullable<typeof raced> => raced !== null,
-                () => Effect.failCause(cause),
-              ),
-            ),
-          ),
-          // The checkout was made for a thread that now does not exist.
-          Effect.tapError(() => workspace?.undo ?? Effect.void),
-          // An interrupt can land after the write committed; the thread then owns the checkout.
-          Effect.onInterrupt(() =>
-            threads.getThreadShell(threadId).pipe(
-              Effect.flatMap((written) =>
-                written === null
-                  ? (workspace?.undo ?? Effect.void)
-                  : (workspace?.commit ?? Effect.void),
-              ),
-              // A lookup that fails says nothing about the write: keep the checkout.
-              Effect.ignore,
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                const observed = yield* Effect.result(threads.getThreadShell(threadId));
+                if (observed._tag === "Success") {
+                  if (observed.success !== null) return observed.success;
+                  yield* history?.undo ?? Effect.void;
+                  yield* workspace?.undo ?? Effect.void;
+                }
+                return yield* Effect.failCause(cause);
+              }),
             ),
           ),
           Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })),
@@ -276,6 +278,7 @@ const make = Effect.gen(function* () {
         return yield* new ThreadImportOtherLinkError({ threadId });
       }
     }
+    if (history) yield* history.commit;
     if (workspace?.commit !== undefined) {
       yield* workspace.commit;
     }

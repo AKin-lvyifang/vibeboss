@@ -6,6 +6,7 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES } from "@t3tools/contracts/chatAttachment";
 import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
 import {
   isMovedThreadId,
@@ -21,7 +22,12 @@ import {
 } from "@t3tools/contracts/orchestratorMcp";
 import { ThreadHandoffError } from "@t3tools/contracts/peerLink";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
-import type { ThreadHandoffOption, ThreadHandoffProjectChoice } from "@t3tools/contracts/rpc";
+import type {
+  ThreadHandoffOption,
+  ThreadHandoffProjectChoice,
+  ThreadHandoffSummary,
+} from "@t3tools/contracts/rpc";
+import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -37,6 +43,13 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as ServerConfig from "../../config.ts";
+import {
+  moveNotice,
+  planMoveFiles,
+  type MoveRow,
+  type MoveFile,
+} from "../../vibeboss/MoveHistory.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
@@ -51,6 +64,13 @@ import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
+import {
+  makeMoveRepositories,
+  matchRepository,
+  projectChoice,
+  repositoryInventory,
+  type MoveRepository,
+} from "../../vibeboss/MoveRepositories.ts";
 import * as PeerHttpClient from "../../vibeboss/PeerHttpClient.ts";
 import { VIBEBOSS_THREAD_HANDOFF } from "../../vibeboss/ThreadHandoff.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
@@ -83,8 +103,13 @@ export class ThreadHandoff extends Context.Service<
     /** Where the thread can go: linked environments that can accept the move. */
     readonly options: (
       threadId: ThreadId,
+      includeContents?: boolean,
     ) => Effect.Effect<
-      { readonly options: ReadonlyArray<ThreadHandoffOption>; readonly scratch: boolean },
+      {
+        readonly options: ReadonlyArray<ThreadHandoffOption>;
+        readonly scratch: boolean;
+        readonly summary?: ThreadHandoffSummary;
+      },
       ThreadHandoffError
     >;
     /**
@@ -111,6 +136,8 @@ export class ThreadHandoff extends Context.Service<
       readonly threadId: ThreadId;
       readonly environmentId: EnvironmentId;
       readonly projectId?: ProjectId | undefined;
+      readonly contents?: "conversation" | "full" | undefined;
+      readonly repositoryPath?: string | undefined;
       readonly turnItemId?: TurnItemId | undefined;
     }) => Effect.Effect<OrchestrationV2ThreadHandoff, ThreadHandoffError>;
     /**
@@ -163,7 +190,7 @@ const movedBranch = (handoffId: string, index: number, from: string | null) => {
 // An older peer can omit the group, pin or message context, but must not silently lose the branches.
 const refusesArgument = (failure: OrchestratorMcpFailure, name: string) =>
   failure.code === "invalid_request" &&
-  /^Invalid parameters for tool 't3_thread_import': Unknown arguments? (.+?)\. Accepted arguments: /
+  /^Invalid parameters for tool '(?:t3_thread_import|t3_project_list)': Unknown arguments? (.+?)\. Accepted arguments: /
     .exec(failure.message)?.[1]
     ?.split(", ")
     .includes(`"${name}"`) === true;
@@ -191,14 +218,17 @@ const isLegacyWorkspaceRefusal = (message: string) =>
 const fromRemote = (cause: OrchestratorMcpFailure) =>
   new ThreadHandoffError({
     reason: "failed",
-    message: refusesArgument(cause, "scratch")
-      ? "Update VibeBoss on the other machine before moving a No project thread."
-      : refusesArgument(cause, "subagentBranches")
-        ? "Update VibeBoss on the other machine before moving a thread with subagent branches."
-        : // A lost transport's message ends in retry advice for an agent; a user reads this one.
-          isPeerTransportFailure(cause)
-          ? cause.diagnosis
-          : cause.message,
+    message:
+      refusesArgument(cause, "messageAttachments") || refusesArgument(cause, "targetRepositoryKey")
+        ? "请先更新另一台电脑的 VibeBoss，再移动会话。"
+        : refusesArgument(cause, "scratch")
+          ? "Update VibeBoss on the other machine before moving a No project thread."
+          : refusesArgument(cause, "subagentBranches")
+            ? "Update VibeBoss on the other machine before moving a thread with subagent branches."
+            : // A lost transport's message ends in retry advice for an agent; a user reads this one.
+              isPeerTransportFailure(cause)
+              ? cause.diagnosis
+              : cause.message,
     cause,
   });
 
@@ -240,6 +270,7 @@ const reportMessages = (summary: string, sections: ReadonlyArray<string>) => {
 
 const make = Effect.gen(function* () {
   const handoffs = yield* Scope.Scope;
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -365,6 +396,107 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const inspect = yield* makeMoveRepositories;
+  const sourceRepositories = Effect.fn("ThreadHandoff.sourceRepositories")(function* (
+    thread: OrchestrationV2AppThread,
+  ) {
+    const project = yield* projects.getById(thread.projectId).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const cwd = thread.worktreePath ?? project?.workspaceRoot;
+    if (!cwd) return [];
+    const task =
+      thread.worktreePath === null
+        ? null
+        : yield* taskFolders
+            .find(cwd)
+            .pipe(
+              Effect.mapError(
+                (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
+              ),
+            );
+    return yield* inspect({
+      workspaceRoot: cwd,
+      sending: true,
+      trackedFolders: cwd === project?.workspaceRoot ? project.trackedFolders : undefined,
+      taskFolders: task?.repositories.map((repo) => ({ path: repo.worktreePath, name: repo.name })),
+    });
+  });
+
+  const destinationProjects = Effect.fn("ThreadHandoff.destinationProjects")(function* (
+    scope: McpInvocationContext.McpThreadInvocationScope,
+    environmentId: EnvironmentId,
+    withRepositories: boolean,
+  ) {
+    const byId = new Map<ProjectId, ProjectListRow>();
+    let cursor: number | null = 0;
+    let legacy = !withRepositories;
+    while (cursor !== null) {
+      const params = { limit: 100, cursor };
+      const page: {
+        readonly projects: readonly ProjectListRow[];
+        readonly nextCursor: number | null;
+      } = yield* forwarding
+        .call(scope, ProjectToolkit.tools.t3_project_list, environmentId, {
+          ...params,
+          ...(legacy ? {} : { handoff: true as const }),
+        })
+        .pipe(
+          Effect.catchIf(
+            (error) => !legacy && refusesArgument(error, "handoff"),
+            () => {
+              legacy = true;
+              return forwarding.call(
+                scope,
+                ProjectToolkit.tools.t3_project_list,
+                environmentId,
+                params,
+              );
+            },
+          ),
+          Effect.mapError(fromRemote),
+        );
+      for (const row of page.projects) byId.set(row.id, row);
+      cursor = page.nextCursor;
+    }
+    const rows = [...byId.values()];
+    return { rows, legacy: legacy || rows.some((row) => row.handoffRepositories === undefined) };
+  });
+
+  const moveDestination = Effect.fn("ThreadHandoff.moveDestination")(function* (
+    thread: OrchestrationV2AppThread,
+    environmentId: EnvironmentId,
+    repositories: readonly MoveRepository[],
+    scratch: boolean,
+    hasAttachments: boolean,
+  ) {
+    const { rows, legacy } = yield* destinationProjects(scopeFor(thread), environmentId, true);
+    if (legacy && hasAttachments)
+      return {
+        projectId: null,
+        reasonCode: "update_required" as const,
+        reason: "Update VibeBoss on the destination first.",
+      };
+    if (scratch && !repositories.some((repo) => repo.selectable))
+      return { projectId: null, reason: null };
+    const repositoryMatches = repositories
+      .filter((repo) => repo.selectable)
+      .map((repo) => matchRepository(repo, rows, legacy));
+    const candidates = repositoryMatches.length === 1 ? repositoryMatches[0]!.projects : [];
+    return {
+      repositoryMatches,
+      reason: null,
+      ...(candidates.length === 1
+        ? { projectId: candidates[0]!.id }
+        : {
+            projectId: null,
+            projectSelectionRequired: true,
+            projectChoices: candidates.length ? candidates : rows.map(projectChoice),
+          }),
+    };
+  });
+
   const inspectRemoteProject = Effect.fn("ThreadHandoff.inspectRemoteProject")(function* (
     scope: McpInvocationContext.McpThreadInvocationScope,
     environmentId: EnvironmentId,
@@ -388,19 +520,8 @@ const make = Effect.gen(function* () {
         reason: "Choose the destination project for this thread.",
       } as const;
     }
-    const rowsById = new Map<ProjectId, ProjectListRow>();
-    let cursor: number | null = 0;
-    while (cursor !== null) {
-      const page: {
-        readonly projects: ReadonlyArray<ProjectListRow>;
-        readonly nextCursor: number | null;
-      } = yield* forwarding
-        .call(scope, ProjectToolkit.tools.t3_project_list, environmentId, { limit: 100, cursor })
-        .pipe(Effect.mapError(fromRemote));
-      for (const row of page.projects) rowsById.set(row.id, row);
-      cursor = page.nextCursor;
-    }
-    const matches = projectsWithRepository([...rowsById.values()], identity).map(
+    const { rows } = yield* destinationProjects(scope, environmentId, false);
+    const matches = projectsWithRepository(rows, identity).map(
       ({ id, title, workspaceRoot }): ThreadHandoffProjectChoice => ({ id, title, workspaceRoot }),
     );
     if (matches.length === 1) return { projectId: matches[0]!.id, reason: null } as const;
@@ -474,6 +595,7 @@ const make = Effect.gen(function* () {
   const subagentReports = (
     { listed, unlisted }: Effect.Success<ReturnType<typeof subagentsOf>>,
     extras: ReadonlyArray<HandoffGit.HandoffExtra>,
+    stayed?: ReadonlySet<string>,
   ) => {
     if (listed.length === 0 && extras.length === 0) return [];
     const work = new Map(extras.map((extra) => [extra.cwd, extra]));
@@ -485,7 +607,10 @@ const make = Effect.gen(function* () {
     for (const { subagent, child, last } of listed.toReversed()) {
       const moved = child?.worktreePath == null ? undefined : work.get(child.worktreePath);
       const heading = `${(subagent.title ?? child?.title ?? "Subagent").slice(0, 200)} (${subagent.status})`;
-      const where = checkoutReport(moved);
+      const where =
+        child?.worktreePath && stayed?.has(child.worktreePath)
+          ? "The work in its own checkout stayed on that machine."
+          : checkoutReport(moved);
       const task = subagent.prompt.trim();
       const said =
         subagent.result?.trim() || last || subagent.progress?.trim() || "It reported nothing.";
@@ -517,7 +642,7 @@ const make = Effect.gen(function* () {
     );
     const names = branches.join(", ");
     const summary = [
-      "Subagents this thread started before it moved stayed on the source machine. Their reports are in the imported conversation.",
+      "Reports from subagents this thread started before the move.",
       ...(names
         ? [
             names.length <= 4_000
@@ -535,8 +660,12 @@ const make = Effect.gen(function* () {
   };
 
   /** The conversation the thread shows: with what a fork inherits, without what was rewound. */
-  const shownMessages = Effect.fn("ThreadHandoff.shownMessages")(function* (threadId: ThreadId) {
-    const newestFirst: Array<OrchestratorMcpImportedMessage> = [];
+  const shownMessages = Effect.fn("ThreadHandoff.shownMessages")(function* (
+    threadId: ThreadId,
+    includeFiles: boolean,
+  ) {
+    const newestFirst: MoveRow[] = [];
+    let truncated = false;
     let beforePosition = Number.POSITIVE_INFINITY;
     while (newestFirst.length < 2_000) {
       const page = yield* threads.getTimelinePage(threadId, {
@@ -548,13 +677,18 @@ const make = Effect.gen(function* () {
         if (
           (item.type !== "user_message" && item.type !== "assistant_message") ||
           (item.type === "assistant_message" && item.streaming) ||
-          item.text.trim() === ""
+          (item.text.trim() === "" &&
+            !(includeFiles && item.type === "user_message" && item.attachments.length > 0))
         )
           continue;
-        const context = item.type === "user_message" ? importableContext(item.context) : undefined;
+        const files = item.type === "user_message" && includeFiles ? item.attachments : [];
+        const context =
+          item.type === "user_message" ? importableContext(item.context, files) : undefined;
+        if (item.text.length > 200_000) truncated = true;
         newestFirst.push({
           role: item.type === "user_message" ? ("user" as const) : ("assistant" as const),
           text: item.text.slice(0, 200_000),
+          ...(files.length ? { files } : {}),
           createdAt: DateTime.formatIso(item.startedAt ?? item.updatedAt),
           ...(context ? { context } : {}),
         });
@@ -562,48 +696,65 @@ const make = Effect.gen(function* () {
       if (!page.hasEarlier) break;
       beforePosition = page.items[0]!.position;
     }
-    return newestFirst;
+    return { newestFirst, truncated };
   });
 
   /** Picks the messages a move carries. Without context, its room goes to older messages. */
-  const conversation = (threadId: ThreadId, reports: ReadonlyArray<string>) =>
-    shownMessages(threadId).pipe(
-      Effect.zipWith(DateTime.now, (items, now) => (withContext: boolean) => {
-        const chunks: Array<OrchestratorMcpImportedMessage> = reports.map((text) => ({
-          role: "assistant",
-          text,
-          createdAt: DateTime.formatIso(now),
-        }));
-        const sizeOf = (message: OrchestratorMcpImportedMessage) =>
-          Buffer.byteLength(JSON.stringify(message)) + 1;
-        let room = 4 * 1024 * 1024 - chunks.reduce((sum, message) => sum + sizeOf(message), 0);
-        // Newest first, so recent context outlasts old messages. The cap keeps it from
-        // taking the whole conversation's place.
-        let contextRoom = 2 * 1024 * 1024;
-        const messages: Array<OrchestratorMcpImportedMessage> = [];
-        for (const item of items) {
-          if (messages.length + chunks.length === 2_000) break;
-          const { context, ...textOnly } = item;
-          const textBytes = sizeOf(textOnly);
-          if (textBytes > room) break;
-          room -= textBytes;
-          const contextBytes = context === undefined ? 0 : sizeOf(item) - textBytes;
-          if (!withContext || contextBytes > Math.min(room, contextRoom)) {
-            messages.push(textOnly);
-            continue;
-          }
-          room -= contextBytes;
-          contextRoom -= contextBytes;
-          messages.push(item);
-        }
-        if (chunks.length > 0) {
-          // Both import budgets favor recent messages. Keep the last exchange after the reports.
-          const user = messages.findIndex((message) => message.role === "user");
-          const assistant = messages.findIndex((message) => message.role === "assistant");
-          messages.splice(Math.max(user, assistant) + 1, 0, ...chunks);
-        }
-        return messages.reverse();
-      }),
+  const conversation = (
+    threadId: ThreadId,
+    reports: ReadonlyArray<string>,
+    includeFiles: boolean,
+  ) =>
+    shownMessages(threadId, includeFiles).pipe(
+      Effect.zipWith(
+        DateTime.now,
+        ({ newestFirst: items, truncated }, now) =>
+          (withContext: boolean) => {
+            const chunks: MoveRow[] = reports.map((text) => ({
+              role: "assistant",
+              text,
+              createdAt: DateTime.formatIso(now),
+            }));
+            const sizeOf = (message: OrchestratorMcpImportedMessage) =>
+              Buffer.byteLength(JSON.stringify(message)) + 1;
+            let room =
+              4 * 1024 * 1024 -
+              (includeFiles ? 50_000 : 0) -
+              chunks.reduce((sum, message) => sum + sizeOf(message), 0);
+            // Newest first, so recent context outlasts old messages. The cap keeps it from
+            // taking the whole conversation's place.
+            let contextRoom = 2 * 1024 * 1024;
+            const messages: MoveRow[] = [];
+            for (const item of items) {
+              if (messages.length + chunks.length >= (includeFiles ? 1999 : 2000)) break;
+              const { context, ...textOnly } = item;
+              const textBytes = sizeOf(textOnly);
+              if (textBytes > room) break;
+              room -= textBytes;
+              const contextBytes = context === undefined ? 0 : sizeOf(item) - textBytes;
+              if (!withContext || contextBytes > Math.min(room, contextRoom)) {
+                messages.push(textOnly);
+                continue;
+              }
+              room -= contextBytes;
+              contextRoom -= contextBytes;
+              messages.push(item);
+            }
+            const messageCount = messages.length;
+            if (chunks.length > 0) {
+              // Both import budgets favor recent messages. Keep the last exchange after the reports.
+              const user = messages.findIndex((message) => message.role === "user");
+              const assistant = messages.findIndex((message) => message.role === "assistant");
+              messages.splice(Math.max(user, assistant) + 1, 0, ...chunks);
+            }
+            return {
+              messages: messages.reverse(),
+              truncated: truncated || items.length > messageCount,
+              messageCount,
+              createdAt: DateTime.formatIso(now),
+            };
+          },
+      ),
       Effect.mapError(
         (cause) =>
           new ThreadHandoffError({
@@ -620,20 +771,30 @@ const make = Effect.gen(function* () {
     environmentId: EnvironmentId,
     packed: Pick<HandoffGit.HandoffPackage, "bundlePath" | "bundleBytes"> & {
       readonly snapshot?: string;
+      readonly file?: MoveFile;
     },
     beforeSend?: (attachmentId: string) => Effect.Effect<void, ThreadHandoffError>,
   ) {
     const mimeType =
-      packed.snapshot === undefined ? "application/x-tar" : "application/x-git-bundle";
+      packed.file?.mimeType ??
+      (packed.snapshot === undefined ? "application/x-tar" : "application/x-git-bundle");
+    const imageMime =
+      packed.file?.type === "image"
+        ? PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES.find(
+            (type) => type === mimeType.toLowerCase(),
+          )
+        : undefined;
     const prepared = yield* forwarding
       .call(scope, AttachmentToolkit.tools.t3_attachment_prepare_upload, environmentId, {
         upload: {
-          type: "file",
+          ...(imageMime
+            ? { type: "image" as const, mimeType: imageMime }
+            : { type: "file" as const, mimeType }),
           name:
-            packed.snapshot === undefined
+            packed.file?.name ??
+            (packed.snapshot === undefined
               ? "scratch.tar"
-              : `${packed.snapshot.slice(0, 12)}.bundle`,
-          mimeType,
+              : `${packed.snapshot.slice(0, 12)}.bundle`),
           sizeBytes: packed.bundleBytes,
         },
       })
@@ -713,10 +874,75 @@ const make = Effect.gen(function* () {
     let mayHaveLanded = uncertain;
     if (uncertain) recovering.set(threadId, recovery);
     const scope = scopeFor(thread);
+    const modern = handoff.contents !== undefined;
+    const chat = handoff.contents === "conversation";
+    const source = { environmentId: hereId, threadId, handoffId: handoff.handoffId };
+    const staged: string[] = [];
+    const rememberUpload = (id: string) =>
+      Effect.sync(() => {
+        staged.push(id);
+      });
+    const discardStaged = () =>
+      Effect.forEach(
+        staged,
+        (attachmentId) =>
+          forwarding
+            .call(scope, AttachmentToolkit.tools.t3_attachment_discard, handoff.environmentId, {
+              attachmentId,
+            })
+            .pipe(Effect.ignore),
+        { discard: true, concurrency: 2 },
+      );
     let replaceBundle = false;
     const attempt = Effect.gen(function* () {
+      if (modern && handoff.confirmingImport && !replaceBundle) {
+        const id = yield* importedThreadId(crypto, source);
+        const found = yield* Effect.result(
+          forwarding.readThread(scope, handoff.environmentId, {
+            threadId: id,
+            limit: 1,
+            runLimit: 1,
+            maxCharsPerItem: 1,
+          }),
+        );
+        if (found._tag === "Success") {
+          if (
+            found.success.thread.threadId !== id ||
+            (handoff.projectId && found.success.thread.projectId !== handoff.projectId)
+          )
+            return yield* new ThreadHandoffError({
+              reason: "refused",
+              message: "The confirmed move does not match the destination.",
+            });
+          if (chat) return { threadId: id, created: false };
+          // Replay the original continuation under its command id. The probe cannot create a checkout.
+          return yield* forwarding
+            .call(scope, ProjectToolkit.tools.t3_thread_import, handoff.environmentId, {
+              source,
+              title: thread.title,
+              modelSelection: thread.modelSelection,
+              runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
+              interactionMode: thread.interactionMode,
+              messages: [],
+              continuationPrompt: handoff.continuationPrompt ?? DEFAULT_CONTINUATION,
+              ...(handoff.sentBundle
+                ? {
+                    projectId: handoff.projectId,
+                    bundle: { ...handoff.sentBundle, attachmentId: "confirm-only" },
+                  }
+                : { scratch: "confirm-only" }),
+            })
+            .pipe(Effect.mapError(fromRemote));
+        }
+        if (
+          found.failure.code !== "thread_not_found" ||
+          found.failure.message !== `Thread ${id} is no longer available.`
+        )
+          return yield* fromRemote(found.failure);
+        uncertain = false;
+      }
       const projectId =
-        handoff.sentScratch !== undefined
+        handoff.sentScratch !== undefined || (modern && handoff.projectId === undefined)
           ? undefined
           : (handoff.projectId ??
             (yield* remoteProject(scope, handoff.environmentId, thread, undefined)));
@@ -724,12 +950,32 @@ const make = Effect.gen(function* () {
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
-      const cwd = thread.worktreePath ?? project?.workspaceRoot;
+      const repositories =
+        modern && projectId !== undefined ? yield* sourceRepositories(thread) : [];
+      const selectedRepository = repositories.find(
+        (repo) => repo.selectable && repo.path === handoff.repositoryPath,
+      );
+      if (
+        modern &&
+        !chat &&
+        projectId !== undefined &&
+        (!selectedRepository ||
+          (handoff.targetRepositoryKey && selectedRepository.key !== handoff.targetRepositoryKey))
+      ) {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message: "The selected repository changed or is unavailable. Select it again.",
+        });
+      }
+      const cwd = selectedRepository?.path ?? thread.worktreePath ?? project?.workspaceRoot;
       // The other repositories the thread works in: its task folder's worktrees, or the
       // project's folders when it runs in the project folder itself. A retry confirming an
       // import skips them: the attempt that sent it already found them clean.
       const taskFolder =
-        projectId === undefined || thread.worktreePath === null || handoff.confirmingImport === true
+        modern ||
+        projectId === undefined ||
+        thread.worktreePath === null ||
+        handoff.confirmingImport === true
           ? null
           : yield* taskFolders
               .find(thread.worktreePath)
@@ -739,7 +985,7 @@ const make = Effect.gen(function* () {
                 ),
               );
       const trackedFolders =
-        projectId === undefined || handoff.confirmingImport === true
+        modern || projectId === undefined || handoff.confirmingImport === true
           ? []
           : taskFolder !== null
             ? taskFolder.repositories.map(({ worktreePath, name }) => ({
@@ -767,22 +1013,34 @@ const make = Effect.gen(function* () {
       );
       const subagents = yield* subagentsOf(threadId);
       const checkouts = new Map<string, string>();
+      const stayed = new Set<string>();
       for (const { child } of subagents.listed.toReversed()) {
         if (
           child?.worktreePath != null &&
           child.worktreePath !== cwd &&
+          child.worktreePath !== thread.worktreePath &&
           !checkouts.has(child.worktreePath)
         ) {
+          // A wrapper's other task folders are not checkouts of the selected repository.
+          if (
+            (chat || selectedRepository?.root === false) &&
+            (yield* fileSystem.exists(child.worktreePath).pipe(Effect.orElseSucceed(() => false)))
+          ) {
+            stayed.add(child.worktreePath);
+            continue;
+          }
           checkouts.set(
             child.worktreePath,
             movedBranch(handoff.handoffId, checkouts.size, child.branch),
           );
         }
       }
-      const requested = [
-        ...(thread.movedSubagentBranches ?? []).map((branch) => ({ branch })),
-        ...[...checkouts].map(([cwd, branch]) => ({ cwd, branch })),
-      ];
+      const requested = chat
+        ? []
+        : [
+            ...(thread.movedSubagentBranches ?? []).map((branch) => ({ branch })),
+            ...[...checkouts].map(([cwd, branch]) => ({ cwd, branch })),
+          ];
       // The saved bundle can outlive its checkout. Only extra branches need commit ids
       // missing from the saved state. Confirm those moves before rebuilding their bundle.
       const saved = replaceBundle || recovery.upload ? undefined : handoff.sentBundle;
@@ -795,9 +1053,22 @@ const make = Effect.gen(function* () {
             message: "The No project folder is unavailable.",
           });
         }
+        // Old receivers already understand a scratch upload containing just the empty root.
+        const empty = path.join(tempDir, "empty");
+        if (chat)
+          yield* fileSystem.makeDirectory(empty, { recursive: true }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ThreadHandoffError({
+                  reason: "failed",
+                  message: "Could not create an empty folder.",
+                  cause,
+                }),
+            ),
+          );
         const archive = yield* HandoffScratch.pack(
-          project.workspaceRoot,
-          thread.worktreePath,
+          chat ? tempDir : project.workspaceRoot,
+          chat ? empty : thread.worktreePath,
           tempDir,
         ).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -809,7 +1080,9 @@ const make = Effect.gen(function* () {
           handoff.environmentId,
           archive,
           scratch === undefined
-            ? undefined
+            ? modern
+              ? rememberUpload
+              : undefined
             : (sentScratch) =>
                 setHandoff(
                   threadId,
@@ -829,7 +1102,7 @@ const make = Effect.gen(function* () {
         });
       }
       const packed =
-        projectId === undefined || cwd === undefined || saved || recovery.upload
+        chat || projectId === undefined || cwd === undefined || saved || recovery.upload
           ? undefined
           : yield* git
               .pack({
@@ -847,7 +1120,12 @@ const make = Effect.gen(function* () {
               );
       if (packed !== undefined) {
         if (replaceBundle) uncertain = true;
-        const attachmentId = yield* upload(scope, handoff.environmentId, packed);
+        const attachmentId = yield* upload(
+          scope,
+          handoff.environmentId,
+          packed,
+          modern ? rememberUpload : undefined,
+        );
         const { branch, tip, snapshot, extras, lfs } = packed;
         recovery.upload = { bundle: { attachmentId, branch, tip, snapshot }, extras, lfs };
       }
@@ -886,22 +1164,84 @@ const make = Effect.gen(function* () {
             : "";
       const promptWith = (notice: string) =>
         continuation.slice(0, 120_000 - notice.length) + notice;
-      const messagesToMove = yield* conversation(threadId, subagentReports(subagents, extras));
-      const importArgs = {
-        source: {
-          environmentId: hereId,
-          threadId,
-          handoffId: handoff.handoffId,
+      const messagesToMove = yield* conversation(
+        threadId,
+        subagentReports(subagents, extras, stayed),
+        modern,
+      );
+      const selected = messagesToMove(true);
+      const plan = yield* planMoveFiles(selected, attachmentsDir).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      );
+      const groups = new Map<number, MoveFile[]>();
+      const before = new Map<number, MoveFile[]>();
+      for (const { messageIndex, file, path: filePath } of plan.files) {
+        const id = yield* upload(
+          scope,
+          handoff.environmentId,
+          { bundlePath: filePath, bundleBytes: file.sizeBytes, file },
+          rememberUpload,
+        ).pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              // A missing probe can race an earlier import. Failed re-upload proves nothing about it.
+              if (mayHaveLanded) uncertain = true;
+            }),
+          ),
+        );
+        const previous = before.get(messageIndex) ?? [];
+        const current = groups.get(messageIndex) ?? [];
+        previous.push(file);
+        current.push({ ...file, id });
+        before.set(messageIndex, previous);
+        groups.set(messageIndex, current);
+      }
+      const messages: OrchestratorMcpImportedMessage[] = selected.messages.map(
+        ({ files: _files, context, ...message }, index) => {
+          const uploads = groups.get(index) ?? [];
+          const remapped = importableContext(
+            remapComposerContextAttachments(context, before.get(index) ?? [], uploads),
+            uploads,
+          );
+          return remapped ? { ...message, context: remapped } : message;
         },
+      );
+      if (modern)
+        messages.push({
+          role: "assistant",
+          createdAt: selected.createdAt,
+          text: moveNotice({
+            source,
+            summary: { ...plan.summary, repositories: repositoryInventory(repositories) },
+            inner: selectedRepository?.root === false,
+            scratch: projectId === undefined,
+            conversation: chat,
+            selectedPath: chat ? undefined : cwd,
+            hasSubagents: stayed.size > 0,
+          }),
+        });
+      const importArgs = {
+        source,
         ...(scratch === undefined ? { projectId } : {}),
         title: thread.title,
         modelSelection: thread.modelSelection,
         runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
         interactionMode: thread.interactionMode,
-        messages: messagesToMove(true),
-        continuationPrompt: promptWith(lfsNotice),
+        messages,
+        ...(groups.size
+          ? {
+              messageAttachments: Array.from(groups, ([messageIndex, attachments]) => ({
+                messageIndex,
+                attachments,
+              })),
+            }
+          : {}),
+        ...(chat ? {} : { continuationPrompt: promptWith(lfsNotice) }),
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
+        ...(handoff.targetRepositoryKey
+          ? { targetRepositoryKey: handoff.targetRepositoryKey }
+          : {}),
       };
       const optional: Pick<OrchestratorMcpThreadImportInput, "group" | "pin" | "messageContext"> = {
         ...(thread.group ? { group: thread.group } : {}),
@@ -925,6 +1265,8 @@ const make = Effect.gen(function* () {
             (refusesArgument(error, "group") ||
               refusesArgument(error, "pin") ||
               refusesArgument(error, "messageContext")) &&
+            !refusesArgument(error, "messageAttachments") &&
+            !refusesArgument(error, "targetRepositoryKey") &&
             !refusesArgument(error, "subagentBranches"),
           (error) => {
             const { group, pin, messageContext } = optional;
@@ -934,8 +1276,12 @@ const make = Effect.gen(function* () {
               ...(pin && !refusesArgument(error, "pin") ? { pin } : {}),
               ...(refusesArgument(error, "messageContext")
                 ? {
-                    messages: messagesToMove(false),
-                    continuationPrompt: promptWith(lfsNotice + CONTEXT_LEFT_NOTICE),
+                    messages: modern
+                      ? messages.map(({ context: _context, ...row }) => row)
+                      : messagesToMove(false).messages,
+                    ...(chat
+                      ? {}
+                      : { continuationPrompt: promptWith(lfsNotice + CONTEXT_LEFT_NOTICE) }),
                   }
                 : messageContext
                   ? { messageContext }
@@ -1126,6 +1472,7 @@ const make = Effect.gen(function* () {
         messageForAgent(result.failure),
       );
       stopRecovering();
+      if (staged.length) yield* discardStaged().pipe(Effect.forkIn(handoffs));
       return yield* result.failure;
     }
     const departed: OrchestrationV2ThreadHandoff = {
@@ -1137,6 +1484,8 @@ const make = Effect.gen(function* () {
     };
     yield* setHandoff(threadId, "departing", departed, "departed");
     stopRecovering();
+    if (!result.success.created && staged.length)
+      yield* discardStaged().pipe(Effect.forkIn(handoffs));
     // Either upload may have landed before a reply was lost. Only now can we discard the other.
     const original = handoff.sentBundle?.attachmentId;
     const rebuilt = recovery.upload?.bundle.attachmentId;
@@ -1188,7 +1537,7 @@ const make = Effect.gen(function* () {
     );
 
   const options: ThreadHandoff["Service"]["options"] = Effect.fn("ThreadHandoff.options")(
-    function* (threadId) {
+    function* (threadId, includeContents) {
       const records = yield* threads.getThreadRecords(threadId, []).pipe(
         Effect.mapError(
           (cause) =>
@@ -1213,9 +1562,19 @@ const make = Effect.gen(function* () {
       // The move would refuse it once accepted, so no destination is offered.
       const notGit = cwd !== undefined && !(yield* git.canPack(cwd));
       const scratch =
-        notGit &&
+        (includeContents || notGit) &&
         records.thread.worktreePath !== null &&
         (yield* managedFolders.isScratchProject(records.thread.projectId));
+      const preview = includeContents
+        ? yield* conversation(threadId, subagentReports(yield* subagentsOf(threadId), []), true)
+        : undefined;
+      const plan =
+        preview &&
+        (yield* planMoveFiles(preview(true), attachmentsDir).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+        ));
+      const repositories =
+        includeContents && (!scratch || !notGit) ? yield* sourceRepositories(records.thread) : [];
       const options = yield* Effect.forEach(
         listed,
         (link) =>
@@ -1224,6 +1583,16 @@ const make = Effect.gen(function* () {
             if (link.status !== "reachable" || link.access === "read-only") {
               return {
                 ...destination,
+                ...(includeContents
+                  ? {
+                      reasonCode:
+                        link.status === "expired"
+                          ? ("expired" as const)
+                          : link.status !== "reachable"
+                            ? ("unreachable" as const)
+                            : ("read_only" as const),
+                    }
+                  : {}),
                 projectId: null,
                 reason:
                   link.status === "expired"
@@ -1233,6 +1602,24 @@ const make = Effect.gen(function* () {
                       : "This link is read-only, so nothing can be moved over it.",
               };
             }
+            if (includeContents)
+              return yield* moveDestination(
+                records.thread,
+                link.environmentId,
+                repositories,
+                scratch,
+                !!plan?.files.length,
+              ).pipe(
+                Effect.map((match) => ({ ...destination, ...match })),
+                Effect.catch((error) =>
+                  Effect.succeed({
+                    ...destination,
+                    projectId: null,
+                    reasonCode: "unreachable" as const,
+                    reason: error.message,
+                  }),
+                ),
+              );
             if (scratch) return { ...destination, projectId: null, reason: null };
             if (notGit) {
               return {
@@ -1255,7 +1642,13 @@ const make = Effect.gen(function* () {
           }),
         { concurrency: 4 },
       );
-      return { options, scratch };
+      return {
+        options,
+        scratch,
+        ...(plan
+          ? { summary: { ...plan.summary, repositories: repositoryInventory(repositories) } }
+          : {}),
+      };
     },
   );
 
@@ -1450,12 +1843,57 @@ const make = Effect.gen(function* () {
         input.projectId ??
         (request?.environmentId === input.environmentId ? request.projectId : undefined);
       // Resolved once and kept, so a restart mid-move lands in the same project.
-      const projectId = yield* remoteProject(
-        scopeFor(thread),
-        input.environmentId,
-        thread,
-        projectHint,
-      );
+      let projectId: ProjectId | undefined;
+      let selected: MoveRepository | undefined;
+      let targetRepositoryKey: string | undefined;
+      const scratch =
+        input.contents !== undefined &&
+        thread.worktreePath !== null &&
+        (yield* managedFolders.isScratchProject(thread.projectId));
+      if (
+        scratch &&
+        (input.contents === "conversation" || !(yield* git.canPack(thread.worktreePath!)))
+      ) {
+        // Persist no project id for a scratch transfer, including chat from a Git checkout.
+        projectId = undefined;
+      } else if (input.contents === "full") {
+        const repositories = (yield* sourceRepositories(thread)).filter((repo) => repo.selectable);
+        selected =
+          input.repositoryPath === undefined && repositories.length === 1
+            ? repositories[0]
+            : repositories.find((repo) => repo.path === input.repositoryPath);
+        if (!selected)
+          return yield* new ThreadHandoffError({
+            reason: "refused",
+            message: "Choose a repository with a commit in this thread’s folder.",
+          });
+        const { rows, legacy } = yield* destinationProjects(
+          scopeFor(thread),
+          input.environmentId,
+          true,
+        );
+        const match = matchRepository(selected, rows, legacy);
+        projectId =
+          projectHint ?? (match.projects.length === 1 ? match.projects[0]!.id : undefined);
+        const manual =
+          selected.root && match.reasonCode === "choose_project" && input.projectId !== undefined;
+        if (!manual && (!projectId || !match.projects.some((project) => project.id === projectId)))
+          return yield* new ThreadHandoffError({
+            reason: "project_required",
+            message:
+              match.reasonCode === "update_required"
+                ? "请先更新另一台电脑的 VibeBoss，再移动会话。"
+                : "Choose a destination project containing exactly one matching repository.",
+          });
+        if (!manual && !legacy) targetRepositoryKey = selected.key ?? undefined;
+      } else {
+        projectId = yield* remoteProject(
+          scopeFor(thread),
+          input.environmentId,
+          thread,
+          projectHint,
+        );
+      }
       const handoffId = (yield* random.uuidV4()).replaceAll("-", "");
       const busy = records.runs.some((run) =>
         ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES.some((status) => status === run.status),
@@ -1465,7 +1903,10 @@ const make = Effect.gen(function* () {
         environmentId: input.environmentId,
         label: link.label,
         projectId,
-        ...(request?.continuationPrompt === undefined
+        ...(input.contents ? { contents: input.contents } : {}),
+        ...(selected ? { repositoryPath: selected.path } : {}),
+        ...(targetRepositoryKey ? { targetRepositoryKey } : {}),
+        ...(input.contents === "conversation" || request?.continuationPrompt === undefined
           ? {}
           : { continuationPrompt: request.continuationPrompt }),
       };
@@ -1631,9 +2072,10 @@ const make = Effect.gen(function* () {
           return;
         }
         if (yield* subagentsStillWork(threadId)) {
-          const { acceptedAt: _a, projectId: _p, continuationPrompt: _c, ...failed } = handoff;
           yield* failMove(threadId, "pending", {
-            ...failed,
+            handoffId: handoff.handoffId,
+            environmentId: handoff.environmentId,
+            label: handoff.label,
             state: "failed",
             lastError: SUBAGENTS_STILL_WORK,
           });

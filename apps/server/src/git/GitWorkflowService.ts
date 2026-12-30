@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import {
@@ -154,6 +155,11 @@ export class GitWorkflowService extends Context.Service<
       remoteName: string,
     ) => Effect.Effect<string | null, GitCommandError>;
     readonly removeWorktree: GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"];
+    /** The last commit Git registered for this checkout, before pruning a missing folder. */
+    readonly registeredWorktreeHead: (
+      cwd: string,
+      worktreePath: string,
+    ) => Effect.Effect<string | null>;
     readonly pruneWorktrees: GitVcsDriver.GitVcsDriver["Service"]["pruneWorktrees"];
     readonly removeKeepingHead: GitVcsDriver.GitVcsDriver["Service"]["removeKeepingHead"];
     readonly findSavedWorktreeHead: GitVcsDriver.GitVcsDriver["Service"]["findSavedWorktreeHead"];
@@ -239,6 +245,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const checkoutRoot = (rootPath: string) =>
@@ -618,6 +625,33 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     ),
     // A bare project has no work tree to resolve; the driver checks the worktree belongs to `cwd`.
     removeWorktree: git.removeWorktree,
+    registeredWorktreeHead: Effect.fn("GitWorkflowService.registeredWorktreeHead")(
+      function* (cwd, worktreePath) {
+        const operation = "GitWorkflowService.registeredWorktreeHead";
+        yield* ensureGitCommand(operation, cwd);
+        const { stdout, stdoutTruncated } = yield* git.execute({
+          cwd,
+          operation,
+          args: ["worktree", "list", "--porcelain", "-z"],
+        });
+        if (stdoutTruncated) return null;
+        // The checkout itself no longer exists, but its parent can be a path alias.
+        const target = path.join(
+          yield* checkoutRoot(path.dirname(worktreePath)),
+          path.basename(worktreePath),
+        );
+        for (const row of stdout.split("\0\0")) {
+          const [header, ...fields] = row.split("\0");
+          if (!header?.startsWith("worktree ")) continue;
+          const registered = path.normalize(header.slice("worktree ".length));
+          if (registered !== target && registered !== worktreePath) continue;
+          const refName = fields.find((field) => field.startsWith("HEAD "))?.slice(5);
+          return refName ? (yield* git.resolveCommit({ cwd, revision: refName })).commitSha : null;
+        }
+        return null;
+      },
+      Effect.orElseSucceed(() => null),
+    ),
     pruneWorktrees: Effect.fn("GitWorkflowService.pruneWorktrees")(function (input) {
       return ensureGitCommand("GitWorkflowService.pruneWorktrees", input.cwd).pipe(
         Effect.andThen(git.pruneWorktrees(input)),

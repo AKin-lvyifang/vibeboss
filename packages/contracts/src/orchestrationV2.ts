@@ -201,6 +201,13 @@ export const OrchestrationV2WorkflowOrigin = Schema.Struct({
 });
 export type OrchestrationV2WorkflowOrigin = typeof OrchestrationV2WorkflowOrigin.Type;
 
+export const ThreadHandoffContents = Schema.Literals(["conversation", "full"]);
+const handoffSelection = {
+  contents: Schema.optionalKey(ThreadHandoffContents),
+  repositoryPath: Schema.optionalKey(TrimmedNonEmptyString),
+  targetRepositoryKey: Schema.optionalKey(TrimmedNonEmptyString),
+};
+
 /** The git work a move sent with its import, so a retry confirms that import as sent. */
 const OrchestrationV2ThreadHandoffBundle = Schema.Struct({
   attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
@@ -220,6 +227,7 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     environmentId: EnvironmentId,
     label: Schema.String,
     projectId: Schema.optional(ProjectId),
+    ...handoffSelection,
     continuationPrompt: Schema.optional(Schema.String),
     /** When the user accepted, as ISO text; a message after it keeps the thread here. */
     acceptedAt: Schema.optional(Schema.String),
@@ -230,6 +238,7 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     environmentId: EnvironmentId,
     label: Schema.String,
     projectId: Schema.optional(ProjectId),
+    ...handoffSelection,
     continuationPrompt: Schema.optional(Schema.String),
     confirmingImport: Schema.optionalKey(Schema.Literal(true)),
     sentBundle: Schema.optionalKey(OrchestrationV2ThreadHandoffBundle),
