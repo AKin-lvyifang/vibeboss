@@ -79,7 +79,7 @@
         "updatedAt": "2026-09-10T06:32:01.000Z",
         "type": "user_message",
         "messageId": "vibeboss-sample-prd-run-1-user",
-        "text": "$write-a-prd 把「秋季新品上线」报名页的需求整理成一份简明 PRD，包含目标用户、报名流程和上线节点。",
+        "text": "$human-doc-writing 把「秋季新品上线」报名页的需求整理成一份简明 PRD，包含目标用户、报名流程和上线节点。",
         "attachments": [],
         "inputIntent": "turn_start",
         "createdBy": "user",
@@ -96,19 +96,19 @@
         "parentItemId": null,
         "ordinal": 1000002,
         "status": "completed",
-        "title": "Skill: write-a-prd",
+        "title": "Skill: human-doc-writing",
         "startedAt": "2026-09-10T06:32:04.000Z",
         "completedAt": "2026-09-10T06:32:04.000Z",
         "updatedAt": "2026-09-10T06:32:04.000Z",
         "type": "dynamic_tool",
         "toolName": "Skill",
         "input": {
-          "skill": "write-a-prd",
+          "skill": "human-doc-writing",
           "args": "为「秋季新品上线」报名页整理简明 PRD，包含目标用户、报名流程与上线节点。"
         },
         "output": {
           "success": true,
-          "commandName": "write-a-prd"
+          "commandName": "human-doc-writing"
         }
       },
       {
@@ -182,7 +182,7 @@
           "updatedAt": "2026-09-10T06:32:01.000Z",
           "type": "user_message",
           "messageId": "vibeboss-sample-prd-run-1-user",
-          "text": "$write-a-prd 把「秋季新品上线」报名页的需求整理成一份简明 PRD，包含目标用户、报名流程和上线节点。",
+          "text": "$human-doc-writing 把「秋季新品上线」报名页的需求整理成一份简明 PRD，包含目标用户、报名流程和上线节点。",
           "attachments": [],
           "inputIntent": "turn_start",
           "createdBy": "user",
@@ -205,19 +205,19 @@
           "parentItemId": null,
           "ordinal": 1000002,
           "status": "completed",
-          "title": "Skill: write-a-prd",
+          "title": "Skill: human-doc-writing",
           "startedAt": "2026-09-10T06:32:04.000Z",
           "completedAt": "2026-09-10T06:32:04.000Z",
           "updatedAt": "2026-09-10T06:32:04.000Z",
           "type": "dynamic_tool",
           "toolName": "Skill",
           "input": {
-            "skill": "write-a-prd",
+            "skill": "human-doc-writing",
             "args": "为「秋季新品上线」报名页整理简明 PRD，包含目标用户、报名流程与上线节点。"
           },
           "output": {
             "success": true,
-            "commandName": "write-a-prd"
+            "commandName": "human-doc-writing"
           }
         }
       },

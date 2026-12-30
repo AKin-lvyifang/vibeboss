@@ -55,7 +55,7 @@ const stateOf = (
 it("ships the packed skills exactly as resources/builtin-skills has them", () => {
   const script = NodePath.join(import.meta.dirname, "../../scripts/vibeboss-builtin-skills.ts");
   NodeChildProcess.execFileSync(process.execPath, [script, "--check"]);
-  assert.include(Object.keys(builtinSkillFiles), "write-a-prd");
+  assert.notInclude(Object.keys(builtinSkillFiles), "write-a-prd");
   assert.include(Object.keys(builtinSkillFiles), "video-director");
   assert.notInclude(Object.keys(builtinSkillFiles["human-doc-writing"]), "user/preferences.md");
 });
@@ -65,37 +65,37 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { result, home } = yield* inHome(
-        { ".agents/skills/write-a-prd/SKILL.md": "mine" },
+        { ".agents/skills/video-script/SKILL.md": "mine" },
         Effect.gen(function* () {
           const before = yield* listBuiltins();
-          yield* installBuiltin({ ids: ["write-a-prd", "human-doc-writing"], kind: "codex" });
-          const after = yield* installBuiltin({ ids: ["write-a-prd"], kind: "claude" });
+          yield* installBuiltin({ ids: ["video-script", "human-doc-writing"], kind: "codex" });
+          const after = yield* installBuiltin({ ids: ["video-script"], kind: "claude" });
           NodeFS.writeFileSync(
             NodePath.join(
               process.env.HOME ?? "",
-              ".claude/skills/write-a-prd/.vibeboss-builtin.json",
+              ".claude/skills/video-script/.vibeboss-builtin.json",
             ),
-            JSON.stringify({ id: "write-a-prd", version: "old" }),
+            JSON.stringify({ id: "video-script", version: "old" }),
           );
           const stale = yield* listBuiltins();
           return { before, after, stale };
         }),
       );
-      assert.strictEqual(stateOf(result.before, "write-a-prd", "codex"), "own");
-      assert.strictEqual(stateOf(result.before, "write-a-prd", "claude"), "missing");
-      assert.strictEqual(stateOf(result.after, "write-a-prd", "claude"), "installed");
+      assert.strictEqual(stateOf(result.before, "video-script", "codex"), "own");
+      assert.strictEqual(stateOf(result.before, "video-script", "claude"), "missing");
+      assert.strictEqual(stateOf(result.after, "video-script", "claude"), "installed");
       assert.strictEqual(stateOf(result.after, "human-doc-writing", "codex"), "installed");
       const read = (file: string) => NodeFS.readFileSync(NodePath.join(home, file), "utf8");
-      assert.strictEqual(read(".agents/skills/write-a-prd/SKILL.md"), "mine");
+      assert.strictEqual(read(".agents/skills/video-script/SKILL.md"), "mine");
       assert.strictEqual(
-        read(".claude/skills/write-a-prd/SKILL.md"),
-        builtinSkillFiles["write-a-prd"]["SKILL.md"],
+        read(".claude/skills/video-script/SKILL.md"),
+        builtinSkillFiles["video-script"]["SKILL.md"],
       );
       assert.isTrue(
         NodeFS.existsSync(NodePath.join(home, ".agents/skills/human-doc-writing/user")),
       );
-      assert.strictEqual(stateOf(result.stale, "write-a-prd", "claude"), "outdated");
-      assert.notStrictEqual(bundleVersion(builtinSkillFiles["write-a-prd"]), "old");
+      assert.strictEqual(stateOf(result.stale, "video-script", "claude"), "outdated");
+      assert.notStrictEqual(bundleVersion(builtinSkillFiles["video-script"]), "old");
     }),
 );
 
@@ -142,7 +142,7 @@ it.effect("scans each skills directory once per list, including shared plugin pa
       const claude = NodePath.join(home, ".claude");
       NodeFS.symlinkSync(
         NodePath.join(home, "source"),
-        NodePath.join(claude, "skills/write-a-prd"),
+        NodePath.join(claude, "skills/video-script"),
         "junction",
       );
       NodeFS.writeFileSync(
@@ -171,10 +171,10 @@ it.effect("scans each skills directory once per list, including shared plugin pa
       const capabilities = yield* listCapabilities().pipe(
         Effect.provideService(FileSystem.FileSystem, counted),
       );
-      assert.equal(stateOf(builtins, "write-a-prd", "claude"), "own");
+      assert.equal(stateOf(builtins, "video-script", "claude"), "own");
       assert.deepEqual(
         capabilities.skills.map((skill) => skill.name),
-        ["write-a-prd"],
+        ["video-script"],
       );
       for (const paths of [builtinReads, builtinStats, reads, stats]) {
         assert.lengthOf(paths, new Set(paths).size);
