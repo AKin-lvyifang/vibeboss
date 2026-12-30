@@ -144,6 +144,12 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
         !local.group.members.every((m) => local.merge?.ready?.includes(m.environmentId))
       )
         return;
+      // The first acknowledgement can unlock the local manifest. The peer has
+      // not seen our versions yet. Give it the next full check before uploading
+      // identical bytes. Older peers still get the normal version comparison then.
+      const offered = local.group.members.every((m) =>
+        inventory.merge?.ready?.includes(m.environmentId),
+      );
       const session = engine.session(peer);
       const ours = new Map(local.entries.map((e) => [itemKey(e), e]));
       const theirs = new Map(remote.entries.map((e) => [itemKey(e), e]));
@@ -158,6 +164,8 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
           b = theirs.get(key);
         if (!canSync((a ?? b)!) || engine.blocked(peer, (a ?? b)!.scopeId)) continue;
         if (a && b && sameVersion(a.version, b.version)) continue;
+        if (!offered && a && b && a.scopeJoinId === b.scopeJoinId && a.digest === b.digest)
+          continue;
         const order = a && b ? compareVersions(a.version, b.version) : null;
         if (b && (!a || order?.remote || order?.concurrent)) {
           const result = yield* content({ ...session, action: "read", entry: b });

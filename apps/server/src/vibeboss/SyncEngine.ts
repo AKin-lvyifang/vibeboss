@@ -36,6 +36,7 @@ import {
   tick,
   itemKey,
   sameVersion,
+  type Entry,
   type Device,
   type Group,
   type Inventory,
@@ -806,6 +807,8 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         yield* save({ merge: { ...data.merge, ready: [...ready] } });
       if (
         active() &&
+        data.group &&
+        sameVersion(data.group.version, remoteGroup.version) &&
         group.members.every((m) => remote.merge?.ready?.includes(m.environmentId)) &&
         !items.issues.size
       ) {
@@ -833,6 +836,26 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         const ownEntries = all.filter((e) => canSync(e) && !barriers.has(e.scopeId));
         const otherEntries = remote.entries.filter((e) => canSync(e) && !barriers.has(e.scopeId));
         const ours = new Map(ownEntries.map((e) => [itemKey(e), e]));
+        const updated: Entry[] = [];
+        for (const entry of otherEntries) {
+          const key = itemKey(entry);
+          const current = ours.get(key);
+          if (
+            !current ||
+            current.scopeJoinId !== entry.scopeJoinId ||
+            current.digest !== entry.digest
+          )
+            continue;
+          const { version } = compareVersions(current.version, entry.version);
+          if (version === current.version) continue;
+          const next = { ...current, version };
+          updated.push(next);
+          ours.set(key, next);
+        }
+        if (updated.length) {
+          yield* store.putVersions(updated);
+          dirty();
+        }
         if (
           ours.size === otherEntries.length &&
           otherEntries.every((entry) => {

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- random local record identifiers.
 import * as NodeCrypto from "node:crypto";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { SyncError, SyncHistory, SyncState, syncPeer } from "@t3tools/contracts/vibebossSync";
@@ -84,6 +85,26 @@ export const makeStore = Effect.gen(function* () {
       VALUES (${key},${json(entry)},${entry.digest},${modified})`;
     items.set(key, { entry, modified });
   });
+  // Only versions change. Keep the scan timestamp for unchanged files and publish
+  // the new cache only after the entire transaction has committed.
+  const putVersions = Effect.fn("Sync.putVersions")(function* (entries: readonly Entry[]) {
+    const rows = entries.map((entry) => {
+      const item = itemKey(entry);
+      const old = items.get(item);
+      const modified = old?.entry.scopeJoinId === entry.scopeJoinId ? old.modified : null;
+      return { item, entry: json(entry), digest: entry.digest, modified };
+    });
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        for (const batch of Arr.chunksOf(rows, 200))
+          yield* sql`INSERT OR REPLACE INTO vibeboss_sync_items ${sql.insert(batch)}`;
+      }),
+    );
+    entries.forEach((entry, i) => {
+      const { item, modified } = rows[i]!;
+      items.set(item, { entry, modified });
+    });
+  }, Effect.uninterruptible);
   const backup = Effect.fn("Sync.backup")(function* (text: string) {
     const digest = hashOf(text);
     const file = path.join(root, digest);
@@ -172,6 +193,20 @@ export const makeStore = Effect.gen(function* () {
     }
     return counts;
   });
-  return { initial, items, save, register, put, backup, read, log, history, get, prune, summary };
+  return {
+    initial,
+    items,
+    save,
+    register,
+    put,
+    putVersions,
+    backup,
+    read,
+    log,
+    history,
+    get,
+    prune,
+    summary,
+  };
 });
 export type Store = Effect.Success<typeof makeStore>;
