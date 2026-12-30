@@ -26,6 +26,7 @@ import {
 
 import { cn } from "~/lib/utils";
 import { Button, buttonVariants } from "~/components/ui/button";
+import { DownloadProgress } from "~/components/ui/download-progress";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
@@ -41,6 +42,8 @@ import { PortalContainerContext } from "./portal-container";
 import { SharedTooltipTrigger } from "./shared-tooltip";
 
 export type ThreadToastData = {
+  image?: string;
+  progress?: number;
   threadRef?: ScopedThreadRef | null;
   threadId?: ThreadId | null;
   leadingIcon?: ReactNode;
@@ -374,7 +377,9 @@ function deriveToastBodyDescriptor(toast: {
 }): ToastBodyDescriptor {
   const Icon = toast.type ? TOAST_ICONS[toast.type as keyof typeof TOAST_ICONS] : null;
   const stackedActionLayout =
-    hasVisibleToastAction(toast.actionProps) && toast.data?.actionLayout === "stacked-end";
+    !!toast.data?.image ||
+    toast.data?.progress !== undefined ||
+    (hasVisibleToastAction(toast.actionProps) && toast.data?.actionLayout === "stacked-end");
   const actionVariant: NonNullable<ThreadToastData["actionVariant"]> =
     toast.data?.actionVariant ?? "default";
   const secondaryActionVariant: NonNullable<ThreadToastData["secondaryActionVariant"]> =
@@ -403,6 +408,7 @@ function deriveToastBodyDescriptor(toast: {
 }
 
 interface ToastBodyContentProps extends ToastBodyDescriptor {
+  readonly toastTitle: ReactNode;
   readonly actionProps: { readonly children?: ReactNode } | undefined;
   readonly toastData: ThreadToastData | undefined;
   readonly toastDescription: unknown;
@@ -410,6 +416,7 @@ interface ToastBodyContentProps extends ToastBodyDescriptor {
 }
 
 function ToastBodyContent({
+  toastTitle,
   stackedActionLayout,
   Icon,
   copyErrorText,
@@ -421,6 +428,7 @@ function ToastBodyContent({
   toastDescription,
   toastType,
 }: ToastBodyContentProps) {
+  const gt = useGT();
   const additionalActions = toastData?.additionalActions ?? [];
   const secondaryActionProps = toastData?.secondaryActionProps;
   const leadingIcon = toastData?.leadingIcon;
@@ -429,6 +437,11 @@ function ToastBodyContent({
 
   return (
     <>
+      {toastData?.image ? (
+        <div className="-mx-2 -mt-1 mb-0.5 h-37.5 shrink-0 overflow-hidden rounded-sm bg-accent max-[900px]:h-31">
+          <img alt="" className="size-full object-cover" src={toastData.image} />
+        </div>
+      ) : null}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col gap-0.5",
@@ -464,6 +477,13 @@ function ToastBodyContent({
           toastType={toastType}
         />
       </div>
+      {toastData?.progress !== undefined ? (
+        <DownloadProgress
+          fullWidth
+          label={typeof toastTitle === "string" ? toastTitle : gt`Loading`}
+          percent={toastData.progress}
+        />
+      ) : null}
       {hasTrailingControls ? (
         <div
           className={cn(
@@ -792,6 +812,7 @@ function Toasts({ position }: { position: ToastPosition }) {
               >
                 <ToastBodyContent
                   {...bodyDescriptor}
+                  toastTitle={toast.title}
                   actionProps={toast.actionProps}
                   toastData={toast.data}
                   toastDescription={toast.description}
@@ -903,6 +924,7 @@ function AnchoredToasts() {
                     >
                       <ToastBodyContent
                         {...bodyDescriptor}
+                        toastTitle={toast.title}
                         actionProps={toast.actionProps}
                         toastData={toast.data}
                         toastDescription={toast.description}

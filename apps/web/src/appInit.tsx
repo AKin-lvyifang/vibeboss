@@ -83,6 +83,7 @@ import {
 } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
 import { startVibeBossHud } from "./vibebossHud";
+import { startVibeBossNotices } from "./vibebossNotices";
 import { startSubscriptionReminder } from "./vibebossSubscriptionReminder";
 import { startTodayReminders } from "./vibebossTodayReminders";
 
@@ -343,6 +344,7 @@ export function startAppServices(): AppRouter {
   startVibeBossHud(appAtomRegistry, router);
   startTodayReminders(appAtomRegistry, router);
   startSubscriptionReminder();
+  startVibeBossNotices(router);
   startHostEnvironmentLookup();
   startClientErrorReporting();
   startEnvironmentThemeRepaint();

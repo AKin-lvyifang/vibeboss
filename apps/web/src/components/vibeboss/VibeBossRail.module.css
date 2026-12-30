@@ -1,0 +1,8 @@
+.menu {
+  box-shadow: 0 12px 32px -10px color-mix(in srgb, var(--color-black) 20%, transparent);
+}
+
+.menu > div,
+.tip {
+  border-radius: calc(var(--radius-lg) - 1px);
+}

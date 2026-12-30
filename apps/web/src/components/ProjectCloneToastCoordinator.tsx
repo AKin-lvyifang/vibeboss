@@ -171,7 +171,10 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
               );
             },
           },
-          data: { hideCopyButton: true },
+          data: {
+            hideCopyButton: true,
+            ...(clone.percent !== null ? { progress: clone.percent } : {}),
+          },
         });
         showToast(options);
         continue;

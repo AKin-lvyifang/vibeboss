@@ -4,10 +4,11 @@ import type { CSSProperties } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
-import { VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY } from "~/vibeboss";
+import { VIBEBOSS_RAIL, VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY } from "~/vibeboss";
 import { render, stubGlobal } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { Sidebar, SidebarProvider } from "../ui/sidebar";
+import { VibeBossRail } from "../vibeboss/VibeBossRail";
 import { SidebarChromeFooter } from "./SidebarChrome";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
@@ -253,6 +254,7 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
     setup({ ...nightlyUpdate([]), status });
     await using screen = await render(
       <SidebarProvider style={{ "--sidebar-width": "13rem" } as CSSProperties}>
+        {VIBEBOSS_RAIL ? <VibeBossRail /> : null}
         <Sidebar>
           <SidebarChromeFooter isElectron />
         </Sidebar>
@@ -260,8 +262,8 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
     );
     const update = screen.getByRole("button", { name: buttonName });
     await expect.element(update).toBeVisible();
-    const footer = update.element().closest('[data-sidebar="footer"]')!;
-    const buttons = footer.querySelectorAll("button");
+    const footer = update.element().closest('[data-vibeboss-rail], [data-sidebar="footer"]')!;
+    const buttons = update.element().closest("ul")!.querySelectorAll("button");
     expect(buttons).toHaveLength(5);
     const bounds = footer.getBoundingClientRect();
     for (const button of buttons) {

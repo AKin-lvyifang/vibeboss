@@ -5,7 +5,7 @@ import { T, useGT } from "gt-react";
 import { ArrowLeftIcon, ArrowRightIcon, GiftIcon } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import { observeResize } from "~/lib/observeResize";
-import { VIBEBOSS_WRAPPED } from "~/vibeboss";
+import { VIBEBOSS_RAIL, VIBEBOSS_WRAPPED } from "~/vibeboss";
 import fanggeHalfUrl from "../../assets/vibeboss-fangge-half.webp";
 import { isHomeDraftOpen } from "../../homeDraft";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -270,18 +270,24 @@ type VibeBossNavTarget =
   | "/knowledge"
   | "/today";
 
-/** VibeBoss destinations as labelled rows under the search box, like a desktop app's nav. */
-export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
-  const navigate = useNavigate();
+export function useVibeBossNavItems() {
   const gt = useGT();
-  const { isMobile, setOpenMobile } = useSidebarMobile();
-  const pathname = useLocation({ select: (location) => location.pathname });
   const items: ReadonlyArray<{ to: VibeBossNavTarget; label: string; icon: ReactNode }> = [
     { to: "/today", label: gt`Today`, icon: <SunIcon /> },
     { to: "/settings/scheduled-tasks", label: gt`Scheduled tasks`, icon: <CalendarClockIcon /> },
     { to: "/agents", label: gt`Roles & rules`, icon: <BotIcon /> },
     { to: "/knowledge", label: gt`Knowledge`, icon: <LibraryIcon /> },
   ];
+  return items;
+}
+
+/** VibeBoss destinations as labelled rows under the search box, like a desktop app's nav. */
+export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
+  const navigate = useNavigate();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const items = useVibeBossNavItems();
+  if (VIBEBOSS_RAIL && !isMobile) return null;
   return (
     <SidebarMenu className="mt-1 not-pointer-fine:mt-3">
       {items.map(({ to, label, icon }) => (
@@ -360,7 +366,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
-      ) : (
+      ) : VIBEBOSS_RAIL && !isMobile ? null : (
         <>
           <SidebarUtilityItem
             icon={
@@ -422,7 +428,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       )}
       <SidebarThreadUndoNotice />
       <SidebarHostPressureWarning />
-      <SidebarUpdatePill />
+      {VIBEBOSS_RAIL && !isMobile ? null : <SidebarUpdatePill />}
     </SidebarMenu>
   );
 });

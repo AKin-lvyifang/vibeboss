@@ -21,6 +21,7 @@ import type {
   VibeBossMobileAccessCommand,
   VibeBossMobileAccessState,
 } from "./vibebossMobileAccess.ts";
+import type { VibeBossNoticesResult } from "./vibebossNotices.ts";
 import type { VibeBossHudAction, VibeBossHudSnapshot } from "./vibebossHud.ts";
 import type { VibeBossAppIcon } from "./vibebossAppIcon.ts";
 import { VibeBossLocalizedReleaseNote, type VibeBossWhatsNew } from "./vibebossWhatsNew.ts";
@@ -1175,6 +1176,7 @@ export interface DesktopBridge {
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   getVibeBossAppIcon?: () => Promise<VibeBossAppIcon | null>;
+  getVibeBossNotices?: () => Promise<VibeBossNoticesResult>;
   setVibeBossAppIcon?: (icon: VibeBossAppIcon | null) => Promise<void>;
   /** macOS only: what the menu-bar HUD shows. Other platforms ignore it. */
   setVibeBossHud?: (snapshot: VibeBossHudSnapshot) => Promise<void>;
