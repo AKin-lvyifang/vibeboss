@@ -60,6 +60,7 @@ import {
 } from "../../hooks/useTheme";
 import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
+import { VibeBossCommunityRows } from "./VibeBossCommunityRows";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { isMacPlatform } from "../../lib/utils";
 import { ensureLocalApi, readLocalApi } from "../../localApi";
@@ -2852,6 +2853,10 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
+      </SettingsSection>
+
+      <SettingsSection id="community" title={gt`Community`}>
+        <VibeBossCommunityRows />
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt`Legal`}>
