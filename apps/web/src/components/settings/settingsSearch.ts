@@ -1457,6 +1457,12 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "qq-group",
+    title: msg("VibeBoss QQ group"),
+    to: "/settings/about",
+    searchTerms: [msg("Community"), "1057016490"],
+  },
+  {
     id: "open-source-licenses",
     title: msg("Open source licenses"),
     to: "/settings/about",
