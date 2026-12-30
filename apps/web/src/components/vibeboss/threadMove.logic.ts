@@ -6,8 +6,13 @@ type RepositoryMatch = NonNullable<ThreadHandoffOption["repositoryMatches"]>[num
 
 export interface ThreadMoveRepository extends SummaryRepository {
   readonly projects: RepositoryMatch["projects"];
-  /** Why this machine cannot take a repository that could otherwise move. */
-  readonly blocked: NonNullable<RepositoryMatch["reasonCode"]> | null;
+  /** Why this repository cannot move, here or to this machine. */
+  readonly blocked:
+    | Exclude<NonNullable<RepositoryMatch["reasonCode"]>, "choose_project">
+    | NonNullable<SummaryRepository["reasonCode"]>
+    | null;
+  /** No project there matches by itself, so the user says which one takes it. */
+  readonly choosesProject: boolean;
 }
 
 /** An environment that sent no summary predates the content choice and explains itself in text. */
@@ -28,6 +33,8 @@ export function resolveThreadMove(input: {
   readonly option: ThreadHandoffOption;
   readonly wantedContents: ThreadMoveContents | null;
   readonly wantedRepository: string | null;
+  /** The agent left work to go on with there, which only a move with the code starts. */
+  readonly continues?: boolean;
 }) {
   const { summary, scratch, option } = input;
   const repositories = summary.repositories.map((repository): ThreadMoveRepository => {
@@ -35,34 +42,57 @@ export function resolveThreadMove(input: {
       ({ repositoryPath }) => repositoryPath === repository.path,
     );
     const projects = match?.projects ?? [];
+    const reason = match?.reasonCode;
+    const choosesProject = repository.selectable && reason === "choose_project";
     const blocked =
-      match?.reasonCode === "update_required"
-        ? "update_required"
-        : projects.length === 0
-          ? (match?.reasonCode ?? "no_match")
+      reason === "choose_project"
+        ? null
+        : reason === "update_required" || projects.length === 0
+          ? (reason ?? "no_match")
           : null;
-    return { ...repository, projects, blocked: repository.selectable ? blocked : null };
+    return {
+      ...repository,
+      projects,
+      choosesProject,
+      blocked: repository.selectable ? blocked : (repository.reasonCode ?? null),
+    };
   });
   const movable = repositories.filter(canMove);
-  const fullAvailable = scratch || movable.length > 0;
+  // A scratch folder that is itself a repository moves like any other repository.
+  const packsFolder = scratch && !repositories.some(({ selectable }) => selectable);
+  const fullAvailable = packsFolder || movable.length > 0;
   // An unread count is not zero, so it counts as changed.
   const contents: ThreadMoveContents = !fullAvailable
     ? "conversation"
-    : (input.wantedContents ?? (scratch || movable.some(changed) ? "full" : "conversation"));
+    : (input.wantedContents ??
+      (packsFolder || input.continues || movable.some(changed) ? "full" : "conversation"));
   const repository =
-    contents === "full" && !scratch
+    contents === "full" && !packsFolder
       ? (movable.find(({ path }) => path === input.wantedRepository) ??
         movable.find(changed) ??
         movable[0])
       : undefined;
+  const project: "none" | "conversation" | "matched" | "any" =
+    contents === "conversation"
+      ? scratch
+        ? "none"
+        : "conversation"
+      : repository === undefined
+        ? "none"
+        : repository.choosesProject
+          ? "any"
+          : "matched";
   return {
     contents,
     fullAvailable,
+    packsFolder,
+    /** Which projects there the move can land in. A thread without a project needs none. */
+    project,
     repositories,
     repository,
     choosesRepository:
       contents === "full" &&
-      !scratch &&
+      !packsFolder &&
       repositories.filter(({ selectable }) => selectable).length > 1,
   };
 }

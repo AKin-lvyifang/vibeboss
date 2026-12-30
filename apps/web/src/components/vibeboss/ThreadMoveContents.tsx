@@ -51,6 +51,12 @@ function blockedReason(
       return resolve(msg`Several matching repositories on ${{ machine }}`);
     case "update_required":
       return resolve(msg`Update VibeBoss on ${{ machine }} first`);
+    case "no_commit":
+      return resolve(msg("Cannot move: no commits yet"));
+    case "nested":
+      return resolve(msg("Cannot move: in a deeper folder"));
+    case "worktree":
+      return resolve(msg("Cannot move: a worktree of another repository"));
   }
 }
 
@@ -67,7 +73,7 @@ function changesLabel(
           msg`${plural({ files }, { one: part`${{ files }} uncommitted file`, other: part`${{ files }} uncommitted files` })}, ${plural({ commits }, { one: part`${{ commits }} unpushed commit`, other: part`${{ commits }} unpushed commits` })} on the current branch`,
         )
       : resolve(
-          msg`${plural({ files }, { one: part`${{ files }} file`, other: part`${{ files }} files` })} and ${plural({ commits }, { one: part`${{ commits }} commit`, other: part`${{ commits }} commits` })} left here`,
+          msg`${plural({ files }, { one: part`${{ files }} file`, other: part`${{ files }} files` })} and ${plural({ commits }, { one: part`${{ commits }} commit`, other: part`${{ commits }} commits` })} left behind`,
         );
   }
   if (files) {
@@ -77,7 +83,7 @@ function changesLabel(
             msg`${plural({ files }, { one: part`${{ files }} uncommitted file`, other: part`${{ files }} uncommitted files` })}, commits could not be read`,
           )
         : resolve(
-            msg`${plural({ files }, { one: part`${{ files }} file`, other: part`${{ files }} files` })} left here, commits could not be read`,
+            msg`${plural({ files }, { one: part`${{ files }} file`, other: part`${{ files }} files` })} left behind, commits could not be read`,
           );
     }
     return moves
@@ -85,7 +91,7 @@ function changesLabel(
           msg`${plural({ files }, { one: part`${{ files }} uncommitted file`, other: part`${{ files }} uncommitted files` })}`,
         )
       : resolve(
-          msg`${plural({ files }, { one: part`${{ files }} file`, other: part`${{ files }} files` })} left here`,
+          msg`${plural({ files }, { one: part`${{ files }} file`, other: part`${{ files }} files` })} left behind`,
         );
   }
   if (commits) {
@@ -95,7 +101,7 @@ function changesLabel(
             msg`${plural({ commits }, { one: part`${{ commits }} unpushed commit`, other: part`${{ commits }} unpushed commits` })} on the current branch, files could not be read`,
           )
         : resolve(
-            msg`${plural({ commits }, { one: part`${{ commits }} commit`, other: part`${{ commits }} commits` })} left here, files could not be read`,
+            msg`${plural({ commits }, { one: part`${{ commits }} commit`, other: part`${{ commits }} commits` })} left behind, files could not be read`,
           );
     }
     return moves
@@ -103,7 +109,7 @@ function changesLabel(
           msg`${plural({ commits }, { one: part`${{ commits }} unpushed commit`, other: part`${{ commits }} unpushed commits` })} on the current branch`,
         )
       : resolve(
-          msg`${plural({ commits }, { one: part`${{ commits }} commit`, other: part`${{ commits }} commits` })} left here`,
+          msg`${plural({ commits }, { one: part`${{ commits }} commit`, other: part`${{ commits }} commits` })} left behind`,
         );
   }
   return resolve(msg("Could not be read"));
@@ -177,14 +183,12 @@ function SkippedFiles({
 
 function MoveItems({
   summary,
-  scratch,
   move,
   machine,
   disabled,
   onRepositoryChange,
 }: {
   readonly summary: ThreadHandoffSummary;
-  readonly scratch: boolean;
   readonly move: ThreadMove;
   readonly machine: string;
   readonly disabled: boolean;
@@ -235,7 +239,7 @@ function MoveItems({
         name={gt`Chat history`}
         value={
           summary.truncated
-            ? gt`Latest ${plural({ messages }, { one: part`${{ messages }} message`, other: part`${{ messages }} messages` })}, earlier ones left here`
+            ? gt`Latest ${plural({ messages }, { one: part`${{ messages }} message`, other: part`${{ messages }} messages` })}, earlier ones left behind`
             : gt`${plural({ messages }, { one: part`${{ messages }} message`, other: part`${{ messages }} messages` })}`
         }
       />
@@ -252,18 +256,18 @@ function MoveItems({
       />
       <SkippedFiles
         files={tooLarge}
-        summary={gt`${plural({ count: tooLarge.length }, { one: part`${{ count: tooLarge.length }} file over 50 MB left here`, other: part`${{ count: tooLarge.length }} files over 50 MB left here` })}`}
+        summary={gt`${plural({ count: tooLarge.length }, { one: part`${{ count: tooLarge.length }} file over 50 MB left behind`, other: part`${{ count: tooLarge.length }} files over 50 MB left behind` })}`}
       />
       <SkippedFiles
         files={missing}
         summary={gt`${plural({ count: missing.length }, { one: part`${{ count: missing.length }} file not found`, other: part`${{ count: missing.length }} files not found` })}`}
       />
-      {scratch ? (
+      {move.packsFolder ? (
         <ContentRow
           stays={!full}
           lead={<FolderIcon aria-hidden />}
           name={gt`Temporary folder`}
-          value={full ? gt`Moves with the thread` : gt`Left here`}
+          value={full ? gt`Moves with the thread` : gt`Left behind`}
         />
       ) : move.repositories.length === 0 ? (
         <ContentRow
@@ -273,7 +277,7 @@ function MoveItems({
           value={gt({ context: "no items of this kind" })`None`}
         />
       ) : null}
-      {scratch && full ? null : move.choosesRepository ? (
+      {move.packsFolder && full ? null : move.choosesRepository ? (
         <RadioGroup
           aria-label={gt`Repository to move`}
           value={move.repository?.path ?? ""}
@@ -299,6 +303,7 @@ export function useThreadMoveContents(input: {
   readonly option: ThreadHandoffOption | undefined;
   readonly disabled: boolean;
   readonly suggestedProjectId?: ProjectId | undefined;
+  readonly continues?: boolean;
 }) {
   const { summary, scratch, option, disabled } = input;
   const gt = useGT();
@@ -307,26 +312,38 @@ export function useThreadMoveContents(input: {
   const [wantedRepository, setWantedRepository] = useState<string | null>(null);
   const move =
     summary && option
-      ? resolveThreadMove({ summary, scratch, option, wantedContents, wantedRepository })
+      ? resolveThreadMove({
+          summary,
+          scratch,
+          option,
+          wantedContents,
+          wantedRepository,
+          continues: input.continues === true,
+        })
       : null;
-  const full = move?.contents === "full";
-  // The agent's own suggestion wins for the conversation; code only goes where its repository is.
-  const known = full ? undefined : (input.suggestedProjectId ?? option?.projectId ?? undefined);
-  const needsProject = move !== null && !scratch && known === undefined;
+  // The agent's own suggestion wins, except where only a matching repository can take the code.
+  const known =
+    move?.project === "conversation"
+      ? (input.suggestedProjectId ?? option?.projectId ?? undefined)
+      : move?.project === "any"
+        ? input.suggestedProjectId
+        : undefined;
+  const needsProject = move !== null && move.project !== "none" && known === undefined;
   const project = useHandoffProject(
     input.threadRef,
     option?.environmentId,
     needsProject,
     disabled,
-    full ? move.repository?.projects : option?.projectChoices,
+    move?.project === "matched" ? move.repository?.projects : option?.projectChoices,
     {
-      repositoryPath: full ? move.repository?.path : undefined,
+      repositoryPath: move?.repository?.path,
+      anyProject: move?.project === "any",
       suggestedProjectId: input.suggestedProjectId,
     },
   );
   if (move === null || !summary || !option) return null;
 
-  const projectId = scratch ? undefined : (known ?? project.projectId);
+  const projectId = known ?? project.projectId;
   const request = (cloned?: ProjectId): ThreadMoveRequest => {
     const chosen = cloned ?? projectId;
     return {
@@ -337,7 +354,7 @@ export function useThreadMoveContents(input: {
   };
   const asksProject =
     needsProject &&
-    (full
+    (move.project === "matched"
       ? move.repository?.projects.length !== 1
       : project.picker !== null || project.clone === undefined);
   return {
@@ -370,7 +387,6 @@ export function useThreadMoveContents(input: {
         </div>
         <MoveItems
           summary={summary}
-          scratch={scratch}
           move={move}
           machine={option.label}
           disabled={disabled}

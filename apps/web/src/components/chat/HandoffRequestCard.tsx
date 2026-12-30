@@ -112,7 +112,11 @@ function PendingHandoffRequest(props: {
       !options.some((option) => option.environmentId === machine.environmentId),
   );
   const wanted = picked ?? item.environmentId;
-  const toLink = linkable.find((machine) => machine.environmentId === wanted);
+  // Until the machines are read again, the one just linked still counts as not linked.
+  const justLinked = targets.isPending && linked?.environmentId === wanted ? linked : undefined;
+  const toLink = justLinked
+    ? undefined
+    : linkable.find((machine) => machine.environmentId === wanted);
   const chosen =
     toLink !== undefined
       ? undefined
@@ -122,11 +126,7 @@ function PendingHandoffRequest(props: {
           )
         : handoffRequestTarget(options, wanted);
   const target = toLink ?? chosen;
-  // Until the machines are read again, the one just linked is on neither list.
-  const awaited =
-    target === undefined && targets.isPending && linked?.environmentId === wanted
-      ? linked
-      : undefined;
+  const awaited = target === undefined ? justLinked : undefined;
   const suggestedProject =
     target?.environmentId === item.environmentId ? item.projectId : undefined;
   const contents = useThreadMoveContents({
@@ -136,6 +136,7 @@ function PendingHandoffRequest(props: {
     option: chosen,
     disabled: submitting || !canMove,
     suggestedProjectId: suggestedProject,
+    continues: item.continuationPrompt !== undefined,
   });
   const needsProject =
     summary === undefined &&
@@ -309,7 +310,7 @@ function PendingHandoffRequest(props: {
           <div className="px-1">
             {contents.panel}
             <p className="pt-2 text-muted-foreground text-xs">
-              <T>The thread here becomes read-only after the move</T>
+              <T>The original thread becomes read-only after the move</T>
             </p>
           </div>
         ) : null}

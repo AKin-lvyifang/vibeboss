@@ -210,8 +210,8 @@ function ThreadHandoffDialog({
         </DialogPanel>
         <DialogFooter className="flex-row flex-wrap items-center justify-end">
           {contents ? (
-            <p className="me-auto text-muted-foreground text-xs max-sm:w-full">
-              <T>The thread here becomes read-only after the move</T>
+            <p className="me-auto text-muted-foreground text-xs max-sm:w-full sm:flex-1 sm:basis-40">
+              <T>The original thread becomes read-only after the move</T>
             </p>
           ) : null}
           <Button variant="outline" size="sm" className="max-sm:flex-1" onClick={onClose}>
@@ -219,7 +219,7 @@ function ThreadHandoffDialog({
           </Button>
           <Button
             size="sm"
-            className="min-w-0 max-w-full max-sm:flex-1"
+            className="max-w-full max-sm:flex-1"
             onClick={() => {
               if (clone) clone((projectId) => move(requestFor(projectId)));
               else move(requestFor());

@@ -18,8 +18,9 @@ export function useHandoffProject(
   disabled: boolean,
   projectChoices?: ReadonlyArray<ThreadHandoffProjectChoice>,
   contents?: {
-    /** The repository that moves. Only `projectChoices` hold it, so nothing else is offered. */
+    /** The repository that moves. Unless `anyProject`, only `projectChoices` can take it. */
     readonly repositoryPath: string | undefined;
+    readonly anyProject: boolean;
     readonly suggestedProjectId?: ProjectId | undefined;
   },
 ) {
@@ -43,20 +44,32 @@ export function useHandoffProject(
   ) {
     setPicked(undefined);
   }
-  const exact = repositoryPath !== undefined;
+  const exact = repositoryPath !== undefined && !contents?.anyProject;
+  // Code sent to a project nothing matched is the user's call, so none is chosen for them.
+  const guesses = contents?.anyProject !== true;
+  const scratchIds = new Set(
+    projects
+      .filter((project) => project.environmentId === targetId && project.isScratch)
+      .map(({ id }) => id),
+  );
   const synced =
-    needsProject && !exact ? projects.filter((project) => project.environmentId === targetId) : [];
+    needsProject && !exact
+      ? projects.filter((project) => project.environmentId === targetId && !project.isScratch)
+      : [];
   const candidates =
     needsProject && projectChoices
       ? [
-          ...projectChoices,
+          ...projectChoices.filter(({ id }) => !scratchIds.has(id)),
           ...synced.filter((project) => !projectChoices.some(({ id }) => id === project.id)),
         ]
       : synced;
   const identity = source?.repositoryIdentity;
-  const matches = identity && !projectChoices ? projectsWithRepository(synced, identity) : [];
+  const matches =
+    identity && !projectChoices && guesses ? projectsWithRepository(synced, identity) : [];
   const sameName =
-    contents && !exact ? candidates.filter((candidate) => candidate.title === source?.title) : [];
+    contents && !exact && guesses
+      ? candidates.filter((candidate) => candidate.title === source?.title)
+      : [];
   const project =
     candidates.find(
       (candidate) =>
