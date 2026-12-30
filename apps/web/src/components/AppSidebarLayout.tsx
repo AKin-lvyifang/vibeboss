@@ -68,6 +68,8 @@ import {
   useSidebarVisibility,
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { VIBEBOSS_RAIL } from "../vibeboss";
+import { VibeBossRail, VibeBossRailToggle } from "./vibeboss/VibeBossRail";
 import {
   setSplitColumnElement,
   useSplitByProject,
@@ -140,21 +142,22 @@ function readInitialThreadSidebarWidth(): number {
 const DEFAULT_SPLIT_COLUMN_WIDTH = 288;
 
 /** VibeBoss split view: the sidebar renders the chosen project's threads into this column. */
-function VibeBossSplitColumn({ sidebarWidth }: { sidebarWidth: number }) {
+function VibeBossSplitColumn({
+  sidebarWidth,
+  availableWidth,
+}: {
+  sidebarWidth: number;
+  availableWidth: number;
+}) {
   const gt = useGT();
-  const [splitByProject] = useSplitByProject();
   const [storedWidth, setStoredWidth] = useSplitColumnWidth();
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
-  const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const { open, isMobile } = useSidebar();
-  if (!splitByProject || !open || isMobile) return null;
+  if (!open || isMobile) return null;
 
   // No narrower than the sidebar beside it, and never squeezing the chat below its minimum.
-  const maxWidth = Math.max(
-    sidebarWidth,
-    viewportWidth - sidebarWidth - THREAD_MAIN_CONTENT_MIN_WIDTH,
-  );
+  const maxWidth = Math.max(sidebarWidth, availableWidth - sidebarWidth);
   const clamp = (value: number) => Math.round(Math.min(maxWidth, Math.max(sidebarWidth, value)));
   const width = clamp(
     dragWidth ?? storedWidth ?? Math.max(sidebarWidth, DEFAULT_SPLIT_COLUMN_WIDTH),
@@ -394,7 +397,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   // Wrapped fills the window under the dialogs, where this control would sit on top of it.
   const wrappedOpen = useLocation({ select: (location) => location.pathname === "/wrapped" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, isMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -467,7 +470,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       )}
       data-sidebar-control=""
     >
-      {showSidebar ? (
+      {showSidebar && VIBEBOSS_RAIL && !isMobile ? (
+        <VibeBossRailToggle />
+      ) : showSidebar ? (
         <SharedTooltipTrigger
           render={
             <SidebarTrigger
@@ -520,7 +525,22 @@ export function AppSidebarLayout({
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
-  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
+  const [splitByProject] = useSplitByProject();
+  const railWidth = VIBEBOSS_RAIL && showSidebar && viewportWidth >= 768 ? 48 : 0;
+  const availableWidth = resolveThreadSidebarMaximumWidth(
+    viewportWidth - railWidth,
+    sidebarMinimumWidth,
+  );
+  // The second column is at least as wide as the first. Clamp the display, not the saved single-column width.
+  const sidebarMaximumWidth =
+    railWidth && splitByProject
+      ? Math.max(sidebarMinimumWidth, Math.floor(availableWidth / 2))
+      : availableWidth;
+  const displayedWidth = clampThreadSidebarWidth(
+    sidebarWidth,
+    sidebarMinimumWidth,
+    sidebarMaximumWidth,
+  );
   const resetSidebarWidth = () => {
     try {
       removeLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
@@ -539,7 +559,7 @@ export function AppSidebarLayout({
       : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
-    "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
+    "--sidebar-width": `${displayedWidth}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
   } as CSSProperties;
@@ -558,6 +578,7 @@ export function AppSidebarLayout({
       >
         {showSidebar ? (
           <>
+            {VIBEBOSS_RAIL ? <VibeBossRail /> : null}
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
               side="left"
@@ -570,9 +591,19 @@ export function AppSidebarLayout({
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,
                 minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) => {
+                  if (nextWidth <= currentWidth) return true;
+                  // During a drag only the first column's DOM width changes until pointer-up.
+                  const splitWidth =
+                    railWidth && splitByProject
+                      ? (wrapper.querySelector<HTMLElement>("[data-vibeboss-split-column]")
+                          ?.offsetWidth ?? 0)
+                      : 0;
+                  return (
+                    wrapper.clientWidth - railWidth - splitWidth - nextWidth >=
+                    THREAD_MAIN_CONTENT_MIN_WIDTH
+                  );
+                },
                 storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
                 onResize: setSidebarWidth,
               }}
@@ -581,13 +612,9 @@ export function AppSidebarLayout({
               {threadSidebar}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
-            <VibeBossSplitColumn
-              sidebarWidth={clampThreadSidebarWidth(
-                sidebarWidth,
-                sidebarMinimumWidth,
-                sidebarMaximumWidth,
-              )}
-            />
+            {splitByProject ? (
+              <VibeBossSplitColumn sidebarWidth={displayedWidth} availableWidth={availableWidth} />
+            ) : null}
           </>
         ) : null}
         {children}
