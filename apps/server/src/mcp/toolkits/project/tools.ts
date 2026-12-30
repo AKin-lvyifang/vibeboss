@@ -112,7 +112,11 @@ const moveDependencies = [
 const ProjectListTool = Tool.make("t3_project_list", {
   ...shared,
   description: "List projects. Pages can shift.",
-  dependencies: [...shared.dependencies, ...moveDependencies],
+  dependencies: [
+    ...shared.dependencies,
+    ...moveDependencies,
+    ManagedProjectFolders.ManagedProjectFolders,
+  ],
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     handoff: Schema.optional(Schema.Literal(true)),

@@ -47,9 +47,9 @@ export const makeMoveRepositories = Effect.gen(function* () {
         Effect.map((result) => (result.stdoutTruncated ? null : result.stdout)),
         Effect.orElseSucceed(() => null),
       );
-  const isRoot = Effect.fnUntraced(function* (cwd: string) {
+  const topLevel = Effect.fnUntraced(function* (cwd: string) {
     const top = yield* git(cwd, "rev-parse", "--show-toplevel");
-    return top !== null && (yield* real(top.trimEnd())) === cwd;
+    return top === null ? null : yield* real(top.trimEnd());
   });
   return Effect.fn("MoveRepositories.inspect")(function* (input: {
     workspaceRoot: string;
@@ -59,7 +59,8 @@ export const makeMoveRepositories = Effect.gen(function* () {
   }) {
     const root = yield* real(input.workspaceRoot);
     if (!root) return [];
-    const own = yield* isRoot(root);
+    const top = yield* topLevel(root);
+    const own = top === root;
     // Keep deeper and manually tracked repositories for the inventory only.
     const folders =
       input.taskFolders ??
@@ -77,37 +78,86 @@ export const makeMoveRepositories = Effect.gen(function* () {
     for (const folder of folders) {
       const cwd = yield* real(folder.path);
       if (!cwd || candidates.has(cwd) || (!input.sending && path.dirname(cwd) !== root)) continue;
-      if (yield* isRoot(cwd)) candidates.set(cwd, folder.name);
+      if ((yield* topLevel(cwd)) === cwd) candidates.set(cwd, folder.name);
     }
-    return yield* Effect.forEach(
+    // projectFolders deliberately skips linked worktrees. Inventory those directly under
+    // the wrapper too, without turning them into destinations or scanning their contents.
+    const linked = new Set<string>();
+    if (!own && input.sending && !input.taskFolders) {
+      const entries = yield* fs.readDirectoryEntries(root).pipe(Effect.orElseSucceed(() => []));
+      yield* Effect.forEach(
+        entries,
+        ({ name, type }) =>
+          Effect.gen(function* () {
+            if (type !== "Directory" && type !== "Unknown") return;
+            const cwd = path.join(root, name);
+            const info = yield* fs
+              .stat(path.join(cwd, ".git"))
+              .pipe(Effect.orElseSucceed(() => null));
+            if (info?.type !== "File") return;
+            const dirs = yield* git(cwd, "rev-parse", "--git-dir", "--git-common-dir");
+            const [dir, common] = dirs?.trimEnd().split("\n") ?? [];
+            if (
+              dir &&
+              common &&
+              path.resolve(cwd, dir) !== path.resolve(cwd, common) &&
+              (yield* topLevel(cwd)) === cwd
+            ) {
+              candidates.set(cwd, name);
+              linked.add(cwd);
+            }
+          }),
+        { concurrency: 4, discard: true },
+      );
+    }
+    const describe = Effect.fnUntraced(function* (cwd: string, fallback: string, isRoot: boolean) {
+      const hasCommit = (yield* git(cwd, "rev-parse", "--verify", "HEAD^{commit}")) !== null;
+      const reasonCode: MoveRepository["reasonCode"] = linked.has(cwd)
+        ? "worktree"
+        : !isRoot && (own || path.dirname(cwd) !== root)
+          ? "nested"
+          : !hasCommit
+            ? "no_commit"
+            : undefined;
+      const selectable = reasonCode === undefined;
+      const identity = selectable
+        ? yield* identities.resolve(cwd, { refresh: true }).pipe(Effect.orElseSucceed(() => null))
+        : null;
+      const common = input.sending
+        ? (yield* git(cwd, "rev-parse", "--git-common-dir"))?.trimEnd()
+        : null;
+      const name =
+        common && path.basename(common) === ".git"
+          ? path.basename(path.dirname(path.resolve(cwd, common)))
+          : fallback;
+      const changes = input.sending
+        ? yield* git(cwd, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+        : null;
+      const ahead =
+        input.sending && hasCommit
+          ? yield* git(cwd, "rev-list", "--count", "HEAD", "--not", "--remotes")
+          : null;
+      return {
+        path: cwd,
+        name,
+        selectable,
+        ...(reasonCode ? { reasonCode } : {}),
+        root: isRoot,
+        key: identity ? repositoryGroupingKeyOf(identity) : null,
+        uncommitted: countChanges(changes),
+        unpushed: !hasCommit ? 0 : ahead === null ? null : Number(ahead.trim()),
+      } satisfies MoveRepository;
+    });
+    const repos = yield* Effect.forEach(
       [...candidates],
-      ([cwd, name]) =>
-        Effect.gen(function* () {
-          const selectable =
-            (own ? cwd === root : path.dirname(cwd) === root) &&
-            (yield* git(cwd, "rev-parse", "--verify", "HEAD^{commit}")) !== null;
-          const identity = selectable
-            ? yield* identities
-                .resolve(cwd, { refresh: true })
-                .pipe(Effect.orElseSucceed(() => null))
-            : null;
-          const changes = input.sending
-            ? yield* git(cwd, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-            : null;
-          const ahead = input.sending
-            ? yield* git(cwd, "rev-list", "--count", "HEAD", "--not", "--remotes")
-            : null;
-          return {
-            path: cwd,
-            name,
-            selectable,
-            root: cwd === root,
-            key: identity ? repositoryGroupingKeyOf(identity) : null,
-            uncommitted: countChanges(changes),
-            unpushed: ahead === null ? null : Number(ahead.trim()),
-          } satisfies MoveRepository;
-        }),
+      ([cwd, name]) => describe(cwd, name, cwd === root),
       { concurrency: 3 },
+    );
+    if (top && !own && !repos.some((repo) => repo.selectable)) {
+      return [yield* describe(top, path.basename(top), true)];
+    }
+    return repos.filter(
+      (repo) => !linked.has(repo.path) || repo.uncommitted !== 0 || repo.unpushed !== 0,
     );
   });
 });
@@ -140,9 +190,11 @@ export function matchRepository(
   const projects = (active.length ? active : matches).map(projectChoice);
   const reasonCode = ambiguous
     ? ("ambiguous" as const)
-    : legacy
-      ? ("update_required" as const)
-      : ("no_match" as const);
+    : source.root
+      ? ("choose_project" as const)
+      : legacy && source.key
+        ? ("update_required" as const)
+        : ("no_match" as const);
   return {
     repositoryPath: source.path,
     projects,

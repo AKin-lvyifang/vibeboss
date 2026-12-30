@@ -890,10 +890,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           .pipe(Effect.mapError(unavailable));
         if (input.handoff) {
           const inspect = yield* makeMoveRepositories;
+          const scratch = yield* (yield* ManagedProjectFolders.ManagedProjectFolders).scratchRoot;
           const rowFor =
             scope.thread === undefined ? yield* withSavedProjectSettings : agentProjectRow;
           const rows = yield* Effect.forEach(
-            page.projects,
+            page.projects.filter(
+              (project) => project.workspaceRoot !== Option.getOrUndefined(scratch),
+            ),
             (project) =>
               Effect.gen(function* () {
                 const repositories = yield* inspect(project);

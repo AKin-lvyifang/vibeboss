@@ -336,10 +336,18 @@ export const layer: Layer.Layer<
         const { cwd, worktreePath: checkoutPath, branch: refName } = checkout;
         // The restore that follows needs index.lock.
         const options = { refreshIndexBeforeReturning: true };
+        const registered =
+          owner && context.thread.branch === null
+            ? yield* gitWorkflow.registeredWorktreeHead(cwd, checkoutPath)
+            : null;
         yield* gitWorkflow.pruneWorktrees({ cwd, path: checkoutPath, branch: refName });
         const saved = yield* addSavedCheckout(gitWorkflow, checkout, options);
         if (saved !== null) restoredHeads.push({ cwd, saved });
-        else yield* gitWorkflow.createWorktree({ cwd, refName, path: checkoutPath }, options);
+        else
+          yield* gitWorkflow.createWorktree(
+            { cwd, refName: registered ?? refName, path: checkoutPath },
+            options,
+          );
       });
 
       if (taskFolder !== null && branch != null) {

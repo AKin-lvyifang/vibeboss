@@ -124,7 +124,7 @@ export function moveNotice(input: {
       "未带附件 `" +
         clean(file.name) +
         "`，" +
-        (file.reason === "too_large" ? "超过 50 MiB" : "找不到原文件") +
+        (file.reason === "too_large" ? "超过 50 MB" : "找不到原文件") +
         "。",
     );
   const text = lines.join("\n\n");

@@ -878,6 +878,13 @@ const make = Effect.gen(function* () {
     const startAt = Effect.fnUntraced(function* (branchName: string | null | undefined) {
       // Clients send `HEAD` when no base was chosen; as a name it would match `origin/HEAD`.
       if (!branchName || branchName === "HEAD") return null;
+      if (
+        !startFromOrigin &&
+        /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(branchName) &&
+        (yield* git.hasCommit({ cwd, refName: branchName }))
+      ) {
+        return { refName: branchName, baseRefName: branchName };
+      }
       const localRef = `refs/heads/${branchName}`;
       const local = yield* git.hasCommit({ cwd, refName: localRef });
       if (

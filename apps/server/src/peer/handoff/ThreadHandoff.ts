@@ -478,7 +478,8 @@ const make = Effect.gen(function* () {
         reasonCode: "update_required" as const,
         reason: "Update VibeBoss on the destination first.",
       };
-    if (scratch) return { projectId: null, reason: null };
+    if (scratch && !repositories.some((repo) => repo.selectable))
+      return { projectId: null, reason: null };
     const repositoryMatches = repositories
       .filter((repo) => repo.selectable)
       .map((repo) => matchRepository(repo, rows, legacy));
@@ -594,6 +595,7 @@ const make = Effect.gen(function* () {
   const subagentReports = (
     { listed, unlisted }: Effect.Success<ReturnType<typeof subagentsOf>>,
     extras: ReadonlyArray<HandoffGit.HandoffExtra>,
+    stayed?: ReadonlySet<string>,
   ) => {
     if (listed.length === 0 && extras.length === 0) return [];
     const work = new Map(extras.map((extra) => [extra.cwd, extra]));
@@ -605,7 +607,10 @@ const make = Effect.gen(function* () {
     for (const { subagent, child, last } of listed.toReversed()) {
       const moved = child?.worktreePath == null ? undefined : work.get(child.worktreePath);
       const heading = `${(subagent.title ?? child?.title ?? "Subagent").slice(0, 200)} (${subagent.status})`;
-      const where = checkoutReport(moved);
+      const where =
+        child?.worktreePath && stayed?.has(child.worktreePath)
+          ? "The work in its own checkout stayed on that machine."
+          : checkoutReport(moved);
       const task = subagent.prompt.trim();
       const said =
         subagent.result?.trim() || last || subagent.progress?.trim() || "It reported nothing.";
@@ -637,7 +642,7 @@ const make = Effect.gen(function* () {
     );
     const names = branches.join(", ");
     const summary = [
-      "Subagents this thread started before it moved stayed on the source machine. Their reports are in the imported conversation.",
+      "Reports from subagents this thread started before the move.",
       ...(names
         ? [
             names.length <= 4_000
@@ -937,7 +942,7 @@ const make = Effect.gen(function* () {
         uncertain = false;
       }
       const projectId =
-        handoff.sentScratch !== undefined
+        handoff.sentScratch !== undefined || (modern && handoff.projectId === undefined)
           ? undefined
           : (handoff.projectId ??
             (yield* remoteProject(scope, handoff.environmentId, thread, undefined)));
@@ -1008,12 +1013,22 @@ const make = Effect.gen(function* () {
       );
       const subagents = yield* subagentsOf(threadId);
       const checkouts = new Map<string, string>();
+      const stayed = new Set<string>();
       for (const { child } of subagents.listed.toReversed()) {
         if (
           child?.worktreePath != null &&
           child.worktreePath !== cwd &&
+          child.worktreePath !== thread.worktreePath &&
           !checkouts.has(child.worktreePath)
         ) {
+          // A wrapper's other task folders are not checkouts of the selected repository.
+          if (
+            (chat || selectedRepository?.root === false) &&
+            (yield* fileSystem.exists(child.worktreePath).pipe(Effect.orElseSucceed(() => false)))
+          ) {
+            stayed.add(child.worktreePath);
+            continue;
+          }
           checkouts.set(
             child.worktreePath,
             movedBranch(handoff.handoffId, checkouts.size, child.branch),
@@ -1151,7 +1166,7 @@ const make = Effect.gen(function* () {
         continuation.slice(0, 120_000 - notice.length) + notice;
       const messagesToMove = yield* conversation(
         threadId,
-        subagentReports(subagents, extras),
+        subagentReports(subagents, extras, stayed),
         modern,
       );
       const selected = messagesToMove(true);
@@ -1166,6 +1181,13 @@ const make = Effect.gen(function* () {
           handoff.environmentId,
           { bundlePath: filePath, bundleBytes: file.sizeBytes, file },
           rememberUpload,
+        ).pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              // A missing probe can race an earlier import. Failed re-upload proves nothing about it.
+              if (mayHaveLanded) uncertain = true;
+            }),
+          ),
         );
         const previous = before.get(messageIndex) ?? [];
         const current = groups.get(messageIndex) ?? [];
@@ -1195,7 +1217,7 @@ const make = Effect.gen(function* () {
             scratch: projectId === undefined,
             conversation: chat,
             selectedPath: chat ? undefined : cwd,
-            hasSubagents: subagents.listed.length > 0,
+            hasSubagents: stayed.size > 0,
           }),
         });
       const importArgs = {
@@ -1437,7 +1459,6 @@ const make = Effect.gen(function* () {
     }
     if (result._tag === "Failure") {
       if (uncertain) return yield* result.failure;
-      if (staged.length) yield* discardStaged();
       yield* failMove(
         threadId,
         "departing",
@@ -1451,9 +1472,9 @@ const make = Effect.gen(function* () {
         messageForAgent(result.failure),
       );
       stopRecovering();
+      if (staged.length) yield* discardStaged().pipe(Effect.forkIn(handoffs));
       return yield* result.failure;
     }
-    if (!result.success.created && staged.length) yield* discardStaged();
     const departed: OrchestrationV2ThreadHandoff = {
       state: "departed",
       handoffId: handoff.handoffId,
@@ -1463,6 +1484,8 @@ const make = Effect.gen(function* () {
     };
     yield* setHandoff(threadId, "departing", departed, "departed");
     stopRecovering();
+    if (!result.success.created && staged.length)
+      yield* discardStaged().pipe(Effect.forkIn(handoffs));
     // Either upload may have landed before a reply was lost. Only now can we discard the other.
     const original = handoff.sentBundle?.attachmentId;
     const rebuilt = recovery.upload?.bundle.attachmentId;
@@ -1539,7 +1562,7 @@ const make = Effect.gen(function* () {
       // The move would refuse it once accepted, so no destination is offered.
       const notGit = cwd !== undefined && !(yield* git.canPack(cwd));
       const scratch =
-        notGit &&
+        (includeContents || notGit) &&
         records.thread.worktreePath !== null &&
         (yield* managedFolders.isScratchProject(records.thread.projectId));
       const preview = includeContents
@@ -1551,7 +1574,7 @@ const make = Effect.gen(function* () {
           Effect.provideService(FileSystem.FileSystem, fileSystem),
         ));
       const repositories =
-        includeContents && !scratch ? yield* sourceRepositories(records.thread) : [];
+        includeContents && (!scratch || !notGit) ? yield* sourceRepositories(records.thread) : [];
       const options = yield* Effect.forEach(
         listed,
         (link) =>
@@ -1823,14 +1846,17 @@ const make = Effect.gen(function* () {
       let projectId: ProjectId | undefined;
       let selected: MoveRepository | undefined;
       let targetRepositoryKey: string | undefined;
+      const scratch =
+        input.contents !== undefined &&
+        thread.worktreePath !== null &&
+        (yield* managedFolders.isScratchProject(thread.projectId));
       if (
-        input.contents === "full" &&
-        !(
-          thread.worktreePath !== null &&
-          (yield* managedFolders.isScratchProject(thread.projectId)) &&
-          !(yield* git.canPack(thread.worktreePath))
-        )
+        scratch &&
+        (input.contents === "conversation" || !(yield* git.canPack(thread.worktreePath!)))
       ) {
+        // Persist no project id for a scratch transfer, including chat from a Git checkout.
+        projectId = undefined;
+      } else if (input.contents === "full") {
         const repositories = (yield* sourceRepositories(thread)).filter((repo) => repo.selectable);
         selected =
           input.repositoryPath === undefined && repositories.length === 1
@@ -1849,7 +1875,9 @@ const make = Effect.gen(function* () {
         const match = matchRepository(selected, rows, legacy);
         projectId =
           projectHint ?? (match.projects.length === 1 ? match.projects[0]!.id : undefined);
-        if (!projectId || !match.projects.some((project) => project.id === projectId))
+        const manual =
+          selected.root && match.reasonCode === "choose_project" && input.projectId !== undefined;
+        if (!manual && (!projectId || !match.projects.some((project) => project.id === projectId)))
           return yield* new ThreadHandoffError({
             reason: "project_required",
             message:
@@ -1857,7 +1885,7 @@ const make = Effect.gen(function* () {
                 ? "请先更新另一台电脑的 VibeBoss，再移动会话。"
                 : "Choose a destination project containing exactly one matching repository.",
           });
-        if (!legacy) targetRepositoryKey = selected.key ?? undefined;
+        if (!manual && !legacy) targetRepositoryKey = selected.key ?? undefined;
       } else {
         projectId = yield* remoteProject(
           scopeFor(thread),

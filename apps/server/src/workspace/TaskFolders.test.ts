@@ -118,6 +118,28 @@ const withState = <A, E>(
   return test(state).pipe(Effect.provide(layerFor(state, policy)), Effect.scoped);
 };
 
+it.live(
+  "starts a worktree child at the detached parent checkout commit in the selected repository",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { path, tmp, run, repository } = yield* fixture;
+        const repo = yield* repository("shop/api");
+        state.workspaceRoot = path.join(tmp, "shop");
+        state.trackedFolders = tracked(repo);
+        yield* run(repo, "checkout", "--detach");
+        yield* run(repo, "commit", "--allow-empty", "-m", "parent work");
+        const tip = yield* run(repo, "rev-parse", "HEAD");
+        yield* run(repo, "checkout", "main");
+        const { taskFolder } = yield* create("child", undefined, tip);
+        assert.equal(
+          yield* run(taskFolder.repositories[0]!.worktreePath, "rev-parse", "HEAD"),
+          tip,
+        );
+      }),
+    ),
+);
+
 it.live("lays a plain wrapper out as links around its repositories' worktrees", () =>
   withState((state) =>
     Effect.gen(function* () {

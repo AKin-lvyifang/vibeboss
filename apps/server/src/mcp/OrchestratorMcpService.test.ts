@@ -2711,9 +2711,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
   );
 
   // docs/user/multi-repo-projects.md: each repository branches from the thread's base branch.
-  it.effect(
-    "starts a worktree child of a multi-repository project from the parent task folder's branch",
-    () =>
+  it.effect.each([
+    { from: "parent task folder's branch", parentBranch: "feature/parent" },
+    { from: "detached parent checkout commit", parentBranch: null },
+  ])(
+    "starts a worktree child of a multi-repository project from the $from when no explicit base is requested",
+    ({ parentBranch }) =>
       Effect.gen(function* () {
         // The parent works in its task folder on its own branch; the project folder is not a repository.
         const workspaceRoot = "/work/several-repos";
@@ -2748,7 +2751,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             `worktree isolation was refused: ${Result.isFailure(result) ? result.failure.message : ""}`,
           );
           assert.deepInclude((commands[0] as { workspaceStrategy?: object }).workspaceStrategy, {
-            baseRef: "feature/parent",
+            baseRef: parentBranch ?? "a".repeat(40),
             repositories: [{ path: `${workspaceRoot}/a` }],
           });
         }).pipe(
@@ -2776,7 +2779,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                               thread: {
                                 ...parent.thread,
                                 worktreePath: "/work/task-folders/parent/several-repos",
-                                branch: "feature/parent",
+                                branch: parentBranch,
                               },
                             };
                           })()
@@ -2808,7 +2811,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               wrapGit: (real) =>
                 GitVcsDriver.GitVcsDriver.of({
                   ...real,
-                  resolveCommit: ({ cwd }) => Effect.fail(notARepository(cwd)),
+                  resolveCommit: ({ cwd }) =>
+                    cwd === "/work/task-folders/parent/several-repos"
+                      ? Effect.succeed({ commitSha: "a".repeat(40) })
+                      : Effect.fail(notARepository(cwd)),
                 }),
             }),
           ),
