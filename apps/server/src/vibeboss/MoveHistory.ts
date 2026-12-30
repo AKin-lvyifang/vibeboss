@@ -77,12 +77,13 @@ export function moveNotice(input: {
   conversation: boolean;
   selectedPath: string | undefined;
   hasSubagents: boolean;
+  inner: boolean;
 }) {
   const { summary, scratch, conversation, selectedPath } = input;
   const clean = (s: string) => s.replace(/[\r\n`]/g, " ");
   const selected = summary.repositories.find((repo) => repo.path === selectedPath);
   const moved = conversation
-    ? "仅聊天"
+    ? "聊天记录"
     : scratch
       ? "聊天和临时文件夹"
       : "聊天和仓库 " + clean(selected?.name ?? "当前分支");
@@ -104,8 +105,7 @@ export function moveNotice(input: {
         : "项目文件和代码留在原电脑，修改前请先核对当前目录和版本。",
     );
   if (conversation && input.hasSubagents) lines.push("子会话的代码留在原电脑。");
-  if (!conversation && !scratch && selectedPath && selected)
-    lines.push("仅带所选仓库的工作目录和当前分支，其他文件留在原电脑。");
+  if (input.inner) lines.push("仅带所选仓库的工作目录和当前分支，其他文件留在原电脑。");
   const count = (value: number | null) => (value === null ? "无法读取" : String(value));
   for (const repo of summary.repositories) {
     if (!conversation && repo === selected) continue;

@@ -64,6 +64,13 @@ import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
+import {
+  makeMoveRepositories,
+  matchRepository,
+  projectChoice,
+  repositoryInventory,
+  type MoveRepository,
+} from "../../vibeboss/MoveRepositories.ts";
 import * as PeerHttpClient from "../../vibeboss/PeerHttpClient.ts";
 import { VIBEBOSS_THREAD_HANDOFF } from "../../vibeboss/ThreadHandoff.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
@@ -183,7 +190,7 @@ const movedBranch = (handoffId: string, index: number, from: string | null) => {
 // An older peer can omit the group, pin or message context, but must not silently lose the branches.
 const refusesArgument = (failure: OrchestratorMcpFailure, name: string) =>
   failure.code === "invalid_request" &&
-  /^Invalid parameters for tool 't3_thread_import': Unknown arguments? (.+?)\. Accepted arguments: /
+  /^Invalid parameters for tool '(?:t3_thread_import|t3_project_list)': Unknown arguments? (.+?)\. Accepted arguments: /
     .exec(failure.message)?.[1]
     ?.split(", ")
     .includes(`"${name}"`) === true;
@@ -389,6 +396,106 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const inspect = yield* makeMoveRepositories;
+  const sourceRepositories = Effect.fn("ThreadHandoff.sourceRepositories")(function* (
+    thread: OrchestrationV2AppThread,
+  ) {
+    const project = yield* projects.getById(thread.projectId).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const cwd = thread.worktreePath ?? project?.workspaceRoot;
+    if (!cwd) return [];
+    const task =
+      thread.worktreePath === null
+        ? null
+        : yield* taskFolders
+            .find(cwd)
+            .pipe(
+              Effect.mapError(
+                (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
+              ),
+            );
+    return yield* inspect({
+      workspaceRoot: cwd,
+      sending: true,
+      trackedFolders: cwd === project?.workspaceRoot ? project.trackedFolders : undefined,
+      taskFolders: task?.repositories.map((repo) => ({ path: repo.worktreePath, name: repo.name })),
+    });
+  });
+
+  const destinationProjects = Effect.fn("ThreadHandoff.destinationProjects")(function* (
+    scope: McpInvocationContext.McpThreadInvocationScope,
+    environmentId: EnvironmentId,
+    withRepositories: boolean,
+  ) {
+    const byId = new Map<ProjectId, ProjectListRow>();
+    let cursor: number | null = 0;
+    let legacy = !withRepositories;
+    while (cursor !== null) {
+      const params = { limit: 100, cursor };
+      const page: {
+        readonly projects: readonly ProjectListRow[];
+        readonly nextCursor: number | null;
+      } = yield* forwarding
+        .call(scope, ProjectToolkit.tools.t3_project_list, environmentId, {
+          ...params,
+          ...(legacy ? {} : { handoff: true as const }),
+        })
+        .pipe(
+          Effect.catchIf(
+            (error) => !legacy && refusesArgument(error, "handoff"),
+            () => {
+              legacy = true;
+              return forwarding.call(
+                scope,
+                ProjectToolkit.tools.t3_project_list,
+                environmentId,
+                params,
+              );
+            },
+          ),
+          Effect.mapError(fromRemote),
+        );
+      for (const row of page.projects) byId.set(row.id, row);
+      cursor = page.nextCursor;
+    }
+    const rows = [...byId.values()];
+    return { rows, legacy: legacy || rows.some((row) => row.handoffRepositories === undefined) };
+  });
+
+  const moveDestination = Effect.fn("ThreadHandoff.moveDestination")(function* (
+    thread: OrchestrationV2AppThread,
+    environmentId: EnvironmentId,
+    repositories: readonly MoveRepository[],
+    scratch: boolean,
+    hasAttachments: boolean,
+  ) {
+    const { rows, legacy } = yield* destinationProjects(scopeFor(thread), environmentId, true);
+    if (legacy && hasAttachments)
+      return {
+        projectId: null,
+        reasonCode: "update_required" as const,
+        reason: "Update VibeBoss on the destination first.",
+      };
+    if (scratch) return { projectId: null, reason: null };
+    const repositoryMatches = repositories
+      .filter((repo) => repo.selectable)
+      .map((repo) => matchRepository(repo, rows, legacy));
+    const candidates = repositoryMatches.length === 1 ? repositoryMatches[0]!.projects : [];
+    return {
+      repositoryMatches,
+      reason: null,
+      ...(candidates.length === 1
+        ? { projectId: candidates[0]!.id }
+        : {
+            projectId: null,
+            projectSelectionRequired: true,
+            projectChoices: candidates.length ? candidates : rows.map(projectChoice),
+          }),
+    };
+  });
+
   const inspectRemoteProject = Effect.fn("ThreadHandoff.inspectRemoteProject")(function* (
     scope: McpInvocationContext.McpThreadInvocationScope,
     environmentId: EnvironmentId,
@@ -412,19 +519,8 @@ const make = Effect.gen(function* () {
         reason: "Choose the destination project for this thread.",
       } as const;
     }
-    const rowsById = new Map<ProjectId, ProjectListRow>();
-    let cursor: number | null = 0;
-    while (cursor !== null) {
-      const page: {
-        readonly projects: ReadonlyArray<ProjectListRow>;
-        readonly nextCursor: number | null;
-      } = yield* forwarding
-        .call(scope, ProjectToolkit.tools.t3_project_list, environmentId, { limit: 100, cursor })
-        .pipe(Effect.mapError(fromRemote));
-      for (const row of page.projects) rowsById.set(row.id, row);
-      cursor = page.nextCursor;
-    }
-    const matches = projectsWithRepository([...rowsById.values()], identity).map(
+    const { rows } = yield* destinationProjects(scope, environmentId, false);
+    const matches = projectsWithRepository(rows, identity).map(
       ({ id, title, workspaceRoot }): ThreadHandoffProjectChoice => ({ id, title, workspaceRoot }),
     );
     if (matches.length === 1) return { projectId: matches[0]!.id, reason: null } as const;
@@ -777,6 +873,10 @@ const make = Effect.gen(function* () {
     const chat = handoff.contents === "conversation";
     const source = { environmentId: hereId, threadId, handoffId: handoff.handoffId };
     const staged: string[] = [];
+    const rememberUpload = (id: string) =>
+      Effect.sync(() => {
+        staged.push(id);
+      });
     const discardStaged = () =>
       Effect.forEach(
         staged,
@@ -845,7 +945,24 @@ const make = Effect.gen(function* () {
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
-      const cwd = thread.worktreePath ?? project?.workspaceRoot;
+      const repositories =
+        modern && projectId !== undefined ? yield* sourceRepositories(thread) : [];
+      const selectedRepository = repositories.find(
+        (repo) => repo.selectable && repo.path === handoff.repositoryPath,
+      );
+      if (
+        modern &&
+        !chat &&
+        projectId !== undefined &&
+        (!selectedRepository ||
+          (handoff.targetRepositoryKey && selectedRepository.key !== handoff.targetRepositoryKey))
+      ) {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message: "The selected repository changed or is unavailable. Select it again.",
+        });
+      }
+      const cwd = selectedRepository?.path ?? thread.worktreePath ?? project?.workspaceRoot;
       // The other repositories the thread works in: its task folder's worktrees, or the
       // project's folders when it runs in the project folder itself. A retry confirming an
       // import skips them: the attempt that sent it already found them clean.
@@ -948,7 +1065,9 @@ const make = Effect.gen(function* () {
           handoff.environmentId,
           archive,
           scratch === undefined
-            ? undefined
+            ? modern
+              ? rememberUpload
+              : undefined
             : (sentScratch) =>
                 setHandoff(
                   threadId,
@@ -986,7 +1105,12 @@ const make = Effect.gen(function* () {
               );
       if (packed !== undefined) {
         if (replaceBundle) uncertain = true;
-        const attachmentId = yield* upload(scope, handoff.environmentId, packed);
+        const attachmentId = yield* upload(
+          scope,
+          handoff.environmentId,
+          packed,
+          modern ? rememberUpload : undefined,
+        );
         const { branch, tip, snapshot, extras, lfs } = packed;
         recovery.upload = { bundle: { attachmentId, branch, tip, snapshot }, extras, lfs };
       }
@@ -1041,10 +1165,7 @@ const make = Effect.gen(function* () {
           scope,
           handoff.environmentId,
           { bundlePath: filePath, bundleBytes: file.sizeBytes, file },
-          (id) =>
-            Effect.sync(() => {
-              staged.push(id);
-            }),
+          rememberUpload,
         );
         const previous = before.get(messageIndex) ?? [];
         const current = groups.get(messageIndex) ?? [];
@@ -1069,7 +1190,8 @@ const make = Effect.gen(function* () {
           createdAt: selected.createdAt,
           text: moveNotice({
             source,
-            summary: { ...plan.summary, repositories: [] },
+            summary: { ...plan.summary, repositories: repositoryInventory(repositories) },
+            inner: selectedRepository?.root === false,
             scratch: projectId === undefined,
             conversation: chat,
             selectedPath: chat ? undefined : cwd,
@@ -1095,6 +1217,9 @@ const make = Effect.gen(function* () {
         ...(chat ? {} : { continuationPrompt: promptWith(lfsNotice) }),
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
+        ...(handoff.targetRepositoryKey
+          ? { targetRepositoryKey: handoff.targetRepositoryKey }
+          : {}),
       };
       const optional: Pick<OrchestratorMcpThreadImportInput, "group" | "pin" | "messageContext"> = {
         ...(thread.group ? { group: thread.group } : {}),
@@ -1425,6 +1550,8 @@ const make = Effect.gen(function* () {
         (yield* planMoveFiles(preview(true), attachmentsDir).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
         ));
+      const repositories =
+        includeContents && !scratch ? yield* sourceRepositories(records.thread) : [];
       const options = yield* Effect.forEach(
         listed,
         (link) =>
@@ -1452,8 +1579,26 @@ const make = Effect.gen(function* () {
                       : "This link is read-only, so nothing can be moved over it.",
               };
             }
+            if (includeContents)
+              return yield* moveDestination(
+                records.thread,
+                link.environmentId,
+                repositories,
+                scratch,
+                !!plan?.files.length,
+              ).pipe(
+                Effect.map((match) => ({ ...destination, ...match })),
+                Effect.catch((error) =>
+                  Effect.succeed({
+                    ...destination,
+                    projectId: null,
+                    reasonCode: "unreachable" as const,
+                    reason: error.message,
+                  }),
+                ),
+              );
             if (scratch) return { ...destination, projectId: null, reason: null };
-            if (notGit && !includeContents) {
+            if (notGit) {
               return {
                 ...destination,
                 projectId: null,
@@ -1477,7 +1622,9 @@ const make = Effect.gen(function* () {
       return {
         options,
         scratch,
-        ...(plan ? { summary: { ...plan.summary, repositories: [] } } : {}),
+        ...(plan
+          ? { summary: { ...plan.summary, repositories: repositoryInventory(repositories) } }
+          : {}),
       };
     },
   );
@@ -1673,12 +1820,52 @@ const make = Effect.gen(function* () {
         input.projectId ??
         (request?.environmentId === input.environmentId ? request.projectId : undefined);
       // Resolved once and kept, so a restart mid-move lands in the same project.
-      const projectId = yield* remoteProject(
-        scopeFor(thread),
-        input.environmentId,
-        thread,
-        projectHint,
-      );
+      let projectId: ProjectId | undefined;
+      let selected: MoveRepository | undefined;
+      let targetRepositoryKey: string | undefined;
+      if (
+        input.contents === "full" &&
+        !(
+          thread.worktreePath !== null &&
+          (yield* managedFolders.isScratchProject(thread.projectId)) &&
+          !(yield* git.canPack(thread.worktreePath))
+        )
+      ) {
+        const repositories = (yield* sourceRepositories(thread)).filter((repo) => repo.selectable);
+        selected =
+          input.repositoryPath === undefined && repositories.length === 1
+            ? repositories[0]
+            : repositories.find((repo) => repo.path === input.repositoryPath);
+        if (!selected)
+          return yield* new ThreadHandoffError({
+            reason: "refused",
+            message: "Choose a repository with a commit in this thread’s folder.",
+          });
+        const { rows, legacy } = yield* destinationProjects(
+          scopeFor(thread),
+          input.environmentId,
+          true,
+        );
+        const match = matchRepository(selected, rows, legacy);
+        projectId =
+          projectHint ?? (match.projects.length === 1 ? match.projects[0]!.id : undefined);
+        if (!projectId || !match.projects.some((project) => project.id === projectId))
+          return yield* new ThreadHandoffError({
+            reason: "project_required",
+            message:
+              match.reasonCode === "update_required"
+                ? "请先更新另一台电脑的 VibeBoss，再移动会话。"
+                : "Choose a destination project containing exactly one matching repository.",
+          });
+        if (!legacy) targetRepositoryKey = selected.key ?? undefined;
+      } else {
+        projectId = yield* remoteProject(
+          scopeFor(thread),
+          input.environmentId,
+          thread,
+          projectHint,
+        );
+      }
       const handoffId = (yield* random.uuidV4()).replaceAll("-", "");
       const busy = records.runs.some((run) =>
         ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES.some((status) => status === run.status),
@@ -1689,6 +1876,8 @@ const make = Effect.gen(function* () {
         label: link.label,
         projectId,
         ...(input.contents ? { contents: input.contents } : {}),
+        ...(selected ? { repositoryPath: selected.path } : {}),
+        ...(targetRepositoryKey ? { targetRepositoryKey } : {}),
         ...(input.contents === "conversation" || request?.continuationPrompt === undefined
           ? {}
           : { continuationPrompt: request.continuationPrompt }),
@@ -1855,9 +2044,10 @@ const make = Effect.gen(function* () {
           return;
         }
         if (yield* subagentsStillWork(threadId)) {
-          const { acceptedAt: _a, projectId: _p, continuationPrompt: _c, ...failed } = handoff;
           yield* failMove(threadId, "pending", {
-            ...failed,
+            handoffId: handoff.handoffId,
+            environmentId: handoff.environmentId,
+            label: handoff.label,
             state: "failed",
             lastError: SUBAGENTS_STILL_WORK,
           });

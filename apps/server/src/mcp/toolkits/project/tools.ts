@@ -36,6 +36,9 @@ import {
   SourceControlCloneRepositoryResult,
 } from "@t3tools/contracts/sourceControl";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
+import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -100,9 +103,16 @@ const ProjectListRow = Schema.Struct({
   ),
 });
 export type ProjectListRow = typeof ProjectListRow.Type;
+const moveDependencies = [
+  FileSystem.FileSystem,
+  Path.Path,
+  RepositoryIdentityResolver.RepositoryIdentityResolver,
+  VcsProcess.VcsProcess,
+] as const;
 const ProjectListTool = Tool.make("t3_project_list", {
   ...shared,
   description: "List projects. Pages can shift.",
+  dependencies: [...shared.dependencies, ...moveDependencies],
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     handoff: Schema.optional(Schema.Literal(true)),
@@ -294,7 +304,7 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
     DocumentText.DocumentText,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,
-    FileSystem.FileSystem,
+    ...moveDependencies,
   ],
 })
   .annotate(Tool.Destructive, true)

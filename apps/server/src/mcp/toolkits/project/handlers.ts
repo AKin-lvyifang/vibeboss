@@ -22,6 +22,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
+import { makeMoveRepositories } from "../../../vibeboss/MoveRepositories.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
@@ -241,6 +242,7 @@ const agentProjectRow = ({
   title,
   workspaceRoot,
   repositoryIdentity,
+  handoffRepositories,
   trackedFolders,
   pinnedAt,
   archivedAt,
@@ -248,6 +250,7 @@ const agentProjectRow = ({
   id,
   title,
   workspaceRoot,
+  ...(handoffRepositories ? { handoffRepositories } : {}),
   ...(repositoryIdentity == null
     ? {}
     : { repositoryIdentity: { canonicalKey: repositoryIdentity.canonicalKey } }),
@@ -766,6 +769,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "invalid_request",
             message: "The project was not found.",
           });
+        if (input.targetRepositoryKey && input.bundle === undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "A target repository requires a Git bundle.",
+          });
         if (input.subagentBranches?.length && input.bundle === undefined)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -807,18 +815,38 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         });
         const imports = yield* ThreadImportService.ThreadImportService;
         const bundle = input.bundle;
+        const inspect = yield* makeMoveRepositories;
         const workspace =
           bundle === undefined
             ? scratch
             : () =>
-                handoffs.applyBundle({
-                  projectId,
-                  repoRoot: project.workspaceRoot,
-                  handoffId: input.source.handoffId,
-                  fenced: linkOrigin !== undefined && linkOriginIsFenced(linkOrigin),
-                  bundle,
-                  subagentBranches: input.subagentBranches,
-                  uploadOwner,
+                Effect.gen(function* () {
+                  let repoRoot = project.workspaceRoot;
+                  let inner = false;
+                  if (input.targetRepositoryKey) {
+                    // The project may have changed since the sender opened the dialog.
+                    const matches = (yield* inspect(project)).filter(
+                      (repo) => repo.key === input.targetRepositoryKey,
+                    );
+                    if (matches.length !== 1)
+                      return yield* new OrchestratorMcpFailure({
+                        code: "invalid_request",
+                        message:
+                          "The destination repository is missing or ambiguous. Select the destination again.",
+                      });
+                    repoRoot = matches[0]!.path;
+                    inner = !matches[0]!.root;
+                  }
+                  return yield* handoffs.applyBundle({
+                    projectId,
+                    repoRoot,
+                    ...(inner ? { projectRoot: project.workspaceRoot } : {}),
+                    handoffId: input.source.handoffId,
+                    fenced: linkOrigin !== undefined && linkOriginIsFenced(linkOrigin),
+                    bundle,
+                    subagentBranches: input.subagentBranches,
+                    uploadOwner,
+                  });
                 });
         // A moved thread keeps its group only where Thread groups is on.
         const { group, ...moved } = input;
@@ -860,6 +888,26 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const page = yield* projects
           .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20 })
           .pipe(Effect.mapError(unavailable));
+        if (input.handoff) {
+          const inspect = yield* makeMoveRepositories;
+          const rowFor =
+            scope.thread === undefined ? yield* withSavedProjectSettings : agentProjectRow;
+          const rows = yield* Effect.forEach(
+            page.projects,
+            (project) =>
+              Effect.gen(function* () {
+                const repositories = yield* inspect(project);
+                return {
+                  ...rowFor(project),
+                  handoffRepositories: repositories.flatMap(({ key, root }) =>
+                    key ? [{ key, root }] : [],
+                  ),
+                };
+              }),
+            { concurrency: 3 },
+          );
+          return { ...page, projects: rows };
+        }
         if (scope.thread !== undefined)
           return { ...page, projects: page.projects.map(agentProjectRow) };
         return { ...page, projects: page.projects.map(yield* withSavedProjectSettings) };

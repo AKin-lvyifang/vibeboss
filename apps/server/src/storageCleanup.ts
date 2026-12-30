@@ -36,6 +36,7 @@ import * as Layer from "effect/Layer";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { makeMoveWorktrees } from "./vibeboss/MoveWorktrees.ts";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -374,6 +375,7 @@ export class StorageCleanup extends Context.Service<
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
+  const movedOwners = yield* makeMoveWorktrees;
   const settingsService = yield* Settings.ServerSettingsService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const engine = yield* Orchestrator.OrchestratorV2;
@@ -2568,7 +2570,9 @@ const make = Effect.gen(function* () {
         const head = yield* git.resolveCommit({ cwd: worktreePath, revision: "HEAD" });
         let trackedHeads: ReadonlyMap<string, string> | null = null;
         if (!eligible) {
-          const repositoryCwd = path.resolve(project.workspaceRoot);
+          const repositoryCwd =
+            (yield* movedOwners.read(worktreePath))?.repositoryPath ??
+            path.resolve(project.workspaceRoot);
           const remotes = yield* git.execute({
             operation: "StorageCleanup.listRemotes",
             cwd: repositoryCwd,

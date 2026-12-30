@@ -24,6 +24,7 @@ import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import { makeMoveWorktrees } from "../../vibeboss/MoveWorktrees.ts";
 import { claimMovedHistory } from "../../vibeboss/MoveAttachments.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffScratch from "./HandoffScratch.ts";
@@ -55,6 +56,7 @@ export class HandoffImport extends Context.Service<
     readonly applyBundle: (input: {
       readonly projectId: ProjectId;
       readonly repoRoot: string;
+      readonly projectRoot?: string;
       readonly handoffId: string;
       readonly uploadOwner: string;
       readonly fenced: boolean;
@@ -70,6 +72,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
   const git = yield* HandoffGit.HandoffGit;
+  const owners = yield* makeMoveWorktrees;
   const uploadOwners = yield* PendingUploadOwners.PendingUploadOwners;
 
   const pendingUpload = Effect.fn("HandoffImport.pendingUpload")(function* (
@@ -210,13 +213,17 @@ const make = Effect.gen(function* () {
       // Thread worktree paths are stored trimmed, so the folder must not end in whitespace the branch
       // keeps. A branch like "\u00a0.\u00a0" trims to ".", which would name the parent itself.
       const trimmed = (input.bundle.branch ?? "").replace(/\//g, "-").trim();
-      const name = trimmed === "" || trimmed === "." ? `handoff-${input.handoffId}` : trimmed;
+      const name = input.projectRoot
+        ? "handoff-" + input.handoffId.replace(/[^a-zA-Z0-9_-]/g, "_")
+        : trimmed === "" || trimmed === "."
+          ? `handoff-${input.handoffId}`
+          : trimmed;
       const preferred = path.join(parent, path.basename(input.repoRoot), name);
       // An earlier move of the same branch may still have its checkout there.
       const worktreePath = (yield* fileSystem
         .exists(preferred)
         .pipe(Effect.orElseSucceed(() => true)))
-        ? `${preferred}-${input.handoffId.slice(0, 8)}`
+        ? `${preferred}-${input.handoffId.slice(0, 8).replace(/[^a-zA-Z0-9_-]/g, "_")}`
         : preferred;
       const applied = yield* git
         .apply({
@@ -241,10 +248,31 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
+      if (input.projectRoot) {
+        yield* owners
+          .save({
+            worktreePath,
+            projectRoot: input.projectRoot,
+            repositoryPath: input.repoRoot,
+            tip: input.bundle.tip,
+          })
+          .pipe(
+            Effect.onError(() => applied.undo),
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: "Cannot save checkout owner: " + error.message,
+                }),
+            ),
+          );
+      }
       return {
         worktreePath,
         branch: applied.branch,
-        undo: applied.undo,
+        undo: input.projectRoot
+          ? applied.undo.pipe(Effect.andThen(owners.forget(worktreePath)))
+          : applied.undo,
         commit: cleanupPendingUpload,
       } satisfies ThreadImportService.ImportedWorkspace;
     }).pipe(Effect.tapError(() => cleanupPendingUpload));
