@@ -2,7 +2,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { SyncIssue, SyncHistory, SyncDiff, SyncError } from "@t3tools/contracts/vibebossSync";
 import * as Effect from "effect/Effect";
 import * as Memory from "./ProjectMemory.ts";
-import { failure, problem, type makeFiles } from "./SyncFiles.ts";
+import { failure, problem, verifyTarget, type makeFiles } from "./SyncFiles.ts";
 import {
   compareVersions,
   itemKey,
@@ -43,7 +43,8 @@ export function makeItems(
     log: (
       record: Omit<SyncHistory["entries"][number], "recordId" | "at" | "restorable">,
       previous?: Entry,
-    ) => Effect.Effect<void, SyncError>;
+      apply?: Effect.Effect<string | null, SyncError>,
+    ) => Effect.Effect<string | null, SyncError>;
     seen: (project: ProjectId) => boolean;
     markSeen: (project: ProjectId) => Effect.Effect<void, SyncError>;
     source: (id: EnvironmentId) => string;
@@ -219,36 +220,36 @@ export function makeItems(
     const location = yield* files.locate(project, ctx.seen(project));
     return yield* files.read(location.folder, entry.item.path);
   });
-  const write = Effect.fn("Sync.write")(function* (
-    entry: Entry,
-    text: string | null,
-    current: string | null,
-    source: string,
-  ) {
-    if (entry.item.kind !== "projectMemory" && entry.item.kind !== "skill") {
-      yield* settings.write(entry.item, text, current, source);
-      return null;
-    }
-    const time = files.fileTime(ctx.localTime(entry.version.modifiedAt));
-    if (entry.item.kind === "skill") {
-      yield* skills.write(entry.item, text, current, time.beforeRename);
+  const write = Effect.fn("Sync.write")(
+    function* (entry: Entry, text: string | null, current: string | null, source: string) {
+      if (entry.item.kind !== "projectMemory" && entry.item.kind !== "skill") {
+        yield* settings.write(entry.item, text, current, source);
+        return null;
+      }
+      const time = files.fileTime(ctx.localTime(entry.version.modifiedAt));
+      const beforeRename = (tmp: string) =>
+        time.beforeRename(tmp).pipe(Effect.andThen(verifyTarget(read(entry), current)));
+      if (entry.item.kind === "skill") {
+        yield* skills.write(entry.item, text, current, beforeRename);
+        return time.modified;
+      }
+      const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
+      const project = pair && projectFor(pair, local);
+      if (!project) return yield* failure("not_restorable");
+      const exists = yield* files.write({
+        id: project,
+        seen: ctx.seen(project),
+        entry,
+        expected: current === null ? null : Memory.hashOf(current),
+        text,
+        source,
+        beforeRename,
+      });
+      if (exists) yield* ctx.markSeen(project);
       return time.modified;
-    }
-    const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
-    const project = pair && projectFor(pair, local);
-    if (!project) return yield* failure("not_restorable");
-    const exists = yield* files.write({
-      id: project,
-      seen: ctx.seen(project),
-      entry,
-      expected: current === null ? null : Memory.hashOf(current),
-      text,
-      source,
-      beforeRename: time.beforeRename,
-    });
-    if (exists) yield* ctx.markSeen(project);
-    return time.modified;
-  });
+    },
+    (effect) => effect.pipe(Effect.mapError((e) => problem(e, "write_failed"))),
+  );
   const scan = Effect.fn("Sync.scan")(function* (group: Group, force = false) {
     issues.clear();
     statuses.clear();
@@ -416,7 +417,7 @@ export function makeItems(
             : current?.digest
               ? "updated"
               : "created";
-      yield* ctx.log(
+      modified = yield* ctx.log(
         {
           action,
           item: entry.item,
@@ -424,9 +425,10 @@ export function makeItems(
           ...(pair ? { title: pair.title } : {}),
         },
         opposite,
+        comparison.remote
+          ? write(next, text, disk, ctx.source(next.version.author))
+          : Effect.succeed(modified),
       );
-      if (comparison.remote)
-        modified = yield* write(next, text, disk, ctx.source(next.version.author));
     }
     yield* store.put(next, modified);
     ctx.changed();
@@ -484,7 +486,7 @@ export function makeItems(
         compareVersions(previous.version, entry.version).version,
       ),
     };
-    yield* ctx.log(
+    const modified = yield* ctx.log(
       {
         action: "restored",
         item: entry.item,
@@ -492,8 +494,8 @@ export function makeItems(
         ...(pair ? { title: pair.title } : {}),
       },
       previous,
+      write(next, saved, current, ctx.source(local)),
     );
-    const modified = yield* write(next, saved, current, ctx.source(local));
     if (group.enabled && member(group, local) && generation) yield* store.put(next, modified);
     ctx.changed();
   }, Memory.serialized);

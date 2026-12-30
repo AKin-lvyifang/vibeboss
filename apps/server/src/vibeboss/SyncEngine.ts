@@ -20,7 +20,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { hashOf } from "./ProjectMemory.ts";
 import { makeFiles, problem, failure, type ProjectSource } from "./SyncFiles.ts";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { makeSkills, skillScopes, skillCatalog } from "./SyncSkills.ts";
+import { makeSkills, skillScopes, skillCatalog, skillScope } from "./SyncSkills.ts";
 import { lineView, lineProblem } from "./SyncLine.ts";
 import { makeIdentity } from "./SyncIdentity.ts";
 import type { VibeBossLineStatus } from "@t3tools/contracts/vibebossMobileAccess";
@@ -143,17 +143,25 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     localTime: (time) => Date.parse(time) - (data.clockOffset ?? 0),
     changed: dirty,
     source: (env) => names.get(env) ?? env,
-    log: (record, previous) =>
-      store.log({ ...record, ...(mergeId() ? { mergeId: mergeId()! } : {}) }, previous).pipe(
-        Effect.tap((r) =>
-          Effect.sync(() => {
-            historyVersion = r.recordId;
-            dirty();
-          }),
-        ),
-        Effect.asVoid,
-        Effect.mapError(() => failure("backup_failed")),
-      ),
+    log: Effect.fnUntraced(function* (record, previous, apply) {
+      // Preserve the recovery record before replacing anything. A rejected
+      // write did not replace the target and must not appear in history.
+      const r = yield* store
+        .log({ ...record, ...(mergeId() ? { mergeId: mergeId()! } : {}) }, previous)
+        .pipe(Effect.mapError(() => failure("backup_failed")));
+      const modified = apply
+        ? yield* apply.pipe(
+            Effect.tapError((e) =>
+              e.reason === "version_conflict"
+                ? store.discardLog(r.recordId).pipe(Effect.mapError(() => failure("backup_failed")))
+                : Effect.void,
+            ),
+          )
+        : null;
+      historyVersion = r.recordId;
+      dirty();
+      return modified;
+    }),
     seen: (project) => data.seen.includes(project),
     markSeen: (project) =>
       data.seen.includes(project) ? Effect.void : save({ seen: [...data.seen, project] }),
@@ -206,7 +214,9 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     issue.reason !== "pitfall_limit";
   const backupBlocked = () =>
     [...items.issues.values(), ...skills.issues.values()].some(blocksSync);
-  const state = (): SyncState => {
+  // A transfer can fail on just one link even though both scans succeeded.
+  const transferIssues = new Map<EnvironmentId, SyncIssue[]>();
+  const state = (forPeer?: EnvironmentId): SyncState => {
     const group = data.group;
     const ids = membership();
     const enabled = group?.enabled ?? false;
@@ -237,6 +247,9 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
               ...(problemHere ? [{ reason: problemHere, environmentId: local }] : []),
               ...items.issues.values(),
               ...skills.issues.values(),
+              ...(forPeer
+                ? (transferIssues.get(forPeer) ?? [])
+                : [...transferIssues.values()].flat()),
               ...settings.issues.values(),
               ...[...limits.values()].flatMap((m) => [...m.values()]),
             ]
@@ -394,6 +407,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   const install = Effect.fn("Sync.install")(function* (group: Group) {
     const previous = data.group;
     limits.clear();
+    transferIssues.clear();
     const participating = group.enabled && member(group, local);
     // Only admission needs the group-wide backup barrier. A selection change
     // already gets a fresh scope joinId and a serialized backup in scan(true)
@@ -565,7 +579,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       }),
     );
   const handlers = {
-    [SYNC_METHODS.vibebossSyncGetState]: () => serial(refresh.pipe(Effect.map(state))),
+    [SYNC_METHODS.vibebossSyncGetState]: () => serial(refresh.pipe(Effect.map(() => state()))),
     [SYNC_METHODS.vibebossSyncSubscribe]: () =>
       Stream.unwrap(
         Effect.acquireRelease(
@@ -663,7 +677,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     const disclose = both || (responding && !former);
     const projects = disclose ? (catalogs.get(local) ?? []) : [];
     const list = disclose ? (skills.catalogs.get(local) ?? []) : [];
-    const current = state();
+    const current = state(peer);
     const inventory: Inventory = {
       environmentId: local,
       time: corrected(yield* now),
@@ -875,10 +889,19 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           yield* store.putVersions(updated);
           dirty();
         }
+        // Exclude only the affected skills from the completion check. Future
+        // exchanges still try them, so fixing the path needs no manual reset.
+        const skipped = new Set<string>();
+        for (const issue of [...(transferIssues.get(peer) ?? []), ...own.issues])
+          if (issue.reason === "read_failed" && issue.skillId)
+            skipped.add(skillScope(issue.skillId));
+        const include = (entry: Entry) => !skipped.has(entry.scopeId);
+        const comparable = skipped.size ? otherEntries.filter(include) : otherEntries;
+        const count = skipped.size ? [...ours.values()].filter(include).length : ours.size;
         if (
-          !waiting.size &&
-          ours.size === otherEntries.length &&
-          otherEntries.every((entry) => {
+          [...waiting].every((scopeId) => skipped.has(scopeId)) &&
+          count === comparable.length &&
+          comparable.every((entry) => {
             const oursEntry = ours.get(itemKey(entry));
             return (
               !!oursEntry &&
@@ -1028,6 +1051,23 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     disconnect,
     discover,
     rescan,
+    reportTransfers: (peer: EnvironmentId, failed: ReadonlySet<string>) =>
+      !failed.size && !transferIssues.has(peer)
+        ? Effect.void
+        : serial(
+            Effect.sync(() => {
+              if (!sharing(peer)) return;
+              const issues: SyncIssue[] = [...failed].map((skillId) => ({
+                reason: "read_failed",
+                skillId,
+                environmentId: local,
+              }));
+              if (json(transferIssues.get(peer) ?? []) === json(issues)) return;
+              if (issues.length) transferIssues.set(peer, issues);
+              else transferIssues.delete(peer);
+              dirty();
+            }),
+          ),
     blocked: (peer: EnvironmentId, scopeId: string) => !!limits.get(peer)?.has(scopeId),
     reconnect: serial(refreshOnConnect),
     refreshAll,

@@ -1,5 +1,6 @@
 import { CommandId, type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
+import { VibeBossError } from "@t3tools/contracts/vibeboss";
 import { SyncError } from "@t3tools/contracts/vibebossSync";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,8 +21,22 @@ export type ProjectSource = Pick<
 >;
 export const failure = (reason: SyncError["reason"]) => new SyncError({ reason });
 const isSyncError = Schema.is(SyncError);
+const isFileError = Schema.is(VibeBossError);
 export const problem = (error: unknown, reason: SyncError["reason"] = "read_failed") =>
-  isSyncError(error) ? error : failure(reason);
+  isSyncError(error)
+    ? error
+    : isFileError(error) && isSyncError(error.cause)
+      ? error.cause
+      : failure(reason);
+
+// Re-read through the same path checks after staging, immediately before rename.
+export const verifyTarget = <E>(read: Effect.Effect<string | null, E>, expected: string | null) =>
+  read.pipe(
+    Effect.mapError((e) => problem(e)),
+    Effect.flatMap((actual) =>
+      actual === expected ? Effect.void : Effect.fail(failure("version_conflict")),
+    ),
+  );
 
 export const makeFiles = Effect.fn("Sync.files")(function* (
   local: EnvironmentId,
@@ -165,7 +180,7 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
         ],
       }).pipe(
         Effect.provide(env),
-        Effect.mapError(() => failure("write_failed")),
+        Effect.mapError((e) => problem(e, "write_failed")),
       );
     return location.exists || text !== null;
   });

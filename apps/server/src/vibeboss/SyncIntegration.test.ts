@@ -109,6 +109,7 @@ const metadata = Layer.mergeAll(
 const machine = Effect.fn("SyncTest.machine")(function* (
   label: string,
   restart?: { home: string; port: number },
+  io?: FileSystem.FileSystem,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -188,10 +189,14 @@ const machine = Effect.fn("SyncTest.machine")(function* (
     Layer.fresh,
   );
   const base = yield* Layer.build(layers);
-  const ctx = Context.add(base, Config.ServerConfig, {
-    ...Context.get(base, Config.ServerConfig),
-    devUrl: new URL("http://127.0.0.1"),
-  });
+  const ctx = Context.add(
+    io ? Context.add(base, FileSystem.FileSystem, io) : base,
+    Config.ServerConfig,
+    {
+      ...Context.get(base, Config.ServerConfig),
+      devUrl: new URL("http://127.0.0.1"),
+    },
+  );
   const projects = Context.get(ctx, Projects.ProjectService);
   const projectId = ProjectId.make("project" + label);
   if (!restart?.port)
@@ -1668,6 +1673,87 @@ it.live(
         expect(yield* fs.readFileString(skill(n, script))).toBe("C");
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "deletes obsolete empty files first and preserves a save while staging the replacement",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const a = yield* machine("A");
+      let target = "";
+      let saved = false;
+      const b: Machine = yield* machine(
+        "B",
+        undefined,
+        FileSystem.make({
+          ...fs,
+          utimes: (file, access, modified) =>
+            fs.utimes(file, access, modified).pipe(
+              Effect.tap(() =>
+                Effect.gen(function* () {
+                  if (saved || !target || !file.startsWith(target + ".")) return;
+                  expect(yield* fs.exists(skill(b, "demo/obsolete"))).toBe(false);
+                  yield* fs.writeFileString(target, "editor save");
+                  saved = true;
+                }),
+              ),
+            ),
+        }),
+      );
+      target = skill(b, "demo/SKILL.md");
+      yield* putSkill(a, "demo/SKILL.md", "new");
+      yield* putSkill(b, "demo/SKILL.md", "a longer old version");
+      yield* putSkill(b, "demo/obsolete", "");
+      yield* fs.utimes(target, 1_700_000_000, 1_700_000_000);
+      yield* fs.utimes(skill(b, "demo/obsolete"), 1_700_000_000, 1_700_000_000);
+      yield* fs.utimes(skill(a, "demo/SKILL.md"), 1_700_000_001, 1_700_000_001);
+      yield* pair(a, b);
+      yield* net(a, b);
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled: true,
+        expectedVersion: a.engine.state().version,
+      });
+      for (let i = 0; i < 3; i++) yield* net(a, b);
+      expect(saved).toBe(true);
+      for (const n of [a, b]) {
+        expect(yield* fs.readFileString(skill(n, "demo/SKILL.md"))).toBe("editor save");
+        expect(yield* fs.readDirectory(skill(n, "demo"))).toEqual(["SKILL.md"]);
+      }
+      const conflicts = (yield* b.history()).entries.filter((e) => e.action === "conflict");
+      expect(conflicts.map((e) => e.item)).toEqual([
+        { kind: "skill", skillId: "codex:demo", path: "obsolete" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("completes the initial merge despite one skill with incompatible paths", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B"),
+      fs = yield* FileSystem.FileSystem;
+    yield* putSkill(a, "demo/SKILL.md", "demo");
+    yield* putSkill(a, "demo/helpers", "file");
+    yield* putSkill(b, "demo/SKILL.md", "demo");
+    yield* putSkill(b, "demo/helpers/script", "child");
+    yield* putSkill(a, "later/SKILL.md", "normal");
+    yield* pair(a, b);
+    yield* net(a, b);
+    yield* a.handlers[methods.vibebossSyncSetEnabled]({
+      enabled: true,
+      expectedVersion: a.engine.state().version,
+    });
+    for (let i = 0; i < 3; i++) yield* net(a, b);
+    for (const n of [a, b]) {
+      expect(n.engine.state().phase).toBe("synced");
+      expect(n.engine.state().issues).toMatchObject([
+        { skillId: "codex:demo", reason: "read_failed" },
+      ]);
+      expect(yield* fs.readFileString(skill(n, "later/SKILL.md"))).toBe("normal");
+    }
+    expect(yield* fs.readFileString(skill(a, "demo/helpers"))).toBe("file");
+    expect(yield* fs.readFileString(skill(b, "demo/helpers/script"))).toBe("child");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.live("keeps a complete skill on first conflict, then preserves independent edits", () =>

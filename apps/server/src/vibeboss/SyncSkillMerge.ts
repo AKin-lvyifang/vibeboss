@@ -77,8 +77,9 @@ export function mergeSkills(
   return { changes, waiting };
 }
 
-// For two existing skills, shrink before growing so a restart never observes
-// a transient size beyond both complete versions. New/removed roots still
+// For two existing skills, remove obsolete files before replacing the last
+// conflicting file. Otherwise a fresh merge can union them back in. Then
+// shrink before growing to stay under the size limit. New/removed roots still
 // need SKILL.md first, in particular when removing a symlink.
 export function transferOrder(
   ours: ReadonlyMap<string, Entry>,
@@ -102,14 +103,20 @@ export function transferOrder(
     const marker = itemKey({ item: { kind: "skill", skillId, path: "SKILL.md" } });
     if (ours.get(marker)?.digest && theirs.get(marker)?.digest) {
       const delta = new Map<string, number>();
+      const removals = new Set<string>();
       for (const key of keys) {
         const a = ours.get(key),
           b = theirs.get(key);
         const change = (a?.sizeBytes ?? 0) - (b?.sizeBytes ?? 0);
         const incoming = !a || (b && compareVersions(a.version, b.version).remote);
+        const next = incoming ? b : a;
+        if (next?.digest === null) removals.add(key);
         delta.set(key, incoming ? -change : change);
       }
-      keys.sort((a, b) => delta.get(a)! - delta.get(b)!);
+      keys.sort(
+        (a, b) =>
+          Number(removals.has(b)) - Number(removals.has(a)) || delta.get(a)! - delta.get(b)!,
+      );
     } else {
       keys.sort((a, b) => Number(b === marker) - Number(a === marker));
     }

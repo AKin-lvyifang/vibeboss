@@ -21,7 +21,7 @@ import * as Taste from "./TasteEntries.ts";
 import * as Changes from "./TasteChanges.ts";
 import { rosterCheck } from "./SyncMembers.ts";
 import { hashOf } from "./ProjectMemory.ts";
-import { failure } from "./SyncFiles.ts";
+import { failure, verifyTarget } from "./SyncFiles.ts";
 import { id, json, now } from "./SyncStore.ts";
 import { scope, type Group, type Entry, type Transfer } from "./SyncModel.ts";
 
@@ -265,6 +265,9 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
       return;
     }
     yield* checkConfig;
+    // The rules lock serializes app edits. An external editor can still
+    // change any field in the shared file while we prepare the replacement.
+    const original = yield* fs.readFileString(paths.configPath);
     const cfg = yield* Rules.readConfig().pipe(Effect.provide(env));
     if (fieldValue(cfg, item) !== expected) return yield* failure("version_conflict");
     let next: VibeBossConfig;
@@ -297,6 +300,7 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
       ruleSource: { kind: "manual" },
       memoryChange: { author: "user", source: "同步 · " + source },
       preserveOnboardingPending: true,
+      beforeRename: () => verifyTarget(fs.readFileString(paths.configPath), original),
     }).pipe(Effect.provide(env));
     updateMembers(next);
     yield* regenerate;

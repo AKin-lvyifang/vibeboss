@@ -5,6 +5,7 @@ import {
   type RulesHistoryEntry,
   type RulesHistoryInput,
 } from "@t3tools/contracts/vibebossHistory";
+import type { SyncError } from "@t3tools/contracts/vibebossSync";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -36,7 +37,9 @@ export const restoreRevision = (expectedRevision: string, entryId: string) =>
 
 export const error = (detail: string) => new VibeBossError({ detail });
 const fileError = (cause: unknown) => new VibeBossError({ detail: "无法读写规则版本", cause });
-export type BeforeRename = (tmp: string) => Effect.Effect<void, PlatformError.PlatformError>;
+export type BeforeRename = (
+  tmp: string,
+) => Effect.Effect<void, PlatformError.PlatformError | SyncError>;
 export const atomic = Effect.fn("RulesVersions.atomic")(function* (
   file: string,
   data: string,

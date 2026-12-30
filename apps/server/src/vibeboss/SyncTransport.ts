@@ -25,7 +25,14 @@ import type { Engine } from "./SyncEngine.ts";
 import { transferOrder } from "./SyncSkillMerge.ts";
 import { transferable } from "./SyncLimits.ts";
 import { failure } from "./SyncFiles.ts";
-import { itemKey, routeFor, compareVersions, sameVersion, type Transfer } from "./SyncModel.ts";
+import {
+  itemKey,
+  routeFor,
+  compareVersions,
+  sameVersion,
+  type Entry,
+  type Transfer,
+} from "./SyncModel.ts";
 
 const decodeCheck = Schema.decodeUnknownEffect(syncPeer.check.reply);
 const decodeContent = Schema.decodeUnknownEffect(syncPeer.content.reply);
@@ -133,7 +140,7 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       read(syncPeer.content.path, payload).pipe(Effect.flatMap(decodeContent));
     const stale = (error: unknown) =>
       isFailure(error) && error.reason === "version_conflict" && engine.sharing(peer);
-    const exchange = Effect.gen(function* () {
+    const check = Effect.fnUntraced(function* (last: boolean) {
       const inventory = yield* engine.offer(peer);
       const reply = yield* decodeCheck(
         yield* read(syncPeer.check.path, { action: "exchange", inventory }),
@@ -167,15 +174,12 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       const ours = new Map(local.entries.map((e) => [itemKey(e), e]));
       const theirs = new Map(remote.entries.map((e) => [itemKey(e), e]));
       const canSync = transferable([...local.scopes, ...remote.scopes]);
-      for (const key of transferOrder(ours, theirs)) {
-        const a = ours.get(key),
-          b = theirs.get(key);
-        const entry = (a ?? b)!;
-        if (!canSync(entry) || waiting?.has(entry.scopeId) || engine.blocked(peer, entry.scopeId))
-          continue;
-        if (a && b && sameVersion(a.version, b.version)) continue;
-        if (!offered && a && b && a.scopeJoinId === b.scopeJoinId && a.digest === b.digest)
-          continue;
+      const failed = new Set<string>();
+      const transfer = Effect.fnUntraced(function* (
+        key: string,
+        a: Entry | undefined,
+        b: Entry | undefined,
+      ) {
         const order = a && b ? compareVersions(a.version, b.version) : null;
         if (b && (!a || order?.remote || order?.concurrent)) {
           const result = yield* content({ ...session, action: "read", entry: b });
@@ -196,18 +200,47 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
           if (result.action === "read")
             yield* content({ ...session, action: "write", entry: a, content: result.content });
         }
+      });
+      for (const key of transferOrder(ours, theirs)) {
+        const a = ours.get(key),
+          b = theirs.get(key);
+        const entry = (a ?? b)!;
+        if (!canSync(entry) || waiting?.has(entry.scopeId) || engine.blocked(peer, entry.scopeId))
+          continue;
+        if (a && b && sameVersion(a.version, b.version)) continue;
+        if (!offered && a && b && a.scopeJoinId === b.scopeJoinId && a.digest === b.digest)
+          continue;
+        if (entry.item.kind === "skill" && failed.has(entry.item.skillId)) continue;
+        const result = yield* transfer(key, a, b).pipe(Effect.result);
+        if (result._tag === "Success") continue;
+        const error = result.failure;
+        if (
+          entry.item.kind !== "skill" ||
+          !isFailure(error) ||
+          ![
+            "invalid_scope",
+            "version_conflict",
+            "folder_missing",
+            "read_failed",
+            "write_failed",
+          ].includes(error.reason)
+        )
+          return yield* error;
+        failed.add(entry.item.skillId);
       }
-    }).pipe(
-      // A stale content request already triggers a disk rescan at the failing
-      // endpoint. Recheck the inventories without tearing down the event stream.
-      Effect.retry({
-        while: stale,
-        times: 3,
-        schedule: Schedule.spaced("100 millis"),
-      }),
-      // Continuous edits will also produce fresh local or remote change signals.
-      Effect.catchIf(stale, () => engine.rescan(true)),
-    );
+      // Retry from fresh manifests. Do not retry the same stale file or
+      // discard progress on the other skills in this exchange.
+      if (failed.size && !last) return yield* failure("version_conflict");
+      yield* engine.reportTransfers(peer, failed);
+    });
+    const exchange = Effect.suspend(() => {
+      const retries = 3;
+      let attempt = 0;
+      return Effect.suspend(() => check(attempt++ === retries)).pipe(
+        Effect.retry({ while: stale, times: retries, schedule: Schedule.spaced("100 millis") }),
+        Effect.catchIf(stale, () => engine.rescan(true)),
+      );
+    });
     return { post, exchange, linkedAt: target.link.linkedAt };
   });
   const connected = Effect.fn("Sync.connected")(function* (peer: EnvironmentId) {

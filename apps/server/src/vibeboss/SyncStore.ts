@@ -203,6 +203,7 @@ export const makeStore = Effect.gen(function* () {
     backup,
     read,
     log,
+    discardLog: (recordId: string) => sql`DELETE FROM vibeboss_sync_log WHERE id=${recordId}`,
     history,
     get,
     prune,
