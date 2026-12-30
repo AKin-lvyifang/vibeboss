@@ -106,10 +106,10 @@ export const sampleFileTextAtom = Atom.family((relativePath: string) =>
 
 export const SAMPLE_SKILLS: ReadonlyArray<ProviderMentionSkill> = [
   {
-    name: "write-a-prd",
-    displayName: "write-a-prd",
+    name: "human-doc-writing",
+    displayName: "human-doc-writing",
     // oxlint-disable-next-line t3code/no-untranslated-copy -- the skill's own description, as its file states it
-    description: "将零散产品想法整理为结构清晰的产品需求文档（PRD）。",
+    description: "写作或修改中文文章、文档、PRD、README、教程、发布说明和业务复盘。",
   },
 ];
 

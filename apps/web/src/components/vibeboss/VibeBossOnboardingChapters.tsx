@@ -127,8 +127,7 @@ export function useOnboardingChapters(): ReadonlyArray<OnboardingChapter> {
         [
           <T key="a">
             Built in: the <b>Fdesign series</b> for design, the <b>video series</b> for videos,{" "}
-            <b>human-doc-writing</b> for documents, <b>write-a-prd</b> for PRDs, and the{" "}
-            <b>Feishu skill pack</b>.
+            <b>human-doc-writing</b> for documents and PRDs, and the <b>Feishu skill pack</b>.
           </T>,
         ],
         [

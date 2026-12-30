@@ -12,7 +12,7 @@ import { readEnvironmentScope } from "../../state/session";
 
 export type OnboardingScreen = "book" | "offer" | "task";
 
-export type OnboardingSkillGroupKey = "fdesign" | "video" | "doc" | "prd" | "lark";
+export type OnboardingSkillGroupKey = "fdesign" | "video" | "doc" | "lark";
 
 /** An agent the guide started installing; its progress shows until it finishes. */
 export interface OnboardingInstall {
