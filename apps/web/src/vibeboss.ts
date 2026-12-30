@@ -18,3 +18,6 @@ export const VIBEBOSS_T3_TELEMETRY = false;
  * Settings > Providers, so the sidebar neither checks nor prompts for them.
  */
 export const VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY = true;
+
+/** Keep navigation visible when the desktop-width thread sidebar is collapsed. */
+export const VIBEBOSS_RAIL = false;

@@ -68,6 +68,8 @@ import {
   useSidebarVisibility,
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { VIBEBOSS_RAIL } from "../vibeboss";
+import { VibeBossRail } from "./vibeboss/VibeBossRail";
 import {
   setSplitColumnElement,
   useSplitByProject,
@@ -558,6 +560,7 @@ export function AppSidebarLayout({
       >
         {showSidebar ? (
           <>
+            {VIBEBOSS_RAIL ? <VibeBossRail /> : null}
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
               side="left"
