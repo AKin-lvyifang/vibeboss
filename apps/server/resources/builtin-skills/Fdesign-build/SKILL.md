@@ -25,7 +25,7 @@ description: "写正式界面：方向和结构已确认后，在项目里把界
 
 - 表单、弹窗、标签页、导航、开关、多个选项：[组件与状态](../Fdesign-review/references/components.md)
 - 分几步完成，或有提交、删除、撤回：[交互与流程](../Fdesign-review/references/interaction.md)
-- 要写报错、空状态、确认提示：[界面文案](../Fdesign-review/references/copy.md)
+- 要写或改界面文字：[界面文案](../Fdesign-review/references/copy.md)
 - 要做过渡或动画：[细节与动效](../Fdesign-review/references/polish.md)
 
 然后找项目里**最像的已认可页面**，结构、间距和写法照它来。新页面优先长得像老页面，不另起一套。
