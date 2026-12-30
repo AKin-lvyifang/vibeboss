@@ -55,6 +55,7 @@ import { StandalonePage, StandalonePageHeader } from "../components/ui/standalon
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
 import { VibeBossOnboardingGate } from "../components/vibeboss/VibeBossOnboardingGate";
 import { VibeBossOnboardingHost } from "../components/vibeboss/VibeBossOnboardingHost";
+import { VibeBossUpdateToast } from "../components/vibeboss/VibeBossUpdateToast";
 import { VibeBossWhatsNewDialog } from "../components/vibeboss/VibeBossWhatsNewDialog";
 import { VibeBossMascotSync } from "../components/VibeBossMascotSync";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
@@ -219,6 +220,7 @@ function RootRouteBranch() {
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
+      {isElectron ? <VibeBossUpdateToast /> : null}
       {!VIBEBOSS_HIDDEN_SETTING_ROWS.has("connect-device-approval") && (
         <ConnectDeviceApprovalCoordinator />
       )}

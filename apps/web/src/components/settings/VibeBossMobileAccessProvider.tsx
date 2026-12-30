@@ -16,6 +16,7 @@ import {
 } from "react";
 
 import { ensureLocalApi } from "../../localApi";
+import { VIBEBOSS_ACCOUNT_CHANGED } from "../../vibebossNotices";
 
 function useMobileAccessState() {
   const gt = useGT();
@@ -36,6 +37,20 @@ function useMobileAccessState() {
         failed ||
         state?.account?.refreshing ||
         state?.account?.state === "trial"));
+  const applyState = (next: VibeBossMobileAccessState) => {
+    setState(next);
+    const previous = state?.account;
+    const account = next.account;
+    if (
+      previous?.state !== account?.state ||
+      previous?.refreshing !== account?.refreshing ||
+      previous?.problem !== account?.problem ||
+      previous?.email !== account?.email
+    ) {
+      window.dispatchEvent(new Event(VIBEBOSS_ACCOUNT_CHANGED));
+    }
+  };
+
   // A late read from before a login or logout must not overwrite its result.
   const read = useEffectEvent((command: "refresh" | "status") => {
     if (!execute || busy) return;
@@ -43,7 +58,7 @@ function useMobileAccessState() {
     return execute({ action: command })
       .then((next) => {
         if (revision.current !== request) return;
-        setState(next);
+        applyState(next);
         setFailed(false);
         if (next.account?.state !== "pending") loginStarted.current = false;
       })
@@ -100,7 +115,7 @@ function useMobileAccessState() {
     let result: VibeBossMobileAccessState;
     try {
       result = await execute(command);
-      setState(result);
+      applyState(result);
       if (result.account?.state !== "pending") loginStarted.current = false;
       if (command.action === "login" && result.account?.authorizationUrl) {
         await ensureLocalApi().shell.openExternal(result.account.authorizationUrl);

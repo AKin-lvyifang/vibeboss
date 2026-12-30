@@ -23,12 +23,14 @@ export async function openDesktopUpdateReleaseNotes(
   });
 }
 
-function ReleaseNotesLink({
+export function ReleaseNotesLink({
   shell,
   releaseUrl,
+  label,
 }: {
   shell: DesktopUpdateShell;
   releaseUrl: string;
+  label?: string;
 }) {
   return (
     <button
@@ -38,7 +40,7 @@ function ReleaseNotesLink({
       }}
       type="button"
     >
-      <T>Read more</T>
+      {label ?? <T>Read more</T>}
       <ArrowRightIcon
         aria-hidden
         className="ml-1 inline size-3 -rotate-45 align-[-0.125em]"

@@ -43,6 +43,7 @@ import { useEnvironmentScope, usePreparedConnection } from "../../state/session"
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { Button } from "../ui/button";
+import { DownloadProgress } from "../ui/download-progress";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
@@ -62,7 +63,6 @@ import {
   SignInStatus,
   useSignInPlace,
 } from "./ProviderAuthenticationSection";
-import { DownloadProgress } from "./ProviderSetupSection";
 import {
   isLocalConnection,
   prefersClientCallback,

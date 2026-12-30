@@ -26,6 +26,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { DownloadProgress } from "../ui/download-progress";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import {
@@ -408,27 +409,6 @@ function ProviderInstallationRow(
           </>
         ) : undefined
       }
-    />
-  );
-}
-
-export function DownloadProgress({
-  label,
-  percent,
-}: {
-  readonly label: string;
-  readonly percent: number;
-}) {
-  return (
-    <progress
-      aria-label={label}
-      // Forced-colors mode repaints the track and fill as Canvas, and
-      // appearance:auto cannot bring the native widget back: the
-      // preflight border reset marks every <progress> as author-styled,
-      // so Chromium keeps its fallback paint. Use system colors instead.
-      className="block h-1 w-full max-w-80 appearance-none overflow-hidden rounded-full bg-muted forced-colors:border [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary forced-colors:[&::-moz-progress-bar]:bg-[Highlight] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary forced-colors:[&::-webkit-progress-value]:bg-[Highlight]"
-      value={percent}
-      max={100}
     />
   );
 }
