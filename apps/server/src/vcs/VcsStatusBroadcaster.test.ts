@@ -117,6 +117,7 @@ function makeTestWorkflowService(
     fetchWorktreeBaseCommit: () => unimplemented("fetchWorktreeBaseCommit"),
     resolveDefaultBranchName: () => unimplemented("resolveDefaultBranchName"),
     removeWorktree: () => unimplemented("removeWorktree"),
+    registeredWorktreeHead: () => unimplemented("registeredWorktreeHead"),
     pruneWorktrees: () => unimplemented("pruneWorktrees"),
     removeKeepingHead: () => unimplemented("removeKeepingHead"),
     findSavedWorktreeHead: () => unimplemented("findSavedWorktreeHead"),
