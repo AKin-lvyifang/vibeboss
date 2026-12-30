@@ -29,7 +29,7 @@ export const SAMPLE_THREAD_TITLES: Readonly<Record<SampleThreadSlug, string>> = 
   demo: "2. Demo 面板三方比稿",
   rules: "3. 用规则固定团队习惯",
   memory: "4. 把偏好和结论存进记忆",
-  prd: "5. 用内置技能写一份 PRD",
+  prd: "5. 用写作技能写一份 PRD",
 };
 
 /** What a sample thread shows beside its timeline. */

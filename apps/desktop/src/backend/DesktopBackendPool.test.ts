@@ -141,6 +141,7 @@ function layerPool(
     Layer.provide(DailyActivity.layerDisabled),
     Layer.provide(
       Layer.succeed(MobileAccess.MobileAccess, {
+        community: () => Effect.die("unexpected community action"),
         backendChanged: () => Effect.void,
         execute: () => Effect.die("unexpected tunnel command"),
       }),

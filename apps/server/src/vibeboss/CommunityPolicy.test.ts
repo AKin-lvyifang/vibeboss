@@ -1,0 +1,134 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ServerConfig from "../config.ts";
+import * as Policy from "./CommunityPolicy.ts";
+
+const target = { item: "skill:note", version: "1", digest: "a".repeat(64) };
+it.effect("persists disable decisions across process restarts, outages and older revisions", () =>
+  Effect.gen(function* () {
+    let rev = 2,
+      down = false;
+    const config = yield* ServerConfig.ServerConfig;
+    const http = HttpClient.make((req) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          req,
+          down
+            ? new Response(null, { status: 503 })
+            : Response.json({
+                revision: rev,
+                entries: rev === 2 ? [{ ...target, action: "disable", reason: "paused" }] : [],
+              }),
+        ),
+      ),
+    );
+    const check = Effect.gen(function* () {
+      const service = yield* Policy.Runtime;
+      assert.isDefined(service);
+      const result = yield* service!.lookup(target, true);
+      assert.strictEqual(result.online, !down && rev >= 2);
+      assert.strictEqual(result.entry?.action, rev === 3 ? undefined : "disable");
+      assert.isNull((yield* service!.lookup({ ...target, digest: "b".repeat(64) })).entry);
+    }).pipe(
+      Effect.provide(Policy.layer),
+      Effect.provideService(ServerConfig.ServerConfig, config),
+      Effect.provideService(HttpClient.HttpClient, http),
+    );
+    yield* check;
+    down = true;
+    yield* check;
+    down = false;
+    rev = 1;
+    yield* check;
+    rev = 3;
+    yield* check;
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(import.meta.dirname, { prefix: "policy-tests-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
+);
+
+it.effect("deduplicates anonymous installs even when the count request fails", () =>
+  Effect.gen(function* () {
+    const sent = yield* Deferred.make<void>();
+    let count = 0;
+    const http = HttpClient.make((req) =>
+      Effect.gen(function* () {
+        count++;
+        assert.isUndefined(req.headers.authorization);
+        assert.isUndefined(req.headers.cookie);
+        assert.strictEqual(req.method, "POST");
+        if (req.body._tag === "Uint8Array")
+          assert.strictEqual(new TextDecoder().decode(req.body.body), '{"id":"skill:note"}');
+        yield* Deferred.succeed(sent, undefined);
+        return HttpClientResponse.fromWeb(req, new Response(null, { status: 503 }));
+      }),
+    );
+    const record = Effect.gen(function* () {
+      const service = yield* Policy.Runtime;
+      assert.isDefined(service);
+      yield* Effect.all(
+        [service!.recordDownload(target.item), service!.recordDownload(target.item)],
+        { concurrency: 2 },
+      );
+      yield* Deferred.await(sent);
+    }).pipe(Effect.provide(Policy.layer), Effect.provideService(HttpClient.HttpClient, http));
+    yield* record;
+    yield* record;
+    assert.strictEqual(count, 1);
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(import.meta.dirname, { prefix: "download-tests-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
+);
+
+it.effect("shares a refresh between skills and plugins, retries offline and stops when empty", () =>
+  Effect.gen(function* () {
+    const requests = yield* Deferred.make<void>();
+    const released = yield* Deferred.make<void>();
+    let count = 0;
+    const http = HttpClient.make((req) =>
+      Effect.gen(function* () {
+        count++;
+        yield* Deferred.succeed(requests, undefined);
+        yield* Deferred.await(released);
+        return HttpClientResponse.fromWeb(req, new Response(null, { status: 503 }));
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const service = (yield* Policy.Runtime)!;
+      yield* service.setManaged("skill", true);
+      yield* Deferred.await(requests);
+      yield* service.setManaged("plugin", true);
+      yield* service.snapshot(true).pipe(Effect.forkScoped);
+      yield* TestClock.adjust(1);
+      yield* Deferred.succeed(released, undefined);
+      yield* TestClock.adjust(1);
+      assert.strictEqual(count, 1);
+      yield* service.setManaged("skill", false);
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(count, 2);
+      yield* service.setManaged("plugin", false);
+      yield* TestClock.adjust("15 minutes");
+      assert.strictEqual(count, 2);
+    }).pipe(Effect.provide(Policy.layer), Effect.provideService(HttpClient.HttpClient, http));
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(import.meta.dirname, { prefix: "refresh-tests-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
+);

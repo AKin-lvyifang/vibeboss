@@ -332,6 +332,7 @@ import {
   providerSkillHasFile,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
+  withBuiltinSkills,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
 import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
@@ -1395,8 +1396,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const guides = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.vibebossBuiltinSkills,
+  );
   const selectedProviderSkills = selectedProviderStatus
-    ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
+    ? withBuiltinSkills(resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd), guides, (id) =>
+        id === "vibeboss-create-skill"
+          ? gt`Create skill`
+          : id === "vibeboss-create-plugin"
+            ? gt`Create plugin`
+            : id,
+      )
     : NO_PROVIDER_SKILLS;
   const selectedProviderSlashCommands = selectedProviderStatus
     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
@@ -2736,6 +2747,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerHighlightedItemId(null);
     };
 
+    if (item.type === "plugin") {
+      if (composerMenuItemsRef.current.some((candidate) => candidate.id === item.id))
+        replaceSuggestion(item.prompt);
+      return;
+    }
     if (item.type === "path") {
       if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
       const replacement = `${serializeComposerFileLink(item.path)} `;

@@ -119,15 +119,16 @@ export function useOnboardingChapters(): ReadonlyArray<OnboardingChapter> {
       sounds: [gt`Swoosh!`, gt`Whoosh!`, gt`Ding! Merged`, ""],
     },
     {
-      title: gt`Give your staff built-in skills`,
-      label: gt`Built-in skills`,
-      cta: gt`Install built-in skills`,
+      title: gt`Choose skills for your team`,
+      label: gt`Skills`,
+      cta: gt`Install skills`,
       panels: [
         [<T key="a">Chatting isn't enough. Give the team the right professional tools.</T>],
         [
           <T key="a">
-            Built in: the <b>Fdesign series</b> for design, the <b>video series</b> for videos,{" "}
-            <b>human-doc-writing</b> for documents and PRDs, and the <b>Feishu skill pack</b>.
+            From the Developer Community: the <b>Fdesign series</b> for design, the{" "}
+            <b>video series</b> for videos, <b>human-doc-writing</b> for documents and PRDs, and the{" "}
+            <b>Feishu skill pack</b>.
           </T>,
         ],
         [

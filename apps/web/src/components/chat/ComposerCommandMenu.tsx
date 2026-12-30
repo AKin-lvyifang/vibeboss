@@ -22,6 +22,7 @@ import {
 import { LegendList } from "@legendapp/list/react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
+  Fragment,
   memo,
   useEffect,
   useEffectEvent,
@@ -40,10 +41,13 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import type { PluginCommand } from "../vibeboss/plugins/usePluginCommands";
+import { PluginIcon } from "../vibeboss/plugins/PluginNavigation";
 import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
+  | PluginCommand
   | {
       id: string;
       type: "path";
@@ -230,21 +234,25 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
       props.items.findIndex((item) => item.type === "skill"),
     ].filter((index) => index >= 0);
   const renderRow = ({ item, index }: { item: ComposerCommandItem; index: number }) => (
-    <ComposerCommandMenuItem
-      key={item.id}
-      index={index}
-      itemCount={props.items.length}
-      optionId={composerSuggestionOptionId(props.listId, item.id)}
-      item={item}
-      triggerKind={props.triggerKind}
-      resolvedTheme={props.resolvedTheme}
-      isActive={props.activeItemId === item.id}
-      descriptionDismissed={props.activeItemId === item.id && descriptionDismissed}
-      onDescriptionDismissedChange={setDescriptionDismissed}
-      onHighlighted={onRowHighlighted}
-      onPointerHighlight={onPointerHighlight}
-      onSelect={props.onSelect}
-    />
+    <Fragment key={item.id}>
+      {item.type === "plugin" && props.items[index - 1]?.type !== "plugin" ? (
+        <div className="px-2 py-1 text-secondary-label text-xs">{gt`Plugins`}</div>
+      ) : null}
+      <ComposerCommandMenuItem
+        index={index}
+        itemCount={props.items.length}
+        optionId={composerSuggestionOptionId(props.listId, item.id)}
+        item={item}
+        triggerKind={props.triggerKind}
+        resolvedTheme={props.resolvedTheme}
+        isActive={props.activeItemId === item.id}
+        descriptionDismissed={props.activeItemId === item.id && descriptionDismissed}
+        onDescriptionDismissedChange={setDescriptionDismissed}
+        onHighlighted={onRowHighlighted}
+        onPointerHighlight={onPointerHighlight}
+        onSelect={props.onSelect}
+      />
+    </Fragment>
   );
 
   return (
@@ -408,6 +416,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         props.onSelect(props.item);
       }}
     >
+      {props.item.type === "plugin" ? (
+        <PluginIcon plugin={props.item.plugin} className="size-4 shrink-0 text-secondary-label" />
+      ) : null}
       {props.item.type === "path" ? (
         <PierreEntryIcon
           pathValue={props.item.path}
@@ -494,6 +505,7 @@ const LISTBOX_LABEL_BY_TRIGGER: Record<ComposerTriggerKind, string> = {
 };
 
 const SKILL_SOURCE_ICON_BY_KIND: Record<ProviderSkillSourceKind, LucideIcon> = {
+  builtin: BlocksIcon,
   app: BlocksIcon,
   repo: FolderIcon,
   project: FolderIcon,
@@ -506,6 +518,7 @@ const SKILL_SOURCE_LABEL_BY_KIND: Record<
   ProviderSkillSourceKind,
   { readonly label: string | Msg; readonly skillLabel: string }
 > = {
+  builtin: { label: msg("Built-in"), skillLabel: msg("Built-in") },
   app: {
     label: msg({ context: "skill source badge" })`App`,
     skillLabel: msg("App Skill"),

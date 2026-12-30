@@ -29,7 +29,14 @@ export function providerSkillHasFile(skill: Pick<ServerProviderSkill, "path">): 
   return !/^[a-z][a-z\d+.-]*:\/\//i.test(skill.path);
 }
 
-export type ProviderSkillSourceKind = "app" | "repo" | "project" | "personal" | "system" | "other";
+export type ProviderSkillSourceKind =
+  | "builtin"
+  | "app"
+  | "repo"
+  | "project"
+  | "personal"
+  | "system"
+  | "other";
 
 function normalizePathSeparators(pathValue: string): string {
   return pathValue.replaceAll("\\", "/");
@@ -121,6 +128,7 @@ export function dedupeSlashMenuItems<
 export function resolveProviderSkillSourceKind(
   skill: Pick<ServerProviderSkill, "path" | "scope">,
 ): ProviderSkillSourceKind {
+  if (skill.path.startsWith("vibeboss://guides/")) return "builtin";
   const normalizedPath = normalizePathSeparators(skill.path);
   if (normalizedPath.includes("/.codex/plugins/") || normalizedPath.includes("/.agents/plugins/")) {
     return "app";
@@ -189,6 +197,23 @@ export function resolveProviderSkillsForCwd(
   cwd: string | null | undefined,
 ): ServerProvider["skills"] {
   return resolveProviderWorkspaceSnapshot(provider, cwd)?.skills ?? provider.skills;
+}
+
+export function withBuiltinSkills(
+  skills: ServerProvider["skills"],
+  guides: readonly string[] | undefined,
+  display: (id: string) => string,
+): ServerProvider["skills"] {
+  if (!guides?.length) return skills;
+  return [
+    ...guides.map((name) => ({
+      name,
+      displayName: display(name),
+      path: "vibeboss://guides/" + name,
+      enabled: true,
+    })),
+    ...skills,
+  ];
 }
 
 /** A skill a sent message can name. Only the name is known until the thread's folder is scanned. */

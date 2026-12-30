@@ -1,3 +1,4 @@
+import type { CommunityCommand, CommunityReply } from "@t3tools/contracts/vibebossCommunity";
 import type { VibeBossAccountView } from "@t3tools/contracts/vibebossMobileAccess";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";
@@ -354,6 +355,14 @@ export const makeAccount = Effect.fnUntraced(function* (
     yield* refresh;
   });
   return {
+    community: Effect.fn("Account.submitCommunity")(function* (
+      command: CommunityCommand,
+    ): Effect.fn.Return<CommunityReply> {
+      const currentSession = session;
+      if (!currentSession) return { type: "error", reason: "login" };
+      const reply = yield* client.community(currentSession, command);
+      return session === currentSession ? reply : { type: "error", reason: "login" };
+    }),
     load,
     halt,
     run,

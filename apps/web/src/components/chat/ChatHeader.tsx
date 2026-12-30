@@ -54,6 +54,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { PluginPanelTrigger, type PluginAction } from "../vibeboss/plugins/PluginActions";
 import { NextAttentionButton } from "../vibeboss/VibeBossAttentionControls";
 
 interface ChatHeaderProps {
@@ -72,6 +73,7 @@ interface ChatHeaderProps {
   originThreadEnvironmentId?: EnvironmentId | undefined;
   originThreadId?: ThreadId | undefined;
   rightPanelOpen: boolean;
+  pluginActions?: readonly PluginAction[] | undefined;
   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
@@ -102,6 +104,7 @@ export const ChatHeader = memo(function ChatHeader({
   originThreadEnvironmentId,
   originThreadId,
   rightPanelOpen,
+  pluginActions,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
@@ -490,6 +493,7 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      <PluginPanelTrigger actions={pluginActions} />
       {isServerThread ? <NextAttentionButton threadRef={activeThreadRef} /> : null}
       {isServerThread && !VIBEBOSS_HIDDEN_SETTING_ROWS.has("guest-links") ? (
         <GuestShareIndicator threadRef={activeThreadRef} />

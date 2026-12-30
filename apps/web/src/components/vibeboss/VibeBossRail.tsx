@@ -16,6 +16,11 @@ import { cn } from "../../lib/utils";
 import { desktopUpdateStateAtom } from "../../state/desktopUpdate";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { hasMcpFailuresAtom } from "../../state/presentation";
+import { BotIcon } from "../animate-ui/icons/bot";
+import { CalendarClockIcon } from "../animate-ui/icons/calendar-clock";
+import { LibraryIcon } from "../animate-ui/icons/library";
+import { MessageSquareCodeIcon } from "../animate-ui/icons/message-square-code";
+import { SunIcon } from "../animate-ui/icons/sun";
 import { ChartNoAxesColumnIcon } from "../animate-ui/icons/chart-no-axes-column";
 import { CircleAlertIcon } from "../animate-ui/icons/circle-alert";
 import { EllipsisIcon } from "../animate-ui/icons/ellipsis";
@@ -23,15 +28,36 @@ import { RouteIcon } from "../animate-ui/icons/route";
 import { SettingsIcon } from "../animate-ui/icons/settings";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
-import { useVibeBossNavItems } from "../sidebar/SidebarChrome";
+
 import { SidebarUpdatePill } from "../sidebar/SidebarUpdatePill";
 import { OpenPopupRegistration } from "../ui/open-popups";
 import { Popover, PopoverTrigger } from "../ui/popover";
 import { usePortalContainer } from "../ui/portal-container";
-import { useSidebar, useSidebarMobile } from "../ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem, useSidebar, useSidebarMobile } from "../ui/sidebar";
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
+import { usePluginNavigation } from "./plugins/PluginNavigation";
 import styles from "./VibeBossRail.module.css";
 import { VibeBossRailTip } from "./VibeBossRailTip";
+
+type VibeBossNavTarget =
+  | "/settings/scheduled-tasks"
+  | "/usage"
+  | "/agents"
+  | "/knowledge"
+  | "/community"
+  | "/today";
+
+export function useVibeBossNavItems() {
+  const gt = useGT();
+  const items: ReadonlyArray<{ to: VibeBossNavTarget; label: string; icon: ReactNode }> = [
+    { to: "/today", label: gt`Today`, icon: <SunIcon /> },
+    { to: "/settings/scheduled-tasks", label: gt`Scheduled tasks`, icon: <CalendarClockIcon /> },
+    { to: "/agents", label: gt`Roles & rules`, icon: <BotIcon /> },
+    { to: "/knowledge", label: gt`Knowledge`, icon: <LibraryIcon /> },
+    { to: "/community", label: gt`Developer community`, icon: <MessageSquareCodeIcon /> },
+  ];
+  return items;
+}
 
 const HiddenRailPages = Schema.Array(Schema.String);
 const NO_HIDDEN_PAGES: typeof HiddenRailPages.Type = [];
@@ -183,10 +209,12 @@ function RailMenuGroup({ entries, close }: { entries: RailEntry[]; close: () => 
 }
 
 function RailMenu({
+  mobile = false,
   pages,
   plugins,
   tools,
 }: {
+  mobile?: boolean;
   pages: RailEntry[];
   plugins: RailEntry[];
   tools: RailEntry[];
@@ -206,27 +234,34 @@ function RailMenu({
         }
       >
         <AnimateIcon animateOnHover asChild>
-          <div>
-            <Tooltip disabled={open}>
-              <TooltipTrigger
-                delay={0}
-                render={
-                  <PopoverTrigger
-                    render={<button type="button" className={railButton} aria-label={label} />}
-                  />
-                }
-              >
-                <EllipsisIcon />
-              </TooltipTrigger>
-              <VibeBossRailTip>{label}</VibeBossRailTip>
-            </Tooltip>
-          </div>
+          {mobile ? (
+            <PopoverTrigger render={<SidebarMenuButton />}>
+              <EllipsisIcon />
+              <span>{label}</span>
+            </PopoverTrigger>
+          ) : (
+            <div>
+              <Tooltip disabled={open}>
+                <TooltipTrigger
+                  delay={0}
+                  render={
+                    <PopoverTrigger
+                      render={<button type="button" className={railButton} aria-label={label} />}
+                    />
+                  }
+                >
+                  <EllipsisIcon />
+                </TooltipTrigger>
+                <VibeBossRailTip>{label}</VibeBossRailTip>
+              </Tooltip>
+            </div>
+          )}
         </AnimateIcon>
         <PopoverPrimitive.Portal container={usePortalContainer()}>
           <OpenPopupRegistration />
           <PopoverPrimitive.Positioner
             {...(anchor ? { anchor: { getBoundingClientRect: () => anchor } } : {})}
-            side="right"
+            side={mobile ? "bottom" : "right"}
             align="start"
             sideOffset={8}
             collisionPadding={12}
@@ -244,7 +279,7 @@ function RailMenu({
               <RailMenuGroup entries={pages} close={close} />
               {plugins.length > 0 ? (
                 <>
-                  <hr className="mx-1 my-1.25 shrink-0" />
+                  {pages.length > 0 && <hr className="mx-1 my-1.25 shrink-0" />}
                   <RailMenuGroup entries={plugins} close={close} />
                 </>
               ) : null}
@@ -258,9 +293,59 @@ function RailMenu({
   );
 }
 
-export function VibeBossRail({ plugins = [] }: { plugins?: readonly RailPlugin[] }) {
+function usePluginEntries(plugins: readonly RailPlugin[]) {
+  const [hiddenPages, setHiddenPages] = useLocalStorage(
+    "vibeboss:hidden-rail-pages",
+    NO_HIDDEN_PAGES,
+    HiddenRailPages,
+  );
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const entries = plugins.map(({ id, name, icon, active, open }) => ({
+    to: `plugin:${id}`,
+    label: name,
+    icon: <PluginIcon>{icon}</PluginIcon>,
+    active,
+    open: () => {
+      if (isMobile) setOpenMobile(false);
+      open();
+    },
+    ...visibility(`plugin:${id}`, hiddenPages, setHiddenPages),
+  }));
+  return { entries, hiddenPages, setHiddenPages };
+}
+
+export function MobilePluginNav() {
+  const { plugins } = usePluginNavigation();
+  const { entries } = usePluginEntries(plugins);
+  if (!entries.length) return null;
+  return (
+    <>
+      {entries
+        .filter((entry) => entry.visible)
+        .map(({ to, open, active, icon, label }) => (
+          <AnimateIcon key={to} animateOnHover asChild>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={active} onClick={open}>
+                {icon}
+                <span>{label}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </AnimateIcon>
+        ))}
+      <RailMenu mobile pages={[]} plugins={entries} tools={[]} />
+    </>
+  );
+}
+
+export function VibeBossRail() {
   const { isMobile } = useSidebarMobile();
-  return isMobile ? null : <DesktopRail plugins={plugins} />;
+  const navigation = usePluginNavigation();
+  return (
+    <>
+      {isMobile ? null : <DesktopRail plugins={navigation.plugins} />}
+      {navigation.jobs}
+    </>
+  );
 }
 
 function DesktopRail({ plugins }: { plugins: readonly RailPlugin[] }) {
@@ -277,11 +362,7 @@ function DesktopRail({ plugins }: { plugins: readonly RailPlugin[] }) {
   );
   const fontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const [hiddenEntries, setHiddenEntries] = useHiddenNavigationEntries();
-  const [hiddenPages, setHiddenPages] = useLocalStorage(
-    "vibeboss:hidden-rail-pages",
-    NO_HIDDEN_PAGES,
-    HiddenRailPages,
-  );
+  const { entries: pluginEntries, hiddenPages, setHiddenPages } = usePluginEntries(plugins);
   const { height } = useViewportSize();
   const pages = items.map(({ to, label, icon }) => ({
     to,
@@ -289,14 +370,6 @@ function DesktopRail({ plugins }: { plugins: readonly RailPlugin[] }) {
     icon,
     open: () => void navigate({ to }),
     ...visibility(to, hiddenPages, setHiddenPages),
-  }));
-  const pluginEntries = plugins.map(({ id, name, icon, active, open }) => ({
-    to: `plugin:${id}`,
-    label: name,
-    icon: <PluginIcon>{icon}</PluginIcon>,
-    active,
-    open,
-    ...visibility(`plugin:${id}`, hiddenPages, setHiddenPages),
   }));
   const tools: RailEntry[] = [];
   if (pullRequestsSupported) {

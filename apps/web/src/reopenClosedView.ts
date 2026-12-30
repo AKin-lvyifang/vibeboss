@@ -168,6 +168,9 @@ function reopenPanelTab(
     case "issue":
       panels.openIssue(ref, surface);
       break;
+    case "plugin":
+      panels.openPlugin(ref, surface.pluginId, surface.title, surface.source);
+      break;
     case "memory":
       panels.openMemory(ref, surface);
       break;

@@ -10,6 +10,9 @@ import {
   createProviderWorkspaceSnapshotRefreshAtomFamily,
   dedupeSlashMenuItems,
   getProviderSkillsForSlashMenu,
+  withBuiltinSkills,
+  resolveProviderSkillSourceKind,
+  providerSkillHasFile,
   getProviderSlashCommandsForSlashMenu,
   providerSkillInstructions,
   isProviderWorkspaceSnapshotScanning,
@@ -61,6 +64,18 @@ describe("providerSkillInstructions", () => {
 });
 
 describe("getProviderSkillsForSlashMenu", () => {
+  it("keeps the server's built-in guides across workspace scans without treating them as local files", () => {
+    const names = ["vibeboss-create-skill"];
+    const current = [{ name: "example", path: "/example/SKILL.md", enabled: true }];
+    for (const scanned of [[], current, []]) {
+      const all = withBuiltinSkills(scanned, names, () => "Create skill");
+      const slash = getProviderSkillsForSlashMenu(all, true);
+      expect(slash.map((s) => s.name)).toEqual([...names, ...scanned.map((item) => item.name)]);
+      expect(resolveProviderSkillSourceKind(slash[0]!)).toBe("builtin");
+      expect(all.filter(providerSkillHasFile)).toEqual(scanned);
+    }
+    expect(withBuiltinSkills(current, undefined, () => "")).toEqual(current);
+  });
   it("keeps an enabled skill when a disabled duplicate appears first", () => {
     const enabledSkill = {
       name: "babysit-pr",

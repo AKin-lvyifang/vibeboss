@@ -16,7 +16,6 @@ import {
   pageItems,
   promoteSources,
   promotionSplit,
-  recommendedMissing,
   secretsChanged,
   setCapabilityInput,
   unifiedMark,
@@ -230,9 +229,6 @@ it("offers built-ins the agent lacks, holding back what needs a CLI or an addres
     "write-a-prd",
     "lark-im",
   ]);
-  expect(recommendedMissing(builtins, "codex")).toEqual(["pdf", "write-a-prd"]);
-  expect(recommendedMissing({ ...builtins, larkCli: true }, "codex")).toContain("lark-im");
-  expect(recommendedMissing(builtins, null)).toEqual([]);
 });
 
 const stdio: McpServerConfig = {
