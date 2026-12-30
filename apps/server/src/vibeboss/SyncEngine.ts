@@ -133,7 +133,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     data.clockOffset
       ? DateTime.formatIso(DateTime.makeUnsafe(Date.parse(time) + data.clockOffset))
       : time;
-  const settings = yield* makeSettings(local, providers);
+  const settings = yield* makeSettings(local, providers, store);
   const skills = yield* makeSkills(local, providers, store.items);
   const limits = new Map<EnvironmentId, Map<string, SyncIssue>>();
   const items = makeItems(local, store, files, skills, settings, {

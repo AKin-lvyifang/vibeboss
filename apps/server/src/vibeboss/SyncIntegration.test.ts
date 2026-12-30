@@ -44,6 +44,7 @@ import type { VibeBossLineStatus } from "@t3tools/contracts/vibebossMobileAccess
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
 import * as Rules from "./VibeBoss.ts";
+import * as Guide from "./RulesGuide.ts";
 import * as Versions from "./RulesVersions.ts";
 import * as Personal from "./PersonalMemory.ts";
 import * as Taste from "./TasteStore.ts";
@@ -2461,4 +2462,161 @@ it.live("retains the whole skill when a newer marker beats an offline deletion",
       expect(yield* fs.readFileString(skill(n, "demo/tool"))).toBe("keep");
     }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "keeps unconfigured removals local through restart, rename, rejoin and removal by the owner",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const scope = yield* Scope.make();
+      const a = yield* machine("A", { home, port: 0 }).pipe(
+        Effect.provideService(Scope.Scope, scope),
+      );
+      const b = yield* machine("B");
+      const writer = teammate("b", "writer", "original");
+      const helper = teammate("h", "helper", "help");
+      yield* b.edit({ members: [writer, helper] });
+      yield* join(b, a);
+      const originalId = (yield* a.config).members.find((m) => m.name === "writer")!.id;
+      yield* a.edit({ members: [] });
+      yield* a.engine.rescan();
+      yield* net(b, a);
+      expect((yield* b.config).members).toEqual([writer, helper]);
+      yield* Scope.close(scope, Exit.void);
+      const resumed = yield* machine("A", { home, port: a.port });
+      yield* net(b, resumed);
+      const editor = { ...writer, name: "editor", note: "updated" };
+      yield* b.edit({ members: [editor] });
+      yield* b.engine.rescan();
+      yield* net(b, resumed);
+      expect((yield* resumed.config).members).toEqual([]);
+      yield* enabled(b, false);
+      yield* net(b, resumed);
+      yield* enabled(b, true);
+      yield* net(b, resumed);
+      yield* net(b, resumed);
+      expect((yield* resumed.config).members).toEqual([]);
+      expect((yield* b.config).members).toEqual([editor]);
+      const added = { ...teammate("new", "editor", ""), id: originalId };
+      const saved = yield* Personal.saveUserConfig(
+        {
+          patch: { members: [teammate("new", "editor", "")] },
+          expectedVersion: Versions.configVersion(yield* resumed.config),
+        },
+        resumed.providers,
+      ).pipe(Effect.provide(resumed.ctx));
+      expect(saved.state.config.members).toEqual([{ ...added, note: "updated" }]);
+      yield* resumed.engine.rescan();
+      yield* net(b, resumed);
+      expect((yield* resumed.config).members).toEqual([{ ...added, note: "updated" }]);
+      expect((yield* b.config).members).toEqual([editor]);
+      yield* resumed.edit({ members: [added] });
+      yield* resumed.engine.rescan();
+      yield* net(b, resumed);
+      expect((yield* b.config).members).toEqual([{ ...editor, note: "" }]);
+      yield* b.edit({ members: [{ ...editor, note: "" }, helper] });
+      yield* b.engine.rescan();
+      yield* net(b, resumed);
+      expect((yield* resumed.config).members.map((m) => m.name)).toEqual(["editor", "helper"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "distinguishes immediate replacement, default model and offline removal of a hidden member",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const writer = teammate("b", "writer", "original");
+      const helper = teammate("h", "helper", "help");
+      const owner = teammate("o", "owner", "lead");
+      yield* b.edit({ members: [writer, helper, owner] });
+      yield* join(a, b);
+      const members = (yield* a.config).members;
+      yield* a.edit({
+        members: members.map((m) =>
+          m.name === "helper"
+            ? { ...m, providerInstanceId: "codex" }
+            : m.name === "owner"
+              ? teammate(m.id, m.name, m.note)
+              : m,
+        ),
+      });
+      const newWriter = teammate("new", "writer", "");
+      yield* a.edit({ members: [newWriter] });
+      const restored = (yield* a.config).members[0]!;
+      expect(restored.id).toBe(members.find((m) => m.name === "writer")!.id);
+      expect(restored.note).toBe("original");
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect((yield* b.config).members).toEqual([writer]);
+      yield* a.edit({ members: [{ ...restored, providerInstanceId: "", model: "" }] });
+      yield* a.edit({ members: [] });
+      const dir = (yield* Rules.resolvePaths.pipe(Effect.provide(a.ctx))).dir;
+      yield* (yield* FileSystem.FileSystem).remove(dir + "/lead-history", { recursive: true });
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect((yield* b.config).members).toEqual([writer]);
+      yield* enabled(a, false);
+      yield* net(a, b);
+      yield* b.edit({ members: [] });
+      yield* enabled(a, true);
+      yield* net(a, b);
+      yield* net(a, b);
+      for (const n of [a, b]) expect((yield* n.config).members).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["rules", "sync", "new"])(
+  "restores a hidden member or reuses its former name: %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const writer = teammate("b", "writer", "original");
+      const editor = { ...writer, name: "editor", note: "updated" };
+      yield* b.edit({ members: [writer] });
+      yield* join(a, b);
+      yield* a.edit({ members: [] });
+      yield* a.engine.rescan();
+      yield* b.edit({ members: [editor] });
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      if (mode === "rules") {
+        const dir = (yield* Rules.resolvePaths.pipe(Effect.provide(a.ctx))).dir;
+        const history = yield* Versions.history(dir, yield* a.config).pipe(Effect.provide(a.ctx));
+        yield* Guide.restore(
+          { expectedVersion: history.version, versionId: history.versions[0]!.id },
+          a.providers,
+        ).pipe(Effect.provide(a.ctx));
+      } else if (mode === "sync") {
+        const { recordId } = (yield* a.history()).entries.find(
+          (e) => e.item?.kind === "member" && e.action === "updated",
+        )!;
+        const diff = yield* a.handlers[methods.vibebossSyncDiff]({ recordId });
+        expect(diff.current.content.kind).toBe("deleted");
+        yield* a.handlers[methods.vibebossSyncRestore]({
+          recordId,
+          expectedItemVersion: diff.currentVersion,
+          expectedVersion: a.engine.state().version,
+        });
+      } else yield* a.edit({ members: [teammate("fresh", "writer", "distinct")] });
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      if (mode === "new") {
+        expect((yield* b.config).members).toMatchObject([
+          editor,
+          { name: "writer", note: "distinct" },
+        ]);
+        return;
+      }
+      expect((yield* a.config).members).toMatchObject([{ name: "writer", note: "original" }]);
+      expect((yield* b.config).members).toEqual([writer]);
+      yield* b.edit({ members: [editor] });
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      expect((yield* a.config).members).toMatchObject([{ name: "editor", note: "updated" }]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

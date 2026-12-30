@@ -196,6 +196,7 @@ export function makeItems(
     }
     for (const entry of missing.values()) {
       if (entry.item.kind === "skill" && !skills.allowed(entry.item)) continue;
+      if (entry.item.kind === "member" && settings.hidden.has(entry.item.memberId)) continue;
       yield* store.read(entry).pipe(Effect.mapError(() => failure("backup_failed")));
       yield* ctx.log({ item: entry.item, action: "deleted", source: local }, entry);
       yield* store.put(
@@ -211,6 +212,14 @@ export function makeItems(
     }
   });
   const read = Effect.fn("Sync.read")(function* (entry: Entry) {
+    if (entry.item.kind === "member" && settings.hidden.has(entry.item.memberId)) {
+      const active = yield* settings.read(entry.item);
+      if (active !== null) return active;
+      const saved = store.items.get(itemKey(entry))?.entry;
+      return saved?.scopeJoinId === entry.scopeJoinId
+        ? yield* store.read(saved).pipe(Effect.mapError(() => failure("backup_failed")))
+        : null;
+    }
     if (entry.item.kind === "skill") return yield* skills.read(entry.item, entry.digest === null);
     if (entry.item.kind !== "projectMemory") return yield* settings.read(entry.item);
     const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
@@ -445,6 +454,8 @@ export function makeItems(
       if (comparison.remote) modified = written;
     }
     yield* store.put(next, modified);
+    if (next.item.kind === "member" && next.digest === null)
+      yield* settings.setHidden(next.item.memberId, false);
     ctx.changed();
     return { action: "write" as const, entry: next, applied: true };
   }, Memory.serialized);
@@ -452,7 +463,8 @@ export function makeItems(
   const preview = Effect.fn("Sync.preview")(function* (recordId: string) {
     const { entry } = yield* store.get(recordId);
     const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
-    const current = yield* read(entry);
+    const current =
+      entry.item.kind === "member" ? yield* settings.read(entry.item) : yield* read(entry);
     const saved = yield* store.read(entry);
     const cached = store.items.get(itemKey(entry))?.entry;
     const digest = current === null ? null : Memory.hashOf(current);
@@ -482,6 +494,7 @@ export function makeItems(
   const restore = Effect.fn("Sync.restore")(function* (recordId: string, expected: string) {
     const { diff, pair, current, saved, cached, entry, digest } = yield* preview(recordId);
     if (expected !== diff.currentVersion) return yield* failure("version_conflict");
+    if (entry.item.kind === "member") yield* settings.setHidden(entry.item.memberId, false);
     const previous: Entry = {
       ...entry,
       digest,
