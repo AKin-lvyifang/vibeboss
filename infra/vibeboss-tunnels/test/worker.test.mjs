@@ -1794,3 +1794,59 @@ run(
     NodeAssert.equal((await call("renew")).status, "binding-superseded");
   },
 );
+
+run(
+  "a computer whose environment changed but kept its key can move the account's line",
+  async ({ a, send, call, api }) => {
+    NodeAssert.equal((await call("claim")).status, "ready");
+    const moved = (environmentId, version, input) =>
+      a.request(
+        input,
+        { environmentId },
+        a.entitlement({
+          environmentId,
+          deviceId: "device-" + environmentId,
+          bindingVersion: version,
+        }),
+      );
+    const register = { action: "register" };
+    NodeAssert.equal((await send(moved("second", 2, register))).status, "registered");
+    NodeAssert.equal((await send(moved("second", 2, request("claim")))).status, "ready");
+    NodeAssert.equal((await send(moved("third", 3, register))).status, "registered");
+    NodeAssert.equal((await send(moved("third", 3, request("claim")))).status, "ready");
+    NodeAssert.equal(api.tunnels.size, 1);
+    NodeAssert.equal((await call("renew")).status, "binding-superseded");
+    NodeAssert.equal((await send(moved("second", 2, register))).status, "binding-superseded");
+    // The environment still belongs to the key that enrolled it.
+    NodeAssert.equal((await send(machine("third").request(register))).status, "device-mismatch");
+  },
+);
+
+test("0005 lets a key enroll again without touching existing lines", async (t) => {
+  const { db, mf, send, upgrade } = await fixture(undefined, 4);
+  t.onTestFinished(() => mf.dispose());
+  const a = machine("a");
+  NodeAssert.equal((await send(a.request({ action: "register" }))).status, "registered");
+  NodeAssert.equal((await send(a.request(request("claim")))).status, "ready");
+  const moved = () =>
+    a.request(
+      { action: "register" },
+      { environmentId: "b" },
+      a.entitlement({ environmentId: "b", bindingVersion: 2 }),
+    );
+  NodeAssert.equal((await send(moved())).status, "device-mismatch");
+  const rows = () =>
+    Promise.all(
+      ["machines", "account_bindings", "allocations"].map(
+        async (table) => (await db.prepare("SELECT * FROM " + table).all()).results,
+      ),
+    );
+  const before = await rows();
+  NodeAssert.ok(before.every((table) => table.length === 1));
+  await upgrade();
+  NodeAssert.deepEqual(await rows(), before);
+  NodeAssert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
+  await NodeAssert.rejects(db.prepare("DELETE FROM machines").run(), /FOREIGN KEY/);
+  NodeAssert.equal((await send(a.request(request("renew")))).status, "renewed");
+  NodeAssert.equal((await send(moved())).status, "registered");
+});
