@@ -10,6 +10,7 @@ import { getLocale, onLocaleChange } from "gt-react";
 import { resolveDesktopUpdateButtonAction } from "./components/desktopUpdate.logic";
 import { downloadLocalUpdate } from "./components/sidebar/SidebarUpdatePill";
 import { stackedThreadToast, toastManager } from "./components/ui/toast";
+import { useOnboardingStore } from "./components/vibeboss/VibeBossOnboardingStore";
 import { readLocalStorageValue, writeLocalStorageValue } from "./hooks/useLocalStorage";
 import { getDocumentActivity, subscribeDocumentActivity } from "./lib/documentActivity";
 import { watchWindowIdle } from "./lib/waitForIdle";
@@ -26,6 +27,7 @@ import {
   type NoticeFeed,
 } from "./vibebossNotices.logic";
 
+export const VIBEBOSS_ACCOUNT_CHANGED = "vibeboss:account-changed";
 const SHOWN_KEY = "vibeboss:shown-notices";
 const ShownDates = Schema.Record(Schema.String, Schema.String);
 const POLL_MS = 30 * 60_000;
@@ -90,9 +92,10 @@ export function startVibeBossNotices(router: AppRouter) {
   let idle = false;
   let stopIdle: (() => void) | undefined;
 
-  function inFront() {
+  function canShow() {
     const { visible, focused } = getDocumentActivity();
-    return resolved && visible && focused;
+    const { firstRunDecided, open } = useOnboardingStore.getState();
+    return resolved && visible && focused && firstRunDecided && !open;
   }
 
   function preload(url: string) {
@@ -137,7 +140,7 @@ export function startVibeBossNotices(router: AppRouter) {
         requested = true;
         account = (await bridge.mobileAccess?.({ action: "status" }).catch(() => undefined))
           ?.account;
-        if (run !== revision || !inFront()) return;
+        if (run !== revision || !canShow()) return;
       }
       const match = matchesNoticeAudience(notice.audience, account);
       if (!match) {
@@ -151,7 +154,7 @@ export function startVibeBossNotices(router: AppRouter) {
         if (state !== "ready") return;
       }
       const content = noticeContent(notice, context());
-      if (!content || !inFront()) continue;
+      if (!content || !canShow()) continue;
       active = true;
       displayNotice(router, bridge, notice, content, () => {
         active = false;
@@ -167,7 +170,7 @@ export function startVibeBossNotices(router: AppRouter) {
   function check() {
     clearTimeout(retry);
     const run = ++revision;
-    if (!feed || !launchIds || active || !inFront()) return;
+    if (!feed || !launchIds || active || !canShow()) return;
     void next(feed, launchIds, run);
   }
 
@@ -220,6 +223,10 @@ export function startVibeBossNotices(router: AppRouter) {
     check();
   });
   subscribeDocumentActivity(check);
+  useOnboardingStore.subscribe((state, previous) => {
+    if (state.open !== previous.open || state.firstRunDecided !== previous.firstRunDecided) check();
+  });
+  window.addEventListener(VIBEBOSS_ACCOUNT_CHANGED, check);
   subscribeAtomChanges(canUpdateAtom, check);
   onLocaleChange(check);
   void refresh();

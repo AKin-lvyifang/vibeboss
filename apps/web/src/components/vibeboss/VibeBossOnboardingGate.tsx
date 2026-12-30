@@ -25,7 +25,7 @@ import {
   transitionOnboardingGateState,
   type OnboardingGateState,
 } from "./VibeBossOnboardingGate.logic";
-import { completeOnboarding, openOnboarding } from "./VibeBossOnboardingStore";
+import { completeOnboarding, openOnboarding, useOnboardingStore } from "./VibeBossOnboardingStore";
 
 /** Pending blocks all rendering, including EventRouter welcome navigation. */
 
@@ -214,10 +214,13 @@ export function VibeBossOnboardingGate({
   // shows, so closing it early never brings it back.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the session-wide quick start when the gate decides on the wizard from the home route
   useEffect(() => {
+    if (decision === "pending") return;
     if (decision === "wizard" && wizardOwnsRoute) {
       openOnboarding({ firstRun: true });
       void completeOnboarding().catch(() => undefined);
     }
+    // Publish after opening: before the decision, a closed guide doesn't mean the app is ready.
+    useOnboardingStore.setState({ firstRunDecided: true });
   }, [decision, wizardOwnsRoute]);
 
   if (settingsReadFailed) {
