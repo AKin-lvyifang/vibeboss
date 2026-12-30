@@ -1312,6 +1312,7 @@ const ThreadHandoffSummary = Schema.Struct({
       path: TrimmedNonEmptyString,
       name: Schema.String,
       selectable: Schema.Boolean,
+      reasonCode: Schema.optionalKey(Schema.Literals(["no_commit", "nested", "worktree"])),
       uncommitted: Schema.NullOr(NonNegativeInt),
       unpushed: Schema.NullOr(NonNegativeInt),
     }),
@@ -1329,7 +1330,7 @@ const ThreadHandoffOption = Schema.Struct({
         repositoryPath: TrimmedNonEmptyString,
         projects: Schema.Array(ThreadHandoffProjectChoice),
         reasonCode: Schema.optionalKey(
-          Schema.Literals(["no_match", "ambiguous", "update_required"]),
+          Schema.Literals(["no_match", "ambiguous", "update_required", "choose_project"]),
         ),
       }),
     ),
