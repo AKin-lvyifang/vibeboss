@@ -42,6 +42,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import { makeMoveWorktrees } from "../vibeboss/MoveWorktrees.ts";
 import * as Exit from "effect/Exit";
 import * as Hex from "effect/encoding/Hex";
 import * as Fiber from "effect/Fiber";
@@ -460,6 +461,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const config = yield* ServerConfig.ServerConfig;
+  const movedOwners = yield* makeMoveWorktrees;
   const settings = yield* ServerSettings.ServerSettingsService;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitWorkflowService.GitWorkflowService;
@@ -1984,6 +1986,11 @@ const make = Effect.gen(function* () {
     });
     if (taskFolder === null) {
       yield* checkUnused;
+      const owner = yield* movedOwners.read(target);
+      if (owner) {
+        yield* git.removeWorktree({ cwd: owner.repositoryPath, path: target, force: input.force });
+        return yield* movedOwners.forget(target);
+      }
       return yield* git.removeWorktree({ cwd: input.cwd, path: input.path, force: input.force });
     }
     const { kept } = yield* removeLocked(taskFolder, {

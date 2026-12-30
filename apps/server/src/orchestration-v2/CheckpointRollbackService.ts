@@ -15,6 +15,7 @@ import { VcsProcessExitError } from "@t3tools/contracts/vcs";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { makeMoveWorktrees } from "../vibeboss/MoveWorktrees.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -150,6 +151,7 @@ export const layer: Layer.Layer<
     const taskFolders = yield* TaskFolders.TaskFolders;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
+    const owners = yield* makeMoveWorktrees;
 
     // Merges `from` into `to` by renaming; an entry `to` already has stays as it is there.
     const moveMissingEntries = Effect.fn("orchestrationV2.checkpointRollback.moveMissingEntries")(
@@ -215,7 +217,9 @@ export const layer: Layer.Layer<
       }
       const { providerThread, checkpoint, scope, targetAttempt, runsToRollback } = context;
       const restoreFiles = input.restoreFiles !== false;
-      const { worktreePath, branch } = context.thread;
+      const { worktreePath } = context.thread;
+      const owner = worktreePath === null ? null : yield* owners.read(worktreePath);
+      const branch = context.thread.branch ?? owner?.tip ?? null;
       const taskFolder = worktreePath === null ? null : yield* taskFolders.find(worktreePath);
       // A linked project folder is not a repository: it has no snapshot, by design.
       const linkedProjectFolder = taskFolder !== null && !taskFolder.projectIsWorktree;
@@ -363,7 +367,7 @@ export const layer: Layer.Layer<
           const project = yield* projects.get(context.thread.projectId);
           if (Option.isSome(project)) {
             const recreate = recreateCheckout({
-              cwd: project.value.workspaceRoot,
+              cwd: owner?.repositoryPath ?? project.value.workspaceRoot,
               worktreePath,
               branch,
             });
