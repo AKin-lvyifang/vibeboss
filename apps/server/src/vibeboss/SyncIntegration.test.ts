@@ -714,14 +714,18 @@ it.live(
       yield* b.write("tasks/right.md", "B");
       yield* c.write("tasks/late.md", "C");
 
-      // The old acknowledgement from B cannot stand in for its new backup.
+      // A missing folder blocks that pair until B can back it up. Other
+      // content can finish its fresh backup and sync during readmission.
+      yield* a.edit({ leadRules: "available during recovery" });
       const fs = yield* FileSystem.FileSystem;
       yield* fs.rename(b.folder, b.folder + ".away");
       yield* include(b, true);
       yield* net(a, b);
       expect(b.engine.state().issues.some((i) => i.reason === "folder_missing")).toBe(true);
       expect(yield* a.read("tasks/right.md")).toBeNull();
-      expect((yield* a.engine.offer(b.env)).entries).toEqual([]);
+      yield* net(a, b);
+      expect((yield* b.config).leadRules).toBe("available during recovery");
+      expect(yield* fs.exists(b.folder)).toBe(false);
       yield* fs.rename(b.folder + ".away", b.folder);
       yield* b.engine.rescan();
       for (let i = 0; i < 3; i++) yield* net(a, b);
@@ -1451,6 +1455,8 @@ it.live(
       yield* fs.makeDirectory(real, { recursive: true });
       yield* fs.makeDirectory(skillDir(a), { recursive: true });
       yield* fs.symlink(real, skill(a, "links"));
+      yield* fs.symlink(a.root + "/missing", skill(a, "broken"));
+      yield* putSkill(b, "broken/SKILL.md", "leave the unused link alone");
       yield* putSkill(a, "links/SKILL.md", "linked A");
       yield* putSkill(a, "links/data.bin", new Uint8Array([0, 47, 255]));
       yield* putSkill(a, "deps/SKILL.md", "dependencies");
@@ -1487,6 +1493,11 @@ it.live(
       yield* putSkill(b, "links/unique.md", "only B");
       yield* enable;
       yield* settle(nodes);
+      expect((yield* fs.lstat(skill(a, "broken"))).type).toBe("SymbolicLink");
+      expect(yield* fs.exists(a.root + "/missing")).toBe(false);
+      expect(
+        a.engine.state().issues.some((i) => "skillId" in i && i.skillId === "codex:broken"),
+      ).toBe(false);
       expect((yield* fs.lstat(skill(a, "links"))).type).toBe("SymbolicLink");
       expect(yield* fs.readFileString(real + "/unique.md")).toBe("only B");
       for (const n of [b, c]) {
@@ -1614,6 +1625,8 @@ it.live(
       yield* fs.makeDirectory(real, { recursive: true });
       yield* fs.makeDirectory(skillDir(a), { recursive: true });
       yield* fs.symlink(real, skill(a, "links"));
+      yield* fs.symlink(a.root + "/missing", skill(a, "broken"));
+      yield* putSkill(b, "broken/SKILL.md", "leave the unused link alone");
       yield* putSkill(a, "links/SKILL.md", "one");
       yield* a.start;
       yield* b.start;

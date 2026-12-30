@@ -2,6 +2,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   SYNC_DEVICE_LIMIT,
   SYNC_METHODS,
+  isSyncItemIssue,
   SyncDeviceLimitError,
   SyncError,
   type SyncState,
@@ -196,6 +197,13 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
             !l.issues.some((i) => i.reason === "waiting_online"),
         ),
     );
+  const blocksSync = (issue: SyncIssue) =>
+    !isSyncItemIssue(issue) &&
+    issue.reason !== "member_unconfigured" &&
+    issue.reason !== "skill_too_large" &&
+    issue.reason !== "pitfall_limit";
+  const backupBlocked = () =>
+    [...items.issues.values(), ...skills.issues.values()].some(blocksSync);
   const state = (): SyncState => {
     const group = data.group;
     const ids = membership();
@@ -236,12 +244,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
               ? [{ reason: "waiting_online", environmentId: env }]
               : [];
       // These notices only concern an individual item. Other content is still in sync.
-      const blocked = reasons.some(
-        ({ reason }) =>
-          reason !== "member_unconfigured" &&
-          reason !== "skill_too_large" &&
-          reason !== "pitfall_limit",
-      );
+      const blocked = reasons.some(blocksSync);
       const status = !included ? "disconnected" : blocked ? "paused" : phase;
       const line = env === local ? currentLine : remoteLines.get(env);
       devices.push({
@@ -359,7 +362,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     yield* items.scan(group, force);
     if (previous !== json([...items.statuses, ...skills.statuses])) dirty();
     if (!group.enabled || !member(group, local)) return;
-    if (!items.issues.size && data.merge && !data.merge.backedUp) {
+    if (!backupBlocked() && data.merge && !data.merge.backedUp) {
       yield* save({
         merge: {
           ...data.merge,
@@ -450,7 +453,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   });
   const finish = Effect.gen(function* () {
     const key = mergeId();
-    if (!key || !active() || items.issues.size) return;
+    if (!key || !active() || backupBlocked()) return;
     const counts = yield* store.summary(key);
     yield* addHistory("merged", local);
     yield* save({ lastMerge: { mergeId: key, finishedAt: yield* now, ...counts } });
@@ -810,7 +813,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         data.group &&
         sameVersion(data.group.version, remoteGroup.version) &&
         group.members.every((m) => remote.merge?.ready?.includes(m.environmentId)) &&
-        !items.issues.size
+        !backupBlocked()
       ) {
         const all = items.forPeer(peer);
         const barriers = capacity(local, all, remote.entries);

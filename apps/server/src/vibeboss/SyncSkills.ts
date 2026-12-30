@@ -160,6 +160,7 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
       !!info &&
       installed.has(info.agent) &&
       !issues.has(skillScope(item.skillId)) &&
+      statuses.get(skillScope(item.skillId))?.status !== "folder_missing" &&
       !item.path.split("/").some(forbidden) &&
       !ignored.get(item.skillId)?.ignores(item.path)
     );
@@ -168,19 +169,37 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     const info = identity(skillId);
     if (!info || !installed.has(info.agent)) return yield* failure("invalid_scope");
     const parents = roots(info.agent);
+    const dangling: string[] = [];
     for (const dir of parents) {
       const entry = path.join(dir, info.name),
         st = yield* stat(entry);
       if (!st) continue;
       const link = st.type === "SymbolicLink";
       const folder = link
-        ? yield* fs.realPath(entry).pipe(Effect.mapError(() => failure("folder_missing")))
+        ? yield* fs.realPath(entry).pipe(
+            Effect.catchIf(
+              (e) => e.reason._tag === "NotFound",
+              () => Effect.succeed(null),
+            ),
+          )
         : entry;
+      if (folder === null) {
+        // The same skill can live in another agent directory. A link skipped
+        // before that directory's first backup never owned its files.
+        if (
+          !seen.has("skipped:" + entry) &&
+          [...cache.values()].some(({ entry }) => entry.scopeId === skillScope(skillId))
+        )
+          return yield* failure("folder_missing");
+        dangling.push(entry);
+        continue;
+      }
       if ((yield* stat(folder))?.type !== "Directory") return yield* failure("folder_missing");
-      return { entry, folder, link, exists: true };
+      return { entry, folder, link, exists: true, dangling };
     }
+    if (dangling.length) return null;
     const entry = path.join(parents[0]!, info.name);
-    return { entry, folder: entry, link: false, exists: false };
+    return { entry, folder: entry, link: false, exists: false, dangling };
   });
   const exclusion = Effect.fn("Sync.skillIgnore")(function* (folder: string) {
     const file = path.join(folder, ".gitignore"),
@@ -191,6 +210,7 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
   const locate = Effect.fn("Sync.skillFile")(function* (item: SkillFile) {
     if (!allowed(item)) return yield* failure("invalid_scope");
     const target = yield* root(item.skillId);
+    if (!target) return yield* failure("invalid_scope");
     if ((yield* exclusion(target.folder)).ignores(item.path))
       return yield* failure("invalid_scope");
     const segments = item.path.split("/");
@@ -333,6 +353,12 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
         const result = yield* Effect.result(
           Effect.gen(function* () {
             const target = yield* root(skillId);
+            if (!target) {
+              // No history and no usable location. Block both directions without
+              // advertising a user-facing error or overwriting the dangling link.
+              if (enabled) statuses.set(scopeId, { scopeId, status: "folder_missing" });
+              return;
+            }
             const matcher = yield* exclusion(target.folder);
             ignored.set(skillId, matcher);
             if (target.link && enabled) watches.add(target.folder);
@@ -372,6 +398,14 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
               });
               statuses.set(scopeId, { scopeId, status: "skill_too_large", sizeBytes });
               return;
+            }
+            if (exists) {
+              for (const link of target.dangling) yield* rememberRoot("skipped:" + link);
+              const restored = "skipped:" + target.entry;
+              if (seen.has(restored)) {
+                yield* db`DELETE FROM vibeboss_sync_group WHERE key=${"skill-root:" + restored}`;
+                seen.delete(restored);
+              }
             }
             const values: Snapshot[] = [];
             for (const file of files) {

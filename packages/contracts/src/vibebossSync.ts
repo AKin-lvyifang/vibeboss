@@ -104,6 +104,10 @@ export const SyncIssue = Schema.Union([
 ]);
 export type SyncIssue = typeof SyncIssue.Type;
 
+export const isSyncItemIssue = (issue: SyncIssue) =>
+  (issue.reason === "folder_missing" || issue.reason === "read_failed") &&
+  (issue.skillId !== undefined || issue.pairId !== undefined);
+
 export class SyncError extends Schema.TaggedError<SyncError>()("SyncError", {
   reason: Schema.Literals([
     "version_conflict",
