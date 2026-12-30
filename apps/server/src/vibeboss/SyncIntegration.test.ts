@@ -23,6 +23,7 @@ import { type SyncState, syncPeer, SYNC_METHODS as methods } from "@t3tools/cont
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -119,7 +120,13 @@ const machine = Effect.fn("SyncTest.machine")(function* (
   let advertised = descriptor;
   let received = 0;
   let desktopLine: VibeBossLineStatus | undefined;
-  const routeMock = { publicTarget: "", failDirect: false, proofs: 0, remainingContent: Infinity };
+  const routeMock = {
+    publicTarget: "",
+    failDirect: false,
+    proofs: 0,
+    remainingContent: Infinity,
+    hold: undefined as ((signal: AbortSignal) => Promise<void>) | undefined,
+  };
   const wrapFetch =
     (next: typeof globalThis.fetch): typeof globalThis.fetch =>
     (input, init) => {
@@ -138,6 +145,8 @@ const machine = Effect.fn("SyncTest.machine")(function* (
         (url.pathname === syncPeer.content.path && routeMock.remainingContent-- <= 0)
       )
         return Promise.resolve(new Response(null, { status: 503 }));
+      if (url.pathname === syncPeer.content.path && routeMock.hold)
+        return routeMock.hold(init!.signal!).then(() => next(input, init));
       return next(input, init);
     };
   let tunnel = false;
@@ -2768,4 +2777,123 @@ it.live.each(["pull", "push"])(
       expect(caller.engine.state().issues).toEqual([]);
       expect(caller.engine.state().phase).toBe("synced");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["upload", "download", "stop"])(
+  "interrupts a stalled transfer after a session change: %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const source = mode === "download" ? b : a;
+      yield* b.edit({ members: [teammate("b", "writer", "local")] });
+      yield* putSkill(source, "demo/SKILL.md", "demo");
+      yield* join(a, b);
+      yield* a.edit({ members: [] });
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      const size = 1024 * 1024;
+      yield* putSkill(source, "demo/large.bin", new Uint8Array(size));
+      yield* source.engine.rescan();
+      const started = Promise.withResolvers<AbortSignal>();
+      const aborted = Promise.withResolvers<void>();
+      a.routeMock.hold = (signal) => {
+        a.routeMock.hold = undefined;
+        signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+        started.resolve(signal);
+        return aborted.promise;
+      };
+      let disconnects = 0;
+      const monitored = yield* makeTransport({
+        ...a.engine,
+        disconnect: (id, issue) => {
+          disconnects++;
+          return a.engine.disconnect(id, issue);
+        },
+      }).pipe(Effect.provide(a.ctx));
+      yield* monitored.connect(b.env).pipe(Effect.forkScoped);
+      const signal = yield* Effect.promise(() => started.promise);
+      yield* a.write("tasks/other.md", "next");
+      yield* a.engine.rescan();
+      expect(signal.aborted).toBe(false);
+      const include = (included: boolean) =>
+        a.handlers[methods.vibebossSyncSetMember]({
+          environmentId: b.env,
+          included,
+          expectedVersion: a.engine.state().version,
+        });
+      yield* include(false);
+      if (mode !== "stop") yield* include(true);
+      yield* Effect.promise(() => aborted.promise);
+      if (mode === "stop") {
+        yield* b.wait((s) => s.phase === "disconnected");
+        return;
+      }
+      yield* a.wait((s) => s.phase === "synced");
+      expect(Number((yield* fs.stat(skill(source === a ? b : a, "demo/large.bin"))).size)).toBe(
+        size,
+      );
+      expect(yield* b.read("tasks/other.md")).toBe("next");
+      expect(disconnects).toBe(0);
+      expect((yield* a.config).members).toEqual([]);
+      expect((yield* b.config).members).toHaveLength(1);
+    }).pipe(Effect.timeout("10 seconds"), Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("commits the received file and version together when interrupted after rename", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const renamed = Promise.withResolvers<void>(),
+      finish = Promise.withResolvers<void>();
+    const a = yield* machine("A", undefined, {
+      ...fs,
+      rename: (src, dst) =>
+        fs.rename(src, dst).pipe(
+          Effect.andThen(() => {
+            if (!dst.endsWith("/demo/SKILL.md")) return Effect.void;
+            renamed.resolve();
+            return Effect.promise(() => finish.promise);
+          }),
+        ),
+    });
+    const b = yield* machine("B");
+    yield* join(a, b);
+    yield* putSkill(b, "demo/SKILL.md", "demo");
+    yield* b.engine.rescan();
+    const exchange = yield* net(a, b).pipe(Effect.forkScoped);
+    yield* Effect.promise(() => renamed.promise);
+    yield* Fiber.interrupt(exchange).pipe(Effect.forkScoped({ startImmediately: true }));
+    finish.resolve();
+    yield* Fiber.await(exchange);
+    yield* a.engine.rescan(true);
+    yield* net(a, b);
+    expect(yield* fs.readFileString(skill(a, "demo/SKILL.md"))).toBe("demo");
+    expect((yield* a.history()).entries.filter((e) => e.item?.kind === "skill")).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("delivers a stop between small uploads over a one-way connection", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    yield* join(a, b);
+    yield* a.write("tasks/one.md", "one");
+    yield* a.write("tasks/two.md", "two");
+    yield* a.engine.rescan();
+    let remaining = 2;
+    const transport = yield* makeTransport({
+      ...a.engine,
+      transfer: (request, session) =>
+        Effect.gen(function* () {
+          if (--remaining === 0) yield* enabled(a, false);
+          return yield* a.engine.transfer(request, session);
+        }),
+    }).pipe(Effect.provide(a.ctx));
+    yield* (yield* transport.open(b.env)).exchange;
+    expect(b.engine.state().phase).toBe("off");
+    expect(
+      [yield* b.read("tasks/one.md"), yield* b.read("tasks/two.md")].filter(Boolean),
+    ).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

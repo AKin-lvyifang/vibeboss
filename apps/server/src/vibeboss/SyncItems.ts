@@ -366,7 +366,11 @@ export function makeItems(
   };
   const forPeer = (peer: EnvironmentId) =>
     [...store.items.values()].map((v) => v.entry).filter((e) => allowed(peer, e));
-  const transfer = Effect.fn("Sync.transfer")(function* (
+  const withProjectLock = <A, E>(entry: Entry, task: Effect.Effect<A, E>) =>
+    entry.item.kind === "projectMemory" ? Memory.serialized(task) : task;
+  const transfer = (session: Session, request: Transfer, incoming: boolean) =>
+    withProjectLock(request.entry, transferEntry(session, request, incoming));
+  const transferEntry = Effect.fn("Sync.transfer")(function* (
     session: Session,
     request: Transfer,
     incoming: boolean,
@@ -442,6 +446,7 @@ export function makeItems(
     if (text !== null)
       yield* store.backup(text).pipe(Effect.mapError(() => failure("backup_failed")));
     let modified = current ? cached!.modified : null;
+    let apply: Effect.Effect<string | null, SyncError> | undefined;
     if (alreadyRemoved && comparison.remote) modified = null;
     else if ((current?.digest ?? null) !== entry.digest) {
       if (comparison.remote && disk !== null)
@@ -457,7 +462,7 @@ export function makeItems(
             : current?.digest
               ? "updated"
               : "created";
-      const written = yield* ctx.log(
+      apply = ctx.log(
         {
           action,
           item: entry.item,
@@ -467,17 +472,22 @@ export function makeItems(
         opposite,
         comparison.remote ? write(next, text, disk, ctx.source(next.version.author)) : undefined,
       );
-      if (comparison.remote) modified = written;
     }
-    yield* store.put(next, modified);
-    if (next.item.kind === "member" && next.digest === null)
-      yield* settings.setHidden(next.item.memberId, false);
-    ctx.changed();
-    return { action: "write" as const, entry: next, applied: true };
-  }, Memory.serialized);
+    return yield* Effect.gen(function* () {
+      if (apply) {
+        const written = yield* apply;
+        if (comparison.remote) modified = written;
+      }
+      yield* store.put(next, modified);
+      if (next.item.kind === "member" && next.digest === null)
+        yield* settings.setHidden(next.item.memberId, false);
+      ctx.changed();
+      return { action: "write" as const, entry: next, applied: true };
+    }).pipe(Effect.uninterruptible);
+  });
 
-  const preview = Effect.fn("Sync.preview")(function* (recordId: string) {
-    const { entry } = yield* store.get(recordId);
+  const preview = Effect.fn("Sync.preview")(function* (recordId: string, known?: Entry) {
+    const entry = known ?? (yield* store.get(recordId)).entry;
     const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
     const current =
       entry.item.kind === "member" ? yield* settings.read(entry.item) : yield* read(entry);
@@ -508,7 +518,15 @@ export function makeItems(
     return { diff, pair, current, saved, cached, entry, digest };
   });
   const restore = Effect.fn("Sync.restore")(function* (recordId: string, expected: string) {
-    const { diff, pair, current, saved, cached, entry, digest } = yield* preview(recordId);
+    const { entry } = yield* store.get(recordId);
+    return yield* withProjectLock(entry, restoreEntry(recordId, expected, entry));
+  });
+  const restoreEntry = Effect.fnUntraced(function* (
+    recordId: string,
+    expected: string,
+    entry: Entry,
+  ) {
+    const { diff, pair, current, saved, cached, digest } = yield* preview(recordId, entry);
     if (expected !== diff.currentVersion) return yield* failure("version_conflict");
     if (entry.item.kind === "member") yield* settings.setHidden(entry.item.memberId, false);
     const previous: Entry = {
@@ -541,6 +559,6 @@ export function makeItems(
     );
     if (group.enabled && member(group, local) && generation) yield* store.put(next, modified);
     ctx.changed();
-  }, Memory.serialized);
+  });
   return { scan, forPeer, allowed, transfer, preview, restore, issues, watches, statuses };
 }

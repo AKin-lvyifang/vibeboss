@@ -34,6 +34,7 @@ import {
   compareVersions,
   sameVersion,
   type Entry,
+  type Session,
   type Transfer,
 } from "./SyncModel.ts";
 
@@ -144,11 +145,26 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
         return yield* parseManifest(yield* readManifest(response.stream, "response"), true);
       return yield* response.json.pipe(Effect.timeout(timeout));
     }, Effect.scoped);
+    const changed = failure("stale_join");
+    const sessionChanged = (sent: Session) => {
+      const current = engine.session(peer);
+      return (
+        current.groupId !== sent.groupId ||
+        current.sender.joinId !== sent.sender.joinId ||
+        current.receiver.joinId !== sent.receiver.joinId
+      );
+    };
     const content = (payload: Transfer) => {
       const { item, sizeBytes } = payload.entry;
       const bytes = item.kind === "skill" ? Math.ceil(sizeBytes / 3) * 4 : sizeBytes;
+      const cancelled = engine.connectionSignals.pipe(
+        Stream.filter(() => sessionChanged(payload)),
+        Stream.runHead,
+        Effect.andThen(Effect.fail(changed)),
+      );
       return read(syncPeer.content.path, payload, contentTimeout(bytes)).pipe(
         Effect.flatMap(decodeContent),
+        Effect.raceFirst(cancelled),
       );
     };
     const stale = (error: unknown) =>
@@ -247,6 +263,7 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
           continue;
         if (failed.has(entry.scopeId)) continue;
         const result = yield* transfer(key, a, b).pipe(Effect.result);
+        if (sessionChanged(session)) return yield* changed;
         if (result._tag === "Success") {
           consecutiveFailures = 0;
           continue;
@@ -298,19 +315,28 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       const retries = 3;
       let attempt = 0;
       const lineFailures = new Map<string, SyncIssue>();
-      return Effect.suspend(() => check(attempt++ === retries, lineFailures)).pipe(
+      return Effect.gen(function* () {
+        const sent = engine.session(peer);
+        const result = yield* Effect.result(check(attempt++ === retries, lineFailures));
+        if (sessionChanged(sent)) return yield* changed;
+        if (result._tag === "Failure") return yield* result.failure;
+      }).pipe(
         Effect.retry({ while: stale, times: retries, schedule: Schedule.spaced("100 millis") }),
         Effect.catchIf(stale, () => engine.rescan(true)),
       );
     });
-    return { post, exchange, linkedAt: target.link.linkedAt };
+    return {
+      post,
+      exchange: exchange.pipe(Effect.retry({ while: (e) => e === changed })),
+      linkedAt: target.link.linkedAt,
+    };
   });
   const connected = Effect.fn("Sync.connected")(function* (peer: EnvironmentId) {
     const remote = yield* open(peer);
     if (!engine.wantsConnection(peer)) return;
     yield* engine.reconnect;
-    let sharing = engine.sharing(peer);
     yield* remote.exchange;
+    let sharing = engine.sharing(peer);
     const session = engine.session(peer);
     const response = yield* remote.post(syncPeer.events.path, session);
     const events = response.stream.pipe(
@@ -340,8 +366,8 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
             DateTime.isLessThanOrEqualTo(current.value.expiresAt, yield* DateTime.now)
           )
             return yield* failure("relink_required");
-          sharing = engine.sharing(peer);
           yield* remote.exchange;
+          sharing = engine.sharing(peer);
         }),
       ),
     );
