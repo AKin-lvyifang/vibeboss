@@ -2,9 +2,13 @@ import { Dialog as SheetPrimitive } from "@animate-ui/react/primitives/base-ui/d
 import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 import type { CSSProperties } from "react";
-import { Button } from "~/components/ui/button";
-import { ControlledOpenContext, renderRetainedPopup } from "~/components/ui/dialog";
 import { cn } from "~/lib/utils";
+import { Button } from "~/components/ui/button";
+import {
+  ControlledOpenContext,
+  ignoreHeldEscape,
+  renderRetainedPopup,
+} from "~/components/ui/dialog";
 import { PopupActionsProvider, renderWithCloseOnBack, usePopupActionsRef } from "./open-popups";
 import { usePortalContainer } from "./portal-container";
 
@@ -13,7 +17,11 @@ function Sheet<Payload>(props: SheetPrimitive.Root.Props<Payload>) {
   return (
     <ControlledOpenContext value={props.open}>
       <PopupActionsProvider value={actionsRef}>
-        <SheetPrimitive.Root {...props} actionsRef={actionsRef} />
+        <SheetPrimitive.Root
+          {...props}
+          actionsRef={actionsRef}
+          onOpenChange={ignoreHeldEscape(props.onOpenChange)}
+        />
       </PopupActionsProvider>
     </ControlledOpenContext>
   );

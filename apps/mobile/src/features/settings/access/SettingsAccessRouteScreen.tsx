@@ -33,6 +33,8 @@ import { SettingsScreen } from "../components/SettingsScreen";
 import { SettingsSection } from "../components/SettingsSection";
 import { useSettingsEnvironmentFilter } from "../settings-environment-filter";
 import { pushSettingsPage } from "../settings-navigation";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "@t3tools/shared/VibeBossSettingsVisibility";
+import { SharedThreadsSection } from "../SharedThreadsSection";
 import {
   ENVIRONMENT_MACHINE_SYMBOLS,
   EnvironmentMachineSymbol,
@@ -98,6 +100,9 @@ export function SettingsAccessRouteScreen({
         <>
           <UnreadAccess environments={environments} />
           <Clients {...access} />
+          {!VIBEBOSS_HIDDEN_SETTING_ROWS.has("shared-threads") ? (
+            <SharedThreadsSection environments={environments} />
+          ) : null}
           <AccessSettingsSection environments={online}>
             <ListRow
               icon="person.crop.circle"

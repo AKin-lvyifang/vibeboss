@@ -1,3 +1,6 @@
+import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
+import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
   type EventId,
@@ -16,6 +19,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ContextHandoff,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderFailure,
@@ -26,54 +30,52 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import {
-  knownProviderFailureMessage,
-  makeProviderFailure,
-  makeProviderFailureTurnItem,
-} from "@t3tools/provider-core/server/failure";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { PROVIDER_STOP_REASON_SIGNAL } from "@t3tools/provider-core/server/subagentProjection";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
-import { readMessageMediaSizes, readViewedImageSize } from "../assets/MessageMediaSizes.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
-import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
-import { shouldPrepareBackgroundCompaction } from "./BackgroundCompaction.ts";
 import * as CheckpointService from "./CheckpointService.ts";
+import { ThreadViewers } from "./ThreadViewers.ts";
+import { makeTurnUsageCheckpoints } from "./turnUsageCheckpoints.ts";
+import { shouldPrepareBackgroundCompaction } from "./BackgroundCompaction.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
-import type { ProjectionStoreV2Error } from "./ProjectionStore.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { PROVIDER_STOP_REASON_SIGNAL } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
-import * as RunFinalizationService from "./RunFinalizationService.ts";
+import { readMessageMediaSizes, readViewedImageSize } from "../assets/MessageMediaSizes.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
+import type { ProjectionStoreV2Error } from "./ProjectionStore.ts";
+import {
+  knownProviderFailureMessage,
+  makeProviderFailure,
+  makeProviderFailureTurnItem,
+} from "@t3tools/provider-core/server/failure";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
+import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
-import { ThreadViewers } from "./ThreadViewers.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
-import { makeTurnUsageCheckpoints } from "./turnUsageCheckpoints.ts";
 import { userFacingDatabaseErrorMessage } from "./UserFacingErrors.ts";
 
 export interface ProviderEventRoutingState {
@@ -193,6 +195,13 @@ type OpenRunOwnedSubagentProjection = {
 
 export type UnsettledWork = {
   readonly subagents: ReadonlyArray<OrchestrationV2Subagent>;
+  readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode>;
+  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+};
+
+/** Stored replies, reasoning and compactions of one provider turn that have not ended. */
+export type OpenStreamedSteps = {
+  readonly messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
   readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode>;
   readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
 };
@@ -391,6 +400,46 @@ const interruptLostToolCalls = Effect.fn("RunExecutionService.interruptLostToolC
       });
     }
     return events;
+  },
+);
+
+const interruptStreamedSteps = Effect.fn("RunExecutionService.interruptStreamedSteps")(
+  function* (input: {
+    readonly run: OrchestrationV2Run;
+    readonly steps: OpenStreamedSteps;
+    readonly completedAt: DateTime.Utc;
+    readonly allocateEventId: () => Effect.Effect<
+      EventId,
+      IdAllocator.IdAllocatorV2AllocationError
+    >;
+  }) {
+    const { completedAt, run, steps } = input;
+    const events: Array<OrchestrationV2DomainEvent> = [];
+    for (const message of steps.messages) {
+      events.push({
+        id: yield* input.allocateEventId(),
+        type: "message.updated",
+        threadId: run.threadId,
+        runId: run.id,
+        ...(message.nodeId === null ? {} : { nodeId: message.nodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: completedAt,
+        payload: { ...message, streaming: false, updatedAt: completedAt },
+      });
+    }
+    const ended = yield* cascadeTerminalizeRunOwnedSubagents({
+      run,
+      open: {
+        ...emptyOpenRunOwnedSubagentProjection(),
+        nodes: new Map(steps.nodes.map((node) => [node.id, node])),
+        childTurnItems: new Map(steps.turnItems.map((item) => [item.id, item])),
+        linkedChildThreadIds: new Set([run.threadId]),
+      },
+      status: "interrupted",
+      completedAt,
+      allocateEventId: input.allocateEventId,
+    });
+    return [...events, ...ended];
   },
 );
 
@@ -782,6 +831,10 @@ export interface RunExecutionServiceV2StartRootRunInput {
     threadId: ThreadId,
     nodeIds: ReadonlyArray<NodeId>,
   ) => Effect.Effect<UnsettledWork, ProjectionStoreV2Error>;
+  /** Read when the event stream fails, since a streamed snapshot may never have been stored. */
+  readonly loadOpenStreamedSteps?: (
+    providerTurnId: ProviderTurnId,
+  ) => Effect.Effect<OpenStreamedSteps, ProjectionStoreV2Error>;
   /**
    * Runs the turn in a fresh native session when its start found the native session gone,
    * returning that session's thread, or undefined to let the start fail.
@@ -906,8 +959,9 @@ export const layer: Layer.Layer<
         readonly openRunOwnedSubagentsTerminal?: ProviderTerminalEvent;
         // Root turn snapshot written with the run when VibeBoss ends the run itself.
         readonly abandonedProviderTurn?: OrchestrationV2ProviderTurn;
-        // Stored root tool calls still open when the provider runtime was lost; nothing else ends them.
+        // Stored root tool calls whose endings can no longer be recorded; nothing else ends them.
         readonly lostToolCalls?: ReadonlyArray<OrchestrationV2TurnItem>;
+        readonly openStreamedSteps?: OpenStreamedSteps | undefined;
         readonly handoffTool?: WorktreeHandoffTool;
         readonly restoredHandoffs?: ReadonlyArray<OrchestrationV2ContextHandoff>;
         readonly terminal: ProviderTerminalEvent;
@@ -1103,6 +1157,14 @@ export const layer: Layer.Layer<
               completedAt,
               allocateEventId,
             })),
+            ...(input.openStreamedSteps === undefined
+              ? []
+              : yield* interruptStreamedSteps({
+                  run: input.run,
+                  steps: input.openStreamedSteps,
+                  completedAt,
+                  allocateEventId,
+                })),
             ...(input.abandonedProviderTurn === undefined
               ? []
               : [
@@ -2698,10 +2760,12 @@ export const layer: Layer.Layer<
                   });
                   // An adapter fails its stream when its runtime is gone. A failed write, or a session T3
                   // released or saw end, leaves work that can still report or that the releaser settles.
-                  const runtimeLost =
+                  const streamError =
                     isRunExecutionIngestError(squashed) &&
-                    isProviderEventStreamError(squashed.cause) &&
-                    squashed.cause.raisedByT3 !== true;
+                    isProviderEventStreamError(squashed.cause)
+                      ? squashed.cause
+                      : undefined;
+                  const runtimeLost = streamError !== undefined && streamError.raisedByT3 !== true;
                   if (yield* Ref.get(rootRunFinalized)) {
                     if (runtimeLost) yield* endWorkLostAfterRootRun(failureObservedAt);
                     return;
@@ -2720,13 +2784,15 @@ export const layer: Layer.Layer<
                             !isTerminalProviderTurnStatus(rootProviderTurn.status)
                           ? rootProviderTurn
                           : null;
+                  const openRootTurnId = routing.rootTurnEnded ? null : routing.rootProviderTurnId;
+                  let interruptUnconfirmed = false;
                   // Stop background work too; the failed consumer cannot persist terminal events.
                   const abandonedProviderTurn =
-                    routing.rootProviderTurnId !== null && !routing.rootTurnEnded
+                    openRootTurnId !== null
                       ? yield* input.session
                           .interruptTurn({
                             providerThread,
-                            providerTurnId: routing.rootProviderTurnId,
+                            providerTurnId: openRootTurnId,
                             requestRuntimeRestart: true,
                           })
                           .pipe(
@@ -2740,6 +2806,7 @@ export const layer: Layer.Layer<
                               ).pipe(Effect.as(false)),
                             ),
                             Effect.map((interrupted) => {
+                              interruptUnconfirmed = !interrupted;
                               // Replay even a snapshot that superseded held counters before its
                               // write failed. A failed interrupt must leave a live turn retryable.
                               if (
@@ -2772,18 +2839,27 @@ export const layer: Layer.Layer<
                     droppedPrompt && input.loadDroppedInlineHandoffs !== undefined
                       ? yield* input.loadDroppedInlineHandoffs()
                       : undefined;
-                  const lostToolCalls = runtimeLost
-                    ? yield* loadLostRootToolCalls.pipe(
+                  // After a failed write, the interrupt above ends the open turn's tool calls unrecorded.
+                  // A turn that had already ended keeps its background work for the next run to track.
+                  const toolCallsLost =
+                    runtimeLost || (streamError === undefined && openRootTurnId !== null);
+                  let toolCallsReadFailureLogged = false;
+                  // Read again on each write retry: the database that failed the run may fail this too.
+                  const loadLostToolCalls = toolCallsLost
+                    ? loadLostRootToolCalls.pipe(
                         Effect.catchCauseIf(
                           (loadCause) => !Cause.hasInterruptsOnly(loadCause),
-                          (loadCause) =>
-                            Effect.logWarning(
-                              "orchestration V2 failed to read tool calls lost with the provider runtime",
+                          (loadCause) => {
+                            if (toolCallsReadFailureLogged) return Effect.succeed([]);
+                            toolCallsReadFailureLogged = true;
+                            return Effect.logWarning(
+                              "orchestration V2 failed to read tool calls cut off by a failed run",
                               { runId: input.run.id, cause: loadCause },
-                            ).pipe(Effect.as([])),
+                            ).pipe(Effect.as([]));
+                          },
                         ),
                       )
-                    : [];
+                    : Effect.succeed([]);
                   let nextRetryWarningAt = completedAt;
                   const failedTerminal = makeFailedTerminalEvent(
                     makeProviderFailure({
@@ -2799,12 +2875,45 @@ export const layer: Layer.Layer<
                     ...(terminal ?? failedTerminal),
                     ...(droppedPrompt ? { promptDropped: true as const } : {}),
                   };
-                  const writeFailedRun = (snapshot: typeof abandonedProviderTurn) =>
-                    writeFinalRunEvents({
+                  let stepsReadFailureLogged = false;
+                  const loadOpenStreamedSteps =
+                    routing.rootProviderTurnId === null || input.loadOpenStreamedSteps === undefined
+                      ? Effect.undefined
+                      : input.loadOpenStreamedSteps(routing.rootProviderTurnId).pipe(
+                          Effect.catchCauseIf(
+                            (loadCause) => !Cause.hasInterruptsOnly(loadCause),
+                            (loadCause) => {
+                              // Each write retry reads again; only the first failure is logged.
+                              if (stepsReadFailureLogged) return Effect.undefined;
+                              stepsReadFailureLogged = true;
+                              return Effect.logWarning(
+                                "orchestration V2 failed to read steps cut off by a failed event stream",
+                                { runId: input.run.id, cause: loadCause },
+                              ).pipe(Effect.as(undefined));
+                            },
+                          ),
+                        );
+                  const writeFailedRun = Effect.fnUntraced(function* (
+                    snapshot: typeof abandonedProviderTurn,
+                  ) {
+                    const lostToolCalls = yield* loadLostToolCalls;
+                    return yield* writeFinalRunEvents({
                       run: input.run,
                       rootNode: input.rootNode,
                       checkpointScope: input.checkpointScope,
-                      providerThread,
+                      // Work the provider never confirmed stopping stays listed, so Stop can reach it
+                      // again. Unlike the ended items, the provider's next roster replaces the list.
+                      providerThread:
+                        interruptUnconfirmed && !runtimeLost && lostToolCalls.length > 0
+                          ? {
+                              ...providerThread,
+                              pendingBackgroundTasks: derivePendingBackgroundWork({
+                                latestRun: { ...input.run, status: "failed" },
+                                providerThreads: [providerThread],
+                                turnItems: lostToolCalls,
+                              }),
+                            }
+                          : providerThread,
                       attempt: input.attempt,
                       writeIfRunCurrent: {
                         activeAttemptId: input.attempt.id,
@@ -2819,12 +2928,14 @@ export const layer: Layer.Layer<
                         ? {}
                         : { restoredHandoffs: recoveredHandoffs }),
                       lostToolCalls,
+                      openStreamedSteps: yield* loadOpenStreamedSteps,
                       completedAt,
                       terminal: settledTerminal,
                       failureItemPersisted:
                         terminal !== null && terminal.status === "failed" && rootTerminalPersisted,
                       refreshAfterTurn,
                     });
+                  });
                   yield* writeFailedRun(abandonedProviderTurn).pipe(
                     // A unique violation repeats on every retry, and the turn snapshot is the one
                     // row keyed by provider data: settle without it, and stop if that still collides.

@@ -28,12 +28,12 @@ import {
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
+  intersectSelectionRects,
   isSelectionRectVisible,
   observeSelectionActions,
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
   selectionClipRects,
-  type SelectionPoint,
 } from "~/lib/selectionActions";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { Group } from "../ui/group";
@@ -78,7 +78,7 @@ export function AssistantSelectionToolbar({
     citation: AssistantCitation;
     placement: Pick<
       Parameters<typeof resolveSelectionToolbarPosition>[0],
-      "bounds" | "selection" | "anchorLeft" | "release"
+      "bounds" | "selection" | "anchorLeft" | "releaseX"
     >;
     sourceAnchor: AssistantCitationSourceAnchor & { range: Range };
   } | null>(null);
@@ -141,7 +141,6 @@ export function AssistantSelectionToolbar({
     toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: selection.placement.bounds, viewport })}px`;
     const position = resolveSelectionToolbarPosition({
       ...selection.placement,
-      release: onCite ? (selection.placement.release ?? null) : null,
       size: { width: toolbar.offsetWidth, height: toolbar.offsetHeight },
       viewport,
     });
@@ -158,7 +157,7 @@ export function AssistantSelectionToolbar({
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
-    const updateFromFrame = (held: HeldHtmlRenderSelection, release: SelectionPoint | null) => {
+    const updateFromFrame = (held: HeldHtmlRenderSelection, releaseX: number | null) => {
       const captured = captureHtmlRenderSelection(held);
       const viewportRect = viewport.getBoundingClientRect();
       if (!captured || !isSelectionRectVisible(captured.rect, [viewportRect])) {
@@ -178,13 +177,13 @@ export function AssistantSelectionToolbar({
           bounds: viewportRect,
           selection: captured.rect,
           anchorLeft: source.getBoundingClientRect().left,
-          release,
+          releaseX,
         },
       });
     };
-    const update = (release: SelectionPoint | null) => {
+    const update = (releaseX: number | null) => {
       if (frameSelectionRef.current) {
-        updateFromFrame(frameSelectionRef.current, release);
+        updateFromFrame(frameSelectionRef.current, releaseX);
         return;
       }
       const nativeSelection = view.getSelection();
@@ -236,11 +235,24 @@ export function AssistantSelectionToolbar({
           ...captured.selector,
         },
         placement: {
-          bounds: viewportRect,
-          selection: rect,
+          // The toolbar may cover the composer to stay below text at the end of the timeline.
+          bounds: {
+            left: viewportRect.left,
+            top: viewportRect.top,
+            right: viewportRect.right,
+            bottom: view.innerHeight,
+          },
+          // Text scrolled out of a code block must not push the toolbar away from the rest.
+          selection: intersectSelectionRects(rect, [
+            viewportRect,
+            ...selectionClipRects(
+              common.nodeType === Node.ELEMENT_NODE ? (common as Element) : common.parentElement,
+              viewport,
+            ),
+          ]),
           // The message's own edge, so selections without a release point share one column.
           anchorLeft: captured.source.getBoundingClientRect().left,
-          release,
+          releaseX,
         },
       });
     };

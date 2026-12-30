@@ -1,47 +1,44 @@
+import { isEditableFocused } from "../lib/editableFocus";
+import { isScopedSelectAllEvent } from "../lib/selectAll";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+import { attachSidebarTree } from "../lib/sidebarTree";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import {
+  dropThreadContext,
+  endThreadContextDrag,
+  moveThreadContextDrag as moveThreadContextDragGhost,
+} from "./chat/threadContextDrag";
+import { discardComposerDraft } from "../lib/discardComposerDraft";
+import { requestCustomSnooze } from "./customSnoozeDialogStore";
+import { useAtomValue } from "@effect/atom-react";
+import * as Option from "effect/Option";
+import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
 import {
   DndContext,
-  DragOverlay,
   useSensor,
   useSensors,
   type AutoScrollOptions,
   type DragEndEvent,
-  type DragMoveEvent,
   type DragOverEvent,
   type DragStartEvent,
   type Modifier,
+  DragOverlay,
+  type DragMoveEvent,
 } from "@dnd-kit/core";
-import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext } from "@dnd-kit/sortable";
-import { useAtomValue } from "@effect/atom-react";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
-  parseScopedThreadKey,
-  scopedProjectKey,
-  scopedThreadKey,
-  scopeProjectRef,
-  scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  threadRuntimeCanArchive,
-  type EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/models";
-import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
-import {
-  pickableProjectGroups,
-  projectDisplayNamesByKey,
-  selectProjectGroupingSettings,
-} from "@t3tools/client-runtime/state/project-grouping";
-import {
-  isAtomCommandInterrupted,
-  settlePromise,
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
-import {
-  pinnedThreadsByGroup,
-  threadGroupDestinations,
-  threadGroupPinTargets,
-} from "@t3tools/client-runtime/state/thread-groups";
+  canSnooze,
+  effectiveSnoozed,
+  threadWokeAt,
+} from "@t3tools/client-runtime/state/thread-settled";
 import {
   asLaunchingThread,
   createInboxReturnTracker,
@@ -49,16 +46,23 @@ import {
   isThreadWorking,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
-  canLeadThreadList,
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
   partitionThreadList,
   PROJECT_FOLDER_PREVIEW_COUNT,
   resolveOlderSettledScopes,
+  canLeadThreadList,
   searchThreadList,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
+import { availableSelectedKeys } from "@t3tools/client-runtime/state/thread-selection";
+import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  pinnedThreadsByGroup,
+  threadGroupDestinations,
+  threadGroupPinTargets,
+} from "@t3tools/client-runtime/state/thread-groups";
 import {
   filterSearchableThreads,
   groupProjectIdsByEnvironment,
@@ -68,25 +72,20 @@ import {
   threadSearchSubject,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
-import {
-  canSnooze,
-  effectiveSnoozed,
-  threadWokeAt,
-} from "@t3tools/client-runtime/state/thread-settled";
-import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
-import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
-import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ContextMenuSource } from "@t3tools/contracts/ipc";
-import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
-import { useMatches, useRouter, type AnyRouter, type HistoryState } from "@tanstack/react-router";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as Atom from "effect/reactivity/Atom";
-import { msg, part, plural, T, useGT, useMessages, type M } from "gt-react";
+import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
+import {
+  threadRuntimeCanArchive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
+import {
+  parseScopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+  scopedThreadKey,
+  scopedProjectKey,
+} from "@t3tools/client-runtime/environment";
+import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
   memo,
@@ -95,41 +94,22 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type ComponentProps,
 } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync, createPortal } from "react-dom";
 import { useStore } from "zustand";
-import { cn, isMacPlatform } from "~/lib/utils";
-import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "~/vibeboss";
-import { sortFolderThreadsByLiveActivity } from "~/vibebossSidebarSort";
-import { registerAdvanceToNextThread } from "../advanceToNextThread";
-import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
 import {
-  composerDraftHasUserContent,
-  DraftId,
-  useComposerDraftStore,
-  usePromotingDraftThreadKeys,
-} from "../composerDraftStore";
-import { useComposerHandleContext } from "../composerHandleContext";
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../env";
-import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
-import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { useLocalStorage } from "../hooks/useLocalStorage";
-import { useProjectPin } from "../hooks/useProjectGroupUpdate";
-import { useClientSettings } from "../hooks/useSettings";
-import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
-import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
-import { useStableCallback } from "../hooks/useStableCallback";
-import {
-  canTurnThreadIntoProject,
-  useMarkThreadVisited,
-  useThreadActions,
-} from "../hooks/useThreadActions";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   resolveShortcutCommand,
   shortcutLabelForCommand,
@@ -137,76 +117,212 @@ import {
   threadJumpIndexFromCommand,
   threadTraversalDirectionFromCommand,
 } from "../keybindings";
-import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { copyThreadReference } from "../lib/copyThreadReference";
-import { discardComposerDraft } from "../lib/discardComposerDraft";
-import { onNavigationBlocked } from "../lib/navigationBlockers";
-import { readNewThreadProjectRef } from "../lib/newThreadProject";
-import { attachSidebarTree } from "../lib/sidebarTree";
-import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
-import { readLocalApi } from "../localApi";
 import { isModelPickerOpen } from "../modelPickerVisibility";
-import { groupIconColor } from "../projectIconColors";
-import { deriveProviderEntriesByEnvironment } from "../providerInstances";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
-import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
-import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
+import { isMacPlatform, cn } from "~/lib/utils";
+import { readLocalApi } from "../localApi";
+import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import {
+  pickableProjectGroups,
+  projectDisplayNamesByKey,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
-  filterSidebarProjectScopeKeysByEnvironment,
-  getSidebarProjectSettingsKey,
   projectGroupsSpanEnvironments,
   resolveSidebarProjectScope,
+  filterSidebarProjectScopeKeysByEnvironment,
   resolveSidebarProjectScopeKey,
+  getSidebarProjectSettingsKey,
   type SidebarProjectSnapshot,
 } from "../sidebarProjectGrouping";
+import { resolveProjectExpanded, useUiStateStore } from "../uiStateStore";
 import {
-  readEnvironmentThreadGroupsEnabled,
+  getThreadKeysToDeselectAfterDelete,
+  useThreadSelectionStore,
+} from "../threadSelectionStore";
+import {
+  canTurnThreadIntoProject,
+  useMarkThreadVisited,
+  useThreadActions,
+} from "../hooks/useThreadActions";
+import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { newThreadOnBranch } from "../hooks/useThreadActionMenu";
+import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
+import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { registerAdvanceToNextThread } from "../advanceToNextThread";
+import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
+import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
+import { useClientSettings } from "../hooks/useSettings";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { useLocalStorage } from "../hooks/useLocalStorage";
+import {
+  useEnvironmentIdentities,
+  useConnectedEnvironmentIds,
+  useEnvironmentMachines,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
+import {
   readThreadShell,
   useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
   useProjects,
-  useQuietThreadShells,
   useServerConfigEnvironmentIds,
+  useQuietThreadShells,
+  readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
-import {
-  useConnectedEnvironmentIds,
-  useEnvironmentIdentities,
-  useEnvironmentMachines,
-  usePrimaryEnvironmentId,
-} from "../state/environments";
-import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { usePagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
-import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
-import { useThreadSearch } from "../state/queries";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
+import { threadEnvironment } from "../state/threads";
+import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
+import { useThreadSearch } from "../state/queries";
+import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import {
   readEnvironmentScope,
   useEnvironmentScope,
   useEnvironmentsWithScope,
 } from "../state/session";
-import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { openGuestShareDialog } from "./chat/guestShareDialogState";
+import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
-import { threadEnvironment } from "../state/threads";
-import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import { popOutThread } from "../threadPopoutActions";
-import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
+import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import {
   buildThreadRouteParams,
-  isThreadRoutePathname,
   resolveActiveThreadRouteRef,
   resolveThreadRouteTarget,
+  isThreadRoutePathname,
 } from "../threadRoutes";
-import {
-  getThreadKeysToDeselectAfterDelete,
-  useThreadSelectionStore,
-} from "../threadSelectionStore";
 import type { SidebarThreadSummary } from "../types";
-import { resolveProjectExpanded, useUiStateStore } from "../uiStateStore";
+import { resolveSidebarRowLayout, fullSidebarCardHeightRem } from "./sidebar/sidebarRowLayout";
+import {
+  buildDraftActionMenuItems,
+  buildGroupMenuItems,
+  buildSidebarThreadMenuItems,
+  canMarkLatestRunUnread,
+  joinMenuGroups,
+  isThreadTriageAction,
+  threadActionRequiresOperate,
+} from "./threadActionMenu.logic";
+import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
+import { popOutThread } from "../threadPopoutActions";
+import {
+  applySidebarThreadDrop,
+  groupSidebarThreadsByProject,
+  sidebarFolderExpansionKeys,
+  buildBulkTitleRegenerationContextMenuItem,
+  buildBulkUnpinContextMenuItem,
+  deleteSelectedThreadEntries,
+  isSidebarNestedLinkClick,
+  isTrailingDoubleClick,
+  orderItemsByPreferredIds,
+  planSidebarGroupMove,
+  planSidebarThreadDrop,
+  resolveAdjacentThreadId,
+  resolveSidebarSweepKeys,
+  resolveSidebarDropTarget,
+  resolveSidebarDropVerb,
+  resolveSidebarReorderableThreadKeys,
+  shouldCreateNewThreadInCurrentProject,
+  resolveScopedNewThreadProjectRef,
+  shouldNavigateAfterThreadPark,
+  sidebarListItemId,
+  sidebarThreadKeyAtY,
+  useSnoozeWakeClock,
+  threadShortcutContext,
+  useThreadJumpHintsVisible,
+  type SidebarListItem,
+  type SidebarSection,
+} from "./Sidebar.logic";
+import {
+  createSidebarCollisionDetection,
+  createSidebarSortingStrategy,
+  restrictBelowSidebarLabel,
+  restrictCarriedRowsToScrollContent,
+} from "./Sidebar.drag";
+import { SidebarPointerSensor } from "./Sidebar.pointer";
+import { createSidebarListMotion } from "./Sidebar.motion";
+import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
+import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
+import { deriveProviderEntriesByEnvironment } from "../providerInstances";
+import { useStableCallback } from "../hooks/useStableCallback";
+import {
+  resolveSidebarRouteReveal,
+  type SidebarRouteReveal,
+  useActiveRowReveal,
+} from "./sidebar/routeReveal";
+import { stackedThreadToast, toastManager } from "./ui/toast";
+import { titleRegenerationToast } from "./threadTitleRegenerationToast";
+import { copyThreadReference } from "../lib/copyThreadReference";
+import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
+import { Button } from "./ui/button";
+import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
+import {
+  joinableGroups,
+  openThreadGroupDialog,
+  ungrouped,
+  useSetThreadGroups,
+} from "./ThreadGroupDialog";
+import {
+  outlineGroupId,
+  outlineSection,
+  SidebarThreadGroup,
+  useSidebarOutlines,
+} from "./sidebar/SidebarThreadGroup";
+import {
+  SidebarChromeFooter,
+  SidebarChromeHeader,
+  SidebarVibeBossNav,
+} from "./sidebar/SidebarChrome";
+import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+import { onNavigationBlocked } from "../lib/navigationBlockers";
+import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import {
+  composerDraftHasUserContent,
+  DraftId,
+  useComposerDraftStore,
+  usePromotingDraftThreadKeys,
+} from "../composerDraftStore";
+import { useComposerHandleContext } from "../composerHandleContext";
+import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import {
+  activeSearchResultIndex,
+  createSearchHighlight,
+  SidebarRecentSearches,
+  SidebarThreadSearchResults,
+} from "./sidebar/SidebarSearchResults";
+import {
+  SortableThreadRow,
+  type SidebarProviderEntry,
+  type SidebarSweepAction,
+} from "./sidebar/SidebarThreadRow";
+import {
+  draftTerminalLabel,
+  SidebarDraftBlock,
+  useDraftTerminalLabels,
+  useSidebarDrafts,
+} from "./sidebar/SidebarDraftBlock";
+import {
+  SidebarProjectFolderHeader,
+  sidebarFolderRowId,
+} from "./sidebar/SidebarProjectFolderHeader";
+import {
+  SidebarDragBoundary,
+  SidebarSectionHeader,
+  SidebarSectionPlaceholder,
+} from "./sidebar/SidebarListMarkers";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "~/vibeboss";
+import { sortFolderThreadsByLiveActivity } from "~/vibebossSidebarSort";
 import {
   useAllProjectsDefaultOnce,
   useCollapsedSections,
@@ -218,105 +334,12 @@ import {
 } from "../vibebossSplitView";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import {
-  createSidebarCollisionDetection,
-  createSidebarSortingStrategy,
-  restrictBelowSidebarLabel,
-  restrictCarriedRowsToScrollContent,
-} from "./Sidebar.drag";
-import {
-  applySidebarThreadDrop,
-  buildBulkTitleRegenerationContextMenuItem,
-  buildBulkUnpinContextMenuItem,
-  deleteSelectedThreadEntries,
-  groupSidebarThreadsByProject,
-  isSidebarNestedLinkClick,
-  isTrailingDoubleClick,
-  orderItemsByPreferredIds,
-  planSidebarGroupMove,
-  planSidebarThreadDrop,
-  resolveAdjacentThreadId,
-  resolveScopedNewThreadProjectRef,
-  resolveSidebarDropTarget,
-  resolveSidebarDropVerb,
-  resolveSidebarReorderableThreadKeys,
-  resolveSidebarSweepKeys,
-  shouldCreateNewThreadInCurrentProject,
-  shouldNavigateAfterThreadPark,
-  sidebarFolderExpansionKeys,
-  sidebarListItemId,
-  sidebarThreadKeyAtY,
-  threadShortcutContext,
-  useSnoozeWakeClock,
-  useThreadJumpHintsVisible,
-  type SidebarListItem,
-  type SidebarSection,
-} from "./Sidebar.logic";
-import { createSidebarListMotion } from "./Sidebar.motion";
-import { SidebarPointerSensor } from "./Sidebar.pointer";
-import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
-import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
-import {
-  joinableGroups,
-  openThreadGroupDialog,
-  ungrouped,
-  useSetThreadGroups,
-} from "./ThreadGroupDialog";
-import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
-import { openGuestShareDialog } from "./chat/guestShareDialogState";
-import {
-  dropThreadContext,
-  endThreadContextDrag,
-  moveThreadContextDrag as moveThreadContextDragGhost,
-} from "./chat/threadContextDrag";
-import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
-import { requestCustomSnooze } from "./customSnoozeDialogStore";
-import {
-  SidebarChromeFooter,
-  SidebarChromeHeader,
-  SidebarVibeBossNav,
-} from "./sidebar/SidebarChrome";
-import {
-  draftTerminalLabel,
-  SidebarDraftBlock,
-  useDraftTerminalLabels,
-  useSidebarDrafts,
-} from "./sidebar/SidebarDraftBlock";
-import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
-import {
-  SidebarDragBoundary,
-  SidebarSectionHeader,
-  SidebarSectionPlaceholder,
-} from "./sidebar/SidebarListMarkers";
-import {
-  sidebarFolderRowId,
-  SidebarProjectFolderHeader,
-} from "./sidebar/SidebarProjectFolderHeader";
-import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
-import {
-  activeSearchResultIndex,
-  createSearchHighlight,
-  SidebarRecentSearches,
-  SidebarThreadSearchResults,
-} from "./sidebar/SidebarSearchResults";
-import {
   restrictToSidebarBounds,
   SHELF_DOCK_LIST_CLASS_NAME,
   shelfDockHeaderClassName,
   ShelfDragPreview,
   SidebarShelfDock,
 } from "./sidebar/SidebarShelfDock";
-import {
-  outlineGroupId,
-  outlineSection,
-  SidebarThreadGroup,
-  useSidebarOutlines,
-} from "./sidebar/SidebarThreadGroup";
-import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import {
-  SortableThreadRow,
-  type SidebarProviderEntry,
-  type SidebarSweepAction,
-} from "./sidebar/SidebarThreadRow";
 import {
   SPLIT_WINDOW_MINIMUM_ROWS,
   VibeBossSplitThreadViewport,
@@ -332,13 +355,6 @@ import {
   SplitProjectList,
   SplitTabEmpty,
 } from "./sidebar/VibeBossSplitView";
-import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
-import {
-  resolveSidebarRouteReveal,
-  useActiveRowReveal,
-  type SidebarRouteReveal,
-} from "./sidebar/routeReveal";
-import { fullSidebarCardHeightRem, resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import {
   mergedFolderSections,
   preferredMergedFolder,
@@ -349,19 +365,6 @@ import { MergedFolderSection } from "./vibeboss/MergedFolderSection";
 import { EmptyMergedFolder } from "./vibeboss/MergedProjectFolders";
 import { arrangeListedThreads, useVibeBossThreadClasses } from "./sidebar/useVibeBossSplitThreads";
 import { splitStateOnlyDrop } from "./sidebar/vibebossSplitThreads.logic";
-import {
-  buildDraftActionMenuItems,
-  buildGroupMenuItems,
-  buildSidebarThreadMenuItems,
-  canMarkLatestRunUnread,
-  isThreadTriageAction,
-  joinMenuGroups,
-  threadActionRequiresOperate,
-} from "./threadActionMenu.logic";
-import { titleRegenerationToast } from "./threadTitleRegenerationToast";
-import { Button } from "./ui/button";
-import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
-import { stackedThreadToast, toastManager } from "./ui/toast";
 import { VibeBossWebPushPrompt } from "./vibeboss/VibeBossWebPushPrompt";
 import { VibeBossSampleProjectSidebar } from "./vibeboss/sampleProject/VibeBossSampleProjectSidebar";
 
@@ -572,6 +575,12 @@ function scrollSidebarToTop(content: HTMLElement | null) {
 
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
   return scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+}
+
+/** A selected thread can lose its row, as in a collapsed group. Bulk actions must leave it alone. */
+function selectedListedThreadKeys(listedThreadKeys: readonly string[]): string[] {
+  const { selectedThreadKeys } = useThreadSelectionStore.getState();
+  return [...availableSelectedKeys(selectedThreadKeys, new Set(listedThreadKeys))];
 }
 
 const NO_DRAGGED_ORDER: readonly string[] = [];
@@ -1231,7 +1240,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (settings) => settings.sidebarProjectSortOrder === "manual",
   );
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
-  const groupTintEnabled = useClientSettings((settings) => settings.sidebarThreadGroupTint);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -1313,6 +1321,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     /** The group the dragged thread would join or stay in. */
     readonly targetGroup: string | null;
     readonly contextDrag: boolean;
+    /** The pointer is on a project folder the thread can move to. */
+    readonly overFolder: boolean;
     /** How far drop hints and a row turning into a card can reach past the list end. */
     readonly reach: number;
   } | null>(null);
@@ -2426,12 +2436,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   // Folder rows drag out to the composer or onto another project's folder. Folders own their
-  // order, so nothing sorts in the list.
+  // order, so only Pinned sorts in the list.
   const isContextDrag =
-    projectFolders !== null ||
+    (projectFolders !== null && dragState?.activeSection !== "pinned") ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
-  const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
+  // Over a folder that takes the thread, the lifted row goes home so it does not cover the folder.
+  // The section labels stay, or the folder would move away from the pointer.
+  const rowsAtRest = isContextDrag || dragState?.overFolder === true;
+  const dragTargetSection = rowsAtRest ? null : (dragState?.targetSection ?? null);
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
@@ -2471,8 +2484,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const members = groupDragThreads(key);
     if (members.length > 0)
       return members.map((member) => scopeThreadRef(member.environmentId, member.id));
-    const selected = useThreadSelectionStore.getState().selectedThreadKeys;
-    const keys = selected.has(key) ? [...selected] : [key];
+    const listed = orderedThreadKeysRef.current;
+    // A search result can be a selected thread the list hides; it then drags alone.
+    const dragsSelection =
+      useThreadSelectionStore.getState().selectedThreadKeys.has(key) && listed.includes(key);
+    const keys = dragsSelection ? selectedListedThreadKeys(listed) : [key];
     return keys.flatMap((candidate) => {
       const ref = parseScopedThreadKey(candidate);
       return ref ? [ref] : [];
@@ -2490,8 +2506,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) {
       return null;
     }
+    // A lifted pinned row lies between the pointer and the folder.
     const row = document
-      .elementFromPoint(point.x, point.y)
+      .elementsFromPoint(point.x, point.y)
+      .find((element) => element.closest("[data-project-folder]"))
       ?.closest<HTMLElement>("[data-project-folder]");
     const group = row
       ? projectGroupsRef.current.find((group) => group.projectKey === row.dataset.projectFolder)
@@ -2524,17 +2542,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
     // Search results cannot reorder, so their context preview starts inside the list.
     const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
+    const folderMove = contextDrag ? null : resolveFolderMove(point);
+    const overFolder = folderMove !== null;
     const scroll = dragScrollRef.current;
     const updateDragState = () =>
       setDragState((current) =>
-        current === null || current.contextDrag === contextDrag
+        current === null ||
+        (current.contextDrag === contextDrag && current.overFolder === overFolder)
           ? current
-          : { ...current, contextDrag },
+          : { ...current, contextDrag, overFolder },
       );
     // The list regains the labels' room before the scroll back, or a short list clamps it.
     if (!contextDrag && scroll?.outside) flushSync(updateDragState);
     else updateDragState();
-    const folderMove = contextDrag ? null : resolveFolderMove(point);
     showFolderMoveTarget(folderMove?.row ?? null);
     if (!contextDrag) {
       if (scroll?.outside) {
@@ -2745,7 +2765,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       16;
     // dnd-kit compensates for the headers above the lifted row once, on pickup.
     dragScrollRef.current =
-      viewport && projectFolders === null && activeSection !== "working" && !draggedGroup
+      viewport &&
+      (projectFolders === null || activeSection === "pinned") &&
+      activeSection !== "working" &&
+      !draggedGroup
         ? {
             viewport,
             top: viewport.scrollTop,
@@ -2816,6 +2839,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       targetSection: activeSection,
       targetGroup: outlines.get(activeKey)?.group.id ?? null,
       contextDrag: false,
+      overFolder: false,
       // Two labels, the hints, and a slim row turning into a card, less the space above the shelves
       // and the room the list gains for the labels.
       reach:
@@ -2949,6 +2973,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Update the local list too; threadByKey already omits rows moved into collapsed shelves.
     sidebarListItems = sidebarListItemsFresh;
   }
+  // Nothing below Pinned takes a drop between folders, and the sorting strategy has no place for
+  // folder headers, so those rows stay out of it.
+  const sortableListItems =
+    projectFolders !== null && dragState?.activeSection === "pinned"
+      ? sidebarListItems.slice(
+          0,
+          sidebarListItems.findIndex(
+            (item) => item.kind === "marker" && item.marker === "pinned-divider",
+          ) + 1,
+        )
+      : sidebarListItems;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the dnd-kit drag sensor when the dragged row leaves the list
   useEffect(() => {
     if (
@@ -3050,6 +3085,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
     if (target === null) return null;
     const outline = groupOutlines.get(activeKey);
+    const listed = outline?.section ?? sectionByThreadKey.get(activeKey);
+    // Between folders, only a drag within Pinned changes the list.
+    if (projectFolders !== null && (listed !== "pinned" || target.section !== "pinned"))
+      return null;
     if (outline) {
       const pinned = target.section === "pinned";
       const order = pinned ? target.pinnedOrder : target.activeOrder;
@@ -3084,7 +3123,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       };
     }
     const thread = threadByKey.get(activeKey);
-    const listed = sectionByThreadKey.get(activeKey);
     if (thread === undefined || listed === undefined) return null;
     // An unpinned member of a pinned group lists under Pinned. A drop there pins it.
     const source = listed === "pinned" && thread.pinnedAt == null ? "active" : listed;
@@ -3151,7 +3189,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           activationY: dragActivationY ?? null,
         });
   const handleThreadDragEnd = (event: DragEndEvent) => {
-    if (projectFolders !== null) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
     const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
@@ -3414,12 +3451,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       const selectedThreadKeys = [...useThreadSelectionStore.getState().selectedThreadKeys];
-      // A selected thread can leave a filtered tab when its state changes.
-      const shownKeys = splitTabFiltering ? new Set(allOrderedThreadKeys) : null;
-      const threadKeys = selectedThreadKeys.filter(
-        (threadKey) =>
-          threadByKeyRef.current.has(threadKey) && (shownKeys === null || shownKeys.has(threadKey)),
-      );
+      const threadKeys = selectedListedThreadKeys(orderedThreadKeysRef.current);
       if (threadKeys.length === 0) return;
       const count = threadKeys.length;
       const selectionNow = new Date();
@@ -3909,6 +3941,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "new-thread-on-branch":
+            if (isMobile) setOpenMobile(false);
+            return newThreadOnBranch(thread, handleNewThread, messages);
           case "group":
             openThreadGroupDialog({ kind: "add", threads: [thread] });
             return;
@@ -4332,7 +4367,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       {showThreadList ? (
         <DndContext
           sensors={dndSensors}
-          autoScroll={isContextDrag ? false : sidebarAutoScroll}
+          autoScroll={rowsAtRest ? false : sidebarAutoScroll}
           collisionDetection={dndCollisionDetection}
           modifiers={dndModifiers}
           onDragStart={handleThreadDragStart}
@@ -4341,9 +4376,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           onDragEnd={handleThreadDragEnd}
         >
           <SidebarSortableContext
-            items={sidebarListItems}
+            items={sortableListItems}
             dragging={dragState !== null}
-            enabled={!isContextDrag}
+            enabled={!rowsAtRest}
             settledOrder={draggedSettledOrder}
             settledExpanded={settledShelfExpanded}
             settledVisibleCount={settledVisibleCount}
@@ -4353,6 +4388,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <ul
               ref={attachTreeRef}
               data-vibeboss-thread-list={splitActive ? "" : undefined}
+              onKeyDown={(event) => {
+                if (isScopedSelectAllEvent(event) && !isEditableFocused(event.target)) {
+                  event.preventDefault();
+                }
+              }}
               // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
               // controls.
               role="presentation"
@@ -4405,7 +4445,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <MemoSortableThreadRow
                       key={threadKey}
                       sortableId={threadKey}
-                      contextDrag={isContextDrag}
+                      contextDrag={rowsAtRest}
                       sortableDisabled={
                         renamingThreadKey === threadKey ||
                         !draggableThreadKeys.has(threadKey) ||
@@ -4418,12 +4458,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                       followsGroupDrag={outline !== undefined && outline === draggedOutline}
                       dragInGroup={
-                        dragState?.activeKey === threadKey && !isContextDrag
+                        dragState?.activeKey === threadKey && !rowsAtRest
                           ? dragState.targetSection !== "settled" && dragState.targetGroup !== null
                           : null
                       }
                       activeGroup={outline?.active}
-                      groupTint={groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined}
                       layout={rowLayout}
                       section={section}
                       navigationParent={
@@ -4691,7 +4730,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           <SidebarThreadGroup
                             key={outline.id}
                             outline={outline}
-                            tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}
                             canPin={
@@ -4702,7 +4740,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               canOperateThreads(pinTargets)
                             }
                             onPin={pinThreadGroup}
-                            contextDrag={isContextDrag}
+                            contextDrag={rowsAtRest}
                             draggable={
                               (item.section === "pinned" || item.section === "active") &&
                               optimisticDrop === null &&
@@ -4989,7 +5027,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             )}
                             label={gt({ context: "sidebar section" })`Settled`}
                             count={settledCount}
-                            dragging={from !== null}
+                            dragging={from !== null && projectFolders === null}
                             isDropTarget={dragTargetSection === "settled"}
                             toggle={{
                               expanded: settledShelfExpanded,
@@ -5012,6 +5050,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             label={gt({ context: "sidebar section" })`Settled`}
                             showHint={
                               from !== null &&
+                              projectFolders === null &&
                               (renderedSettledThreads.length === 0 ||
                                 (from === "settled" &&
                                   renderedSettledThreads.length === 1 &&
@@ -5031,7 +5070,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 if (shelfDockStart === null) return items;
                 const showMoreSettledRow =
                   settledShelfExpanded && hiddenSettledCount > 0 ? (
-                    <li className="list-none">
+                    <li className="list-none" onContextMenu={(event) => event.preventDefault()}>
                       <button
                         type="button"
                         data-sidebar-row="settled:more"

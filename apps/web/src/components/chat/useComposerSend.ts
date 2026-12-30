@@ -1,43 +1,34 @@
-import {
-  collectInlineContextIds,
-  ensureInlineContextReferences,
-  formatInlineContextReference,
-} from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import {
-  scopedThreadKey,
-  scopeProjectRef,
-  scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
+import * as Equal from "effect/Equal";
+import { type M, useMessages, msg } from "gt-react";
 import {
   thrownErrorMessage,
   wasBootstrapThreadDeleted,
   wasLaunchThreadIdTaken,
 } from "@t3tools/client-runtime/errors";
-import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
-  FORK_UNAVAILABLE,
-  type ComposerDispatchMode,
-  type ForkLatest,
-} from "@t3tools/client-runtime/state/composer-dispatch";
+  isClearComposerCommand,
+  isForkComposerCommand,
+  parseSideChatCommand,
+} from "@t3tools/shared/composerTrigger";
+import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
+import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
-  isAtomCommandInterrupted,
-  settlePromise,
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import {
-  declinePendingApprovals,
-  sendApprovalFeedback,
-} from "@t3tools/client-runtime/state/thread-requests";
-import {
-  parseCodexFeedbackCommand,
-  submitCodexFeedback,
-  type CodexFeedbackSubmission,
-} from "@t3tools/client-runtime/state/threads";
+  mergeDirectPreviewAnnotation,
+  resolveBackgroundDraftWorkspaceOptions,
+  shouldDockDraftHeroForSubmission,
+  buildExpiredTerminalContextToastCopy,
+  deriveComposerSendState,
+  boundAttachmentIds,
+  formatOutgoingPrompt,
+  optimisticMessageAttachments,
+  planComposerTurn,
+  deriveComposerSendTitle,
+  snapshotComposerSend,
+  withMessageContext,
+  makeThreadErrorSetter,
+} from "../ChatView.logic";
+import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
+import { skillReloadRefresh } from "@t3tools/client-runtime/providerSkills";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -51,64 +42,71 @@ import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
+  declinePendingApprovals,
+  sendApprovalFeedback,
+} from "@t3tools/client-runtime/state/thread-requests";
+import {
+  parseCodexFeedbackCommand,
+  submitCodexFeedback,
+  type CodexFeedbackSubmission,
+} from "@t3tools/client-runtime/state/threads";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import { createModelSelection } from "@t3tools/shared/model";
+import { type SetStateAction, useLayoutEffect, useRef, type Dispatch } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  type ComposerSubmissionIntent,
+  collapseExpandedComposerCursor,
+} from "../../composer-logic";
+import { type ChatMessage, DEFAULT_INTERACTION_MODE, type SessionPhase } from "../../types";
+import { recordPromptSent } from "../GitHubStarPrompt";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
+import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
-import {
-  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-  threadContextsOutsideEnvironment,
-} from "@t3tools/shared/composerContextReferences";
-import {
-  isClearComposerCommand,
-  isForkComposerCommand,
-  parseSideChatCommand,
-} from "@t3tools/shared/composerTrigger";
-import { createModelSelection } from "@t3tools/shared/model";
-import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
-import { useNavigate } from "@tanstack/react-router";
-import * as Equal from "effect/Equal";
-import { msg, useMessages, type M } from "gt-react";
-import { useLayoutEffect, useRef, type Dispatch, type SetStateAction } from "react";
-import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { planAdvanceToNextThread } from "../../advanceToNextThread";
-import {
-  collapseExpandedComposerCursor,
-  type ComposerSubmissionIntent,
-} from "../../composer-logic";
+import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
+import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import {
   beginBackgroundDraftSubmissionByRef,
-  checkoutPullRequestUrlToLink,
   clearBackgroundDraftSubmissionByRef,
-  composerDraftHasUserContent,
-  composerTargetKey,
-  DraftId,
   finalizePromotedDraftThreadByRef,
-  isFollowUpDraft,
-  markFollowUpDraft,
   markPromotedDraftThreadByRef,
   restoreFailedDraftThread,
-  useComposerDraftStore,
+  checkoutPullRequestUrlToLink,
+  composerDraftHasUserContent,
+  composerTargetKey,
+  isFollowUpDraft,
+  markFollowUpDraft,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
+  type DraftThreadEnvMode,
+  useComposerDraftStore,
+  DraftId,
   type ComposerThreadTarget,
   type DraftSessionState,
-  type DraftThreadEnvMode,
 } from "../../composerDraftStore";
-import type { ComposerHandleRef } from "../../composerHandleContext";
-import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
-import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
-import { useClientSettingsHydrated } from "../../hooks/useSettings";
-import { useStableCallback } from "../../hooks/useStableCallback";
+import type { TerminalContextDraft } from "../../lib/terminalContext";
 import {
-  getUploadedAttachments,
-  readAttachmentUpload,
-  refreshExpiredAttachmentUploads,
-  releaseDraftAttachments,
-  retryAttachmentUpload,
-  startAttachmentUpload,
-} from "../../lib/attachmentUploadQueue";
+  collectInlineContextIds,
+  ensureInlineContextReferences,
+  formatInlineContextReference,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
   asKnownContextRecord,
   buildMessageContext,
@@ -116,53 +114,14 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
-import { draftSendGroup } from "../../lib/draftThreadGroup";
-import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
-import type { TerminalContextDraft } from "../../lib/terminalContext";
-import type { ProviderInstanceEntry } from "../../providerInstances";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useLinkedEnvironments } from "../../state/peerLinks";
-import { environmentPresentations } from "../../state/presentation";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
-import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
-import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
-import { buildThreadRouteParams } from "../../threadRoutes";
-import { DEFAULT_INTERACTION_MODE, type ChatMessage, type SessionPhase } from "../../types";
-import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
-import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
-import {
-  boundAttachmentIds,
-  buildExpiredTerminalContextToastCopy,
-  deriveComposerSendState,
-  deriveComposerSendTitle,
-  formatOutgoingPrompt,
-  makeThreadErrorSetter,
-  mergeDirectPreviewAnnotation,
-  optimisticMessageAttachments,
-  planComposerTurn,
-  resolveBackgroundDraftWorkspaceOptions,
-  shouldDockDraftHeroForSubmission,
-  snapshotComposerSend,
-  withMessageContext,
-} from "../ChatView.logic";
-import { recordPromptSent } from "../GitHubStarPrompt";
-import { stackedThreadToast, toastManager } from "../ui/toast";
-import {
-  draftFanoutSelectionsAtom,
-  draftSendState,
-  prepareTurnAttachments,
-  resolveMultipleModelTargets,
-  restoreComposerDraft,
-  type MultipleModelTarget,
-} from "./chatViewSend";
-import {
-  composerImageDedupKey,
-  environmentFileUploadLimit,
-  fileAttachmentCapabilityBlockReason,
-} from "./composerAttachmentFiles";
+import { runMobileComposerTransition } from "./draftHeroTransition";
+import { useClientSettingsHydrated } from "../../hooks/useSettings";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { environmentPresentations } from "../../state/presentation";
 import {
   approvalRedirectNotice,
   composerDraftContentChanged,
@@ -170,23 +129,64 @@ import {
   multipleModelSendBlock,
   referencedThreadContexts,
 } from "./composerSend.logic";
-import { runMobileComposerTransition } from "./draftHeroTransition";
-import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
-import { pendingKnowledgeSelection } from "./knowledgeSelectionWrites";
+import { useMultipleModelSend } from "./useMultipleModelSend";
+import type { SideChatMessage } from "./useSideChat";
+import {
+  FORK_UNAVAILABLE,
+  type ComposerDispatchMode,
+  type ForkLatest,
+} from "@t3tools/client-runtime/state/composer-dispatch";
+import {
+  getUploadedAttachments,
+  refreshExpiredAttachmentUploads,
+  readAttachmentUpload,
+  releaseDraftAttachments,
+  retryAttachmentUpload,
+  startAttachmentUpload,
+} from "../../lib/attachmentUploadQueue";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   countPreparingComposerImages,
   holdComposerSend,
   watchComposerSendEdits,
 } from "./preparingComposerImages";
+import {
+  composerImageDedupKey,
+  environmentFileUploadLimit,
+  fileAttachmentCapabilityBlockReason,
+} from "./composerAttachmentFiles";
+import { useLinkedEnvironments } from "../../state/peerLinks";
+import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
+import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  threadContextsOutsideEnvironment,
+} from "@t3tools/shared/composerContextReferences";
+import {
+  draftFanoutSelectionsAtom,
+  draftSendState,
+  type MultipleModelTarget,
+  resolveMultipleModelTargets,
+  prepareTurnAttachments,
+  restoreComposerDraft,
+} from "./chatViewSend";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/shell";
+import type { ProviderInstanceEntry } from "../../providerInstances";
+import { draftSendGroup } from "../../lib/draftThreadGroup";
+import type { ComposerHandleRef } from "../../composerHandleContext";
+import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
 import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
-import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { usePendingThreadRequests } from "./usePendingThreadRequests";
 import type { useQueuedRunEdit } from "./useQueuedRunEdit";
-import type { SideChatMessage } from "./useSideChat";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
+import { pendingKnowledgeSelection } from "./knowledgeSelectionWrites";
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
 
@@ -1864,16 +1864,13 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-        if (isSkillReloadCommand(trimmed)) {
-          void refreshProviders({
-            environmentId,
-            input: {
-              instanceId: ctxSelectedModelSelection.instanceId,
-              cwd: activeThread.worktreePath ?? activeProject.workspaceRoot,
-              fresh: true,
-            },
-          });
-        }
+        const skillRefresh = skillReloadRefresh({
+          prompt: trimmed,
+          environmentId,
+          instanceId: ctxSelectedModelSelection.instanceId,
+          cwd: activeThread.worktreePath ?? activeProject.workspaceRoot,
+        });
+        if (skillRefresh) void refreshProviders(skillRefresh);
         if (checkoutPullRequestUrl) {
           linkCheckoutPullRequest(
             scopeThreadRef(environmentId, threadIdForSend),

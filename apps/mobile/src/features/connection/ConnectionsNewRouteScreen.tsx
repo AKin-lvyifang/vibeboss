@@ -124,7 +124,8 @@ export function PairingForm({
     };
   }, []);
   const [scannerLocked, setScannerLocked] = useState(false);
-  const showSignIn = account === "signed-out" || account === "loading";
+  const addsRoute = routeFor !== undefined && linked === null;
+  const showSignIn = !addsRoute && (account === "signed-out" || account === "loading");
   const signInFirst = showSignIn && !routeFor && !routePairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(signInFirst);
@@ -233,12 +234,20 @@ export function PairingForm({
   return (
     <VibeBossPairingScreen
       initial={initial}
-      title={linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`}
+      title={
+        linked
+          ? gt`Connect to ${{ environment: linked.label }}`
+          : addsRoute
+            ? gt`Add route`
+            : gt`Add environment`
+      }
       actions={[
         {
           accessibilityLabel: connecting
             ? gt({ context: "connection status" })`Connecting`
-            : gt`Add environment`,
+            : addsRoute
+              ? gt`Add route`
+              : gt`Add environment`,
           loading: connecting,
           icon: "checkmark",
           tintColor: headerIconColor,
@@ -320,7 +329,7 @@ export function PairingForm({
             loading={connecting}
             onPress={() => void handleSubmit()}
           />
-          {account === "signed-in" ? <T3ConnectSection /> : null}
+          {account === "signed-in" && !addsRoute ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>
       </ScrollView>

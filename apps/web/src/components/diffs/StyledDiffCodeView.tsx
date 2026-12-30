@@ -12,7 +12,7 @@ import { codeLineHeight } from "~/appearanceFonts";
 import { useClientSettings } from "~/hooks/useSettings";
 import diffThemeCss from "~/lib/diffTheme.css?inline";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
-import { isScopedSelectAllEvent } from "../files/fileSurfaceChrome";
+import { isScopedSelectAllEvent } from "~/lib/selectAll";
 import { isEditableOrSearchTarget } from "../files/sourceSelection";
 import diffLineLabelsCss from "./diffLineLabels.css?inline";
 import { DiffTextSelection } from "./diffTextSelection";

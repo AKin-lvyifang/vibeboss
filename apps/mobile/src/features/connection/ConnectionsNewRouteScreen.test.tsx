@@ -223,6 +223,10 @@ it("waits for completed address edits, splits pasted links and preserves manual 
       expect(code.value).toBe("test-pairing-code");
     }
 
+    enter(code, "https://host.example.ts.net:8443/pair#token=other-pairing-code");
+    expect(address.value).toBe("https://host.example.ts.net:8443");
+    expect(code.value).toBe("other-pairing-code");
+
     enter(code, "replacement-code");
     for (const value of ["", "100.82.53.92:3773", "http://100.82.53.92:3773/"]) {
       enter(address, value);

@@ -1,15 +1,15 @@
 import { recordServerClock } from "@t3tools/client-runtime/clock";
 import {
+  scopeProjectRef,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
+import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
   BearerConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import {
-  scopeProjectRef,
-  scopeThreadRef,
-  scopedThreadKey,
-} from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentId,
@@ -29,52 +29,49 @@ import {
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { VibeBossError } from "@t3tools/contracts/vibeboss";
-import type { VibeBossKnowledgeSelection } from "@t3tools/contracts/vibebossKnowledge";
-import type { VibeBossMemoryFile } from "@t3tools/contracts/vibebossMemory";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import {
-  VIBEBOSS_HTML_RENDER_SELECTION_SCRIPT,
   injectHtmlRenderBootstrap,
+  VIBEBOSS_HTML_RENDER_SELECTION_SCRIPT,
 } from "@t3tools/shared/htmlRender";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, page, userEvent } from "vite-plus/test/browser";
-import {
-  addPreparingComposerImages,
-  removePreparingComposerImages,
-} from "~/components/chat/preparingComposerImages";
+import { cdp, commands, page, userEvent } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
-import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
-import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
+import { environmentCatalog } from "~/connection/catalog";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { isModelPickerOpen } from "~/modelPickerVisibility";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentThreadDetails } from "~/state/threads";
 import {
-  DraftId,
   composerFileNeedsReattach,
+  DraftId,
   readComposerDraftPrompt,
   useComposerDraftStore,
 } from "~/composerDraftStore";
-import { environmentCatalog } from "~/connection/catalog";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { buildMessageContext } from "~/lib/composerContextRecords";
-import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import {
   forgetVoiceRecording,
   readVoiceRecording,
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadDetails } from "~/state/threads";
+import {
+  addPreparingComposerImages,
+  removePreparingComposerImages,
+} from "~/components/chat/preparingComposerImages";
+import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
+import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
 import {
   CLAUDE_PROVIDER,
@@ -90,7 +87,11 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, fakeTimers, stubGlobal } from "../../test/render";
+import { VibeBossError } from "@t3tools/contracts/vibeboss";
+import type { VibeBossKnowledgeSelection } from "@t3tools/contracts/vibebossKnowledge";
+import type { VibeBossMemoryFile } from "@t3tools/contracts/vibebossMemory";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -2071,7 +2072,7 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
   await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
-  await expect.element(page.getByText("Context handoff pending")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
   // Using the picker dismissed the details popover.
   await userEvent.keyboard("{Escape}");
   await expect.element(toggleDetails).toHaveAttribute("aria-pressed", "false");
@@ -2243,9 +2244,24 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
   if (!trigger) throw new Error("composer model picker trigger missing");
-  await userEvent.click(trigger);
   const search = page.getByPlaceholder("Search models...");
-  await expect.element(search).toBeVisible();
+  const beforeFocus = document.activeElement;
+  await userEvent.hover(trigger);
+  await expect.element(search).toBeInTheDocument();
+  await expect.element(search).not.toBeVisible();
+  expect(isModelPickerOpen()).toBe(false);
+  expect(document.activeElement).toBe(beforeFocus);
+  const preparedInput = search.element();
+  await commands.pointerDown();
+  try {
+    await expect.element(search).toBeVisible();
+    expect(search.element()).toBe(preparedInput);
+    // In a short window the menu can open under the mouse before release.
+    await page.getByRole("option").first().hover({ force: true });
+  } finally {
+    await commands.pointerUp();
+  }
+  await expect.element(search).toHaveFocus();
 
   await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
   await vi.waitFor(() =>

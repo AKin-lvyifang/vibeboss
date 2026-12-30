@@ -82,6 +82,11 @@ NodeChildProcess.execFileSync(
   [NodePath.join(desktopDir, "scripts/build-vibeboss-eventkit.mjs")],
   { stdio: "inherit" },
 );
+NodeChildProcess.execFileSync(
+  process.execPath,
+  [NodePath.join(desktopDir, "scripts/build-mac-modifier-pair.ts")],
+  { stdio: "inherit" },
+);
 
 await waitForResources({
   baseDir: desktopDir,

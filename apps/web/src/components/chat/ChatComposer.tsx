@@ -1,35 +1,43 @@
-import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
-import {
-  collectInlineContextIds,
-  type ComposerContextReference,
-  ensureInlineContextReferences,
-  formatInlineContextReference,
-  inlineContextReferenceReplacement,
-  insertInlineContextReference,
-  leadingBoundary,
-} from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { createStore } from "zustand";
+import { copySnapshot } from "./copySnapshot";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
-import type {
-  EnvironmentConnectionPresentation,
-  IndirectUploadRoute,
-} from "@t3tools/client-runtime/connection";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
+import { recordingFile } from "../files/voiceWaveform";
+import { attachStoredVoiceRecording } from "./attachStoredVoiceRecording";
+import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
+import { VoiceInputSetup } from "./VoiceInputSetup";
+import { useComposerTypingGuard } from "./useComposerTypingGuard";
+import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
+import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
+import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import { isPreviewFocused } from "../../lib/previewFocus";
+import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import {
-  detectPastedSecrets,
-  pastedSecretReference,
-  pastedSecretReferenceFiles,
-  type PastedSecretSource,
-  secretRequestFailureMessage,
-} from "@t3tools/client-runtime/secret-request";
-import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+  draftRuntimeModeLimitsInstance,
+  draftSupportedRuntimeModes,
+  resolveCompatibleRuntimeMode,
+  runtimeModeConfig,
+  resolveRuntimeModeOptions,
+  runtimeModeDenial,
+} from "./runtimeModeConfig";
+import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useRightPanelStore } from "~/rightPanelStore";
 import {
-  executeAtomQuery,
-  isAtomCommandInterrupted,
-  settlePromise,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+  importPastedComposerText,
+  type PastedComposerClipboard,
+  readPastedComposerClipboard,
+  readPastedPlainText,
+} from "../composerInlineTokenPaste";
+import {
+  createPendingUserInputVoicePersistentDraft,
+  hasActiveVoiceInputForQuestionRequest,
+  questionAttachmentDraftId,
+  trackOpenQuestionAttachmentDraft,
+  trackPendingUserInputRequest,
+  useQuestionAttachmentPreparation,
+} from "../../questionAttachments";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { AuthOrchestrationOperateScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type {
@@ -39,18 +47,18 @@ import type {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import {
-  type ChatFileAttachment,
   type ChatAttachment as ContractChatAttachment,
+  type ChatFileAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts/chatAttachment";
 import type {
   ComposerContextId,
-  ComposerContextRecord,
-  EnvironmentContextRecord,
   ResponseContextRecord,
   ThreadContextRecord,
+  EnvironmentContextRecord,
+  ComposerContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { EnvironmentRequestInvalidError } from "@t3tools/contracts/environmentHttp";
@@ -66,20 +74,41 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+import type {
+  EnvironmentConnectionPresentation,
+  IndirectUploadRoute,
+} from "@t3tools/client-runtime/connection";
 import {
-  environmentContextRecord,
-  formatComposerContextReference,
-  threadContextRecord,
-  toKindScopedComposerContextId,
-} from "@t3tools/shared/composerContextReferences";
-import { isTriggerAtPromptStart, serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
-import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
-import { voiceMessageDuration } from "@t3tools/shared/speech";
-import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
+  executeAtomQuery,
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+import {
+  detectPastedSecrets,
+  pastedSecretReference,
+  pastedSecretReferenceFiles,
+  secretRequestFailureMessage,
+  type PastedSecretSource,
+} from "@t3tools/client-runtime/secret-request";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { isTriggerAtPromptStart, serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import {
+  canFallbackLocalFileToPath,
+  type FolderDropTarget,
+  folderDropTarget,
+  resolveLocalFilePath,
+} from "./folderDrop";
+import { wslImagePasteReader } from "./composerFocusRedirect";
+import { splitTransferredFiles } from "./workspaceFileDrop";
+import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
+import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
   lazy,
   memo,
@@ -93,54 +122,46 @@ import {
   useRef,
   useState,
 } from "react";
+import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { createPortal, flushSync } from "react-dom";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
-import {
-  attachmentContextRecord,
-  copyableAttachmentContextRecord,
-  environmentContextReference,
-  previewAnnotationContextId,
-  previewAnnotationContextRecord,
-  reviewCommentContextId,
-  reviewCommentContextRecord,
-  reviewCommentContextReference,
-  terminalContextRecord,
-  terminalContextReference,
-  threadContextReference,
-} from "~/lib/composerContextRecords";
-import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
-import { observeResize } from "~/lib/observeResize";
-import { useOpenPrLink } from "~/lib/openPullRequestLink";
-import { threadContextAttachment } from "~/lib/threadContextAttachment";
-import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
-import { useRightPanelStore } from "~/rightPanelStore";
-import { readThreadShell } from "~/state/entities";
-import { useLinkedEnvironments } from "~/state/peerLinks";
-import { VIBEBOSS_WRAPPED } from "~/vibeboss";
 import {
   clampCollapsedComposerCursor,
-  collapseExpandedComposerCursor,
-  composerStateAtPromptEnd,
-  type ComposerSubmissionIntent,
-  composerSubmissionIntentForKey,
   type ComposerTrigger,
+  type ComposerSubmissionIntent,
+  collapseExpandedComposerCursor,
+  composerSubmissionIntentForKey,
+  sendAndNextChordMeanings,
+  composerStateAtPromptEnd,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
-  extendReplacementRangeForTrailingSpace,
   formatAssistantCitationForComposer,
   isComposerMenuShown,
   isPathSuggestionCurrent,
+  extendReplacementRangeForTrailingSpace,
   replaceTextRange,
-  sendAndNextChordMeanings,
 } from "../../composer-logic";
+import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
+import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
+  dataTransferHasComposerMention,
+  makeComposerMentionDragHandlers,
+} from "./composerMentionDrag";
+import { serializeComposerImages } from "./composerImagePersistence";
+import {
+  isInsideCollapsedComposerControls,
+  isInsideRestingComposerControlScope,
+  markOpenToEffort,
+  markOpenToPermissions,
+} from "./composerEventScope";
+import {
+  type ComposerFileAttachment,
+  type ComposerImageAttachment,
+  type DraftId,
+  composerFileNeedsReattach,
   composerDraftHasNonPromptContent,
   composerDraftHasUserContent,
-  type ComposerFileAttachment,
-  composerFileNeedsReattach,
-  type ComposerImageAttachment,
   composerTargetKey,
-  type DraftId,
   isFollowUpDraft,
   markFollowUpDraft,
   readComposerDraftPrompt,
@@ -148,11 +169,39 @@ import {
   useComposerDraftStore,
   useComposerThreadDraft,
 } from "../../composerDraftStore";
-import { attachStoredVoiceRecording } from "./attachStoredVoiceRecording";
-import { endsWithDividerOrClosedCodeBlock } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
-import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
+import { ComposerStashBadge } from "./ComposerStashBadge";
+import { ComposerStashMenu } from "./ComposerStashMenu";
+import { useComposerTriggerState } from "./useComposerTriggerState";
+import { useComposerMenuItems } from "./useComposerMenuItems";
+import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
+import {
+  type QueuedAttachmentContextBinding,
+  reconcileAttachmentContextReferences,
+  useRetainedContextPayloads,
+} from "./composerContextUndo";
+import { ComposerBanner } from "./ComposerBanner";
+import { ReadAloudBar } from "./ReadAloudBar";
+import { composerMainSurfaceClassName } from "./ComposerSurface";
+import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
+import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
+import {
+  attachmentsToReleaseOnUploadCapabilityLoss,
+  classifyComposerAttachmentFile,
+  composerOtherFilesForPresentation,
+  environmentFileUploadLimit,
+  fileAttachmentCapabilityBlockReason,
+  fileAttachmentStagingLimit,
+  fileFitsUploadLimit,
+  isPreviewableComposerVideo,
+  clipboardHtmlImageContent,
+  imagesToAttachBesidePastedText,
+  shouldHandleComposerAttachmentPaste,
+  readComposerImageBytes,
+  clipboardImageNotReady,
+} from "./composerAttachmentFiles";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
-import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
+import { prepareImageForAttachment } from "../../lib/imageCompression";
 import {
   releaseAttachmentUpload,
   releaseDraftAttachment,
@@ -161,63 +210,79 @@ import {
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
 import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
-import { threadHasStarted } from "../../lib/chatThreadActions";
-import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
-import { prepareImageForAttachment } from "../../lib/imageCompression";
-import { useOwnerWindow } from "../../lib/ownerWindow";
-import { isPreviewFocused } from "../../lib/previewFocus";
-import {
-  type TerminalContextDraft,
-  type TerminalContextSelection,
-} from "../../lib/terminalContext";
-import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
-import { isLocalEnvironmentDisabled } from "../../localEnvironment";
-import {
-  createPendingUserInputVoicePersistentDraft,
-  hasActiveVoiceInputForQuestionRequest,
-  questionAttachmentDraftId,
-  trackOpenQuestionAttachmentDraft,
-  trackPendingUserInputRequest,
-  useQuestionAttachmentPreparation,
-} from "../../questionAttachments";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import {
   useEnvironmentSpeechInput,
   type VoiceInputPersistentDraft,
 } from "../../speech/useEnvironmentSpeechInput";
-import { usePrimaryEnvironmentId } from "../../state/environments";
-import { projectEnvironment } from "../../state/projects";
-import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
-import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
+import {
+  ComposerDictationLevelPill,
+  ComposerSpeechControls,
+  ComposerSpeechNotice,
+} from "./ComposerSpeechButton";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import {
+  resolveChatShortcutCommand,
+  shortcutLabelForCommand,
+  type ShortcutMatchContext,
+} from "../../keybindings";
+import type { TerminalContextDraft, TerminalContextSelection } from "../../lib/terminalContext";
+import {
+  environmentContextRecord,
+  formatComposerContextReference,
+  threadContextRecord,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
+import {
+  shouldUseCompactComposerPrimaryActions,
+  shouldUseCompactComposerFooter,
+} from "../composerFooterLayout";
 import {
   type ComposerCitationCommentRequest,
-  ComposerPromptEditorTiptap as ComposerPromptEditor,
   type ComposerPromptEditorHandle,
+  ComposerPromptEditorTiptap as ComposerPromptEditor,
 } from "../ComposerPromptEditorTiptap";
 import {
   ComposerContextActionsContext,
   composerContextRecordsFromDraft,
 } from "../composerContextPresentation";
+import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import {
-  shouldUseCompactComposerFooter,
-  shouldUseCompactComposerPrimaryActions,
-} from "../composerFooterLayout";
+  collectInlineContextIds,
+  type ComposerContextReference,
+  ensureInlineContextReferences,
+  formatInlineContextReference,
+  insertInlineContextReference,
+  inlineContextReferenceReplacement,
+  leadingBoundary,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { endsWithDividerOrClosedCodeBlock } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import {
-  importPastedComposerText,
-  type PastedComposerClipboard,
-  readPastedComposerClipboard,
-  readPastedPlainText,
-} from "../composerInlineTokenPaste";
-import { openFileLinkFromChat } from "../files/FilePreviewDialog";
-import { FileLinkOpenerContext } from "../files/fileLinkOpener";
-import { recordingFile } from "../files/voiceWaveform";
-import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
-import { toastManager } from "../ui/toast";
-import { ComputerFileAttachButton } from "../vibeboss/ComputerFilePicker";
-import { VibeBossContextRing } from "../vibeboss/VibeBossContextRing";
-import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
+  attachmentContextRecord,
+  copyableAttachmentContextRecord,
+  previewAnnotationContextId,
+  previewAnnotationContextRecord,
+  reviewCommentContextId,
+  reviewCommentContextReference,
+  reviewCommentContextRecord,
+  terminalContextReference,
+  terminalContextRecord,
+  threadContextReference,
+  environmentContextReference,
+} from "~/lib/composerContextRecords";
+import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
+import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
+import { droppedThreadContextRecord } from "./threadContextDrop.logic";
+import { readThreadShell } from "~/state/entities";
+import { useLinkedEnvironments } from "~/state/peerLinks";
+import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+import { threadContextAttachment } from "~/lib/threadContextAttachment";
+import {
+  type ComposerCommandItem,
+  ComposerCommandMenu,
+  composerSuggestionOptionId,
+} from "./ComposerCommandMenu";
 import {
   ComposerAttachInput,
   ComposerAttachmentFileList,
@@ -226,174 +291,69 @@ import {
   ComposerQueuedAttachmentRow,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
-import { ComposerBanner } from "./ComposerBanner";
-import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
-import {
-  type ComposerCommandItem,
-  ComposerCommandMenu,
-  composerSuggestionOptionId,
-} from "./ComposerCommandMenu";
-import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
-import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import {
   CollapsedComposerStopAction,
   ComposerPrimaryActions,
   type ComposerStopHandle,
 } from "./ComposerPrimaryActions";
-import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
-import {
-  ComposerDictationLevelPill,
-  ComposerSpeechControls,
-  ComposerSpeechNotice,
-} from "./ComposerSpeechButton";
-import { ComposerStashBadge } from "./ComposerStashBadge";
-import { ComposerStashMenu } from "./ComposerStashMenu";
-import { composerMainSurfaceClassName } from "./ComposerSurface";
+import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { FileLinkOpenerContext } from "../files/fileLinkOpener";
+import { openFileLinkFromChat } from "../files/FilePreviewDialog";
+import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
+import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
+import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
+import { readPromptUltrathink } from "./TraitsPicker";
+import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import {
   buildAttachmentVideoPreview,
   buildExpandedImagePreview,
   type ExpandedImagePreview,
 } from "./ExpandedImagePreview";
-import { ReadAloudBar } from "./ReadAloudBar";
-import { readPromptUltrathink } from "./TraitsPicker";
-import { VoiceInputSetup } from "./VoiceInputSetup";
-import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
-import {
-  attachmentsToReleaseOnUploadCapabilityLoss,
-  classifyComposerAttachmentFile,
-  clipboardHtmlImageContent,
-  clipboardImageNotReady,
-  composerOtherFilesForPresentation,
-  fileAttachmentCapabilityBlockReason,
-  environmentFileUploadLimit,
-  fileAttachmentStagingLimit,
-  fileFitsUploadLimit,
-  imagesToAttachBesidePastedText,
-  isPreviewableComposerVideo,
-  readComposerImageBytes,
-  shouldHandleComposerAttachmentPaste,
-} from "./composerAttachmentFiles";
-import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
-import {
-  type QueuedAttachmentContextBinding,
-  reconcileAttachmentContextReferences,
-  useRetainedContextPayloads,
-} from "./composerContextUndo";
-import {
-  isInsideCollapsedComposerControls,
-  isInsideRestingComposerControlScope,
-  markOpenToEffort,
-  markOpenToPermissions,
-} from "./composerEventScope";
-import { wslImagePasteReader } from "./composerFocusRedirect";
-import { serializeComposerImages } from "./composerImagePersistence";
-import {
-  dataTransferHasComposerMention,
-  makeComposerMentionDragHandlers,
-} from "./composerMentionDrag";
-import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
-import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
+import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import {
   getComposerPromptLengthValidationMessage,
   getComposerSubmissionValidationMessage,
   isComposerSubmissionBlocked,
   submitComposerDraft,
 } from "./composerSubmission";
-import { importComposerThreadAttachment } from "./composerThreadImport";
-import { copySnapshot } from "./copySnapshot";
-import {
-  canFallbackLocalFileToPath,
-  type FolderDropTarget,
-  folderDropTarget,
-  resolveLocalFilePath,
-} from "./folderDrop";
+import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
 import { notifyIfDraftWorkPending, pendingDraftWork } from "./pendingDraftWork";
+import { importComposerThreadAttachment } from "./composerThreadImport";
+import { observeResize } from "~/lib/observeResize";
+import { toastManager } from "../ui/toast";
+import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
+import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
+import { Button } from "../ui/button";
+import { closeOpenPopups } from "../ui/open-popups";
+import { Spinner } from "../ui/spinner";
+import { useManagedPolicy } from "../../state/managedPolicy";
+import { hasProviderSetup } from "./ProviderStatusBanner";
+import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
+import type { UnifiedSettings } from "@t3tools/contracts/settings";
+import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
+import type { ComposerPromptHistory, ComposerPromptHistoryPosition } from "./composerPromptHistory";
+import { usePendingUserInputDraft } from "./usePendingThreadRequests";
+import type { PendingApproval, PendingUserInput } from "../../session-logic";
 import {
-  draftRuntimeModeLimitsInstance,
-  draftSupportedRuntimeModes,
-  resolveCompatibleRuntimeMode,
-  resolveRuntimeModeOptions,
-  runtimeModeConfig,
-  runtimeModeDenial,
-} from "./runtimeModeConfig";
-import { threadContextDropTargetProps, useThreadContextDrop } from "./threadContextDrag";
-import { droppedThreadContextRecord } from "./threadContextDrop.logic";
-import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
-import { useComposerMenuItems } from "./useComposerMenuItems";
-import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
-import { useComposerTriggerState } from "./useComposerTriggerState";
-import { useComposerTypingGuard } from "./useComposerTypingGuard";
-import { splitTransferredFiles } from "./workspaceFileDrop";
-
-const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
-
-import { useAtomValue } from "@effect/atom-react";
+  composerRunsDraftLocally,
+  resolveComposerDispatchMode,
+  type ComposerDispatchMode,
+  type ForkLatest,
+} from "@t3tools/client-runtime/state/composer-dispatch";
+import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
+import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
   providerSkillHasFile,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
-import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
-import {
-  type ComposerDispatchMode,
-  composerRunsDraftLocally,
-  type ForkLatest,
-  resolveComposerDispatchMode,
-} from "@t3tools/client-runtime/state/composer-dispatch";
-import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
-import type { UnifiedSettings } from "@t3tools/contracts/settings";
-import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
-import { useNavigate } from "@tanstack/react-router";
-import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import {
-  useHasSoftwareKeyboard,
-  useSoftwareKeyboardOpen,
-} from "../../hooks/useSoftwareKeyboardOpen";
-import { useStableCallback } from "../../hooks/useStableCallback";
-import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
-import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
-import { usePanelAnimationSettings } from "../../panelAnimations";
-import type { ReviewCommentContext } from "../../reviewCommentContext";
-import type { PendingApproval, PendingUserInput } from "../../session-logic";
-import { useManagedPolicy } from "../../state/managedPolicy";
-import { readHostEnvironmentId } from "../../state/primaryEnvironment";
-import {
-  runtimeModeLimitsTarget,
-  RuntimeModeLimitsTargetContext,
-  useProviderRuntimeModeLimits,
-} from "../../state/runtimeModeLimits";
-import { serverEnvironment } from "../../state/server";
-import {
-  readEnvironmentScope,
-  readPreparedConnection,
-  useEnvironmentScope,
-  usePreparedConnection,
-} from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
-import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
-import { closeOpenPopups } from "../ui/open-popups";
-import { Spinner } from "../ui/spinner";
-import { AddSecretDialog } from "./AddSecretDialog";
-import {
-  ComposerCommandMenuLayer,
-  DeferredComposerCommandMenuLayer,
-} from "./ComposerCommandMenuLayer";
-import { ComposerControlsBar } from "./ComposerControlsBar";
-import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
-import { PastedSecretChips } from "./PastedSecretChips";
-import { hasProviderSetup } from "./ProviderStatusBanner";
 import { fillPendingSecretRequest } from "./SecretRequestCard";
-import { composerCommandKeyHandler } from "./composerCommandKey";
-import {
-  type ComposerPromptHistory,
-  type ComposerPromptHistoryPosition,
-} from "./composerPromptHistory";
-import { useFreshSessionArmed } from "./freshSessionArms";
-import type { TimelineScrollKey } from "./pageScrollController";
 import {
   appendPendingKeys,
   getPendingKeys,
@@ -401,6 +361,47 @@ import {
   isPendingKey,
   usePendingKeys,
 } from "./pendingKeys";
+import { PastedSecretChips } from "./PastedSecretChips";
+import { AddSecretDialog } from "./AddSecretDialog";
+import { useAtomValue } from "@effect/atom-react";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  useHasSoftwareKeyboard,
+  useSoftwareKeyboardOpen,
+} from "../../hooks/useSoftwareKeyboardOpen";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import type { TimelineScrollKey } from "./pageScrollController";
+import { usePanelAnimationSettings } from "../../panelAnimations";
+import { readHostEnvironmentId } from "../../state/primaryEnvironment";
+import {
+  readEnvironmentScope,
+  readPreparedConnection,
+  useEnvironmentScope,
+  usePreparedConnection,
+} from "../../state/session";
+import type { ReviewCommentContext } from "../../reviewCommentContext";
+import { useComposerRestingTransition } from "./useComposerRestingTransition";
+import {
+  ComposerCommandMenuLayer,
+  DeferredComposerCommandMenuLayer,
+} from "./ComposerCommandMenuLayer";
+import { useRestingComposerControlsLayout } from "./useRestingComposerControlsLayout";
+import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
+import {
+  RuntimeModeLimitsTargetContext,
+  runtimeModeLimitsTarget,
+  useProviderRuntimeModeLimits,
+} from "../../state/runtimeModeLimits";
+import { useComposerProviderModel } from "./useComposerProviderModel";
+import { useComposerImageGroups } from "./useComposerImageGroups";
+import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
+import { useComposerContextImport } from "./useComposerContextImport";
+import {
+  type LocalFilePathFallbackEntry,
+  useComposerAttachmentIntake,
+} from "./useComposerAttachmentIntake";
+import { isQueuedFileAttachment, isQueuedImageAttachment } from "./queuedMessageEdit";
 import {
   cancelHeldComposerSend,
   composerAttachmentCancelGeneration,
@@ -410,20 +411,17 @@ import {
   usePreparingComposerImages,
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
-import { isQueuedFileAttachment, isQueuedImageAttachment } from "./queuedMessageEdit";
-import {
-  type LocalFilePathFallbackEntry,
-  useComposerAttachmentIntake,
-} from "./useComposerAttachmentIntake";
-import { useComposerContextImport } from "./useComposerContextImport";
-import { useComposerImageGroups } from "./useComposerImageGroups";
-import { useComposerProviderModel } from "./useComposerProviderModel";
-import { useComposerRestingTransition } from "./useComposerRestingTransition";
-import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
-import { usePendingUserInputDraft } from "./usePendingThreadRequests";
+import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
+import { ComposerControlsBar } from "./ComposerControlsBar";
+import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
-import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
-import { useRestingComposerControlsLayout } from "./useRestingComposerControlsLayout";
+import { useFreshSessionArmed } from "./freshSessionArms";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { VIBEBOSS_WRAPPED } from "~/vibeboss";
+import { ComputerFileAttachButton } from "../vibeboss/ComputerFilePicker";
+import { VibeBossContextRing } from "../vibeboss/VibeBossContextRing";
+
+const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;
@@ -433,6 +431,7 @@ function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
 
 export interface ChatComposerHandle {
   focusAtEnd: () => void;
+  focusWhereLeft: () => void;
   focusAt: (cursor: number) => void;
   addDroppedFiles: (files: File[]) => void;
   readonly acceptsNewAttachments: boolean;
@@ -524,6 +523,8 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  /** Shown as a side chat or workflow thread in another thread's panel. */
+  embedded: boolean;
   /** Runs on each edit of the message, but not of an answer to a question. */
   onPromptEdit: () => void;
   composerDraftTarget: ScopedThreadRef | DraftId;
@@ -601,6 +602,7 @@ export interface ChatComposerProps {
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
   keybindings: ResolvedKeybindingsConfig;
+  scriptKeybindings: ResolvedKeybindingsConfig;
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
   gitCwd: string | null;
@@ -764,6 +766,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const {
     composerDraftTarget,
     environmentId,
+    embedded,
     canOperateThread,
     attachmentUploadsCapabilityKnown,
     supportsAttachmentUploads,
@@ -811,6 +814,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     resolvedTheme,
     settings,
     keybindings,
+    scriptKeybindings,
     getShortcutContext,
     terminalOpen,
     gitCwd,
@@ -1467,7 +1471,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const [isDragOverComposer, setIsDragOverComposer] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
-  const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  const [modelPickerOpen] = useState(() => createStore(() => false));
   const isMobileViewport = useMediaQuery("max-sm");
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
@@ -2263,7 +2267,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       removeComposerDraftFile(attachmentDraftTarget, fileId);
     }
     if (attachmentChanges.filesToRestore.length > 0) {
-      addComposerDraftFiles(attachmentDraftTarget, attachmentChanges.filesToRestore);
+      // Each returning chip names its own file, even when another file shares its name and size.
+      addComposerDraftFiles(attachmentDraftTarget, attachmentChanges.filesToRestore, {
+        allowDuplicates: true,
+      });
     }
     for (const attachmentId of attachmentChanges.queuedAttachmentIdsToRemove) {
       onRemoveEditingQueuedAttachment(attachmentId);
@@ -2576,7 +2583,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     menuOpen: composerSuggestionsVisible,
     disabled: dictationDisabled,
     terminalOpen,
-    modelPickerOpen: isComposerModelPickerOpen,
+    isModelPickerOpen: modelPickerOpen.getState,
     ...(backgroundThread ? { targetRef: composerFormRef } : {}),
   });
   const dictationLevelFloats =
@@ -2750,7 +2757,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
         if (applied) {
           setComposerHighlightedItemId(null);
-          setIsComposerModelPickerOpen(true);
+          modelPickerOpen.setState(true);
         }
         return;
       }
@@ -2943,7 +2950,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       window.cancelAnimationFrame(composerBlurFrameRef.current);
       composerBlurFrameRef.current = null;
     }
-    const activeElement = document.activeElement;
+    const activeElement = view.document.activeElement;
     if (activeElement instanceof HTMLElement) {
       activeElement.blur();
     }
@@ -3290,7 +3297,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setIsComposerFocused(true);
     mobileComposerExpandFrameRef.current = window.requestAnimationFrame(() => {
       mobileComposerExpandFrameRef.current = null;
-      composerEditorRef.current?.focusAtEnd();
+      composerEditorRef.current?.focusWhereLeft();
       mobileComposerExpandReleaseFrameRef.current = window.requestAnimationFrame(() => {
         mobileComposerExpandReleaseFrameRef.current = null;
         mobileComposerExpandInFlightRef.current = false;
@@ -3308,7 +3315,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
-  const offeredPromptSuggestion =
+  const offer =
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
@@ -3320,6 +3327,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !showProviderUnavailable
       ? promptSuggestion
       : null;
+  const offeredPromptSuggestion = offer?.text ?? null;
 
   const canRecallPromptHistory = useStableCallback(
     (targetKey: string, edge: "start" | "end") =>
@@ -3450,9 +3458,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerControlsHidden = showInlineRestingControls && !restingControlsVisible;
   // Popovers and menus stack above app modals, so one left open would cover Settings or Usage.
   const composerMenusClosed = composerControlsHidden || hiddenThread || speechInput.freezesEditor;
-  if (composerMenusClosed && isComposerModelPickerOpen) {
-    setIsComposerModelPickerOpen(false);
-  }
   const collapsedComposerImagePreviews =
     standaloneComposerImages.length > 0 ? (
       <ComposerRestingImagePreviews
@@ -3529,8 +3534,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         keybindings={keybindings}
         modelOptionsByInstance={modelOptionsByInstance}
         terminalOpen={terminalOpen}
-        modelPickerOpen={isComposerModelPickerOpen}
-        onModelPickerOpenChange={setIsComposerModelPickerOpen}
+        modelPickerOpen={modelPickerOpen}
         modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
         getModelDisabledReason={getModelDisabledReason}
         knowledgeProjectId={activeProjectId}
@@ -3921,8 +3925,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const insertLocalFileFallbackPathsStable = useStableCallback(insertLocalFileFallbackPaths);
 
+  const isPasteAsTextShortcutTaken = () => {
+    const mac = isMacPlatform(navigator.platform);
+    const command = resolveChatShortcutCommand(
+      { key: "v", code: "KeyV", shiftKey: true, altKey: false, metaKey: mac, ctrlKey: !mac },
+      keybindings,
+      scriptKeybindings,
+      {
+        readContext: () => ({
+          ...getShortcutContext(null),
+          composerFocus: true,
+          editableFocus: true,
+          terminalFocus: false,
+          previewFocus: false,
+        }),
+      },
+    );
+    return command !== null;
+  };
+
   const { addComposerAttachments, stageComposerAttachments, removeComposerImage, foldPastedText } =
     useComposerAttachmentIntake({
+      isPasteAsTextShortcutTaken,
       activeThreadId,
       activePendingProgress,
       activePendingIsResponding,
@@ -4592,7 +4616,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       const composerSurface = composerSurfaceRef.current;
       const composerForm = composerFormRef.current;
-      const activeElement = document.activeElement;
+      const activeElement = view.document.activeElement;
       if (isInsideRestingComposerControlScope(activeElement)) {
         return;
       }
@@ -4639,7 +4663,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       setIsComposerFocused(true);
     }
-    setIsComposerModelPickerOpen(true);
+    modelPickerOpen.setState(true);
   };
   const openModelPickerStable = useStableCallback(openModelPicker);
 
@@ -4651,6 +4675,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     () => ({
       focusAtEnd: () => {
         composerEditorRef.current?.focusAtEnd();
+      },
+      focusWhereLeft: () => {
+        composerEditorRef.current?.focusWhereLeft();
       },
       focusAt: (cursor: number) => {
         composerEditorRef.current?.focusAt(cursor);
@@ -4778,8 +4805,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
       },
       toggleModelPicker: () => {
-        if (isComposerModelPickerOpen) {
-          setIsComposerModelPickerOpen(false);
+        if (modelPickerOpen.getState()) {
+          modelPickerOpen.setState(false);
         } else {
           openModelPickerStable();
         }
@@ -4807,7 +4834,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         trigger.click();
       },
       compactContext: compactThreadContextStable,
-      isModelPickerOpen: () => isComposerModelPickerOpen,
+      isModelPickerOpen: modelPickerOpen.getState,
       isVoiceInputActive: () => voiceInputActive,
       requestStop: () => {
         const stop = (isComposerCollapsedMobile ? collapsedStopRef : footerStopRef).current;
@@ -4992,7 +5019,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       speechInput.freezesEditor,
       voiceInputActive,
       applyPromptReplacementStable,
-      isComposerModelPickerOpen,
+      modelPickerOpen,
       openModelPickerStable,
       readComposerSnapshotStable,
       resetComposerTrigger,
@@ -5174,6 +5201,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {pendingUserInputs.length > 0 ? (
                   <FileLinkOpenerContext value={openFileLinkFromChat}>
                     <ComposerPendingUserInputPanel
+                      embedded={embedded}
                       pendingUserInputs={pendingUserInputs}
                       cwd={gitCwd ?? undefined}
                       threadRef={routeThreadRef}
@@ -5460,6 +5488,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? gt`Enable a provider in Settings to send a message`
                               : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
+                    offerId={offer?.runId ?? null}
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
                         // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.

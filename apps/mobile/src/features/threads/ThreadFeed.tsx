@@ -1,107 +1,44 @@
-import { useAtomValue } from "@effect/atom-react";
-import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
-import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
-import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
-import { toServerClock } from "@t3tools/client-runtime/clock";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
+import type { AppLinkContext } from "@t3tools/client-runtime/app-links";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
-import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+import { useAtomValue } from "@effect/atom-react";
 import {
   linkPastedSecretReferences,
   secretRequestPrivacyNote,
 } from "@t3tools/client-runtime/secret-request";
-import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import * as Atom from "effect/reactivity/Atom";
+import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
+import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react-native";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { readAloudController } from "../read-aloud/playback";
+import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
+import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
 import {
-  executeAtomQuery,
-  settlePromise,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
-import {
-  findLatestTurnChangingFile,
-  type ThreadCheckpointSummary,
-} from "@t3tools/client-runtime/state/thread-checkpoints";
-import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
-import {
-  historyGapSeamsByRow,
-  INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
-  transitionThreadHistoryAutoLoad,
-  type ThreadHistoryAutoLoadBoundary,
-  type ThreadHistoryAutoLoadGap,
-  type ThreadHistoryAutoLoadState,
-  type ThreadHistoryAutoLoadViewport,
-  type ThreadHistoryGapSeam,
-} from "@t3tools/client-runtime/state/threads";
-import {
-  fileQuotePreview,
-  IDLE_COMPACTING_LABELS,
-  resolveUserMessageDelivery,
-  resolveUserMessageFileCards,
-  resolveUserMessagePresentation,
-  splitUserMessageFileQuotes,
-  withoutVoiceReferences,
-} from "@t3tools/client-runtime/user-message";
-import {
-  contextCompactionTokenCounts,
-  resolveViewedImageAsset,
-} from "@t3tools/client-runtime/work-log/presentation";
-import {
-  expandRunFold,
-  INITIAL_RUN_FOLDS,
-  runFoldsAfterLatestRunChange,
-  toggleRunFold,
-  type RunFolds,
-} from "@t3tools/client-runtime/work-log/run-folds";
-import {
-  createThreadFeedCache,
-  createWorkRowCopyCoordinator,
-  deriveThreadFeedPresentation,
-  failedFeedRunIds,
-  feedEntryHistoryEndOrdinal,
-  feedReplyIsInProgress,
-  isContextCompactionActivityGroup,
-  isContextHandoffActivityGroup,
-  isFeedbackRequestActivityGroup,
-  isHandoffRequestActivityGroup,
-  isLinkRequestActivityGroup,
-  isSecretRequestActivityGroup,
-  messageFoldRunId,
-  threadFeedCompactionLabels,
-  threadFeedEntryMatchesSource,
-  threadFeedRunIsUnsettled,
-  type ThreadFeedDisplay,
-  type ThreadFeedEntry,
-  type ThreadFeedLatestRun,
-  type WorkRowCopyCoordinator,
-  type WorkRowCopyRequest,
-} from "@t3tools/client-runtime/work-log/thread-feed";
-import {
-  agentDelegateWorktrees,
-  agentGitDirectories,
-  agentWorkingDirectories,
-  findAgentReplyFile,
-  needsWorkspaceBasenameLookup,
-  pickCaseInsensitiveLinkMatch,
-  pickProjectLinkMatch,
-  pickWorkspaceLinkMatch,
-  WORKSPACE_BASENAME_LOOKUP_LIMIT,
-  workspaceLinkLookupQuery,
-} from "@t3tools/client-runtime/workspace-basename-lookup";
+  markReadAloudUserScroll,
+  readAloudFeedScrolled,
+  registerReadAloudFeed,
+} from "../read-aloud/readAloudFollow";
+import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
+import { blankCodexQuestionFences } from "@t3tools/shared/codexQuestionBlocks";
+import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { Sheet } from "../../components/ui/Sheet";
+import { ListActionRow } from "../../components/ui/ListActionRow";
+import { ListSection } from "../../components/ui/ListSection";
+import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
+import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   type AssistantCitation,
 } from "@t3tools/contracts/assistantCitations";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import {
-  MessageId,
+  type ThreadId,
   type EnvironmentId,
   type RunId,
   type ScheduledTaskId,
-  type ThreadId,
+  MessageId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
   ChatAttachment,
@@ -119,56 +56,119 @@ import {
   type OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
+import { useOpenPullRequest } from "../../native/useOpenPullRequest";
+import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
+import { useVisibleSecondClock } from "./use-visible-second-clock";
+import {
+  ThreadMarkdownVideo,
+  ThreadMediaRetainContext,
+  ThreadMediaVisibleContext,
+} from "./ThreadMarkdownVideo";
+import { useMarkdownImageSource } from "../../native/useMarkdownImageSource";
+import {
+  enrichedContextLinkCustomization,
+  enrichedThreadLinkCustomization,
+  withChipIcon,
+} from "../../native/useEnrichedLinkVariants";
+import {
+  enrichedSkillInstructionsPath,
+  enrichedSkillReference,
+} from "../../lib/enrichedLinkPresentation";
+import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import {
+  ThreadContextDivider,
+  ThreadStatusLine,
+  type ThreadStatusLineModel,
+} from "./thread-context-divider";
+import { ThreadMovedDivider, ThreadHandoffRow, ThreadModelSwitchNote } from "./thread-handoff-row";
+import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
+import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
+import { LinkRequestCard } from "./LinkRequestCard";
+import { FeedbackRequestCard } from "./FeedbackRequestCard";
+import { HandoffRequestCard } from "./HandoffRequestCard";
+import { SecretRequestCard } from "./SecretRequestCard";
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import {
+  WorktreePreparingHeader,
+  WorktreeSetupCard,
+  WorktreeSetupDetails,
+  WorktreeSetupFoldChip,
+  worktreeSetupHandedOff,
+  type WorktreeSetupCardProps,
+} from "./worktree-setup-card";
+import * as Haptics from "expo-haptics";
+import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
+import { KeyboardController } from "react-native-keyboard-controller";
+import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  IDLE_COMPACTING_LABELS,
+  fileQuotePreview,
+  resolveUserMessageDelivery,
+  resolveUserMessageFileCards,
+  resolveUserMessagePresentation,
+  splitUserMessageFileQuotes,
+  withoutVoiceReferences,
+} from "@t3tools/client-runtime/user-message";
+import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { CHAT_LIST_ANCHOR_OFFSET, resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
+import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+import { hasThreadLinks, hostedThreadLink, parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { PROMPT_LINK_MAX_PROMPT_LENGTH, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
+import { parseWorkflowRunHref } from "@t3tools/shared/workflowRunLinks";
+import {
+  parseComposerContextHref,
+  collectComposerContextReferences,
+  replaceComposerContextReferences,
+  formatComposerContextReference,
+} from "@t3tools/shared/composerContextReferences";
+import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
+import { ComposerContextSheet } from "../../components/ComposerContextSheet";
+import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import { codexArtifactTemplatePresentationLabel } from "@t3tools/shared/codexArtifactTemplatesCopy";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
+import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
+import {
+  executeAtomQuery,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
+import { markdownImageSizeKey, viewedImageMarkdownSource } from "@t3tools/shared/markdownLinks";
+import {
+  contextCompactionTokenCounts,
+  resolveViewedImageAsset,
+} from "@t3tools/client-runtime/work-log/presentation";
 import {
   renderCodexInlineDirectivesAsMarkdown,
   splitCodexArtifactTemplateMarkdown,
 } from "@t3tools/shared/codexMarkdownDirectives";
-import { blankCodexQuestionFences } from "@t3tools/shared/codexQuestionBlocks";
-import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
-import {
-  collectComposerContextReferences,
-  formatComposerContextReference,
-  parseComposerContextHref,
-  replaceComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
-import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
-import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
+import { CHAT_LIST_ANCHOR_OFFSET, resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
 import { imageMimeType } from "@t3tools/shared/image";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
-import { markdownImageSizeKey, viewedImageMarkdownSource } from "@t3tools/shared/markdownLinks";
-import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import { PROMPT_LINK_MAX_PROMPT_LENGTH, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
-import { voiceMessageDuration } from "@t3tools/shared/speech";
-import { textDirection } from "@t3tools/shared/textDirection";
-import {
-  hasThreadLinks,
-  hostedThreadLink,
-  parseThreadLinkHref,
-  threadLinkRefs,
-} from "@t3tools/shared/threadLinks";
 import { videoMimeType } from "@t3tools/shared/video";
-import { parseWorkflowRunHref } from "@t3tools/shared/workflowRunLinks";
-import * as Option from "effect/Option";
-import * as Atom from "effect/reactivity/Atom";
-import * as Haptics from "expo-haptics";
-import { Image as ExpoImage } from "expo-image";
-import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react-native";
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { textDirection } from "@t3tools/shared/textDirection";
+import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
+import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
+import { useDeviceType } from "../../native/native-layout-metrics";
+import { useStableCallback } from "../../lib/useStableCallback";
+import { isDuoDevice } from "../../lib/device-type";
 import {
   memo,
   useCallback,
   useContext,
   useEffect,
   useEffectEvent,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  useId,
   type ComponentPropsWithRef,
   type Dispatch,
   type ReactNode,
@@ -176,111 +176,62 @@ import {
   type SetStateAction,
 } from "react";
 import {
-  Platform,
-  Pressable,
-  Text as RNText,
   ScrollView,
-  Share,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-  type ColorValue,
+  Platform,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text as RNText,
+  type ColorValue,
+  useWindowDimensions,
+  View,
   type ViewInstance,
 } from "react-native";
-import { KeyboardController } from "react-native-keyboard-controller";
-import Animated, { FadeIn, FadeInDown, type SharedValue } from "react-native-reanimated";
+import { Image as ExpoImage } from "expo-image";
 import { useResolveClassNames } from "uniwind";
-import { ComposerContextSheet } from "../../components/ComposerContextSheet";
-import { PierreEntryIcon } from "../../components/PierreEntryIcon";
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
-import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
-import { FilePreviewGallery, useFilePreviewGallery } from "../../components/ui/FilePreviewGallery";
-import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
-import { ListActionRow } from "../../components/ui/ListActionRow";
-import { ListSection } from "../../components/ui/ListSection";
-import { Menu } from "../../components/ui/Menu";
-import { PresentationSource } from "../../components/ui/NativePresentation";
-import { Sheet } from "../../components/ui/Sheet";
-import { Toast } from "../../components/ui/Toast";
-import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
-import { useBarInset, useContentTopInset } from "../../components/ui/useBarInset";
-import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
-import { useFormattingLocale } from "../../i18n/formattingLocale";
-import { resolveNativeMarkdownTypography } from "../../lib/appearancePreferences";
 import { useReduceMotionEnabled } from "../../lib/appState";
+import { useFilePreviewGallery, FilePreviewGallery } from "../../components/ui/FilePreviewGallery";
 import { assetImageSource } from "../../lib/assetImageSource";
-import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
-import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import {
-  notifyClipboardWriteStart,
-  subscribeClipboardWriteStart,
-} from "../../lib/clipboardWriteObserver";
-import { useDeadlinePassed } from "../../lib/clock";
-import { cn } from "../../lib/cn";
-import { composerDocumentAttachmentRecord } from "../../lib/composerContext";
-import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
+  filePreviewSourceIdentifier,
+  remoteAttachmentImageSource,
+} from "../../lib/filePreviewGallery";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import {
   isFileBackedComposerAttachment,
   type FileBackedComposerAttachment,
 } from "../../lib/composerImages";
-import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { isDuoDevice } from "../../lib/device-type";
-import {
-  enrichedSkillInstructionsPath,
-  enrichedSkillReference,
-} from "../../lib/enrichedLinkPresentation";
-import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
-import {
-  filePreviewSourceIdentifier,
-  remoteAttachmentImageSource,
-} from "../../lib/filePreviewGallery";
-import { resolveHighlightLanguage } from "../../lib/highlightLanguage";
-import { highlightCode, withTokenStarts } from "../../lib/highlights";
-import {
-  deriveCenteredContentHorizontalPadding,
-  deriveThreadWorkLogSizing,
-  type LayoutVariant,
-} from "../../lib/layout";
 import { useLocalAttachmentPreview } from "../../lib/localAttachmentPreview";
-import { splitMarkdownDetails } from "../../lib/markdownDetails";
-import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../lib/markdownDocument";
-import {
-  normalizeNativeMarkdownUrl,
-  resolveMarkdownLinkPresentation,
-} from "../../lib/markdownLinks";
-import {
-  markdownFileEmbedLabel,
-  resolveMarkdownMediaPreview,
-  retargetMarkdownMediaPreview,
-} from "../../lib/markdownMedia";
-import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
-import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
-import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
-import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   rememberSentImage,
   sentImageHandoff,
   type SentImageHandoff,
 } from "../../lib/sentImageHandoff";
-import { INLINE_SVG_DATA_URL } from "../../lib/svgDataUrl";
-import { useStableCallback } from "../../lib/useStableCallback";
-import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import {
-  attachmentVideoPreviewSource,
-  mediaVideoThumbnailKey,
-  type MediaVideoPreviewSource,
-} from "../../lib/videoPreviewSource";
-import { hasWideMarkdownBlock } from "../../lib/wideMarkdownBlocks";
-import { useDeviceType } from "../../native/native-layout-metrics";
+import { messageImageGallery } from "./messageImageGallery";
+import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./markdownImageSize";
+import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
+import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
+import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
+import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
+import { PresentationSource } from "../../components/ui/NativePresentation";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
-import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
+import Animated, { FadeIn, FadeInDown, type SharedValue } from "react-native-reanimated";
+import { useUniwindTheme } from "../../lib/useUniwindTheme";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import {
+  notifyClipboardWriteStart,
+  subscribeClipboardWriteStart,
+} from "../../lib/clipboardWriteObserver";
+import { useDeadlinePassed } from "../../lib/clock";
+import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
+import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
+import { splitMarkdownDetails } from "../../lib/markdownDetails";
+import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../lib/markdownDocument";
+import { hasWideMarkdownBlock } from "../../lib/wideMarkdownBlocks";
 import {
   SelectableMarkdownText,
   type MarkdownFileContextMenu,
@@ -290,94 +241,107 @@ import {
   type NativeMarkdownTextStyle,
   type SelectableMarkdownSkill,
 } from "../../native/SelectableMarkdownText";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Toast } from "../../components/ui/Toast";
+import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import {
-  enrichedContextLinkCustomization,
-  enrichedThreadLinkCustomization,
-  withChipIcon,
-} from "../../native/useEnrichedLinkVariants";
-import { useMarkdownImageSource } from "../../native/useMarkdownImageSource";
-import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
-import { appAtomRegistry } from "../../state/atom-registry";
+  markdownFileEmbedLabel,
+  resolveMarkdownMediaPreview,
+  retargetMarkdownMediaPreview,
+} from "../../lib/markdownMedia";
 import {
-  resolveThreadLink,
-  useEnvironmentPreviewTunnelOff,
-  useLiveThreadLinkLabels,
-  useQuietThreadShellSelector,
-} from "../../state/entities";
-import { useModelMentions } from "../../state/model-mentions";
-import { useLinkedEnvironments } from "../../state/peerLinks";
-import { useEnvironmentPresentation } from "../../state/presentation";
-import { environmentProjects, projectEnvironment } from "../../state/projects";
-import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
-import {
-  environmentSession,
-  readEnvironmentScope,
-  usePreparedConnection,
-} from "../../state/session";
-import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
-import {
-  environmentThreadDetails,
-  environmentThreadShells,
-  threadEnvironment,
-  threadFamilies,
-} from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
-import { useThreadSelection } from "../../state/use-thread-selection";
-import { useV2ItemSupport } from "../../state/v2-item-support";
-import { VibeBossPendingImage } from "../../vibeboss/VibeBossPendingImage";
-import { loopbackUrlForDevice } from "../browser/browserTabs";
-import { useOpenLocalPreview } from "../browser/useOpenLocalPreview";
-import { perfProbe, type PerfProbe } from "../development/perf-probe-hooks";
-import {
-  fileRoutePathSegments,
-  isAbsolutePath,
-  resolveFileLinkPath,
-  resolveWorkspaceFilePath,
-  resolveWorkspaceRelativeFilePath,
-} from "../files/filePath";
-import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
+  attachmentVideoPreviewSource,
+  mediaVideoThumbnailKey,
+  type MediaVideoPreviewSource,
+} from "../../lib/videoPreviewSource";
+import { CopyTextButton } from "./CopyTextButton";
+import { Menu } from "../../components/ui/Menu";
+import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
+import { useBarInset, useContentTopInset } from "../../components/ui/useBarInset";
 import { copyPromptLink } from "../prompt-links/prompt-link-actions";
-import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
-import { readAloudController } from "../read-aloud/playback";
-import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
 import {
-  markReadAloudUserScroll,
-  readAloudFeedScrolled,
-  registerReadAloudFeed,
-} from "../read-aloud/readAloudFollow";
-import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
+  parseReviewCommentMessageSegments,
+  reviewCommentChipLabel,
+} from "../review/reviewCommentSelection";
 import {
   ReviewCommentCard,
   useReviewCommentColors,
   type ReviewCommentColors,
 } from "../review/ReviewCommentCard";
+import { cn } from "../../lib/cn";
 import {
-  parseReviewCommentMessageSegments,
-  reviewCommentChipLabel,
-} from "../review/reviewCommentSelection";
-import { getReviewSectionIdForCheckpoint } from "../review/reviewModel";
-import { setReviewSelectedSectionIdForThread } from "../review/reviewState";
+  deriveCenteredContentHorizontalPadding,
+  deriveThreadWorkLogSizing,
+  type LayoutVariant,
+} from "../../lib/layout";
+import { resolveNativeMarkdownTypography } from "../../lib/appearancePreferences";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { openSettings } from "../settings/settings-navigation";
-import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
-import { CopyTextButton } from "./CopyTextButton";
-import { FeedbackRequestCard } from "./FeedbackRequestCard";
+import { resolveHighlightLanguage } from "../../lib/highlightLanguage";
+import { highlightCode, withTokenStarts } from "../../lib/highlights";
+import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import {
-  fileChipClipboardPath,
-  fileChipMenu,
-  resolveFileChipTarget,
-  type FileChipTarget,
-} from "./fileChipMenu";
-import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
-import { HandoffRequestCard } from "./HandoffRequestCard";
-import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
-import { LinkRequestCard } from "./LinkRequestCard";
-import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./markdownImageSize";
-import { ThreadMcpApp } from "./McpAppWebView";
-import { messageImageGallery } from "./messageImageGallery";
+  normalizeNativeMarkdownUrl,
+  resolveMarkdownLinkPresentation,
+} from "../../lib/markdownLinks";
+import {
+  createThreadFeedCache,
+  createWorkRowCopyCoordinator,
+  feedEntryHistoryEndOrdinal,
+  threadFeedCompactionLabels,
+  failedFeedRunIds,
+  deriveThreadFeedPresentation,
+  feedReplyIsInProgress,
+  threadFeedRunIsUnsettled,
+  isContextCompactionActivityGroup,
+  isContextHandoffActivityGroup,
+  isLinkRequestActivityGroup,
+  isFeedbackRequestActivityGroup,
+  isHandoffRequestActivityGroup,
+  isSecretRequestActivityGroup,
+  type ThreadFeedDisplay,
+  type ThreadFeedEntry,
+  type ThreadFeedLatestRun,
+  type WorkRowCopyCoordinator,
+  type WorkRowCopyRequest,
+  messageFoldRunId,
+  threadFeedEntryMatchesSource,
+} from "@t3tools/client-runtime/work-log/thread-feed";
+import {
+  expandRunFold,
+  INITIAL_RUN_FOLDS,
+  runFoldsAfterLatestRunChange,
+  toggleRunFold,
+  type RunFolds,
+} from "@t3tools/client-runtime/work-log/run-folds";
+import {
+  historyGapSeamsByRow,
+  INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
+  transitionThreadHistoryAutoLoad,
+  type ThreadHistoryAutoLoadBoundary,
+  type ThreadHistoryAutoLoadGap,
+  type ThreadHistoryAutoLoadState,
+  type ThreadHistoryAutoLoadViewport,
+  type ThreadHistoryGapSeam,
+} from "@t3tools/client-runtime/state/threads";
+import type { ThreadContentPresentation } from "./threadContentPresentation";
+import {
+  resolveThreadFeedReflowAnchor,
+  type ThreadFeedReflowAnchor,
+  type ThreadWorkGroupScrollPosition,
+} from "./thread-feed-scroll-position";
+import {
+  collapsedWorkLogHeight,
+  joinedWorkGroupHeight,
+  ThreadDisclosureChevron,
+  THREAD_DISCLOSURE_TRANSITION_MS,
+  ThreadWorkGroupToggle,
+  ThreadThinkingRow,
+  ThreadWorkLog,
+  type RenderReasoning,
+  type ViewedImageRenderer,
+  WORK_GROUP_TOGGLE_HEIGHT,
+} from "./thread-work-log";
+import { ThreadSubagentGroup } from "./thread-subagent-group";
 import {
   appendGuestPendingMessages,
   appendPendingThreadMessages,
@@ -387,84 +351,104 @@ import {
   type GroupedThreadFeedRow,
   type ThreadFeedRow,
 } from "./pending-thread-feed";
-import { SecretRequestCard } from "./SecretRequestCard";
-import {
-  ThreadContextDivider,
-  ThreadStatusLine,
-  type ThreadStatusLineModel,
-} from "./thread-context-divider";
+import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
+import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
+import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
+import { ThreadMcpApp } from "./McpAppWebView";
+import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import {
-  resolveThreadFeedReflowAnchor,
-  type ThreadFeedReflowAnchor,
-  type ThreadWorkGroupScrollPosition,
-} from "./thread-feed-scroll-position";
+  environmentSession,
+  readEnvironmentScope,
+  usePreparedConnection,
+} from "../../state/session";
+import { environmentProjects, projectEnvironment } from "../../state/projects";
 import {
-  ThreadHandoffDivider,
-  ThreadHandoffRow,
-  ThreadModelSwitchNote,
-  ThreadMovedDivider,
-} from "./thread-handoff-row";
-import { ThreadSubagentGroup } from "./thread-subagent-group";
+  agentDelegateWorktrees,
+  agentGitDirectories,
+  agentWorkingDirectories,
+  findAgentReplyFile,
+  needsWorkspaceBasenameLookup,
+  pickCaseInsensitiveLinkMatch,
+  pickProjectLinkMatch,
+  pickWorkspaceLinkMatch,
+  WORKSPACE_BASENAME_LOOKUP_LIMIT,
+  workspaceLinkLookupQuery,
+} from "@t3tools/client-runtime/workspace-basename-lookup";
 import {
-  collapsedWorkLogHeight,
-  joinedWorkGroupHeight,
-  THREAD_DISCLOSURE_TRANSITION_MS,
-  ThreadDisclosureChevron,
-  ThreadThinkingRow,
-  ThreadWorkGroupToggle,
-  ThreadWorkLog,
-  WORK_GROUP_TOGGLE_HEIGHT,
-  type RenderReasoning,
-  type ViewedImageRenderer,
-} from "./thread-work-log";
+  resolveThreadLink,
+  useEnvironmentPreviewTunnelOff,
+  useQuietThreadShellSelector,
+} from "../../state/entities";
+import { useLiveThreadLinkLabels } from "./useLiveThreadLinkLabels";
+import { useThreadChipIcons } from "./useThreadChipIcons";
+import { useEnvironmentPresentation } from "../../state/presentation";
+import { useThreadSelection } from "../../state/use-thread-selection";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { useModelMentions } from "../../state/model-mentions";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
+import { composerDocumentAttachmentRecord } from "../../lib/composerContext";
+import * as Option from "effect/Option";
+import { appAtomRegistry } from "../../state/atom-registry";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+  threadFamilies,
+} from "../../state/threads";
 import { ThreadWorkflowOpening, useWorkflowOpening } from "./thread-workflow-opening";
-import type { ThreadContentPresentation } from "./threadContentPresentation";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useV2ItemSupport } from "../../state/v2-item-support";
 import {
-  THREAD_FEED_MAINTAIN_SCROLL_AT_END,
-  THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD,
-} from "./threadFeedEndFollow";
-import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
-import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
+  fileRoutePathSegments,
+  isAbsolutePath,
+  resolveFileLinkPath,
+  resolveWorkspaceFilePath,
+  resolveWorkspaceRelativeFilePath,
+} from "../files/filePath";
+import { useForkFromRun } from "./useForkFromRun";
+import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge";
+import {
+  fileChipClipboardPath,
+  fileChipMenu,
+  resolveFileChipTarget,
+  type FileChipTarget,
+} from "./fileChipMenu";
+import {
+  findLatestTurnChangingFile,
+  type ThreadCheckpointSummary,
+} from "@t3tools/client-runtime/state/thread-checkpoints";
+import { getReviewSectionIdForCheckpoint } from "../review/reviewModel";
+import { setReviewSelectedSectionIdForThread } from "../review/reviewState";
+import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
+import { useFileChipShare } from "./useFileChipShare";
+import { useOpenLinkedThread } from "./useOpenLinkedThread";
+import { useOpenThreadLink } from "./useOpenThreadLink";
 import {
   MarkdownImageAvailableWidthContext,
   ThreadMarkdownImage,
   ThreadMarkdownImageUnavailable,
   ThreadMarkdownImageView,
 } from "./ThreadMarkdownImage";
-import {
-  ThreadMarkdownVideo,
-  ThreadMediaRetainContext,
-  ThreadMediaVisibleContext,
-} from "./ThreadMarkdownVideo";
-import { ThreadRuleChange } from "./ThreadRuleChange";
-import { useVisibleSecondClock } from "./use-visible-second-clock";
-import { useFileChipShare } from "./useFileChipShare";
-import { useForkFromRun } from "./useForkFromRun";
-import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
-import { useOpenLinkedThread } from "./useOpenLinkedThread";
-import { useOpenThreadLink } from "./useOpenThreadLink";
-import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge";
-import { useThreadChipIcons } from "./useThreadChipIcons";
-import {
-  WorktreePreparingHeader,
-  WorktreeSetupCard,
-  WorktreeSetupDetails,
-  WorktreeSetupFoldChip,
-  worktreeSetupHandedOff,
-  type WorktreeSetupCardProps,
-} from "./worktree-setup-card";
-import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
+import { INLINE_SVG_DATA_URL } from "../../lib/svgDataUrl";
 import { ZoomableImagePressable } from "./ZoomableImagePressable";
+import { openSettings } from "../settings/settings-navigation";
+import { loopbackUrlForDevice } from "../browser/browserTabs";
+import { useOpenLocalPreview } from "../browser/useOpenLocalPreview";
+import {
+  THREAD_FEED_MAINTAIN_SCROLL_AT_END,
+  THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD,
+} from "./threadFeedEndFollow";
+import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
+import { perfProbe, type PerfProbe } from "../development/perf-probe-hooks";
+import { VibeBossPendingImage } from "../../vibeboss/VibeBossPendingImage";
+import { ThreadRuleChange } from "./ThreadRuleChange";
 
 // iOS interactive dismissal starts only once the finger reaches the keyboard, below the floating
 // composer, so a drag toward older messages dismisses it explicitly.
 const KEYBOARD_DISMISS_DRAG_DISTANCE = 16;
-
-const linkedThreadEnvironmentIds = (markdown: string, environmentId: EnvironmentId) =>
-  hasThreadLinks(markdown)
-    ? threadLinkRefs(markdown, environmentId).map((ref) => ref.environmentId)
-    : [];
 
 const WIDE_MARKDOWN_BLOCK_OPTIONS = {
   // iOS blockquotes and selectable text measure separately; definite bubble width matches UIKit's drawing width.
@@ -524,7 +508,6 @@ export interface ThreadFeedProps {
   readonly threadTitle: string;
   readonly workspaceRoot?: string | null;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
-  readonly pendingHandoff?: HandoffEndpoints | null;
   readonly mergeBackPending?: boolean;
   /** Thread states that close the feed: background work, then snooze or settle. */
   readonly statusLines?: ReadonlyArray<ThreadStatusLineModel>;
@@ -1342,6 +1325,7 @@ function ThreadMediaVisibility(props: {
 type MarkdownLinkReply = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
 
 interface MarkdownLinkHandlers {
+  readonly appLinkContext?: AppLinkContext;
   readonly onLinkPress: (href: string, reply?: MarkdownLinkReply) => void;
   /**
    * `checkpoints` are the latest of the thread that owns `reply` (the feed's own without one), for
@@ -1480,14 +1464,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   const m = useMessages();
   const gt = useGT();
   const locale = useFormattingLocale();
-  const liveMarkdown = useLiveThreadLinkLabels(
-    props.markdown,
-    props.environmentId,
-    useLinkedEnvironments(
-      hasThreadLinks(props.markdown) ? props.environmentId : null,
-      linkedThreadEnvironmentIds(props.markdown, props.environmentId),
-    ),
-  );
+  const liveMarkdown = useLiveThreadLinkLabels(props.markdown, props.environmentId);
   const [quoteSelection, setQuoteSelection] = useState<{
     markdown: string;
     selectors: ReturnType<typeof collectMobileAssistantTextSelectors>;
@@ -3254,14 +3231,7 @@ function UserMessageContent(props: UserMessageContentProps) {
   const navigation = useNavigation();
   const openThreadLink = useOpenThreadLink(props.environmentId);
   const { selectedThread } = useThreadSelection();
-  const liveText = useLiveThreadLinkLabels(
-    props.text,
-    props.environmentId,
-    useLinkedEnvironments(
-      hasThreadLinks(props.text) ? props.environmentId : null,
-      linkedThreadEnvironmentIds(props.text, props.environmentId),
-    ),
-  );
+  const liveText = useLiveThreadLinkLabels(props.text, props.environmentId);
   const threadIcons = useThreadChipIcons(props.environmentId, liveText, props.context?.records);
   const checkpoints = useFileLinkCheckpoints(props.text, props.linkHandlers, props.reply);
   const displayLabel = (label: string, contextId: string) => {
@@ -3664,21 +3634,18 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // Reading stops on leaving the thread: when another thread shows, or this one closes. Screens
   // opened over it, such as a file preview, keep it reading.
   const readsHere = useCallback(
-    () =>
-      readAloudController
-        .getSnapshot()
-        .id?.startsWith(`${props.environmentId}:${props.threadId}:`) === true,
+    (id: string) => id.startsWith(`${props.environmentId}:${props.threadId}:`),
     [props.environmentId, props.threadId],
   );
   useFocusEffect(
     useCallback(() => {
-      if (readAloudController.getSnapshot().id && !readsHere()) readAloudController.stop();
+      readAloudController.stopMatching((id) => !readsHere(id));
     }, [readsHere]),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Closing the thread stops its reading, which outlives the screen otherwise.
   useEffect(
     () => () => {
-      if (readsHere()) readAloudController.stop();
+      readAloudController.stopMatching(readsHere);
     },
     [readsHere],
   );
@@ -4196,6 +4163,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   });
   const { detailRef } = props;
   const markdownLinkHandlers: MarkdownLinkHandlers = {
+    appLinkContext: { environmentId: props.environmentId, cwd: props.workspaceRoot ?? null },
     fileEmbedLabel: (href, standalone) =>
       markdownFileEmbedLabel(
         href,
@@ -5630,22 +5598,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               </>
             }
             ListFooterComponent={
-              props.pendingHandoff ||
               props.mergeBackPending ||
               props.statusLines?.length ||
               gapSeamsByRow.has(null) ||
               props.footer ? (
                 <>
                   {gapControls(null)}
-                  {props.pendingHandoff ? (
-                    <ThreadHandoffDivider
-                      environmentId={props.environmentId}
-                      endpoints={props.pendingHandoff}
-                      iconColor={iconSubtleColor}
-                      surfaceColor={screenColor}
-                      label={gt`Context handoff pending`}
-                    />
-                  ) : null}
                   {props.mergeBackPending ? (
                     <ThreadContextDivider
                       icon={PullRequestGlyph.merged}
