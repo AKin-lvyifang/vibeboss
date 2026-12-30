@@ -116,6 +116,8 @@ grep -Fq "\"AUDIENCE\": \"$VIBEBOSS_TUNNEL_ISSUER\"" "$CFG"
 
 已有库须先确认恢复点，在隔离副本记录已登记机器数、各状态数量、固定地址和代次，验证迁移后逐项一致。暂停旧 Worker 写入和调度，在同一维护窗口做迁移和发布。首次部署顺序应用 0001 至 0005，旧库只补未执行的迁移。0004 移除邀请码，旧活动线路因未核验资格立即进入到期队列。只恢复已登记机器的身份和地址，重新领取须通过双重校验。
 
+0005 只去掉密钥指纹的唯一约束，新旧 Worker 都兼容。已应用 0004 的库可以单独执行它，无需停写，也不用重新发布 Worker。
+
 ```bash
 if grep -Eq '"keys"[[:space:]]*:[[:space:]]*\[[[:space:]]*\]' "$CFG"; then exit 1; fi
 issuer_wrangler d1 migrations list "$DB_NAME" --remote
