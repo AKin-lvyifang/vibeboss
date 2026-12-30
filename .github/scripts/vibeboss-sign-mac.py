@@ -9,6 +9,7 @@ import secrets
 import shlex
 import subprocess
 import sys
+import zipfile
 
 if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_OS") != "macOS":
     sys.exit("Signing is only for the macOS release job")
@@ -78,4 +79,14 @@ prefix = f"VibeBoss-{version}-arm64"
 for name in [prefix + ext for ext in (".dmg", ".zip", ".zip.blockmap")] + ["latest-mac.yml"]:
     with Path("release", name).open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as content:
         check_content(content)
-print("No signing archive, base64 or passphrase in build log or four output files.")
+# Also inspect the uncompressed app, including matches that cross read boundaries.
+overlap = max(map(len, sensitive)) - 1
+with zipfile.ZipFile(Path("release", prefix + ".zip")) as package:
+    for item in package.infolist():
+        with package.open(item) as entry:
+            tail = b""
+            for block in iter(lambda: entry.read(1024 * 1024), b""):
+                data = tail + block
+                check_content(data)
+                tail = data[-overlap:]
+print("No signing archive, base64 or passphrase in build log, four output files or unpacked ZIP.")

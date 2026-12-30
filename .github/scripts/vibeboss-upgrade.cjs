@@ -5,6 +5,9 @@ const { chromium } = require("node:module").createRequire(
 const { spawn, execFileSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const { existsSync } = require("node:fs");
+if (process.env.GITHUB_ACTIONS !== "true" || process.env.T3CODE_DESKTOP_MOCK_UPDATES !== "true") {
+  throw Error("Upgrade verification requires a disposable GitHub runner and a test feed.");
+}
 const app = process.env.HOME + "/Applications/VibeBoss.app";
 const exe = app + "/Contents/MacOS/VibeBoss";
 const plist = app + "/Contents/Info.plist";
