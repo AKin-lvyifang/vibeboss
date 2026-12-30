@@ -83,8 +83,8 @@ function incoming(a: Entry | undefined, b: Entry | undefined) {
 
 // For two existing skills, remove obsolete files before replacing the last
 // conflicting file. Otherwise a fresh merge can union them back in. Then
-// shrink before growing to stay under the size limit. New/removed roots still
-// need SKILL.md first, in particular when removing a symlink.
+// apply ignore rules before shrinking and growing. Send a marker deletion
+// first to unlink a symlink safely, but free old spellings before creating it.
 export function transferOrder(
   ours: ReadonlyMap<string, Entry>,
   theirs: ReadonlyMap<string, Entry>,
@@ -118,25 +118,24 @@ export function transferOrder(
   for (const skillId of [...skills.keys()].sort()) {
     const keys = skills.get(skillId)!;
     const marker = itemKey({ item: { kind: "skill", skillId, path: "SKILL.md" } });
-    if (ours.get(marker)?.digest && theirs.get(marker)?.digest) {
-      const delta = new Map<string, number>();
-      const removals = new Set<string>();
-      for (const key of keys) {
-        const a = ours.get(key),
-          b = theirs.get(key);
-        const change = (a?.sizeBytes ?? 0) - (b?.sizeBytes ?? 0);
-        const fromPeer = incoming(a, b);
-        const next = fromPeer ? b : a;
-        if (next?.digest === null) removals.add(key);
-        delta.set(key, fromPeer ? -change : change);
-      }
-      keys.sort(
-        (a, b) =>
-          Number(removals.has(b)) - Number(removals.has(a)) || delta.get(a)! - delta.get(b)!,
-      );
-    } else {
-      keys.sort((a, b) => Number(b === marker) - Number(a === marker));
+    const existing = ours.get(marker)?.digest && theirs.get(marker)?.digest;
+    const ignore = itemKey({ item: { kind: "skill", skillId, path: ".gitignore" } });
+    const delta = new Map<string, number>();
+    const removals = new Set<string>();
+    for (const key of keys) {
+      const a = ours.get(key),
+        b = theirs.get(key);
+      const change = (a?.sizeBytes ?? 0) - (b?.sizeBytes ?? 0);
+      const fromPeer = incoming(a, b);
+      const next = fromPeer ? b : a;
+      if (next?.digest === null) removals.add(key);
+      delta.set(key, fromPeer ? -change : change);
     }
+    const rank = (key: string) => {
+      if (removals.has(key)) return key === marker ? 0 : 1;
+      return key === (existing ? ignore : marker) ? 2 : 3;
+    };
+    keys.sort((a, b) => rank(a) - rank(b) || (existing ? delta.get(a)! - delta.get(b)! : 0));
     ordered.push(...keys);
   }
   return ordered;

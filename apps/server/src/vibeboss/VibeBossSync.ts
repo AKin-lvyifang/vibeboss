@@ -1,3 +1,6 @@
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
+import { allowLongUpload } from "../httpResponseErrorGuard.ts";
+import { contentLimit, contentTimeout } from "./SyncModel.ts";
 import * as Clock from "effect/Clock";
 import { compress, gzipType, parseManifest, readManifest } from "./SyncCompression.ts";
 import * as ByteSize from "effect/ByteSize";
@@ -160,7 +163,7 @@ const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
       if (error) return refuse(409, error);
     }
     const body = request.json.pipe(
-      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(16 * 1024 * 1024)),
+      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(contentLimit)),
       Effect.mapError(() => failure("invalid_request")),
     );
     const invalid = () => failure("invalid_request");
@@ -196,7 +199,15 @@ const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
           })
         : json(payload);
     } else if (action === "content") {
-      const transfer = yield* decodeContent(yield* body).pipe(Effect.mapError(invalid));
+      // Node otherwise terminates an active upload after five minutes. Only
+      // authenticated content requests use the size-based limit and idle guard.
+      allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
+      const bytes = Number(request.headers["content-length"] ?? contentLimit);
+      const data = yield* body.pipe(
+        Effect.timeout(contentTimeout(bytes)),
+        Effect.mapError(invalid),
+      );
+      const transfer = yield* decodeContent(data).pipe(Effect.mapError(invalid));
       reply = json(yield* engine.transfer(transfer, sessionId));
     } else {
       const params = yield* decodeEvents(yield* body).pipe(Effect.mapError(invalid));

@@ -204,7 +204,8 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     issue.reason !== "skill_too_large" &&
     issue.reason !== "pitfall_limit";
   const backupBlocked = () =>
-    [...items.issues.values(), ...skills.issues.values()].some(blocksSync);
+    [...items.issues.values()].some(blocksSync) ||
+    [...skills.issues.values()].some((issue) => issue.reason === "backup_failed");
   // A transfer can fail on just one link even though both scans succeeded.
   const transferIssues = new Map<EnvironmentId, SyncIssue[]>();
   const state = (forPeer?: EnvironmentId): SyncState => {
@@ -880,12 +881,14 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           yield* store.putVersions(updated);
           dirty();
         }
-        // Exclude only the affected skills from the completion check. Future
+        // Exclude only the affected scopes from the completion check. Future
         // exchanges still try them, so fixing the path needs no manual reset.
         const skipped = new Set<string>();
-        for (const issue of [...(transferIssues.get(peer) ?? []), ...own.issues])
-          if (issue.reason === "read_failed" && issue.skillId)
-            skipped.add(skillScope(issue.skillId));
+        for (const issue of [...(transferIssues.get(peer) ?? []), ...own.issues]) {
+          if (issue.reason !== "read_failed") continue;
+          if (issue.skillId) skipped.add(skillScope(issue.skillId));
+          if (issue.pairId) skipped.add(issue.pairId);
+        }
         const include = (entry: Entry) => !skipped.has(entry.scopeId);
         const comparable = skipped.size ? otherEntries.filter(include) : otherEntries;
         const count = skipped.size ? [...ours.values()].filter(include).length : ours.size;
@@ -1042,15 +1045,15 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     disconnect,
     discover,
     rescan,
-    reportTransfers: (peer: EnvironmentId, failed: ReadonlySet<string>) =>
+    reportTransfers: (peer: EnvironmentId, failed: ReadonlyMap<string, Entry>) =>
       !failed.size && !transferIssues.has(peer)
         ? Effect.void
         : serial(
             Effect.sync(() => {
               if (!sharing(peer)) return;
-              const issues: SyncIssue[] = [...failed].map((skillId) => ({
+              const issues: SyncIssue[] = [...failed.values()].map(({ item, scopeId }) => ({
                 reason: "read_failed",
-                skillId,
+                ...(item.kind === "skill" ? { skillId: item.skillId } : { pairId: scopeId }),
                 environmentId: local,
               }));
               if (json(transferIssues.get(peer) ?? []) === json(issues)) return;

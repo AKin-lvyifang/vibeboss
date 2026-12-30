@@ -15,7 +15,7 @@ import ignore from "ignore";
 import * as ServerConfig from "../config.ts";
 import type { BeforeRename } from "./RulesVersions.ts";
 import { homes } from "./VibeBossCapabilities.ts";
-import { failure, problem, syncFilePath } from "./SyncFiles.ts";
+import { failure, prepareSyncParents, problem, syncFilePath } from "./SyncFiles.ts";
 import { id, json, now, type Cached } from "./SyncStore.ts";
 import { itemKey, scope, type Entry, type Group, type Inventory } from "./SyncModel.ts";
 import type { Snapshot } from "./SyncSettings.ts";
@@ -212,8 +212,10 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     if (!allowed(item)) return yield* failure("invalid_scope");
     const target = yield* root(item.skillId);
     if (!target) return yield* failure("invalid_scope");
+    // The scan allowed this path, but the current .gitignore no longer does.
+    // Retry with a fresh manifest instead of reporting a failed skill.
     if ((yield* exclusion(target.folder)).ignores(item.path))
-      return yield* failure("invalid_scope");
+      return yield* failure("version_conflict");
     const file = yield* syncFilePath(fs, path, target.folder, item.path, deleting);
     return file ? { ...target, file } : null;
   });
@@ -246,6 +248,13 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     }
     const bytes = Buffer.from(text, "base64");
     if (bytes.length > SYNC_SKILL_MAX_BYTES) return yield* failure("too_large");
+    yield* prepareSyncParents(
+      fs,
+      path,
+      target.folder,
+      item.path,
+      exclusion(target.folder).pipe(Effect.flatMap((matcher) => walk(target.folder, matcher))),
+    );
     yield* fs.makeDirectory(path.dirname(target.file), { recursive: true });
     if (!target.exists) {
       const dir = path.dirname(target.entry);

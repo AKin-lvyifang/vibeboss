@@ -1799,6 +1799,34 @@ it.live("syncs case-only renames and renames back without deleting the new spell
       }
       name = next;
     }
+
+    // Deleting the old file can leave a non-empty directory behind. Its
+    // spelling must converge without deleting files outside the sync scope.
+    yield* fs.makeDirectory(a.file("spec/scripts"), { recursive: true });
+    yield* a.write("spec/scripts/a.md", "notes");
+    yield* putSkill(b, "demo/scripts/a.js", "script");
+    const exchange = Effect.gen(function* () {
+      yield* a.engine.rescan(true);
+      yield* b.engine.rescan(true);
+      yield* net(a, b);
+    });
+    yield* exchange;
+    yield* b.write("spec/scripts/.DS_Store", "local");
+    yield* putSkill(a, "demo/scripts/.DS_Store", "local");
+    yield* fs.rename(a.file("spec/scripts"), a.file("spec/Scripts"));
+    yield* fs.rename(skill(b, "demo/scripts"), skill(b, "demo/Scripts"));
+    yield* exchange;
+    yield* exchange;
+    const history = () => [a, b].map((n) => n.engine.state().historyVersion);
+    const settled = history();
+    for (let i = 0; i < 3; i++) yield* exchange;
+    expect(history()).toEqual(settled);
+    expect(yield* fs.readDirectory(b.file("spec"))).toContain("Scripts");
+    expect(yield* fs.readDirectory(skill(a, "demo"))).toContain("Scripts");
+    expect(yield* b.read("spec/Scripts/a.md")).toBe("notes");
+    expect(yield* fs.readFileString(skill(a, "demo/Scripts/a.js"))).toBe("script");
+    expect(yield* b.read("spec/scripts/.DS_Store")).toBe("local");
+    expect(yield* fs.readFileString(skill(a, "demo/scripts/.DS_Store"))).toBe("local");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

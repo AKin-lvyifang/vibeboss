@@ -38,6 +38,14 @@ export const verifyTarget = <E>(read: Effect.Effect<string | null, E>, expected:
     ),
   );
 
+const statOptional = (fs: FileSystem.FileSystem, file: string) =>
+  fs.lstat(file).pipe(
+    Effect.catchIf(
+      (e) => e.reason._tag === "NotFound",
+      () => Effect.succeed(null),
+    ),
+  );
+
 // A deletion names one exact file. On a case-insensitive volume lstat alone
 // can find a different file, so also check the spelling of each directory entry.
 export const syncFilePath = Effect.fnUntraced(function* (
@@ -52,12 +60,7 @@ export const syncFilePath = Effect.fnUntraced(function* (
   for (const [idx, segment] of segments.entries()) {
     const parent = file;
     file = path.join(parent, segment);
-    const st = yield* fs.lstat(file).pipe(
-      Effect.catchIf(
-        (e) => e.reason._tag === "NotFound",
-        () => Effect.succeed(null),
-      ),
-    );
+    const st = yield* statOptional(fs, file);
     if (!st) {
       if (deleting) return null;
       continue;
@@ -70,6 +73,35 @@ export const syncFilePath = Effect.fnUntraced(function* (
     if (deleting && !(yield* fs.readDirectory(parent)).includes(segment)) return null;
   }
   return file;
+});
+
+// A case-only move can leave the old directory behind, including ignored
+// files. Rename it in place only after all managed files have moved out.
+export const prepareSyncParents = Effect.fnUntraced(function* <E>(
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  folder: string,
+  relative: string,
+  managed: Effect.Effect<ReadonlyArray<{ path: string }>, E>,
+) {
+  const segments = relative.split("/").slice(0, -1);
+  let parent = folder;
+  for (const [index, segment] of segments.entries()) {
+    const next = path.join(parent, segment);
+    const st = yield* statOptional(fs, next);
+    if (!st) return;
+    if (st.type !== "Directory") return yield* failure("invalid_scope");
+    const names = yield* fs.readDirectory(parent);
+    if (!names.includes(segment)) {
+      const actual = names.find((name) => name.toLowerCase() === segment.toLowerCase());
+      if (!actual) return yield* failure("invalid_scope");
+      const prefix = [...segments.slice(0, index), actual].join("/") + "/";
+      if ((yield* managed).some((file) => file.path.startsWith(prefix)))
+        return yield* failure("invalid_scope");
+      yield* fs.rename(path.join(parent, actual), next);
+    }
+    parent = next;
+  }
 });
 
 export const makeFiles = Effect.fn("Sync.files")(function* (
@@ -204,6 +236,14 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
     const current = yield* read(location.folder, entry.item.path, text === null);
     if ((current === null ? null : Memory.hashOf(current)) !== input.expected)
       return yield* failure("version_conflict");
+    if (current !== text && text !== null)
+      yield* prepareSyncParents(
+        fs,
+        path,
+        location.folder,
+        entry.item.path,
+        listFiles(location.folder),
+      );
     if (current !== text)
       yield* Memory.applyChangeLocked(location.dir, {
         author: "system",
