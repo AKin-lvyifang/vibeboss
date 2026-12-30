@@ -13821,6 +13821,8 @@
   "ab48e84f6167c617": ["Written · ", ["time"]],
   "d2b0a3247c4e058b": "Open in place",
   "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
+  "4ce28654dc6b9eed": "Sync paused",
+  "951084b7bcb81636": [["folder"], " (", ["machines"], ")"],
   "08eda0b602f5f27d": "Drawing region (Esc to exit)",
   "3486d5d5c848e1cb": "Box annotate",
   "93c20245ef6d4192": ["Detalhes da anotação ", ["number"]],
@@ -14837,6 +14839,8 @@
   "51bc318e91697523": "Enviando as alterações feitas durante a pausa.",
   "432678ae5b6dad6a": "Conecte pelo menos dois ambientes para continuar.",
   "62f5fe6b3c6a5442": "A sincronização está pausada. Os arquivos permanecem em todos os ambientes.",
+  "31a5b42c468e3b0e": "View local memory by computer",
+  "56ddef1079d29807": "View folders by computer",
   "265b2a19c3708e71": [["count"], " ambientes conectados. Edições e exclusões são sincronizadas em tempo real."],
   "3b5597a0d6f4001b": [["count"], " ambientes conectados. Desconectados da sincronização: ", ["names"], "."],
   "90b422728e1bb8e6": ["O novo membro ", { "i": 1, "v": "v" }, " ainda não tem um agente definido."],
@@ -15089,5 +15093,7 @@
   "7ad2105cb9ea02eb": "New",
   "584aa60c3998456b": "Switch workspace environment",
   "42fd019de2a0fb96": ["No threads in ", ["folder"], " (", ["machine"], ") yet"],
-  "65d1a8c3a4b656a4": ["New thread on ", ["machine"]]
+  "65d1a8c3a4b656a4": ["New thread on ", ["machine"]],
+  "074f0f14f63c8ad4": "Project memory is not synced. Each computer keeps its own copy.",
+  "5bbf2eac46cb9e21": "Not synced"
 }

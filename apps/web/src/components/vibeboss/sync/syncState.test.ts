@@ -1,5 +1,9 @@
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { SyncIssue, SyncState } from "@t3tools/contracts/vibebossSync";
+import {
+  lastProjectSyncAt,
+  mergedMemorySync,
+} from "@t3tools/client-runtime/state/vibeboss-project-folders";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { SyncHistory, SyncIssue, SyncState } from "@t3tools/contracts/vibebossSync";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -69,6 +73,88 @@ function group(over: Partial<SyncState>, problem?: SyncIssue, included = false):
   };
 }
 const started = (state: SyncState) => startingDevices(state).map((device) => device.environmentId);
+
+describe("merged project memory", () => {
+  const projects = [
+    { environmentId: here, projectId: ProjectId.make("a") },
+    { environmentId: peer, projectId: ProjectId.make("b") },
+  ];
+  const folders = projects.map((ref) => ({ memberProjectRefs: [ref] }));
+  const pair = { pairId: "notes", title: "Notes", projects, enabled: true };
+  const link = { from: peer, to: here, route: "direct", phase: "synced", issues: [] } as const;
+  const state = group({ enabled: true, phase: "synced", pairs: [pair], links: [link] });
+
+  it("distinguishes unavailable status from sync being off or the pair being unchecked", () => {
+    expect(mergedMemorySync(null, folders)).toBeNull();
+    expect(mergedMemorySync({ ...state, enabled: false }, folders)?.status).toBe("off");
+    expect(
+      mergedMemorySync({ ...state, pairs: [{ ...pair, enabled: false }] }, folders)?.status,
+    ).toBe("off");
+  });
+
+  it("requires every folder in one pair and every computer in the group", () => {
+    const other = { environmentId: third, projectId: ProjectId.make("c") };
+    const pairs = projects.map((ref) => ({
+      ...pair,
+      pairId: ref.projectId,
+      projects: [ref, other],
+    }));
+    expect(mergedMemorySync({ ...state, pairs }, folders)?.status).toBe("off");
+    const devices = state.devices.map((d) => ({ ...d, included: d.environmentId === here }));
+    expect(mergedMemorySync({ ...state, devices }, folders)?.status).toBe("off");
+    expect(mergedMemorySync(state, folders)).toMatchObject({ status: "synced", pairId: "notes" });
+  });
+
+  it("checks links in either direction and prioritizes a paused computer over a merge", () => {
+    const links = [{ ...link, phase: "syncing" as const }];
+    expect(mergedMemorySync({ ...state, links }, folders)?.status).toBe("syncing");
+    expect(mergedMemorySync({ ...state, phase: "initial_merge" }, folders)?.status).toBe("syncing");
+    const issue = { reason: "permission_denied", environmentId: peer } as const;
+    const paused = [{ ...link, phase: "paused" as const, issues: [issue] }];
+    expect(mergedMemorySync({ ...state, links: paused }, folders)).toMatchObject({
+      status: "paused",
+      issue,
+    });
+    const devices = state.devices.map((d) => ({
+      ...d,
+      online: d.environmentId === here,
+      issues: [{ reason: "folder_missing" as const, pairId: "other", environmentId: here }],
+    }));
+    expect(mergedMemorySync({ ...state, devices, phase: "rejoining" }, folders)).toMatchObject({
+      status: "paused",
+      issue: { reason: "waiting_online", environmentId: peer },
+    });
+  });
+
+  it("keeps an unrelated offline computer out of the pair's status", () => {
+    const issue = { reason: "waiting_online", environmentId: third } as const;
+    const partial = group(
+      { enabled: true, phase: "paused", pairs: [pair], links: [link] },
+      issue,
+      true,
+    );
+    expect(mergedMemorySync(partial, folders)?.status).toBe("synced");
+  });
+
+  it("uses only the latest non-skipped project record for this pair", () => {
+    const entry: SyncHistory["entries"][number] = {
+      recordId: "a",
+      at: "2026-12-29T10:00:00.000Z",
+      action: "updated",
+      source: peer,
+      item: { kind: "projectMemory", pairId: "notes", path: "current.md" },
+      restorable: true,
+    };
+    const newer = { ...entry, at: "2026-12-29T11:00:00.000Z" };
+    const unrelated: SyncHistory["entries"] = [
+      { ...newer, action: "skipped" },
+      { ...newer, item: { kind: "projectMemory", pairId: "other", path: "current.md" } },
+      { ...newer, item: { kind: "personalMemory" } },
+    ];
+    expect(lastProjectSyncAt(unrelated, pair.pairId)).toBeNull();
+    expect(lastProjectSyncAt([...unrelated, entry], pair.pairId)).toBe(entry.at);
+  });
+});
 
 describe("one computer's problem", () => {
   it.each(

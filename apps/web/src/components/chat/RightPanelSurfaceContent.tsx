@@ -438,7 +438,11 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       );
     case "memory":
       return (
-        <ProjectMemoryFolders surface={surface} threadRef={threadRef}>
+        <ProjectMemoryFolders
+          surface={surface}
+          threadRef={threadRef}
+          visible={visible && props.activeSurfaceId === surface.id}
+        >
           <ProjectMemoryPanel
             key={surface.id}
             environmentId={surface.environmentId as EnvironmentId}
