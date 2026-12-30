@@ -1588,7 +1588,11 @@ it.live("finishes each new skill before exposing the next and safely readmits a 
     yield* set(true);
     // Drop the link after the project, one complete skill and one marker.
     a.routeMock.remainingContent = 4;
-    expect(yield* net(a, b).pipe(Effect.flip)).toMatchObject({ reason: "unavailable" });
+    expect(yield* net(a, b).pipe(Effect.flip)).toMatchObject({
+      reason: { _tag: "StatusCodeError" },
+    });
+    // The following skill also failed, so stop instead of trying every file.
+    expect(a.routeMock.remainingContent).toBe(-2);
     expect(yield* b.read("current.md")).toBe("notes");
     expect(yield* fs.readFileString(skill(b, "first/helper.js"))).toBe("helper");
     expect(yield* fs.readDirectory(skill(b, "second"))).toEqual(["SKILL.md"]);
@@ -1644,7 +1648,10 @@ it.live(
       // The newest file has already arrived when the link drops. B still has
       // its old script, which is newer than A's script but not A's release.
       a.routeMock.remainingContent = 2;
-      expect(yield* net(a, b).pipe(Effect.flip)).toMatchObject({ reason: "unavailable" });
+      yield* net(a, b);
+      expect(a.engine.state().issues).toMatchObject([
+        { reason: "read_failed", skillId: "codex:demo" },
+      ]);
       a.routeMock.remainingContent = Infinity;
       expect(yield* fs.readFileString(skill(b, script))).toBe("B");
       for (const file of [(n: Machine) => n.file("current.md"), (n: Machine) => skill(n, marker)]) {
@@ -1852,6 +1859,8 @@ it.live("keeps a complete skill on first conflict, then preserves independent ed
     yield* put(a, "SKILL.md", "demo", 1);
     yield* put(a, "script", "old release", 3);
     yield* put(a, "legacy", "recover me", 1);
+    yield* put(a, ".gitignore", "machine.local\n", 1);
+    yield* put(a, "machine.local", "keep private", 1);
     yield* put(b, "SKILL.md", "demo", 1);
     yield* put(b, "script", "current release", 2);
     yield* put(b, "notes", "latest", 4);
@@ -1860,7 +1869,13 @@ it.live("keeps a complete skill on first conflict, then preserves independent ed
       expectedVersion: a.engine.state().version,
     });
     for (let i = 0; i < 4; i++) yield* net(a, b);
+    // A rescan would publish the local file if the losing ignore rules were deleted.
+    yield* a.engine.rescan(true);
+    yield* net(a, b);
+    expect(yield* fs.readFileString(skill(a, "demo/machine.local"))).toBe("keep private");
+    expect(yield* fs.exists(skill(b, "demo/machine.local"))).toBe(false);
     for (const n of [a, b]) {
+      expect(yield* fs.readFileString(skill(n, "demo/.gitignore"))).toBe("machine.local\n");
       expect(yield* fs.readFileString(skill(n, "demo/script"))).toBe("current release");
       expect(yield* fs.exists(skill(n, "demo/legacy"))).toBe(false);
     }

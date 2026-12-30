@@ -18,6 +18,7 @@ import * as Schedule from "effect/Schedule";
 import * as Sse from "effect/encoding/Sse";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
@@ -117,13 +118,14 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
           Effect.orElseSucceed(() => Option.none()),
         );
         if (Option.isSome(decoded)) return yield* decoded.value;
-        return yield* failure(
-          response.status === 401
-            ? "relink_required"
-            : response.status === 403
-              ? "permission_denied"
-              : "unavailable",
-        );
+        if (response.status === 401) return yield* failure("relink_required");
+        if (response.status === 403) return yield* failure("permission_denied");
+        if (path !== syncPeer.content.path) return yield* failure("unavailable");
+        // The peer sent no protocol error. Treat an intermediary's response
+        // like a broken connection, without guessing which status it will use.
+        return yield* new HttpClientError.HttpClientError({
+          reason: new HttpClientError.StatusCodeError({ request, response }),
+        });
       }
       const renewed = Option.flatMap(
         Option.fromNullishOr(response.headers[LINK_EXPIRES_AT_HEADER]),
@@ -151,7 +153,7 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
     };
     const stale = (error: unknown) =>
       isFailure(error) && error.reason === "version_conflict" && engine.sharing(peer);
-    const check = Effect.fnUntraced(function* (last: boolean, timedOut: Map<string, Entry>) {
+    const check = Effect.fnUntraced(function* (last: boolean, lineFailures: Map<string, Entry>) {
       const inventory = yield* engine.offer(peer);
       const reply = yield* decodeCheck(
         yield* read(syncPeer.check.path, { action: "exchange", inventory }),
@@ -185,9 +187,8 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       const ours = new Map(local.entries.map((e) => [itemKey(e), e]));
       const theirs = new Map(remote.entries.map((e) => [itemKey(e), e]));
       const canSync = transferable([...local.scopes, ...remote.scopes]);
-      const failed = new Map(timedOut);
-      let previousSkill: string | undefined;
-      let consecutiveTimeouts = 0;
+      const failed = new Map(lineFailures);
+      let consecutiveFailures = 0;
       const transfer = Effect.fnUntraced(function* (
         key: string,
         a: Entry | undefined,
@@ -224,18 +225,20 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
         if (!offered && a && b && a.scopeJoinId === b.scopeJoinId && a.digest === b.digest)
           continue;
         if (failed.has(entry.scopeId)) continue;
-        if (entry.item.kind === "skill" && entry.scopeId !== previousSkill) {
-          if (previousSkill && !timedOut.has(previousSkill)) consecutiveTimeouts = 0;
-          previousSkill = entry.scopeId;
-        }
         const result = yield* transfer(key, a, b).pipe(Effect.result);
-        if (result._tag === "Success") continue;
+        if (result._tag === "Success") {
+          consecutiveFailures = 0;
+          continue;
+        }
         const error = result.failure;
-        // Avoid spending another full timeout on this skill during a stale
-        // manifest retry. Two consecutive stalled skills indicate a dead link.
-        if (entry.item.kind === "skill" && Cause.isTimeoutError(error)) {
-          if (++consecutiveTimeouts === 2) return yield* error;
-          timedOut.set(entry.scopeId, entry);
+        // The failed scope is skipped for this entire exchange, including stale
+        // manifest retries. A second failure without progress means the link is down.
+        if (
+          entry.item.kind === "skill" &&
+          (Cause.isTimeoutError(error) || HttpClientError.isHttpClientError(error))
+        ) {
+          if (++consecutiveFailures === 2) return yield* error;
+          lineFailures.set(entry.scopeId, entry);
           failed.set(entry.scopeId, entry);
           continue;
         }
@@ -255,14 +258,14 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       }
       // Retry from fresh manifests. Do not retry the same stale file or
       // discard progress on the other skills in this exchange.
-      if (failed.size > timedOut.size && !last) return yield* failure("version_conflict");
+      if (failed.size > lineFailures.size && !last) return yield* failure("version_conflict");
       yield* engine.reportTransfers(peer, failed);
     });
     const exchange = Effect.suspend(() => {
       const retries = 3;
       let attempt = 0;
-      const timedOut = new Map<string, Entry>();
-      return Effect.suspend(() => check(attempt++ === retries, timedOut)).pipe(
+      const lineFailures = new Map<string, Entry>();
+      return Effect.suspend(() => check(attempt++ === retries, lineFailures)).pipe(
         Effect.retry({ while: stale, times: retries, schedule: Schedule.spaced("100 millis") }),
         Effect.catchIf(stale, () => engine.rescan(true)),
       );

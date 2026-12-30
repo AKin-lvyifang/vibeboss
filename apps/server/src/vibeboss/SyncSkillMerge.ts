@@ -60,6 +60,9 @@ export function mergeSkills(
     for (const path of new Set([...files.keys(), ...other.keys()])) {
       const current = files.get(path),
         previous = other.get(path);
+      // Keep the other copy's ignore rules in the union. Dropping them
+      // would publish previously local files on the next scan.
+      if (path === ".gitignore" && !current && previous?.digest) continue;
       const base =
         current && previous
           ? compareVersions(current.version, previous.version).version

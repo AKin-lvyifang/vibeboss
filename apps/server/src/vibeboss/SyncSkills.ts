@@ -248,13 +248,14 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     }
     const bytes = Buffer.from(text, "base64");
     if (bytes.length > SYNC_SKILL_MAX_BYTES) return yield* failure("too_large");
-    yield* prepareSyncParents(
-      fs,
-      path,
-      target.folder,
-      item.path,
-      exclusion(target.folder).pipe(Effect.flatMap((matcher) => walk(target.folder, matcher))),
-    );
+    if (current === null)
+      yield* prepareSyncParents(
+        fs,
+        path,
+        target.folder,
+        item.path,
+        exclusion(target.folder).pipe(Effect.flatMap((matcher) => walk(target.folder, matcher))),
+      );
     yield* fs.makeDirectory(path.dirname(target.file), { recursive: true });
     if (!target.exists) {
       const dir = path.dirname(target.entry);
@@ -264,11 +265,18 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
       );
     }
     const tmp = target.file + "." + id() + ".tmp";
-    yield* fs.writeFile(tmp, bytes, { flag: "wx" }).pipe(
-      Effect.andThen(beforeRename(tmp)),
-      Effect.andThen(fs.rename(tmp, target.file)),
-      Effect.onError(() => fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
-    );
+    // Keep local permissions on replacement. For a new file the protocol
+    // has no mode, so only a shebang requests execution (subject to umask).
+    const mode = current === null ? undefined : (yield* fs.lstat(target.file)).mode & 0o777;
+    const script = bytes[0] === 0x23 && bytes[1] === 0x21;
+    yield* fs
+      .writeFile(tmp, bytes, { flag: "wx", mode: mode ?? (script ? 0o755 : undefined) })
+      .pipe(
+        Effect.andThen(mode === undefined ? Effect.void : fs.chmod(tmp, mode)),
+        Effect.andThen(beforeRename(tmp)),
+        Effect.andThen(fs.rename(tmp, target.file)),
+        Effect.onError(() => fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
+      );
   });
   const walk = Effect.fn("Sync.scanSkill")(function* (
     folder: string,

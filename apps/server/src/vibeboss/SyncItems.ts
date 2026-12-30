@@ -75,10 +75,9 @@ export function makeItems(
   ) => {
     if (old?.scopeJoinId === generation) return tick(local, ctx.corrected(at), old.version);
     if (old?.digest !== digest) return tick(local, ctx.corrected(at));
-    // If a whole-skill transfer stopped halfway, both sides may already have
-    // its newest file. Keep its origin separate from this scope's counters.
-    if (old.item.kind === "skill" && old.version.wholeSkill)
-      return { ...old.version, counters: { [local]: 1 } };
+    // Older peers can also leave a partially updated skill. The newest
+    // file still belongs to its original author when the scope is reset.
+    if (old.item.kind === "skill") return { ...old.version, counters: { [local]: 1 } };
     return tick(local, old.version.modifiedAt);
   };
   const scanPair = Effect.fn("Sync.scanPair")(function* (

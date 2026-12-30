@@ -236,7 +236,7 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
     const current = yield* read(location.folder, entry.item.path, text === null);
     if ((current === null ? null : Memory.hashOf(current)) !== input.expected)
       return yield* failure("version_conflict");
-    if (current !== text && text !== null)
+    if (current === null && text !== null)
       yield* prepareSyncParents(
         fs,
         path,

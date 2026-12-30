@@ -1,4 +1,5 @@
 import * as NodeNet from "node:net";
+import { syncPeer } from "@t3tools/contracts/vibebossSync";
 import type * as Undici from "undici";
 
 const networks = new NodeNet.BlockList();
@@ -54,6 +55,9 @@ export function makePeerDispatcher(
   });
   // Undici dispatches again for redirects. Recheck both the origin and the active route on each hop.
   const dispatcher = direct.compose(() => (options, handler) => {
+    // A skill upload can outlast Undici's five-minute wait for headers.
+    // SyncTransport already bounds this request by its encoded size.
+    if (options.path === syncPeer.content.path) options = { ...options, headersTimeout: 0 };
     const current = proxy ?? undici.getGlobalDispatcher();
     if (current.constructor === undici.Agent) return direct.dispatch(options, handler);
     if (options.origin && isPrivatePeer(new URL(options.origin).hostname))
