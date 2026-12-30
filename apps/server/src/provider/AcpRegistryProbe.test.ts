@@ -34,6 +34,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { PtyExitEvent } from "@t3tools/shared/PtyAdapter";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 
+import * as VibeBossAcpRegistryCatalog from "./Drivers/VibeBossAcpRegistryCatalog.ts";
 import { withAcpInstanceOptions } from "./Drivers/VibeBossAcpRegistryDriver.ts";
 import { workBuddyCommandSkills } from "./Drivers/VibeBossWorkBuddy.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -73,7 +74,7 @@ const npmAgentRegistry = {
 // Like npm, exits 0 without the optional native package; only `--include=optional` adds it here.
 // FAKE_NPM_FIRST_REPAIR spoils the first such install: "no-native" skips the package again and
 // "no-command" does not create the command at all.
-const fakeNpm = `#!/bin/sh
+const fakeNpm = (engines?: { node: string }) => `#!/bin/sh
 prefix="$npm_config_prefix"
 case "$1" in
   root) echo "$prefix/lib/node_modules" ;;
@@ -88,7 +89,7 @@ case "$1" in
     fi
     root="$prefix/lib/node_modules/@example/acp"
     mkdir -p "$root" "$prefix/bin"
-    echo '{"name":"@example/acp","version":"1.2.3","bin":{"example-agent":"cli.js"}}' > "$root/package.json"
+    echo '${JSON.stringify({ name: "@example/acp", version: "1.2.3", bin: { "example-agent": "cli.js" }, engines })}' > "$root/package.json"
     if [ -n "$native" ]; then touch "$root/native"; fi
     cat > "$prefix/bin/example-agent" <<EOF
 #!/bin/sh
@@ -550,12 +551,51 @@ describe("ACP Registry probe", () => {
 
   // The fake npm and its generated launcher both require a POSIX shell.
   describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed npm repair", () => {
+    it.live("checks the managed Kimi package's Node requirement again when the host upgrades", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        const node = NodePath.join(directory, "node");
+        const log = NodePath.join(directory, "npm.log");
+        yield* fs.writeFileString(NodePath.join(directory, "npm"), fakeNpm({ node: ">=24.15.0" }), {
+          mode: 0o755,
+        });
+        yield* fs.writeFileString(node, "#!/bin/sh\necho v22.19.0\n", { mode: 0o755 });
+        const registry = {
+          ...npmAgentRegistry,
+          agents: [{ ...npmAgentRegistry.agents[0]!, id: "kimi-code" }],
+        };
+        const host = yield* HostProcess.Environment;
+        const services = yield* Layer.build(VibeBossAcpRegistryCatalog.layer).pipe(
+          Effect.provideService(HostProcess.Environment, {
+            ...host,
+            PATH: directory + NodePath.delimiter + (host.PATH ?? ""),
+            FAKE_NPM_LOG: log,
+          }),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(registry))),
+            ),
+          ),
+        );
+        const catalog = yield* Effect.service(AcpRegistrySupport.AcpRegistryCatalog).pipe(
+          Effect.provide(services),
+        );
+        const prepare = catalog.prepare({ agentId: "kimi-code" });
+        expect((yield* Effect.flip(prepare)).detail).toContain("Node.js >=24.15.0");
+        yield* fs.writeFileString(node, "#!/bin/sh\necho v24.15.0\n");
+        expect((yield* prepare).prepared).toBe(true);
+        expect((yield* fs.readFileString(log)).match(/^install /gmu)).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(layerNpmAgentHost)),
+    );
+
     it.live.each(npmRepairCases)("$name", ({ error, inUse, firstRepair, outcomes, repairs }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: "acp-npm-repair-" });
         const npmLogPath = NodePath.join(directory, "npm.log");
-        yield* fs.writeFileString(NodePath.join(directory, "npm"), fakeNpm);
+        yield* fs.writeFileString(NodePath.join(directory, "npm"), fakeNpm());
         yield* fs.chmod(NodePath.join(directory, "npm"), 0o755);
         const toolsDir = NodePath.join(directory, "tools");
         const terminalExited = yield* Deferred.make<void>();

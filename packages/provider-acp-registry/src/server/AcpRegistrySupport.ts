@@ -54,7 +54,6 @@ import type * as AcpSchema from "effect-acp/compat";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { registryNodeWarning } from "./VibeBossRegistryInstall.ts";
 
 const ACP_REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
@@ -648,6 +647,11 @@ export interface LocalNodeLaunch {
 }
 
 export const AcpRegistryHostOptions = Context.Reference<{
+  readonly packageWarning?: (
+    agentId: string,
+    manifest: Effect.Effect<string, PlatformError.PlatformError>,
+    readNodeVersion: Effect.Effect<string, AcpRegistryError>,
+  ) => Effect.Effect<string | undefined>;
   readonly resolveLocalLaunch?: (
     executable: string,
     resolvedPath: string | undefined,
@@ -2264,8 +2268,8 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
         const installed = yield* withInstallPermit(agent.id)(
           ensureGlobalPackage(agent, distribution.kind, distribution.packageName!, hostEnvironment),
         );
-        if (installed.packageRoot) {
-          const detail = yield* registryNodeWarning(
+        if (installed.packageRoot && hostOptions.packageWarning) {
+          const detail = yield* hostOptions.packageWarning(
             agent.id,
             fileSystem.readFileString(path.join(installed.packageRoot, "package.json")),
             runCommand("node", ["--version"], {
