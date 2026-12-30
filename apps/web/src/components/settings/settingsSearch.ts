@@ -17,6 +17,7 @@ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
 import { VIBEBOSS_HIDDEN_SETTING_ROWS, VIBEBOSS_HIDDEN_SETTINGS } from "../../vibeboss";
+import { canChangeAppIcon } from "../../vibebossAppIcon";
 import { isAppleMobile } from "../../vibebossWebPush.logic";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
@@ -72,6 +73,8 @@ export interface SettingsSearchItem {
   readonly macOnly?: boolean;
   readonly nonMacOnly?: boolean;
   readonly windowsOnly?: boolean;
+  /** VibeBoss: the macOS and Windows apps, which can change their own icon. */
+  readonly appIconOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   readonly cloudOnly?: boolean;
@@ -402,6 +405,14 @@ const SETTINGS_ROWS = [
     title: msg("Contrast"),
     to: "/settings/appearance",
     searchTerms: [msg("colors borders interface")],
+  },
+  {
+    id: "vibeboss-app-icon",
+    title: msg`App icon`,
+    to: "/settings/appearance",
+    searchTerms: [msg`custom logo image dock taskbar tray shortcut`],
+    desktopOnly: true,
+    appIconOnly: true,
   },
   {
     id: "vibeboss-splash",
@@ -2466,6 +2477,7 @@ export function settingsForThisPlatform(
       (isElectron || item.desktopOnly !== true) &&
       (!item.appleMobileWebOnly ||
         (!isElectron && typeof navigator !== "undefined" && isAppleMobile(navigator))) &&
+      (!item.appIconOnly || canChangeAppIcon()) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.nonMacOnly || !isMacPlatform(platform)) &&

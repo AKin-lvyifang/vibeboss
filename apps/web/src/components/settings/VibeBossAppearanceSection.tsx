@@ -13,11 +13,13 @@ import {
   useMascotSide,
   useSplashImage,
 } from "../../vibebossAppearance";
+import { canChangeAppIcon } from "../../vibebossAppIcon";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { VibeBossAppIconRow } from "./VibeBossAppIconRow";
 import { VibeBossHudSection } from "./VibeBossHudSection";
 
 function readAsDataUrl(file: File) {
@@ -58,6 +60,7 @@ export function VibeBossAppearanceSection() {
   return (
     <>
       <SettingsSection id="appearance-vibeboss" title={gt`Mascot`}>
+        {canChangeAppIcon() ? <VibeBossAppIconRow /> : null}
         <SettingsRow
           {...searchableSetting("vibeboss-splash")}
           description={gt`Shown while VibeBoss opens. Upload an image or GIF to replace the waving figure.`}
