@@ -26,8 +26,7 @@ export function CommunityPage() {
   const primary = usePrimaryEnvironmentId();
   const target = useSearch({ from: "/_chat/community", select: (s) => s.environmentId });
   const known = useAtomValue(environmentPresentations.presentationsAtom);
-  const environmentId =
-    target && known.has(target as EnvironmentId) ? (target as EnvironmentId) : primary;
+  const environmentId = target && known.has(target) ? target : primary;
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden">
       {environmentId ? <Community key={environmentId} environmentId={environmentId} /> : null}

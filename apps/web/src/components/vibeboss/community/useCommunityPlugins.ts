@@ -102,7 +102,7 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
     const request = { environmentId, input: { id, digest } };
     setBusy(id);
     setNotice(undefined);
-    try {
+    const applyChange = async () => {
       switch (action) {
         case "prepare":
           setPreview(unwrap(await prepare(request)));
@@ -133,30 +133,33 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
         action === "install" ? gt`Installed “${{ name }}”.` : gt`Updated “${{ name }}”.`;
       if (selected === id) setNotice({ id, value: title });
       else toastManager.add({ type: "success", title });
-    } catch (error) {
-      const reason =
-        error && typeof error === "object" && "reason" in error ? error.reason : undefined;
-      if (reason === "changed") {
-        setPreview(undefined);
-        retry((n) => n + 1);
-      }
-      toastManager.add({
-        type: "error",
-        title:
-          installRestriction(error, "plugin", gt) ??
-          (reason === "offline"
-            ? gt`Unable to connect to the community right now.`
-            : reason === "changed"
-              ? gt`The plugin changed. Review the new version and try again.`
-              : reason === "denied"
-                ? gt`This connection does not have permission to perform this action.`
-                : reason === "bad_package"
-                  ? gt`Plugin verification failed.`
-                  : gt`Something went wrong. Please try again.`),
+    };
+    return applyChange()
+      .catch((error: unknown) => {
+        const reason =
+          error && typeof error === "object" && "reason" in error ? error.reason : undefined;
+        if (reason === "changed") {
+          setPreview(undefined);
+          retry((n) => n + 1);
+        }
+        toastManager.add({
+          type: "error",
+          title:
+            installRestriction(error, "plugin", gt) ??
+            (reason === "offline"
+              ? gt`Unable to connect to the community right now.`
+              : reason === "changed"
+                ? gt`The plugin changed. Review the new version and try again.`
+                : reason === "denied"
+                  ? gt`This connection does not have permission to perform this action.`
+                  : reason === "bad_package"
+                    ? gt`Plugin verification failed.`
+                    : gt`Something went wrong. Please try again.`),
+        });
+      })
+      .finally(() => {
+        setBusy(undefined);
       });
-    } finally {
-      setBusy(undefined);
-    }
   };
   return {
     text,

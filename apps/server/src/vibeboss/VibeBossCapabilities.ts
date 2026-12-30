@@ -223,7 +223,7 @@ export const listDirNames = Effect.fn("VibeBossCapabilities.listDirNames")(funct
   return dirs;
 });
 
-export const cachedDirectoryNames = Cache.make({ lookup: listDirNames, capacity: Infinity }).pipe(
+const cachedDirectoryNames = Cache.make({ lookup: listDirNames, capacity: Infinity }).pipe(
   Effect.map((cache) => (dir: string) => Cache.get(cache, dir)),
 );
 

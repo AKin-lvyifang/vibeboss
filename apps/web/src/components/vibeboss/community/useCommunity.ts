@@ -39,7 +39,7 @@ export function useCommunity(environmentId: EnvironmentId) {
     const started = revision.current;
     setLoading(true);
     setFailure(null);
-    try {
+    const fetchCatalog = async () => {
       if (!attempt) {
         const cached = await api.list({}, signal);
         if (signal.aborted) return;
@@ -48,12 +48,15 @@ export function useCommunity(environmentId: EnvironmentId) {
       const fresh = await api.list({ refresh: true }, signal);
       // A slow refresh must not replace the results of an installation.
       if (!signal.aborted && started === revision.current) setData(fresh);
-    } catch (error) {
-      if (signal.aborted) return;
-      setFailure(errorReason(error) === "offline" ? "offline" : "failed");
-    } finally {
-      if (!signal.aborted) setLoading(false);
-    }
+    };
+    return fetchCatalog()
+      .catch((error: unknown) => {
+        if (signal.aborted) return;
+        setFailure(errorReason(error) === "offline" ? "offline" : "failed");
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoading(false);
+      });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- read the environment cache first, then revalidate against the catalog server
   useEffect(() => {
@@ -90,7 +93,7 @@ export function useCommunity(environmentId: EnvironmentId) {
     if (!first || busy[id] || !api.canWrite) return;
     const input = { id, kinds: [first, ...rest] as const };
     setBusy((current) => ({ ...current, [id]: operation }));
-    try {
+    const applyChange = async () => {
       const result =
         operation === "remove"
           ? await api.remove(input)
@@ -137,15 +140,18 @@ export function useCommunity(environmentId: EnvironmentId) {
         }
       }
       if (failed.length) toastManager.add({ type: "error", title: failed.join(" · ") });
-    } catch (error) {
-      toastManager.add({ type: "error", title: failureMessage(error) });
-    } finally {
-      setBusy((current) => {
-        const next = { ...current };
-        delete next[id];
-        return next;
+    };
+    return applyChange()
+      .catch((error: unknown) => {
+        toastManager.add({ type: "error", title: failureMessage(error) });
+      })
+      .finally(() => {
+        setBusy((current) => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
       });
-    }
   };
   return {
     api,

@@ -51,6 +51,11 @@
         "prepare-server-compile-cache.cjs",
         "smoke-desktop-app.ts",
         "verify-windows-desktop-artifact.ts",
+        // Community workflows load these via createRequire or run them directly from another repo.
+        "vibeboss/community/check.ts",
+        "vibeboss/community/discover.ts",
+        "vibeboss/community/publication.ts",
+        "vibeboss/plugins/build.ts",
       ],
       // The `t3` npm package's files: copied into the package, never imported.
       "ignore": ["npm-launcher/**"],

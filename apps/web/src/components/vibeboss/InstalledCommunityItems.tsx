@@ -44,18 +44,21 @@ export function InstalledPlugins({
     if (busy) return;
     const { id, digest } = entry.plugin;
     setBusy(id);
-    try {
+    const applyChange = async () => {
       if (enabled === undefined) {
         await remove(entry.plugin);
         close();
       } else {
         await toggle({ environmentId, input: { id, digest, enabled } });
       }
-    } catch {
-      toastManager.add({ type: "error", title: gt`Something went wrong. Please try again.` });
-    } finally {
-      setBusy(undefined);
-    }
+    };
+    return applyChange()
+      .catch(() => {
+        toastManager.add({ type: "error", title: gt`Something went wrong. Please try again.` });
+      })
+      .finally(() => {
+        setBusy(undefined);
+      });
   };
   return (
     <section className="@container/installed overflow-hidden rounded-xl border">
@@ -154,7 +157,7 @@ export function DelistedSkillAction({
     if (busy) return;
     const input = { id: name, kinds: [kind] as const };
     setBusy(true);
-    try {
+    const applyChange = async () => {
       const result = at
         ? await undo({ environmentId, input: { ...input, at } })
         : await remove({ environmentId, input });
@@ -183,9 +186,10 @@ export function DelistedSkillAction({
             }
           : {}),
       });
-    } finally {
+    };
+    return applyChange().finally(() => {
       setBusy(false);
-    }
+    });
   };
   return (
     <>

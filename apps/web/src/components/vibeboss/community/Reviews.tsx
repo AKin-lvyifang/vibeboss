@@ -51,7 +51,7 @@ function Editor({
     if (busy || (!remove && (!text || Array.from(text).length > limit)) || (review && !rating))
       return;
     setBusy(true);
-    try {
+    const submitForm = async () => {
       const reply = await post({ stars: rating ?? 1, category, text });
       if (reply.type !== "error") return;
       const messages = {
@@ -64,11 +64,14 @@ function Editor({
         rate_limit: gt`Too many requests. Try again later.`,
       };
       setError(messages[reply.reason]);
-    } catch {
-      setError(gt`Unable to connect to the community right now.`);
-    } finally {
-      setBusy(false);
-    }
+    };
+    return submitForm()
+      .catch(() => {
+        setError(gt`Unable to connect to the community right now.`);
+      })
+      .finally(() => {
+        setBusy(false);
+      });
   };
   const title = review
     ? gt`Review ${{ name }}`

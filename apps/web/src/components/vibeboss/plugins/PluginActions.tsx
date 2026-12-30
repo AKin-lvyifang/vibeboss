@@ -4,6 +4,7 @@ import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useEffect } from "react";
+import { useClosedViewStore } from "~/closedViewStore";
 import { useRightPanelStore, type RightPanelSurface } from "~/rightPanelStore";
 import { Button } from "../../ui/button";
 import {
@@ -55,8 +56,10 @@ export function usePluginActions(
       if (
         surface.kind === "plugin" &&
         !actions.some(({ plugin }) => plugin.id === surface.pluginId)
-      )
+      ) {
         useRightPanelStore.getState().closeSurface(thread, surface.id);
+        useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef: thread, surface });
+      }
     }
     if (!requested) return;
     const location = router.state.location;

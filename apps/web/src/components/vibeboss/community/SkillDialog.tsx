@@ -121,7 +121,7 @@ export function Warning({ children }: { children: ReactNode }) {
   );
 }
 
-export function useCopy() {
+function useCopy() {
   const gt = useGT();
   return async (value: string) => {
     const ok = await writeTextToClipboard(value).catch(() => false);
@@ -132,7 +132,7 @@ export function useCopy() {
   };
 }
 
-export function Examples({ values }: { values: readonly string[] }) {
+function Examples({ values }: { values: readonly string[] }) {
   const gt = useGT();
   const copy = useCopy();
   return (
@@ -155,7 +155,7 @@ export function Examples({ values }: { values: readonly string[] }) {
   );
 }
 
-export function Metadata({
+function Metadata({
   author,
   license,
   version,
