@@ -28,16 +28,26 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { controlText, issueText } from "./sync/syncText";
 
 function LastProjectSync({ state, pairId }: { state: SyncState; pairId: string }) {
-  const [cursor, setCursor] = useState<string | null>(null);
+  const { environmentId, historyVersion: version } = state;
+  const [next, setNext] = useState<{ version: string; cursor: string; number: number }>();
+  const [at, setAt] = useState<string | null>(null);
+  const current = next?.version === version ? next : undefined;
   const page = useEnvironmentQuery(
     vibeBossEnvironment.sync.history({
-      environmentId: state.environmentId,
-      input: { version: state.historyVersion, limit: 100, ...(cursor ? { cursor } : {}) },
+      environmentId,
+      input: { version, limit: 100, ...(current && { cursor: current.cursor }) },
     }),
   );
-  if (!page.isSuccess || !page.data) return null;
-  const at = lastProjectSyncAt(page.data.entries, pairId);
-  if (!at && page.data.nextCursor) setCursor(page.data.nextCursor);
+  if (page.error !== null) return null;
+  if (page.data) {
+    const match = lastProjectSyncAt(page.data.entries, pairId);
+    const number = current?.number ?? 1;
+    if (!match && page.data.nextCursor && number < 3) {
+      setNext({ version, cursor: page.data.nextCursor, number: number + 1 });
+    } else if (at !== match) {
+      setAt(match);
+    }
+  }
   return at ? (
     <time className="shrink-0" dateTime={at}>
       <RelativeTime timestamp={at} />
@@ -88,7 +98,7 @@ export function MemorySyncBar({
         </span>
       </SharedTooltipTrigger>
       <LastProjectSync
-        key={`${state.environmentId}:${state.historyVersion}:${sync.pairId}`}
+        key={`${state.environmentId}:${sync.pairId}`}
         state={state}
         pairId={sync.pairId}
       />
