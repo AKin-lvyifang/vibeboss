@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import ignore from "ignore";
 import * as ServerConfig from "../config.ts";
+import type { BeforeRename } from "./RulesVersions.ts";
 import { homes } from "./VibeBossCapabilities.ts";
 import { failure, problem } from "./SyncFiles.ts";
 import { id, json, now, type Cached } from "./SyncStore.ts";
@@ -235,6 +236,7 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     item: SkillFile,
     text: string | null,
     expected: string | null,
+    beforeRename: BeforeRename,
   ) {
     const target = yield* locate(item);
     const current = yield* contents(target.file);
@@ -257,6 +259,7 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     }
     const tmp = target.file + "." + id() + ".tmp";
     yield* fs.writeFile(tmp, bytes, { flag: "wx" }).pipe(
+      Effect.andThen(beforeRename(tmp)),
       Effect.andThen(fs.rename(tmp, target.file)),
       Effect.onError(() => fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
     );

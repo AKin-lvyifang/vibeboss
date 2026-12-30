@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as Schema from "effect/Schema";
+import type { BeforeRename } from "./RulesVersions.ts";
 import { id as identifier } from "./SyncStore.ts";
 import type * as Projects from "../project/ProjectService.ts";
 import * as Memory from "./ProjectMemory.ts";
@@ -116,6 +117,24 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
     if (typeof known === "string" || known.path !== file) return yield* failure("invalid_scope");
     return yield* Memory.readOptional(folder, file).pipe(Effect.provide(env));
   });
+  // Read the actual timestamp before publishing the file. A later stat could
+  // cache the time of a user's subsequent edit against the received digest.
+  const fileTime = (milliseconds: number) => {
+    let modified: string | null = null;
+    const beforeRename = Effect.fnUntraced(function* (tmp: string) {
+      // utimes truncates fractional microseconds. Stay inside the requested millisecond.
+      const seconds = milliseconds / 1000 + 0.000001;
+      yield* fs.utimes(tmp, seconds, seconds);
+      const time = (yield* fs.stat(tmp)).mtime;
+      if (time._tag === "Some") modified = time.value.toISOString();
+    });
+    return {
+      beforeRename,
+      get modified() {
+        return modified;
+      },
+    };
+  };
   const write = Effect.fn("Sync.write")(function* (input: {
     id: ProjectId;
     seen: boolean;
@@ -123,6 +142,7 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
     expected: string | null;
     text: string | null;
     source: string;
+    beforeRename: BeforeRename;
   }) {
     const { entry, text } = input;
     if (entry.item.kind !== "projectMemory") return yield* failure("invalid_scope");
@@ -135,7 +155,14 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
         author: "system",
         summary: entry.item.path,
         source: "同步 · " + input.source,
-        files: [{ path: entry.item.path, content: text, expected: current }],
+        files: [
+          {
+            path: entry.item.path,
+            content: text,
+            expected: current,
+            beforeRename: input.beforeRename,
+          },
+        ],
       }).pipe(
         Effect.provide(env),
         Effect.mapError(() => failure("write_failed")),
@@ -151,5 +178,5 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
             .pipe(Stream.filter((e) => !e.path.endsWith(".tmp")))
         : Stream.empty,
     );
-  return { list, rename, root, locate, listFiles, read, write, watch };
+  return { list, rename, root, locate, listFiles, read, write, fileTime, watch };
 });

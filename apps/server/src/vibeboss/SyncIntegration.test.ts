@@ -1602,6 +1602,74 @@ it.live("finishes each new skill before exposing the next and safely readmits a 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live(
+  "retains the original edit times when resuming a partial replacement and adding a peer",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B"),
+        c = yield* machine("C"),
+        fs = yield* FileSystem.FileSystem;
+      const marker = "demo/SKILL.md",
+        script = "demo/script";
+      const set = (enabled: boolean) =>
+        a.handlers[methods.vibebossSyncSetEnabled]({
+          enabled,
+          expectedVersion: a.engine.state().version,
+        });
+      const date = (file: string, seconds: number) => fs.utimes(file, seconds, seconds);
+      for (const [node, at] of [
+        [a, 1_700_000_002],
+        [c, 1_700_000_003],
+      ] as const) {
+        yield* node.write("current.md", node.label);
+        yield* putSkill(node, marker, node.label);
+        yield* putSkill(node, script, node.label);
+        yield* date(node.file("current.md"), at);
+        yield* date(skill(node, marker), at);
+        yield* date(skill(node, script), 1_700_000_000);
+      }
+      yield* putSkill(b, marker, "older and longer");
+      yield* putSkill(b, script, "B");
+      yield* date(skill(b, marker), 1_700_000_001);
+      yield* date(skill(b, script), 1_700_000_001);
+      yield* pair(a, b);
+      yield* net(a, b);
+      yield* set(true);
+      // The newest file has already arrived when the link drops. B still has
+      // its old script, which is newer than A's script but not A's release.
+      a.routeMock.remainingContent = 2;
+      expect(yield* net(a, b).pipe(Effect.flip)).toMatchObject({ reason: "unavailable" });
+      a.routeMock.remainingContent = Infinity;
+      expect(yield* fs.readFileString(skill(b, script))).toBe("B");
+      for (const file of [(n: Machine) => n.file("current.md"), (n: Machine) => skill(n, marker)]) {
+        expect(yield* fs.readFileString(file(b))).toBe("A");
+        expect((yield* fs.stat(file(b))).mtime).toEqual((yield* fs.stat(file(a))).mtime);
+      }
+      yield* set(false);
+      yield* net(a, b);
+      yield* set(true);
+      for (let i = 0; i < 3; i++) yield* net(a, b);
+      for (const n of [a, b]) expect(yield* fs.readFileString(skill(n, script))).toBe("A");
+      yield* pair(a, c);
+      yield* net(a, c);
+      yield* a.handlers[methods.vibebossSyncSetMember]({
+        environmentId: c.env,
+        included: true,
+        expectedVersion: a.engine.state().version,
+      });
+      for (let i = 0; i < 4; i++) {
+        yield* net(a, b);
+        yield* net(a, c);
+      }
+      for (const n of [a, b, c]) {
+        expect(yield* n.read("current.md")).toBe("C");
+        expect(yield* fs.readFileString(skill(n, marker))).toBe("C");
+        expect(yield* fs.readFileString(skill(n, script))).toBe("C");
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live("keeps a complete skill on first conflict, then preserves independent edits", () =>
   Effect.gen(function* () {
     const a = yield* machine("A"),

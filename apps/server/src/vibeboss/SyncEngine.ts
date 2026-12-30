@@ -140,6 +140,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     group: () => data.group,
     active,
     corrected,
+    localTime: (time) => Date.parse(time) - (data.clockOffset ?? 0),
     changed: dirty,
     source: (env) => names.get(env) ?? env,
     log: (record, previous) =>

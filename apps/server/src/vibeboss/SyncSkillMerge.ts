@@ -50,7 +50,10 @@ export function mergeSkills(
     if (![...files].some(([path, e]) => other.has(path) && other.get(path)!.digest !== e.digest))
       continue;
     const order = newer(a, b);
-    if (order < 0 || (order === 0 && local < peer)) {
+    // When the newest file is the same forwarded version, prefer its source
+    // over a receiver that may have only part of the skill.
+    const preferPeer = b.author === peer || (a.author !== local && local < peer);
+    if (order < 0 || (order === 0 && preferPeer)) {
       waiting.add(scopeId);
       continue;
     }

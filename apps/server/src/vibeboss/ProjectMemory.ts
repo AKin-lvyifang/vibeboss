@@ -21,7 +21,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { atomic } from "./RulesVersions.ts";
+import { atomic, type BeforeRename } from "./RulesVersions.ts";
 
 import {
   memoryGaps,
@@ -375,13 +375,14 @@ export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(functio
       readonly path: string;
       readonly content: string | null;
       readonly expected?: string | null;
+      readonly beforeRename?: BeforeRename;
     }>;
   },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const folder = yield* folderOf(root);
-  const pending: Array<{ path: string; before: string | null; content: string | null }> = [];
+  const pending: Array<(typeof change.files)[number] & { before: string | null }> = [];
   for (const file of change.files) {
     const before = yield* readOptional(folder, file.path);
     if (file.expected !== undefined && before !== file.expected)
@@ -402,10 +403,14 @@ export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(functio
     })),
     undone: false,
   };
-  const put = Effect.fnUntraced(function* (file: string, content: string | null) {
+  const put = Effect.fnUntraced(function* (
+    file: string,
+    content: string | null,
+    beforeRename?: BeforeRename,
+  ) {
     const absolute = path.join(folder, file);
     if (content === null) yield* fs.remove(absolute);
-    else yield* atomic(absolute, content);
+    else yield* atomic(absolute, content, beforeRename);
   });
   // The log holds the only copy of what a change replaces, so it is written first, and a failed
   // change drops its entry only once every file is back.
@@ -418,7 +423,7 @@ export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(functio
       Effect.gen(function* () {
         if ((yield* readOptional(folder, file.path)) !== file.before)
           return yield* fail("项目记忆已更新，请重试。");
-        yield* put(file.path, file.content);
+        yield* put(file.path, file.content, file.beforeRename);
         written.push(file);
       }),
     { discard: true },

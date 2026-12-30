@@ -50,6 +50,7 @@ export function makeItems(
     group: () => Group | null;
     active: () => boolean;
     corrected: (time: string) => string;
+    localTime: (time: string) => number;
     changed: () => void;
   },
 ) {
@@ -63,6 +64,22 @@ export function makeItems(
   const check = (group: Group, pair: Pair) =>
     pair.enabled && projectFor(pair, local) && scope(group, pair.pairId)?.joinId;
 
+  // A new scope resets causal counters, but receiving unchanged content
+  // (including fields in a shared config file) was never a local edit.
+  const scannedVersion = (
+    old: Entry | undefined,
+    generation: string,
+    digest: string,
+    at: string,
+  ) => {
+    if (old?.scopeJoinId === generation) return tick(local, ctx.corrected(at), old.version);
+    if (old?.digest !== digest) return tick(local, ctx.corrected(at));
+    // If a whole-skill transfer stopped halfway, both sides may already have
+    // its newest file. Keep its origin separate from this scope's counters.
+    if (old.item.kind === "skill" && old.version.wholeSkill)
+      return { ...old.version, counters: { [local]: 1 } };
+    return tick(local, old.version.modifiedAt);
+  };
   const scanPair = Effect.fn("Sync.scanPair")(function* (
     pair: Pair,
     project: ProjectId,
@@ -108,7 +125,7 @@ export function makeItems(
         scopeJoinId: generation,
         digest,
         sizeBytes: file.size,
-        version: tick(local, ctx.corrected(file.modifiedAt), prev?.entry.version),
+        version: scannedVersion(cache?.entry, generation, digest, file.modifiedAt),
       };
       const action = prev?.entry.digest ? "updated" : "created";
       yield* ctx.log({ item, action, source: local, title: pair.title }, prev?.entry);
@@ -171,7 +188,7 @@ export function makeItems(
         scopeJoinId: generation,
         digest,
         sizeBytes: sizeOf(item, text),
-        version: tick(local, ctx.corrected(at), prev?.version),
+        version: scannedVersion(old, generation, digest, at),
       };
       yield* ctx.log({ item, action: prev?.digest ? "updated" : "created", source: local }, prev);
       yield* store.put(entry, at);
@@ -208,9 +225,15 @@ export function makeItems(
     current: string | null,
     source: string,
   ) {
-    if (entry.item.kind === "skill") return yield* skills.write(entry.item, text, current);
-    if (entry.item.kind !== "projectMemory")
-      return yield* settings.write(entry.item, text, current, source);
+    if (entry.item.kind !== "projectMemory" && entry.item.kind !== "skill") {
+      yield* settings.write(entry.item, text, current, source);
+      return null;
+    }
+    const time = files.fileTime(ctx.localTime(entry.version.modifiedAt));
+    if (entry.item.kind === "skill") {
+      yield* skills.write(entry.item, text, current, time.beforeRename);
+      return time.modified;
+    }
     const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
     const project = pair && projectFor(pair, local);
     if (!project) return yield* failure("not_restorable");
@@ -221,8 +244,10 @@ export function makeItems(
       expected: current === null ? null : Memory.hashOf(current),
       text,
       source,
+      beforeRename: time.beforeRename,
     });
     if (exists) yield* ctx.markSeen(project);
+    return time.modified;
   });
   const scan = Effect.fn("Sync.scan")(function* (group: Group, force = false) {
     issues.clear();
@@ -335,8 +360,8 @@ export function makeItems(
       return yield* failure("stale_join");
     if (!allowed(peer, entry)) return yield* failure("invalid_scope");
     const key = itemKey(entry);
-    const saved = store.items.get(key)?.entry;
-    const current = saved?.scopeJoinId === entry.scopeJoinId ? saved : undefined;
+    const cached = store.items.get(key);
+    const current = cached?.entry.scopeJoinId === entry.scopeJoinId ? cached.entry : undefined;
     const pair = group.pairs.find((p) => p.pairId === entry.scopeId);
     const disk = yield* read(entry);
     // Removing the root link also makes all of its children absent.
@@ -376,6 +401,7 @@ export function makeItems(
     const next = { ...(comparison.remote ? entry : current!), version: comparison.version };
     if (text !== null)
       yield* store.backup(text).pipe(Effect.mapError(() => failure("backup_failed")));
+    let modified = current ? cached!.modified : null;
     if ((current?.digest ?? null) !== entry.digest) {
       if (comparison.remote && disk !== null)
         yield* store.backup(disk).pipe(Effect.mapError(() => failure("backup_failed")));
@@ -399,9 +425,10 @@ export function makeItems(
         },
         opposite,
       );
-      if (comparison.remote) yield* write(entry, text, disk, ctx.source(entry.version.author));
+      if (comparison.remote)
+        modified = yield* write(next, text, disk, ctx.source(next.version.author));
     }
-    yield* store.put(next, null);
+    yield* store.put(next, modified);
     ctx.changed();
     return { action: "write" as const, entry: next, applied: true };
   }, Memory.serialized);
@@ -466,8 +493,8 @@ export function makeItems(
       },
       previous,
     );
-    yield* write(next, saved, current, ctx.source(local));
-    if (group.enabled && member(group, local) && generation) yield* store.put(next, null);
+    const modified = yield* write(next, saved, current, ctx.source(local));
+    if (group.enabled && member(group, local) && generation) yield* store.put(next, modified);
     ctx.changed();
   }, Memory.serialized);
   return { scan, forPeer, allowed, transfer, preview, restore, issues, watches, statuses };
