@@ -13,6 +13,7 @@ import { installNotificationBadge } from "./methods/notificationBadge.ts";
 import { installVibeBossHud } from "../vibeboss/VibeBossHud.ts";
 import { installVibeBossWhatsNew } from "../vibeboss/VibeBossWhatsNew.ts";
 import { mobileAccess } from "./methods/vibebossMobileAccess.ts";
+import { getVibeBossNotices } from "./methods/vibebossNotices.ts";
 import { getVibeBossAppIcon, setVibeBossAppIcon } from "./methods/vibebossAppIcon.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
 import { getConnectionCatalog, setConnectionCatalog } from "./methods/connectionCatalog.ts";
@@ -172,6 +173,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setTailscaleServeEnabled);
   yield* ipc.handle(getAdvertisedEndpoints);
   yield* ipc.handle(mobileAccess);
+  yield* ipc.handle(getVibeBossNotices);
   yield* ipc.handle(getVibeBossAppIcon);
   yield* ipc.handle(setVibeBossAppIcon);
 

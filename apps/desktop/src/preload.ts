@@ -157,6 +157,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
   getVibeBossWhatsNew: () => ipcRenderer.invoke(IpcChannels.VIBEBOSS_WHATS_NEW_GET_CHANNEL),
+  getVibeBossNotices: () => ipcRenderer.invoke(IpcChannels.VIBEBOSS_NOTICES_GET_CHANNEL),
   markVibeBossWhatsNewSeen: (version) =>
     ipcRenderer.invoke(IpcChannels.VIBEBOSS_WHATS_NEW_SEEN_CHANNEL, version),
   setVibeBossHud: (snapshot) =>
