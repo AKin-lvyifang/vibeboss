@@ -3,7 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
-import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import * as VibeBossAcpRegistryCatalog from "./Drivers/VibeBossAcpRegistryCatalog.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
@@ -103,7 +103,7 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
   const dependencies = Layer.mergeAll(
     DesktopTelemetryReceiver.layerTest({ awaitShellPath: input.awaitShellPath ?? Effect.void }),
     ServerSettings.layerTest(input.settings),
-    AcpRegistrySupport.layerFromHost.pipe(
+    VibeBossAcpRegistryCatalog.layer.pipe(
       Layer.provide(TestProviderHost.layer()),
       Layer.provide(installationInfra),
     ),
@@ -318,6 +318,40 @@ describe("provider installation routing", () => {
         Effect.provideService(HostProcess.Platform, "win32"),
         Effect.provide(NodeServices.layer),
       ),
+  );
+
+  it.effect("detects DeepSeek desktop in onboarding without a dsh command on PATH", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const resources = path.join(home, "Programs/DeepSeek Harness/resources");
+      const { router, calls } = yield* makeHarness();
+      const detect = router.detectAcpPresets.pipe(
+        Effect.provideService(HostProcess.Environment, {
+          USERPROFILE: home,
+          LOCALAPPDATA: home,
+          PATH: "",
+        }),
+        Effect.map((result) => result.acpPresets?.find((row) => row.id === "deepseek")?.installed),
+      );
+      assert.isFalse(yield* detect);
+      for (const file of [
+        "runtime/primary-runtime/dependencies/node/bin/node.exe",
+        "app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js",
+      ]) {
+        const target = path.join(resources, file);
+        yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+        yield* fs.writeFileString(target, "");
+      }
+      assert.isTrue(yield* detect);
+      assert.deepEqual(calls, []);
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(SpawnExecutableResolution, () => undefined),
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provide(NodeServices.layer),
+    ),
   );
 
   it.effect(

@@ -3,10 +3,12 @@ import {
   AcpRegistryDriver,
   type AcpRegistryDriverEnv,
 } from "@t3tools/provider-acp-registry/server/driver";
+import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import type * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import { isDoubaoAcpCommand } from "@t3tools/shared/VibeBossDoubao";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { listExistingPosixCliDirs, mergePathEntries, setWindowsPath } from "@t3tools/shared/shell";
 import { matchAcpCliPreset } from "@t3tools/shared/vendorCliInstall";
@@ -15,6 +17,8 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { workBuddyCommandSkills } from "./VibeBossWorkBuddy.ts";
+import { geminiProbeOptions } from "./VibeBossGeminiProbe.ts";
 import { resolveLegacyTraeConfig, withAcpMaintenance } from "./VibeBossAcpMaintenance.ts";
 
 // Discovery, installation and the actual ACP process need the same fallback PATH, even on a GUI launch.
@@ -73,6 +77,16 @@ const verifyDeepSeekKey = Effect.fn("VibeBossAcpRegistryDriver.verifyDeepSeekKey
   Effect.orElseSucceed(() => "unknown" as const),
 );
 
+export const withAcpInstanceOptions = (settings: AcpRegistrySettings) =>
+  Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+    ...catalog,
+    // Doubao signs in by QR code. A second ACP process can race the health probe on cold start.
+    skipAuthDiscovery: isDoubaoAcpCommand(settings),
+    commandSkills: workBuddyCommandSkills(settings),
+    backgroundProbeOptions: (spawn, environment) =>
+      geminiProbeOptions(settings, spawn, environment),
+  }));
+
 export const VibeBossAcpRegistryDriver: ProviderDriver<
   AcpRegistrySettings,
   AcpRegistryDriverEnv | HttpClient.HttpClient | ProviderLatestVersions.ProviderLatestVersions
@@ -82,7 +96,7 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
     const platform = yield* HostProcess.Platform;
     const preset = matchAcpCliPreset(input.config, platform);
     if (!input.enabled || input.config.source !== "local")
-      return yield* AcpRegistryDriver.create(input);
+      return yield* AcpRegistryDriver.create(input).pipe(withAcpInstanceOptions(input.config));
     const env = preset ? yield* presetHostEnvironment() : yield* HostProcess.Environment;
 
     const config =
@@ -90,6 +104,7 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
         ? yield* resolveLegacyTraeConfig(input.config, input.environment, env)
         : input.config;
     const instance = yield* AcpRegistryDriver.create({ ...input, config }).pipe(
+      withAcpInstanceOptions(config),
       Effect.flatMap((created) => withAcpMaintenance(created, config, input.environment)),
       Effect.provideService(HostProcess.Environment, env),
     );

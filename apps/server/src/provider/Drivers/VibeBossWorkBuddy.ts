@@ -5,14 +5,14 @@ import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as AcpSchema from "effect-acp/compat";
-import type { AcpRegistrySettings } from "../settings.ts";
+import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 
-export function isWorkBuddy(settings: AcpRegistrySettings): boolean {
-  return (
-    settings.source === "local" &&
+export function workBuddyCommandSkills(settings: AcpRegistrySettings) {
+  return settings.source === "local" &&
     /(?:^|[\\/])codebuddy(?:\.exe|\.cmd)?$/iu.test(settings.commandPath) &&
     settings.commandArgs.includes("--acp")
-  );
+    ? makeWorkBuddySkills
+    : undefined;
 }
 
 const isSkill = (command: AcpSchema.AvailableCommand) => command._meta?.type === "skill";
@@ -21,7 +21,7 @@ const isSkill = (command: AcpSchema.AvailableCommand) => command._meta?.type ===
  * CodeBuddy advertises its bundled commands first and sends the full list again once it has
  * read the skills installed on this computer, so the first list never contains them.
  */
-export const advertisesInstalledSkills = (commands: ReadonlyArray<AcpSchema.AvailableCommand>) =>
+const advertisesInstalledSkills = (commands: ReadonlyArray<AcpSchema.AvailableCommand>) =>
   commands.some((command) => isSkill(command) && command._meta?.isBuiltIn !== true);
 
 interface SessionSkills {
@@ -30,7 +30,7 @@ interface SessionSkills {
   readonly settled: Deferred.Deferred<void>;
 }
 
-export function makeWorkBuddySkills(grace: Duration.Input) {
+function makeWorkBuddySkills(grace: Duration.Input) {
   // A restarted agent can reuse the same session id before it advertises a new list.
   const byRuntime = new WeakMap<AcpCommandSession["runtime"], Map<string, SessionSkills>>();
   const sessionsFor = (runtime: AcpCommandSession["runtime"]) => {
@@ -52,6 +52,8 @@ export function makeWorkBuddySkills(grace: Duration.Input) {
   };
 
   return {
+    isSkill,
+    isComplete: advertisesInstalledSkills,
     replace: Effect.fn("WorkBuddy.replaceSkills")(function* (
       commandSession: AcpCommandSession,
       commands: ReadonlyArray<AcpSchema.AvailableCommand>,

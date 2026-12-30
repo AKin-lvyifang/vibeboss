@@ -1,5 +1,4 @@
 import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
-import { isDoubaoAcpCommand } from "@t3tools/shared/VibeBossDoubao";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderSetupError, type ProviderAuthMethod } from "@t3tools/contracts/providerSetup";
@@ -22,7 +21,6 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
-import { backgroundProbeOptions } from "./VibeBossGeminiProbe.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 
@@ -176,7 +174,8 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         return knownMethods.methods;
       const resolved = yield* resolve;
       const runtime = yield* makeRuntime(
-        backgroundProbeOptions(options.settings, resolved.spawn, options.environment).spawn,
+        catalog.backgroundProbeOptions?.(resolved.spawn, options.environment).spawn ??
+          resolved.spawn,
       );
       const initialized = yield* runtime
         .initialize()
@@ -439,8 +438,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
     instanceId: options.instanceId,
     // ACP omits credential scope; assume an agent's instances share credentials in this environment.
     credentialBinding: { owner: "provider", key: `acp:${agentKey}` },
-    // Doubao signs in by QR code. A second ACP process can race the health probe on cold start.
-    methods: isDoubaoAcpCommand(options.settings) ? Effect.succeed([]) : methods,
+    methods: catalog.skipAuthDiscovery ? Effect.succeed([]) : methods,
     ...(options.settings.authMethodId ? { defaultMethodId: options.settings.authMethodId } : {}),
     authenticate,
     logout: signOut,

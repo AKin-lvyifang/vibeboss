@@ -2,7 +2,7 @@ import { satisfiesSemverRange } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
-import type { AcpRegistryError } from "./AcpRegistrySupport.ts";
+import type { AcpRegistryError } from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 
 const decodeEngines = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),

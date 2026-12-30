@@ -10,6 +10,7 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -62,6 +63,127 @@ const instanceId = ProviderInstanceId.make("local-provider");
 const dshArgs = ["--profile", "acp"];
 
 it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it) => {
+  it.effect(
+    "does not start a second Doubao ACP process for initial or manual sign-in discovery",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const script = yield* path.fromFileUrl(
+          new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+        );
+        const launches: string[] = [];
+        const create = (name: string, commandPath: string) =>
+          VibeBossAcpRegistryDriver.create({
+            instanceId: ProviderInstanceId.make(name),
+            displayName: undefined,
+            enabled: true,
+            environment: [],
+            config: decode({ source: "local", commandPath, commandArgs: ["acp", "serve"] }),
+          });
+        const methods = (instance: ProviderInstance) =>
+          instance.auth!.subscribe("owner").pipe(
+            Stream.filter((state) => state.methods !== undefined),
+            Stream.map((state) => state.methods!.map((method) => method.id)),
+            Stream.runHead,
+            Effect.map((result) => (result._tag === "Some" ? result.value : undefined)),
+          );
+        yield* Effect.gen(function* () {
+          const doubao = yield* create(
+            "doubao",
+            "%LOCALAPPDATA%/doubao_cli/app/current/doubao.exe",
+          );
+          const other = yield* create("other", "traecli");
+          assert.deepEqual(yield* methods(doubao), []);
+          assert.deepEqual(yield* methods(other), ["browser"]);
+          yield* doubao.auth!.refreshMethods!;
+          assert.deepEqual(yield* methods(doubao), []);
+          assert.deepEqual(launches, ["traecli"]);
+        }).pipe(
+          // Keep the independent health check parked so every launch is a sign-in query.
+          Effect.updateService(ProviderHost.ProviderHost, (host) => ({
+            ...host,
+            awaitServerReady: Effect.never,
+          })),
+          Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+            ...catalog,
+            inspect: (config) =>
+              Effect.succeed({
+                status: "ready",
+                agentId: config.commandPath,
+                version: null,
+                distribution: "local",
+              }),
+            resolve: (config) =>
+              Effect.sync(() => {
+                launches.push(config.commandPath);
+                return {
+                  distribution: "local" as const,
+                  spawn: {
+                    command: process.execPath,
+                    args: [script],
+                    env: { T3_ACP_AUTH_METHOD_ID: "browser" },
+                  },
+                };
+              }),
+          })),
+        );
+      }),
+  );
+
+  it.effect.each([
+    { source: "registry", agentId: "gemini", commandPath: "" },
+    { source: "local", agentId: "", commandPath: "/tools/gemini" },
+  ] as const)("stops a Gemini login prompt before it reaches the ACP parser ($source)", (config) =>
+    Effect.gen(function* () {
+      const agent = `
+        if (!process.env.NO_BROWSER) process.exit(1);
+        require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+          const { id, method } = JSON.parse(line);
+          if (method === "initialize") {
+            const result = { protocolVersion: 1, agentCapabilities: {}, authMethods: [{ id: "oauth-personal", name: "Google" }] };
+            process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");
+          } else if (method === "session/new") {
+            process.stdout.write("\\x1b[2JPlease visit the following URL to authorize the application:\\n\\n");
+          }
+        });
+      `;
+      const instance = yield* VibeBossAcpRegistryDriver.create({
+        instanceId,
+        displayName: undefined,
+        enabled: true,
+        environment: [],
+        config: decode(config),
+      }).pipe(
+        Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+          ...catalog,
+          inspect: () =>
+            Effect.succeed({
+              status: "ready",
+              agentId: "gemini",
+              version: null,
+              distribution: "npx",
+            }),
+          refreshIndex: () => Effect.succeed(false),
+          resolve: () =>
+            Effect.succeed({
+              distribution: "npx",
+              spawn: { command: process.execPath, args: ["-e", agent], env: {} },
+            }),
+        })),
+      );
+      const checked = yield* instance.snapshot.streamChanges.pipe(
+        Stream.filter((row) => row.status === "warning"),
+        Stream.runHead,
+      );
+      assert.equal(checked._tag === "Some" && checked.value.auth.status, "unauthenticated");
+      const methods = yield* instance.auth!.subscribe("owner").pipe(
+        Stream.filter((state) => state.methods !== undefined),
+        Stream.runHead,
+      );
+      assert.equal(methods._tag === "Some" && methods.value.methods?.[0]?.id, "oauth-personal");
+    }),
+  );
+
   it.effect.each([
     {
       platform: "darwin",

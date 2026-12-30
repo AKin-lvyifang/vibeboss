@@ -22,7 +22,6 @@ import {
 } from "@t3tools/shared/shell";
 import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
 import { npmNodeShimScript } from "@t3tools/shared/VibeBossNpmNodeShim";
-import { deepSeekDesktopLaunch, type LocalNodeLaunch } from "./VibeBossDeepSeekDesktop.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -50,10 +49,11 @@ import * as Stream from "effect/Stream";
 import type { AcpRegistryDistributionPreference, AcpRegistrySettings } from "../settings.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 
+import type { AcpCommandSession } from "@t3tools/provider-acp/server/adapter";
+import type * as AcpSchema from "effect-acp/compat";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { registryNodeWarning } from "./VibeBossRegistryInstall.ts";
 
 const ACP_REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
@@ -570,9 +570,30 @@ export type AcpRegistryInspection =
       readonly documentationUrl?: string;
     };
 
+export interface AcpCommandSkills {
+  readonly isSkill: (command: AcpSchema.AvailableCommand) => boolean;
+  readonly isComplete: (commands: ReadonlyArray<AcpSchema.AvailableCommand>) => boolean;
+  readonly replace: (
+    session: AcpCommandSession,
+    commands: ReadonlyArray<AcpSchema.AvailableCommand>,
+  ) => Effect.Effect<void>;
+  readonly rewriteUserText: (
+    session: AcpCommandSession,
+    text: string,
+    inlineContextLength?: number,
+  ) => Effect.Effect<string>;
+}
+
 export class AcpRegistryCatalog extends Context.Service<
   AcpRegistryCatalog,
   {
+    readonly skipAuthDiscovery?: boolean;
+    readonly commandSkills?: ((grace: Duration.Input) => AcpCommandSkills) | undefined;
+    /** Per-instance launch options for passive checks only, never for sign-in or chat. */
+    readonly backgroundProbeOptions?: (
+      spawn: AcpSessionRuntime.AcpSpawnInput,
+      environment: NodeJS.ProcessEnv,
+    ) => Pick<AcpSessionRuntime.AcpSessionRuntimeOptions, "spawn" | "transformStdout">;
     readonly search: (
       input: AcpRegistrySearchInput,
     ) => Effect.Effect<AcpRegistrySearchResult, AcpRegistryError>;
@@ -619,6 +640,25 @@ export const layerFromHost = Layer.merge(
   ),
   AcpRegistryRuntimeCoordinator.layer,
 );
+
+export interface LocalNodeLaunch {
+  readonly node: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export const AcpRegistryHostOptions = Context.Reference<{
+  readonly packageWarning?: (
+    agentId: string,
+    manifest: Effect.Effect<string, PlatformError.PlatformError>,
+    readNodeVersion: Effect.Effect<string, AcpRegistryError>,
+  ) => Effect.Effect<string | undefined>;
+  readonly resolveLocalLaunch?: (
+    executable: string,
+    resolvedPath: string | undefined,
+    environment: NodeJS.ProcessEnv,
+  ) => Effect.Effect<LocalNodeLaunch | undefined>;
+}>("@t3tools/provider-acp-registry/server/AcpRegistryHostOptions", { defaultValue: () => ({}) });
 
 export interface AcpRegistryCatalogOptions {
   readonly cacheDir: string;
@@ -750,6 +790,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   | ProviderHost.ProviderHost
   | Scope.Scope
 > {
+  const hostOptions = yield* AcpRegistryHostOptions;
   const catalogScope = yield* Effect.scope;
   const random = yield* SecureRandom.SecureRandom;
   const digester = yield* Digest.Digest;
@@ -2228,8 +2269,8 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
         const installed = yield* withInstallPermit(agent.id)(
           ensureGlobalPackage(agent, distribution.kind, distribution.packageName!, hostEnvironment),
         );
-        if (installed.packageRoot) {
-          const detail = yield* registryNodeWarning(
+        if (installed.packageRoot && hostOptions.packageWarning) {
+          const detail = yield* hostOptions.packageWarning(
             agent.id,
             fileSystem.readFileString(path.join(installed.packageRoot, "package.json")),
             runCommand("node", ["--version"], {
@@ -2293,55 +2334,13 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     if (command !== undefined) {
       const shim = yield* npmNodeShimLaunch(command, environment);
       if (shim !== undefined) return shim;
-      if (platform === "win32") {
-        const desktop = yield* deepSeekDesktopLaunch(fileSystem, path, path.resolve(command));
-        if (desktop !== undefined) return desktop;
-      }
-      yield* validateLocalExecutable(command);
-      return command;
     }
-
-    // The Windows desktop app bundles both Node and dsh without adding them to PATH.
-    if (platform !== "win32" || executable !== "dsh") return undefined;
-    const resources = expandLocalCommandPath(
-      "%LOCALAPPDATA%/Programs/DeepSeek Harness/resources",
-      environment,
-      platform,
-      homeDirectory,
-      path,
-    );
-    if (!path.isAbsolute(resources)) return undefined;
-    const desktop = yield* deepSeekDesktopLaunch(
-      fileSystem,
-      path,
-      path.join(resources, "runtime", "cli", "bin", "dsh.cmd"),
-    );
-    if (desktop !== undefined) return desktop;
-    // Installations whose app.asar was unpacked have no such launcher target.
-    const node = path.join(
-      resources,
-      "runtime",
-      "primary-runtime",
-      "dependencies",
-      "node",
-      "bin",
-      "node.exe",
-    );
-    const script = path.join(
-      resources,
-      "app",
-      "dsh",
-      "node_modules",
-      "@deepseek-ai",
-      "dsh",
-      "lib",
-      "bin.js",
-    );
-    for (const file of [node, script]) {
-      const info = yield* fileSystem.stat(file).pipe(Effect.option);
-      if (Option.isNone(info) || info.value.type !== "File") return undefined;
+    if (hostOptions.resolveLocalLaunch) {
+      const launch = yield* hostOptions.resolveLocalLaunch(executable, command, environment);
+      if (launch !== undefined) return launch;
     }
-    return { node, args: [script] } as LocalNodeLaunch;
+    if (command !== undefined) yield* validateLocalExecutable(command);
+    return command;
   });
 
   const inspect: AcpRegistryCatalog["Service"]["inspect"] = Effect.fn("AcpRegistryCatalog.inspect")(
