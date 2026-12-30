@@ -81,29 +81,36 @@ export function transferOrder(
   ours: ReadonlyMap<string, Entry>,
   theirs: ReadonlyMap<string, Entry>,
 ) {
-  const shared = new Set<string>();
-  for (const [key, a] of ours)
-    if (
-      a.item.kind === "skill" &&
-      a.item.path === "SKILL.md" &&
-      a.digest &&
-      theirs.get(key)?.digest
-    )
-      shared.add(a.scopeId);
-  const keys = [...new Set([...ours.keys(), ...theirs.keys()])];
-  const delta = new Map<string, number>();
-  for (const key of keys) {
-    const a = ours.get(key),
-      b = theirs.get(key);
-    const { item, scopeId } = (a ?? b)!;
-    if (item.kind !== "skill") continue;
-    if (!shared.has(scopeId)) {
-      if (item.path === "SKILL.md") delta.set(key, Number.MIN_SAFE_INTEGER);
+  const ordered: string[] = [];
+  const skills = new Map<string, string[]>();
+  for (const key of new Set([...ours.keys(), ...theirs.keys()])) {
+    const item = (ours.get(key) ?? theirs.get(key))!.item;
+    if (item.kind !== "skill") {
+      ordered.push(key);
       continue;
     }
-    const change = (a?.sizeBytes ?? 0) - (b?.sizeBytes ?? 0);
-    if (change)
-      delta.set(key, !a || (b && compareVersions(a.version, b.version).remote) ? -change : change);
+    const group = skills.get(item.skillId) ?? [];
+    group.push(key);
+    skills.set(item.skillId, group);
   }
-  return keys.sort((a, b) => (delta.get(a) ?? 0) - (delta.get(b) ?? 0));
+
+  for (const skillId of [...skills.keys()].sort()) {
+    const keys = skills.get(skillId)!;
+    const marker = itemKey({ item: { kind: "skill", skillId, path: "SKILL.md" } });
+    if (ours.get(marker)?.digest && theirs.get(marker)?.digest) {
+      const delta = new Map<string, number>();
+      for (const key of keys) {
+        const a = ours.get(key),
+          b = theirs.get(key);
+        const change = (a?.sizeBytes ?? 0) - (b?.sizeBytes ?? 0);
+        const incoming = !a || (b && compareVersions(a.version, b.version).remote);
+        delta.set(key, incoming ? -change : change);
+      }
+      keys.sort((a, b) => delta.get(a)! - delta.get(b)!);
+    } else {
+      keys.sort((a, b) => Number(b === marker) - Number(a === marker));
+    }
+    ordered.push(...keys);
+  }
+  return ordered;
 }

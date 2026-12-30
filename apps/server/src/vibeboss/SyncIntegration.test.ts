@@ -116,7 +116,7 @@ const machine = Effect.fn("SyncTest.machine")(function* (
   let advertised = descriptor;
   let received = 0;
   let desktopLine: VibeBossLineStatus | undefined;
-  const routeMock = { publicTarget: "", failDirect: false, proofs: 0 };
+  const routeMock = { publicTarget: "", failDirect: false, proofs: 0, remainingContent: Infinity };
   const wrapFetch =
     (next: typeof globalThis.fetch): typeof globalThis.fetch =>
     (input, init) => {
@@ -130,7 +130,11 @@ const machine = Effect.fn("SyncTest.machine")(function* (
           routeMock.proofs++;
         return next(routeMock.publicTarget + url.pathname + url.search, init);
       }
-      if (routeMock.failDirect) return Promise.resolve(new Response(null, { status: 503 }));
+      if (
+        routeMock.failDirect ||
+        (url.pathname === syncPeer.content.path && routeMock.remainingContent-- <= 0)
+      )
+        return Promise.resolve(new Response(null, { status: 503 }));
       return next(input, init);
     };
   let tunnel = false;
@@ -1558,6 +1562,46 @@ it.live(
       expect(yield* fs.exists(skill(a, "links/data.bin"))).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+it.live("finishes each new skill before exposing the next and safely readmits a partial copy", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B"),
+      fs = yield* FileSystem.FileSystem;
+    yield* pair(a, b);
+    yield* net(a, b);
+    yield* a.write("current.md", "notes");
+    const names = ["first", "second", "third"];
+    for (const name of names) {
+      yield* putSkill(a, name + "/SKILL.md", name);
+      yield* putSkill(a, name + "/helper.js", "helper");
+    }
+    const set = (enabled: boolean) =>
+      a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled,
+        expectedVersion: a.engine.state().version,
+      });
+    yield* set(true);
+    // Drop the link after the project, one complete skill and one marker.
+    a.routeMock.remainingContent = 4;
+    expect(yield* net(a, b).pipe(Effect.flip)).toMatchObject({ reason: "unavailable" });
+    expect(yield* b.read("current.md")).toBe("notes");
+    expect(yield* fs.readFileString(skill(b, "first/helper.js"))).toBe("helper");
+    expect(yield* fs.readDirectory(skill(b, "second"))).toEqual(["SKILL.md"]);
+    expect(yield* fs.exists(skill(b, "third"))).toBe(false);
+    a.routeMock.remainingContent = Infinity;
+    yield* set(false);
+    yield* net(a, b);
+    yield* fs.remove(skill(b, "second"), { recursive: true });
+    yield* set(true);
+    for (let i = 0; i < 3; i++) yield* net(a, b);
+    for (const n of [a, b])
+      for (const name of names) {
+        expect(yield* fs.readFileString(skill(n, name + "/SKILL.md"))).toBe(name);
+        expect(yield* fs.readFileString(skill(n, name + "/helper.js"))).toBe("helper");
+      }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live("keeps a complete skill on first conflict, then preserves independent edits", () =>
   Effect.gen(function* () {
     const a = yield* machine("A"),
