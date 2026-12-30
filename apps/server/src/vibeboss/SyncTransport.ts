@@ -1,3 +1,4 @@
+import { compress, gzipType, parseManifest, readManifest } from "./SyncCompression.ts";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   SyncDeviceLimitError,
@@ -6,6 +7,7 @@ import {
   type SyncIssue,
 } from "@t3tools/contracts/vibebossSync";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -16,14 +18,24 @@ import * as Schedule from "effect/Schedule";
 import * as Sse from "effect/encoding/Sse";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import * as PeerHttp from "./PeerHttpClient.ts";
 import type { Engine } from "./SyncEngine.ts";
+import { transferOrder } from "./SyncSkillMerge.ts";
 import { transferable } from "./SyncLimits.ts";
 import { failure } from "./SyncFiles.ts";
-import { itemKey, routeFor, compareVersions, sameVersion, type Transfer } from "./SyncModel.ts";
+import {
+  contentTimeout,
+  itemKey,
+  routeFor,
+  compareVersions,
+  sameVersion,
+  type Entry,
+  type Transfer,
+} from "./SyncModel.ts";
 
 const decodeCheck = Schema.decodeUnknownEffect(syncPeer.check.reply);
 const decodeContent = Schema.decodeUnknownEffect(syncPeer.content.reply);
@@ -88,14 +100,17 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
     if (!target.capabilities.linkFileSync) return yield* failure("update_required");
     if (target.link.access !== "full-access") return yield* failure("permission_denied");
     const route = routeFor(target.url);
-    const post = Effect.fn("Sync.post")(function* (path: string, body: unknown) {
+    const post = Effect.fn("Sync.post")(function* (path: string, body: unknown, timeout = 30_000) {
+      const gzip = path === syncPeer.check.path && target.capabilities.linkFileSyncGzip;
       const request = HttpClientRequest.post(target.url + path).pipe(
         HttpClientRequest.setHeader("authorization", "Bearer " + target.token),
-        HttpClientRequest.bodyJsonUnsafe(body),
+        gzip
+          ? HttpClientRequest.bodyUint8Array(yield* compress(body), gzipType)
+          : HttpClientRequest.bodyJsonUnsafe(body),
       );
       const response = yield* HttpClient.withScope(client)
         .execute(request)
-        .pipe(Effect.timeout("30 seconds"));
+        .pipe(Effect.timeout(timeout));
       if (response.status !== 200) {
         const decoded = yield* response.json.pipe(
           Effect.timeout("5 seconds"),
@@ -103,13 +118,14 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
           Effect.orElseSucceed(() => Option.none()),
         );
         if (Option.isSome(decoded)) return yield* decoded.value;
-        return yield* failure(
-          response.status === 401
-            ? "relink_required"
-            : response.status === 403
-              ? "permission_denied"
-              : "unavailable",
-        );
+        if (response.status === 401) return yield* failure("relink_required");
+        if (response.status === 403) return yield* failure("permission_denied");
+        if (path !== syncPeer.content.path) return yield* failure("unavailable");
+        // The peer sent no protocol error. Treat an intermediary's response
+        // like a broken connection, without guessing which status it will use.
+        return yield* new HttpClientError.HttpClientError({
+          reason: new HttpClientError.StatusCodeError({ request, response }),
+        });
       }
       const renewed = Option.flatMap(
         Option.fromNullishOr(response.headers[LINK_EXPIRES_AT_HEADER]),
@@ -118,13 +134,26 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       if (Option.isSome(renewed)) yield* links.recordExpiry(peer, renewed.value);
       return response;
     });
-    const read = Effect.fn("Sync.postJson")(function* (path: string, payload: unknown) {
-      const response = yield* post(path, payload);
-      return yield* response.json.pipe(Effect.timeout("30 seconds"));
+    const read = Effect.fn("Sync.postJson")(function* (
+      path: string,
+      payload: unknown,
+      timeout = 30_000,
+    ) {
+      const response = yield* post(path, payload, timeout);
+      if (path === syncPeer.check.path && response.headers["content-type"] === gzipType)
+        return yield* parseManifest(yield* readManifest(response.stream, "response"), true);
+      return yield* response.json.pipe(Effect.timeout(timeout));
     }, Effect.scoped);
-    const content = (payload: Transfer) =>
-      read(syncPeer.content.path, payload).pipe(Effect.flatMap(decodeContent));
-    const exchange = Effect.gen(function* () {
+    const content = (payload: Transfer) => {
+      const { item, sizeBytes } = payload.entry;
+      const bytes = item.kind === "skill" ? Math.ceil(sizeBytes / 3) * 4 : sizeBytes;
+      return read(syncPeer.content.path, payload, contentTimeout(bytes)).pipe(
+        Effect.flatMap(decodeContent),
+      );
+    };
+    const stale = (error: unknown) =>
+      isFailure(error) && error.reason === "version_conflict" && engine.sharing(peer);
+    const check = Effect.fnUntraced(function* (last: boolean, lineFailures: Map<string, Entry>) {
       const inventory = yield* engine.offer(peer);
       const reply = yield* decodeCheck(
         yield* read(syncPeer.check.path, { action: "exchange", inventory }),
@@ -133,7 +162,11 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
         return yield* failure("identity_mismatch");
       const remote = reply.inventory;
       yield* engine.identity.learn(remote, DateTime.formatIso(target.link.linkedAt), prove);
-      const local = yield* engine.handleCheck(remote, route, route === "vibeboss");
+      const { inventory: local, waiting } = yield* engine.handleCheck(
+        remote,
+        route,
+        route === "vibeboss",
+      );
       if (
         !local.group?.enabled ||
         remote.group?.groupId !== local.group.groupId ||
@@ -144,20 +177,23 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
         !local.group.members.every((m) => local.merge?.ready?.includes(m.environmentId))
       )
         return;
+      // The first acknowledgement can unlock the local manifest. The peer has
+      // not seen our versions yet. Give it the next full check before uploading
+      // identical bytes. Older peers still get the normal version comparison then.
+      const offered = local.group.members.every((m) =>
+        inventory.merge?.ready?.includes(m.environmentId),
+      );
       const session = engine.session(peer);
       const ours = new Map(local.entries.map((e) => [itemKey(e), e]));
       const theirs = new Map(remote.entries.map((e) => [itemKey(e), e]));
       const canSync = transferable([...local.scopes, ...remote.scopes]);
-      const keys = [...new Set([...ours.keys(), ...theirs.keys()])];
-      const marker = (key: string) => {
-        const item = (ours.get(key) ?? theirs.get(key))!.item;
-        return item.kind === "skill" && item.path === "SKILL.md" ? 0 : 1;
-      };
-      for (const key of keys.sort((a, b) => marker(a) - marker(b))) {
-        const a = ours.get(key),
-          b = theirs.get(key);
-        if (!canSync((a ?? b)!) || engine.blocked(peer, (a ?? b)!.scopeId)) continue;
-        if (a && b && sameVersion(a.version, b.version)) continue;
+      const failed = new Map(lineFailures);
+      let consecutiveFailures = 0;
+      const transfer = Effect.fnUntraced(function* (
+        key: string,
+        a: Entry | undefined,
+        b: Entry | undefined,
+      ) {
         const order = a && b ? compareVersions(a.version, b.version) : null;
         if (b && (!a || order?.remote || order?.concurrent)) {
           const result = yield* content({ ...session, action: "read", entry: b });
@@ -178,7 +214,61 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
           if (result.action === "read")
             yield* content({ ...session, action: "write", entry: a, content: result.content });
         }
+      });
+      for (const key of transferOrder(ours, theirs)) {
+        const a = ours.get(key),
+          b = theirs.get(key);
+        const entry = (a ?? b)!;
+        if (!canSync(entry) || waiting?.has(entry.scopeId) || engine.blocked(peer, entry.scopeId))
+          continue;
+        if (a && b && sameVersion(a.version, b.version)) continue;
+        if (!offered && a && b && a.scopeJoinId === b.scopeJoinId && a.digest === b.digest)
+          continue;
+        if (failed.has(entry.scopeId)) continue;
+        const result = yield* transfer(key, a, b).pipe(Effect.result);
+        if (result._tag === "Success") {
+          consecutiveFailures = 0;
+          continue;
+        }
+        const error = result.failure;
+        // The failed scope is skipped for this entire exchange, including stale
+        // manifest retries. A second failure without progress means the link is down.
+        if (
+          entry.item.kind === "skill" &&
+          (Cause.isTimeoutError(error) || HttpClientError.isHttpClientError(error))
+        ) {
+          if (++consecutiveFailures === 2) return yield* error;
+          lineFailures.set(entry.scopeId, entry);
+          failed.set(entry.scopeId, entry);
+          continue;
+        }
+        if (
+          (entry.item.kind !== "skill" && entry.item.kind !== "projectMemory") ||
+          !isFailure(error) ||
+          ![
+            "invalid_scope",
+            "version_conflict",
+            "folder_missing",
+            "read_failed",
+            "write_failed",
+          ].includes(error.reason)
+        )
+          return yield* error;
+        failed.set(entry.scopeId, entry);
       }
+      // Retry from fresh manifests. Do not retry the same stale file or
+      // discard progress on the other skills in this exchange.
+      if (failed.size > lineFailures.size && !last) return yield* failure("version_conflict");
+      yield* engine.reportTransfers(peer, failed);
+    });
+    const exchange = Effect.suspend(() => {
+      const retries = 3;
+      let attempt = 0;
+      const lineFailures = new Map<string, Entry>();
+      return Effect.suspend(() => check(attempt++ === retries, lineFailures)).pipe(
+        Effect.retry({ while: stale, times: retries, schedule: Schedule.spaced("100 millis") }),
+        Effect.catchIf(stale, () => engine.rescan(true)),
+      );
     });
     return { post, exchange, linkedAt: target.link.linkedAt };
   });

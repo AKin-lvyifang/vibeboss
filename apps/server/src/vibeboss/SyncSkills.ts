@@ -13,8 +13,9 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import ignore from "ignore";
 import * as ServerConfig from "../config.ts";
+import type { BeforeRename } from "./RulesVersions.ts";
 import { homes } from "./VibeBossCapabilities.ts";
-import { failure, problem } from "./SyncFiles.ts";
+import { failure, prepareSyncParents, problem, syncFilePath } from "./SyncFiles.ts";
 import { id, json, now, type Cached } from "./SyncStore.ts";
 import { itemKey, scope, type Entry, type Group, type Inventory } from "./SyncModel.ts";
 import type { Snapshot } from "./SyncSettings.ts";
@@ -160,6 +161,7 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
       !!info &&
       installed.has(info.agent) &&
       !issues.has(skillScope(item.skillId)) &&
+      statuses.get(skillScope(item.skillId))?.status !== "folder_missing" &&
       !item.path.split("/").some(forbidden) &&
       !ignored.get(item.skillId)?.ignores(item.path)
     );
@@ -168,19 +170,37 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     const info = identity(skillId);
     if (!info || !installed.has(info.agent)) return yield* failure("invalid_scope");
     const parents = roots(info.agent);
+    const dangling: string[] = [];
     for (const dir of parents) {
       const entry = path.join(dir, info.name),
         st = yield* stat(entry);
       if (!st) continue;
       const link = st.type === "SymbolicLink";
       const folder = link
-        ? yield* fs.realPath(entry).pipe(Effect.mapError(() => failure("folder_missing")))
+        ? yield* fs.realPath(entry).pipe(
+            Effect.catchIf(
+              (e) => e.reason._tag === "NotFound",
+              () => Effect.succeed(null),
+            ),
+          )
         : entry;
+      if (folder === null) {
+        // The same skill can live in another agent directory. A link skipped
+        // before that directory's first backup never owned its files.
+        if (
+          !seen.has("skipped:" + entry) &&
+          [...cache.values()].some(({ entry }) => entry.scopeId === skillScope(skillId))
+        )
+          return yield* failure("folder_missing");
+        dangling.push(entry);
+        continue;
+      }
       if ((yield* stat(folder))?.type !== "Directory") return yield* failure("folder_missing");
-      return { entry, folder, link, exists: true };
+      return { entry, folder, link, exists: true, dangling };
     }
+    if (dangling.length) return null;
     const entry = path.join(parents[0]!, info.name);
-    return { entry, folder: entry, link: false, exists: false };
+    return { entry, folder: entry, link: false, exists: false, dangling };
   });
   const exclusion = Effect.fn("Sync.skillIgnore")(function* (folder: string) {
     const file = path.join(folder, ".gitignore"),
@@ -188,20 +208,16 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     if ((yield* stat(file))?.type === "File") rules.add(yield* fs.readFileString(file));
     return rules;
   });
-  const locate = Effect.fn("Sync.skillFile")(function* (item: SkillFile) {
+  const locate = Effect.fn("Sync.skillFile")(function* (item: SkillFile, deleting = false) {
     if (!allowed(item)) return yield* failure("invalid_scope");
     const target = yield* root(item.skillId);
+    if (!target) return yield* failure("invalid_scope");
+    // The scan allowed this path, but the current .gitignore no longer does.
+    // Retry with a fresh manifest instead of reporting a failed skill.
     if ((yield* exclusion(target.folder)).ignores(item.path))
-      return yield* failure("invalid_scope");
-    const segments = item.path.split("/");
-    let file = target.folder;
-    for (const [idx, segment] of segments.entries()) {
-      file = path.join(file, segment);
-      const current = yield* stat(file);
-      if (current && current.type !== (idx === segments.length - 1 ? "File" : "Directory"))
-        return yield* failure("invalid_scope");
-    }
-    return { ...target, file };
+      return yield* failure("version_conflict");
+    const file = yield* syncFilePath(fs, path, target.folder, item.path, deleting);
+    return file ? { ...target, file } : null;
   });
   const contents = Effect.fn("Sync.skillContents")(function* (file: string) {
     const st = yield* stat(file);
@@ -210,13 +226,18 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
       return yield* failure("invalid_scope");
     return Buffer.from(yield* fs.readFile(file)).toString("base64");
   });
-  const read = (item: SkillFile) => locate(item).pipe(Effect.flatMap((t) => contents(t.file)));
+  const read = (item: SkillFile, deleting = false) =>
+    locate(item, deleting).pipe(
+      Effect.flatMap((t) => (t ? contents(t.file) : Effect.succeed(null))),
+    );
   const write = Effect.fn("Sync.writeSkill")(function* (
     item: SkillFile,
     text: string | null,
     expected: string | null,
+    beforeRename: BeforeRename,
   ) {
-    const target = yield* locate(item);
+    const target = yield* locate(item, text === null);
+    if (!target) return yield* failure("version_conflict");
     const current = yield* contents(target.file);
     if (current !== expected) return yield* failure("version_conflict");
     if (text === current) return;
@@ -227,6 +248,14 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     }
     const bytes = Buffer.from(text, "base64");
     if (bytes.length > SYNC_SKILL_MAX_BYTES) return yield* failure("too_large");
+    if (current === null)
+      yield* prepareSyncParents(
+        fs,
+        path,
+        target.folder,
+        item.path,
+        exclusion(target.folder).pipe(Effect.flatMap((matcher) => walk(target.folder, matcher))),
+      );
     yield* fs.makeDirectory(path.dirname(target.file), { recursive: true });
     if (!target.exists) {
       const dir = path.dirname(target.entry);
@@ -236,10 +265,18 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
       );
     }
     const tmp = target.file + "." + id() + ".tmp";
-    yield* fs.writeFile(tmp, bytes, { flag: "wx" }).pipe(
-      Effect.andThen(fs.rename(tmp, target.file)),
-      Effect.onError(() => fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
-    );
+    // Keep local permissions on replacement. For a new file the protocol
+    // has no mode, so only a shebang requests execution (subject to umask).
+    const mode = current === null ? undefined : (yield* fs.lstat(target.file)).mode & 0o777;
+    const script = bytes[0] === 0x23 && bytes[1] === 0x21;
+    yield* fs
+      .writeFile(tmp, bytes, { flag: "wx", mode: mode ?? (script ? 0o755 : undefined) })
+      .pipe(
+        Effect.andThen(mode === undefined ? Effect.void : fs.chmod(tmp, mode)),
+        Effect.andThen(beforeRename(tmp)),
+        Effect.andThen(fs.rename(tmp, target.file)),
+        Effect.onError(() => fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
+      );
   });
   const walk = Effect.fn("Sync.scanSkill")(function* (
     folder: string,
@@ -333,6 +370,12 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
         const result = yield* Effect.result(
           Effect.gen(function* () {
             const target = yield* root(skillId);
+            if (!target) {
+              // No history and no usable location. Block both directions without
+              // advertising a user-facing error or overwriting the dangling link.
+              if (enabled) statuses.set(scopeId, { scopeId, status: "folder_missing" });
+              return;
+            }
             const matcher = yield* exclusion(target.folder);
             ignored.set(skillId, matcher);
             if (target.link && enabled) watches.add(target.folder);
@@ -372,6 +415,14 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
               });
               statuses.set(scopeId, { scopeId, status: "skill_too_large", sizeBytes });
               return;
+            }
+            if (exists) {
+              for (const link of target.dangling) yield* rememberRoot("skipped:" + link);
+              const restored = "skipped:" + target.entry;
+              if (seen.has(restored)) {
+                yield* db`DELETE FROM vibeboss_sync_group WHERE key=${"skill-root:" + restored}`;
+                seen.delete(restored);
+              }
             }
             const values: Snapshot[] = [];
             for (const file of files) {

@@ -1,6 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import type { SyncHistory, SyncIssue, SyncState } from "@t3tools/contracts/vibebossSync";
+import {
+  isSyncItemIssue,
+  type SyncHistory,
+  type SyncIssue,
+  type SyncState,
+} from "@t3tools/contracts/vibebossSync";
 import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
 import type { EnvironmentProject } from "./models.ts";
 import {
@@ -60,13 +65,26 @@ export function mergedMemorySync(
   if (devices.length !== ids.size) return off;
   const links = state.links.filter((link) => ids.has(link.from) && ids.has(link.to));
   const participants = [...devices, ...links];
-  const phases = participants.map((item) => item.phase);
+  // Older peers can report an entire machine as paused for a single folder.
+  const scopedOnly = (issues: readonly SyncIssue[]) =>
+    issues.length > 0 && issues.every(isSyncItemIssue);
+  const phases = participants.map((item) =>
+    item.phase === "paused" && scopedOnly(item.issues) ? "synced" : item.phase,
+  );
   if (phases.includes("disconnected") || phases.includes("off")) return off;
-
+  const pairIssue = [...participants.flatMap((item) => item.issues), ...state.issues].find(
+    (issue) =>
+      "pairId" in issue &&
+      issue.pairId === pair.pairId &&
+      ids.has(issue.environmentId) &&
+      isSyncItemIssue(issue),
+  );
+  if (pairIssue) return { status: "paused", pairId: pair.pairId, issue: pairIssue };
   // The group can be paused solely because a third computer outside this row is offline.
   const offline = devices.find((device) => !device.online);
   const groupPaused =
     state.phase === "paused" &&
+    !scopedOnly(state.issues) &&
     state.devices.every((device) => !device.included || ids.has(device.environmentId));
   const limit = state.issues.find((issue) => issue.reason === "device_limit");
   if (offline || phases.includes("paused") || groupPaused || limit) {

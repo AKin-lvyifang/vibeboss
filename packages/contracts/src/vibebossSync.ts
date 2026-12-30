@@ -104,6 +104,10 @@ export const SyncIssue = Schema.Union([
 ]);
 export type SyncIssue = typeof SyncIssue.Type;
 
+export const isSyncItemIssue = (issue: SyncIssue) =>
+  (issue.reason === "folder_missing" || issue.reason === "read_failed") &&
+  (issue.skillId !== undefined || issue.pairId !== undefined);
+
 export class SyncError extends Schema.TaggedError<SyncError>()("SyncError", {
   reason: Schema.Literals([
     "version_conflict",
@@ -359,6 +363,7 @@ const Version = Schema.Struct({
   modifiedAt: IsoDateTime,
   author: EnvironmentId,
   authorVersion: PositiveInt,
+  wholeSkill: Schema.optionalKey(Schema.Literal(true)),
 });
 const Membership = Schema.Struct({ environmentId: EnvironmentId, joinId: Id });
 const Group = Schema.Struct({
@@ -398,6 +403,7 @@ const ScopeStatus = Schema.Struct({
 });
 const Inventory = Schema.Struct({
   protocol: PositiveInt,
+  wholeSkillMerge: Schema.optionalKey(Schema.Boolean),
   environmentId: EnvironmentId,
   time: IsoDateTime,
   publicKey: TrimmedNonEmptyString,

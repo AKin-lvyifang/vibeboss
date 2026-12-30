@@ -2,6 +2,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   SYNC_DEVICE_LIMIT,
   SYNC_METHODS,
+  isSyncItemIssue,
   SyncDeviceLimitError,
   SyncError,
   type SyncState,
@@ -19,10 +20,11 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { hashOf } from "./ProjectMemory.ts";
 import { makeFiles, problem, failure, type ProjectSource } from "./SyncFiles.ts";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { makeSkills, skillScopes, skillCatalog } from "./SyncSkills.ts";
+import { makeSkills, skillScopes, skillCatalog, skillScope } from "./SyncSkills.ts";
 import { lineView, lineProblem } from "./SyncLine.ts";
 import { makeIdentity } from "./SyncIdentity.ts";
 import type { VibeBossLineStatus } from "@t3tools/contracts/vibebossMobileAccess";
+import { mergeSkills } from "./SyncSkillMerge.ts";
 import { capacity, transferable } from "./SyncLimits.ts";
 import { makeSettings, settingsScopes } from "./SyncSettings.ts";
 import { makeItems } from "./SyncItems.ts";
@@ -36,6 +38,7 @@ import {
   tick,
   itemKey,
   sameVersion,
+  type Entry,
   type Device,
   type Group,
   type Inventory,
@@ -137,19 +140,19 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     group: () => data.group,
     active,
     corrected,
+    localTime: (time) => Date.parse(time) - (data.clockOffset ?? 0),
     changed: dirty,
     source: (env) => names.get(env) ?? env,
-    log: (record, previous) =>
-      store.log({ ...record, ...(mergeId() ? { mergeId: mergeId()! } : {}) }, previous).pipe(
-        Effect.tap((r) =>
-          Effect.sync(() => {
-            historyVersion = r.recordId;
-            dirty();
-          }),
-        ),
-        Effect.asVoid,
-        Effect.mapError(() => failure("backup_failed")),
-      ),
+    log: Effect.fnUntraced(function* (record, previous, apply) {
+      // Persist the recovery record before replacing anything, including across a crash.
+      const r = yield* store
+        .log({ ...record, ...(mergeId() ? { mergeId: mergeId()! } : {}) }, previous)
+        .pipe(Effect.mapError(() => failure("backup_failed")));
+      const modified = apply ? yield* apply(r.recordId) : null;
+      historyVersion = r.recordId;
+      dirty();
+      return modified;
+    }),
     seen: (project) => data.seen.includes(project),
     markSeen: (project) =>
       data.seen.includes(project) ? Effect.void : save({ seen: [...data.seen, project] }),
@@ -195,7 +198,17 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
             !l.issues.some((i) => i.reason === "waiting_online"),
         ),
     );
-  const state = (): SyncState => {
+  const blocksSync = (issue: SyncIssue) =>
+    !isSyncItemIssue(issue) &&
+    issue.reason !== "member_unconfigured" &&
+    issue.reason !== "skill_too_large" &&
+    issue.reason !== "pitfall_limit";
+  const backupBlocked = () =>
+    [...items.issues.values()].some(blocksSync) ||
+    [...skills.issues.values()].some((issue) => issue.reason === "backup_failed");
+  // A transfer can fail on just one link even though both scans succeeded.
+  const transferIssues = new Map<EnvironmentId, SyncIssue[]>();
+  const state = (forPeer?: EnvironmentId): SyncState => {
     const group = data.group;
     const ids = membership();
     const enabled = group?.enabled ?? false;
@@ -226,6 +239,9 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
               ...(problemHere ? [{ reason: problemHere, environmentId: local }] : []),
               ...items.issues.values(),
               ...skills.issues.values(),
+              ...(forPeer
+                ? (transferIssues.get(forPeer) ?? [])
+                : [...transferIssues.values()].flat()),
               ...settings.issues.values(),
               ...[...limits.values()].flatMap((m) => [...m.values()]),
             ]
@@ -235,12 +251,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
               ? [{ reason: "waiting_online", environmentId: env }]
               : [];
       // These notices only concern an individual item. Other content is still in sync.
-      const blocked = reasons.some(
-        ({ reason }) =>
-          reason !== "member_unconfigured" &&
-          reason !== "skill_too_large" &&
-          reason !== "pitfall_limit",
-      );
+      const blocked = reasons.some(blocksSync);
       const status = !included ? "disconnected" : blocked ? "paused" : phase;
       const line = env === local ? currentLine : remoteLines.get(env);
       devices.push({
@@ -358,7 +369,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     yield* items.scan(group, force);
     if (previous !== json([...items.statuses, ...skills.statuses])) dirty();
     if (!group.enabled || !member(group, local)) return;
-    if (!items.issues.size && data.merge && !data.merge.backedUp) {
+    if (!backupBlocked() && data.merge && !data.merge.backedUp) {
       yield* save({
         merge: {
           ...data.merge,
@@ -388,6 +399,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   const install = Effect.fn("Sync.install")(function* (group: Group) {
     const previous = data.group;
     limits.clear();
+    transferIssues.clear();
     const participating = group.enabled && member(group, local);
     // Only admission needs the group-wide backup barrier. A selection change
     // already gets a fresh scope joinId and a serialized backup in scan(true)
@@ -449,7 +461,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
   });
   const finish = Effect.gen(function* () {
     const key = mergeId();
-    if (!key || !active() || items.issues.size) return;
+    if (!key || !active() || backupBlocked()) return;
     const counts = yield* store.summary(key);
     yield* addHistory("merged", local);
     yield* save({ lastMerge: { mergeId: key, finishedAt: yield* now, ...counts } });
@@ -559,7 +571,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       }),
     );
   const handlers = {
-    [SYNC_METHODS.vibebossSyncGetState]: () => serial(refresh.pipe(Effect.map(state))),
+    [SYNC_METHODS.vibebossSyncGetState]: () => serial(refresh.pipe(Effect.map(() => state()))),
     [SYNC_METHODS.vibebossSyncSubscribe]: () =>
       Stream.unwrap(
         Effect.acquireRelease(
@@ -657,11 +669,12 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     const disclose = both || (responding && !former);
     const projects = disclose ? (catalogs.get(local) ?? []) : [];
     const list = disclose ? (skills.catalogs.get(local) ?? []) : [];
-    const current = state();
+    const current = state(peer);
     const inventory: Inventory = {
       environmentId: local,
       time: corrected(yield* now),
       protocol: 1,
+      wholeSkillMerge: true,
       publicOrigin: publicOrigin(),
       publicKey: identity.publicKey,
       devices: current.devices
@@ -806,11 +819,28 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         yield* save({ merge: { ...data.merge, ready: [...ready] } });
       if (
         active() &&
+        data.group &&
+        sameVersion(data.group.version, remoteGroup.version) &&
         group.members.every((m) => remote.merge?.ready?.includes(m.environmentId)) &&
-        !items.issues.size
+        !backupBlocked()
       ) {
-        const all = items.forPeer(peer);
-        const barriers = capacity(local, all, remote.entries);
+        const canSync = transferable([
+          ...items.statuses.values(),
+          ...skills.statuses.values(),
+          ...remote.scopes,
+        ]);
+        const all = items.forPeer(peer).filter(canSync);
+        const received = remote.entries.filter((e) => canSync(e) && items.allowed(peer, e));
+        const { changes, waiting } = remote.wholeSkillMerge
+          ? mergeSkills(local, peer, all, received)
+          : { changes: new Map<string, Entry>(), waiting: new Set<string>() };
+        const eligible = all.filter((e) => !waiting.has(e.scopeId) && !changes.has(itemKey(e)));
+        eligible.push(...changes.values());
+        const barriers = capacity(
+          local,
+          eligible,
+          received.filter((e) => !waiting.has(e.scopeId)),
+        );
         const old = limits.get(peer);
         limits.set(peer, barriers);
         for (const [key] of barriers) {
@@ -825,17 +855,47 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           historyVersion = rec.recordId;
           dirty();
         }
-        const canSync = transferable([
-          ...items.statuses.values(),
-          ...skills.statuses.values(),
-          ...remote.scopes,
-        ]);
-        const ownEntries = all.filter((e) => canSync(e) && !barriers.has(e.scopeId));
-        const otherEntries = remote.entries.filter((e) => canSync(e) && !barriers.has(e.scopeId));
-        const ours = new Map(ownEntries.map((e) => [itemKey(e), e]));
+        const otherEntries = received.filter(
+          (e) => !waiting.has(e.scopeId) && !barriers.has(e.scopeId),
+        );
+        const ours = new Map(
+          eligible.filter((e) => !barriers.has(e.scopeId)).map((e) => [itemKey(e), e]),
+        );
+        const updated: Entry[] = [...changes.values()].filter((e) => !barriers.has(e.scopeId));
+        for (const entry of otherEntries) {
+          const key = itemKey(entry);
+          const current = ours.get(key);
+          if (
+            !current ||
+            current.scopeJoinId !== entry.scopeJoinId ||
+            current.digest !== entry.digest
+          )
+            continue;
+          const { version } = compareVersions(current.version, entry.version);
+          if (version === current.version) continue;
+          const next = { ...current, version };
+          updated.push(next);
+          ours.set(key, next);
+        }
+        if (updated.length) {
+          yield* store.putVersions(updated);
+          dirty();
+        }
+        // Exclude only the affected scopes from the completion check. Future
+        // exchanges still try them, so fixing the path needs no manual reset.
+        const skipped = new Set<string>();
+        for (const issue of [...(transferIssues.get(peer) ?? []), ...own.issues]) {
+          if (issue.reason !== "read_failed") continue;
+          if (issue.skillId) skipped.add(skillScope(issue.skillId));
+          if (issue.pairId) skipped.add(issue.pairId);
+        }
+        const include = (entry: Entry) => !skipped.has(entry.scopeId);
+        const comparable = skipped.size ? otherEntries.filter(include) : otherEntries;
+        const count = skipped.size ? [...ours.values()].filter(include).length : ours.size;
         if (
-          ours.size === otherEntries.length &&
-          otherEntries.every((entry) => {
+          [...waiting].every((scopeId) => skipped.has(scopeId)) &&
+          count === comparable.length &&
+          comparable.every((entry) => {
             const oursEntry = ours.get(itemKey(entry));
             return (
               !!oursEntry &&
@@ -846,6 +906,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           })
         )
           yield* finish;
+        return waiting;
       }
     }
   });
@@ -855,15 +916,21 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     managed: boolean,
     sessionId?: string,
   ) =>
-    serial(
-      Effect.gen(function* () {
-        if (sessionId) {
-          yield* store.register(sessionId, remote.environmentId, true);
-          if (!incoming.has(remote.environmentId)) yield* refreshOnConnect;
-        }
-        yield* accept(remote, route, !!sessionId, managed);
-        return yield* manifest(remote.environmentId, !!sessionId);
-      }),
+    Effect.flatMap(Clock.currentTimeMillis, (started) =>
+      serial(
+        Effect.gen(function* () {
+          if (sessionId) {
+            yield* Effect.annotateCurrentSpan(
+              "sync.lockWaitMs",
+              (yield* Clock.currentTimeMillis) - started,
+            );
+            yield* store.register(sessionId, remote.environmentId, true);
+            if (!incoming.has(remote.environmentId)) yield* refreshOnConnect;
+          }
+          const waiting = yield* accept(remote, route, !!sessionId, managed);
+          return { inventory: yield* manifest(remote.environmentId, !!sessionId), waiting };
+        }),
+      ),
     );
   const transfer = (request: Transfer, sessionId?: string) =>
     serial(
@@ -978,6 +1045,23 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     disconnect,
     discover,
     rescan,
+    reportTransfers: (peer: EnvironmentId, failed: ReadonlyMap<string, Entry>) =>
+      !failed.size && !transferIssues.has(peer)
+        ? Effect.void
+        : serial(
+            Effect.sync(() => {
+              if (!sharing(peer)) return;
+              const issues: SyncIssue[] = [...failed.values()].map(({ item, scopeId }) => ({
+                reason: "read_failed",
+                ...(item.kind === "skill" ? { skillId: item.skillId } : { pairId: scopeId }),
+                environmentId: local,
+              }));
+              if (json(transferIssues.get(peer) ?? []) === json(issues)) return;
+              if (issues.length) transferIssues.set(peer, issues);
+              else transferIssues.delete(peer);
+              dirty();
+            }),
+          ),
     blocked: (peer: EnvironmentId, scopeId: string) => !!limits.get(peer)?.has(scopeId),
     reconnect: serial(refreshOnConnect),
     refreshAll,

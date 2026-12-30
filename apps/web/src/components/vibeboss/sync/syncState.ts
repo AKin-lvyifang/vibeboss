@@ -1,5 +1,10 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { SyncCatalog, SyncIssue, SyncState } from "@t3tools/contracts/vibebossSync";
+import {
+  isSyncItemIssue,
+  type SyncCatalog,
+  type SyncIssue,
+  type SyncState,
+} from "@t3tools/contracts/vibebossSync";
 
 export type SyncDevice = SyncState["devices"][number];
 export type SyncPair = SyncState["pairs"][number];
@@ -47,7 +52,7 @@ const mostUrgent = (
   reasons: ReadonlyArray<SyncReason>,
 ): SyncIssue | null =>
   issues
-    .filter((issue) => reasons.includes(issue.reason))
+    .filter((issue) => !isSyncItemIssue(issue) && reasons.includes(issue.reason))
     .toSorted((a, b) => reasons.indexOf(a.reason) - reasons.indexOf(b.reason))[0] ?? null;
 
 /**

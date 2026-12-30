@@ -2,7 +2,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { SyncIssue, SyncHistory, SyncDiff, SyncError } from "@t3tools/contracts/vibebossSync";
 import * as Effect from "effect/Effect";
 import * as Memory from "./ProjectMemory.ts";
-import { failure, problem, type makeFiles } from "./SyncFiles.ts";
+import { failure, problem, verifyTarget, type makeFiles } from "./SyncFiles.ts";
 import {
   compareVersions,
   itemKey,
@@ -43,13 +43,15 @@ export function makeItems(
     log: (
       record: Omit<SyncHistory["entries"][number], "recordId" | "at" | "restorable">,
       previous?: Entry,
-    ) => Effect.Effect<void, SyncError>;
+      apply?: (recordId: string) => Effect.Effect<string | null, SyncError>,
+    ) => Effect.Effect<string | null, SyncError>;
     seen: (project: ProjectId) => boolean;
     markSeen: (project: ProjectId) => Effect.Effect<void, SyncError>;
     source: (id: EnvironmentId) => string;
     group: () => Group | null;
     active: () => boolean;
     corrected: (time: string) => string;
+    localTime: (time: string) => number;
     changed: () => void;
   },
 ) {
@@ -63,6 +65,21 @@ export function makeItems(
   const check = (group: Group, pair: Pair) =>
     pair.enabled && projectFor(pair, local) && scope(group, pair.pairId)?.joinId;
 
+  // A new scope resets causal counters, but receiving unchanged content
+  // (including fields in a shared config file) was never a local edit.
+  const scannedVersion = (
+    old: Entry | undefined,
+    generation: string,
+    digest: string,
+    at: string,
+  ) => {
+    if (old?.scopeJoinId === generation) return tick(local, ctx.corrected(at), old.version);
+    if (old?.digest !== digest) return tick(local, ctx.corrected(at));
+    // Older peers can also leave a partially updated skill. The newest
+    // file still belongs to its original author when the scope is reset.
+    if (old.item.kind === "skill") return { ...old.version, counters: { [local]: 1 } };
+    return tick(local, old.version.modifiedAt);
+  };
   const scanPair = Effect.fn("Sync.scanPair")(function* (
     pair: Pair,
     project: ProjectId,
@@ -108,7 +125,7 @@ export function makeItems(
         scopeJoinId: generation,
         digest,
         sizeBytes: file.size,
-        version: tick(local, ctx.corrected(file.modifiedAt), prev?.entry.version),
+        version: scannedVersion(cache?.entry, generation, digest, file.modifiedAt),
       };
       const action = prev?.entry.digest ? "updated" : "created";
       yield* ctx.log({ item, action, source: local, title: pair.title }, prev?.entry);
@@ -119,7 +136,7 @@ export function makeItems(
       yield* files.locate(project, true);
       for (const entry of missing.values()) {
         if (entry.item.kind !== "projectMemory") continue;
-        if ((yield* files.read(folder, entry.item.path)) !== null)
+        if ((yield* files.read(folder, entry.item.path, true)) !== null)
           return yield* failure("read_failed");
         yield* store.read(entry).pipe(Effect.mapError(() => failure("backup_failed")));
         yield* ctx.log(
@@ -171,7 +188,7 @@ export function makeItems(
         scopeJoinId: generation,
         digest,
         sizeBytes: sizeOf(item, text),
-        version: tick(local, ctx.corrected(at), prev?.version),
+        version: scannedVersion(old, generation, digest, at),
       };
       yield* ctx.log({ item, action: prev?.digest ? "updated" : "created", source: local }, prev);
       yield* store.put(entry, at);
@@ -194,36 +211,60 @@ export function makeItems(
     }
   });
   const read = Effect.fn("Sync.read")(function* (entry: Entry) {
-    if (entry.item.kind === "skill") return yield* skills.read(entry.item);
+    if (entry.item.kind === "skill") return yield* skills.read(entry.item, entry.digest === null);
     if (entry.item.kind !== "projectMemory") return yield* settings.read(entry.item);
     const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
     const project = pair && projectFor(pair, local);
     if (!project) return yield* failure("not_restorable");
     const location = yield* files.locate(project, ctx.seen(project));
-    return yield* files.read(location.folder, entry.item.path);
+    return yield* files.read(location.folder, entry.item.path, entry.digest === null);
   });
-  const write = Effect.fn("Sync.write")(function* (
-    entry: Entry,
-    text: string | null,
-    current: string | null,
-    source: string,
-  ) {
-    if (entry.item.kind === "skill") return yield* skills.write(entry.item, text, current);
-    if (entry.item.kind !== "projectMemory")
-      return yield* settings.write(entry.item, text, current, source);
-    const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
-    const project = pair && projectFor(pair, local);
-    if (!project) return yield* failure("not_restorable");
-    const exists = yield* files.write({
-      id: project,
-      seen: ctx.seen(project),
-      entry,
-      expected: current === null ? null : Memory.hashOf(current),
-      text,
-      source,
-    });
-    if (exists) yield* ctx.markSeen(project);
-  });
+  const applyWrite = Effect.fn("Sync.write")(
+    function* (entry: Entry, text: string | null, current: string | null, source: string) {
+      if (entry.item.kind !== "projectMemory" && entry.item.kind !== "skill") {
+        yield* settings.write(entry.item, text, current, source);
+        return null;
+      }
+      const time = files.fileTime(ctx.localTime(entry.version.modifiedAt));
+      const beforeRename = (tmp: string) =>
+        time.beforeRename(tmp).pipe(Effect.andThen(verifyTarget(read(entry), current)));
+      if (entry.item.kind === "skill") {
+        yield* skills.write(entry.item, text, current, beforeRename);
+        return time.modified;
+      }
+      const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
+      const project = pair && projectFor(pair, local);
+      if (!project) return yield* failure("not_restorable");
+      const exists = yield* files.write({
+        id: project,
+        seen: ctx.seen(project),
+        entry,
+        expected: current === null ? null : Memory.hashOf(current),
+        text,
+        source,
+        beforeRename,
+      });
+      if (exists) yield* ctx.markSeen(project);
+      return time.modified;
+    },
+    (effect) => effect.pipe(Effect.mapError((e) => problem(e, "write_failed"))),
+  );
+  // Keep the prewritten recovery record if the replacement reached disk or
+  // a second read cannot tell. Remove only an attempt known not to have landed.
+  const write =
+    (entry: Entry, text: string | null, current: string | null, source: string) =>
+    (recordId: string) =>
+      applyWrite(entry, text, current, source).pipe(
+        Effect.tapError(() =>
+          Effect.gen(function* () {
+            const actual = yield* read(entry).pipe(Effect.result);
+            if (actual._tag === "Success" && actual.success !== text)
+              yield* store
+                .discardLog(recordId)
+                .pipe(Effect.mapError(() => failure("backup_failed")));
+          }),
+        ),
+      );
   const scan = Effect.fn("Sync.scan")(function* (group: Group, force = false) {
     issues.clear();
     statuses.clear();
@@ -335,13 +376,12 @@ export function makeItems(
       return yield* failure("stale_join");
     if (!allowed(peer, entry)) return yield* failure("invalid_scope");
     const key = itemKey(entry);
-    const saved = store.items.get(key)?.entry;
-    const current = saved?.scopeJoinId === entry.scopeJoinId ? saved : undefined;
+    const cached = store.items.get(key);
+    const current = cached?.entry.scopeJoinId === entry.scopeJoinId ? cached.entry : undefined;
     const pair = group.pairs.find((p) => p.pairId === entry.scopeId);
     const disk = yield* read(entry);
-    // Removing the root link also makes all of its children absent.
     const alreadyRemoved =
-      entry.item.kind === "skill" &&
+      (entry.item.kind === "skill" || entry.item.kind === "projectMemory") &&
       request.action === "write" &&
       entry.digest === null &&
       disk === null;
@@ -376,18 +416,23 @@ export function makeItems(
     const next = { ...(comparison.remote ? entry : current!), version: comparison.version };
     if (text !== null)
       yield* store.backup(text).pipe(Effect.mapError(() => failure("backup_failed")));
-    if ((current?.digest ?? null) !== entry.digest) {
+    let modified = current ? cached!.modified : null;
+    if (alreadyRemoved && comparison.remote) modified = null;
+    else if ((current?.digest ?? null) !== entry.digest) {
       if (comparison.remote && disk !== null)
         yield* store.backup(disk).pipe(Effect.mapError(() => failure("backup_failed")));
       const opposite = comparison.remote ? current : entry;
-      const action = comparison.concurrent
-        ? "conflict"
-        : !entry.digest
-          ? "deleted"
-          : current?.digest
-            ? "updated"
-            : "created";
-      yield* ctx.log(
+      const wholeSkillConflict =
+        entry.item.kind === "skill" && entry.version.wholeSkill && current?.digest;
+      const action =
+        comparison.concurrent || wholeSkillConflict
+          ? "conflict"
+          : !entry.digest
+            ? "deleted"
+            : current?.digest
+              ? "updated"
+              : "created";
+      const written = yield* ctx.log(
         {
           action,
           item: entry.item,
@@ -395,10 +440,11 @@ export function makeItems(
           ...(pair ? { title: pair.title } : {}),
         },
         opposite,
+        comparison.remote ? write(next, text, disk, ctx.source(next.version.author)) : undefined,
       );
-      if (comparison.remote) yield* write(entry, text, disk, ctx.source(entry.version.author));
+      if (comparison.remote) modified = written;
     }
-    yield* store.put(next, null);
+    yield* store.put(next, modified);
     ctx.changed();
     return { action: "write" as const, entry: next, applied: true };
   }, Memory.serialized);
@@ -454,7 +500,7 @@ export function makeItems(
         compareVersions(previous.version, entry.version).version,
       ),
     };
-    yield* ctx.log(
+    const modified = yield* ctx.log(
       {
         action: "restored",
         item: entry.item,
@@ -462,10 +508,10 @@ export function makeItems(
         ...(pair ? { title: pair.title } : {}),
       },
       previous,
+      write(next, saved, current, ctx.source(local)),
     );
-    yield* write(next, saved, current, ctx.source(local));
-    if (group.enabled && member(group, local) && generation) yield* store.put(next, null);
+    if (group.enabled && member(group, local) && generation) yield* store.put(next, modified);
     ctx.changed();
   }, Memory.serialized);
-  return { scan, forPeer, transfer, preview, restore, issues, watches, statuses };
+  return { scan, forPeer, allowed, transfer, preview, restore, issues, watches, statuses };
 }

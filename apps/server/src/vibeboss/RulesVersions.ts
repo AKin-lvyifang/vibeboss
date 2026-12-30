@@ -5,10 +5,12 @@ import {
   type RulesHistoryEntry,
   type RulesHistoryInput,
 } from "@t3tools/contracts/vibebossHistory";
+import type { SyncError } from "@t3tools/contracts/vibebossSync";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as NodeCrypto from "node:crypto";
@@ -35,12 +37,20 @@ export const restoreRevision = (expectedRevision: string, entryId: string) =>
 
 export const error = (detail: string) => new VibeBossError({ detail });
 const fileError = (cause: unknown) => new VibeBossError({ detail: "无法读写规则版本", cause });
-export const atomic = Effect.fn("RulesVersions.atomic")(function* (file: string, data: string) {
+export type BeforeRename = (
+  tmp: string,
+) => Effect.Effect<void, PlatformError.PlatformError | SyncError>;
+export const atomic = Effect.fn("RulesVersions.atomic")(function* (
+  file: string,
+  data: string,
+  beforeRename?: BeforeRename,
+) {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
   const tmp = file + "." + NodeCrypto.randomUUID() + ".tmp";
   yield* fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(Effect.mapError(fileError));
   yield* fs.writeFileString(tmp, data, { mode: 0o600 }).pipe(
+    Effect.andThen(() => beforeRename?.(tmp) ?? Effect.void),
     Effect.andThen(fs.rename(tmp, file)),
     Effect.onError(() => fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
     Effect.mapError(fileError),

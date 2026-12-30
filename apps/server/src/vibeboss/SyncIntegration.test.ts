@@ -109,14 +109,15 @@ const metadata = Layer.mergeAll(
 const machine = Effect.fn("SyncTest.machine")(function* (
   label: string,
   restart?: { home: string; port: number },
+  io?: FileSystem.FileSystem,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const descriptor = descriptorOf(label, label, { linkFileSync: true });
+  const descriptor = descriptorOf(label, label, { linkFileSync: true, linkFileSyncGzip: true });
   let advertised = descriptor;
   let received = 0;
   let desktopLine: VibeBossLineStatus | undefined;
-  const routeMock = { publicTarget: "", failDirect: false, proofs: 0 };
+  const routeMock = { publicTarget: "", failDirect: false, proofs: 0, remainingContent: Infinity };
   const wrapFetch =
     (next: typeof globalThis.fetch): typeof globalThis.fetch =>
     (input, init) => {
@@ -130,7 +131,11 @@ const machine = Effect.fn("SyncTest.machine")(function* (
           routeMock.proofs++;
         return next(routeMock.publicTarget + url.pathname + url.search, init);
       }
-      if (routeMock.failDirect) return Promise.resolve(new Response(null, { status: 503 }));
+      if (
+        routeMock.failDirect ||
+        (url.pathname === syncPeer.content.path && routeMock.remainingContent-- <= 0)
+      )
+        return Promise.resolve(new Response(null, { status: 503 }));
       return next(input, init);
     };
   let tunnel = false;
@@ -184,10 +189,14 @@ const machine = Effect.fn("SyncTest.machine")(function* (
     Layer.fresh,
   );
   const base = yield* Layer.build(layers);
-  const ctx = Context.add(base, Config.ServerConfig, {
-    ...Context.get(base, Config.ServerConfig),
-    devUrl: new URL("http://127.0.0.1"),
-  });
+  const ctx = Context.add(
+    io ? Context.add(base, FileSystem.FileSystem, io) : base,
+    Config.ServerConfig,
+    {
+      ...Context.get(base, Config.ServerConfig),
+      devUrl: new URL("http://127.0.0.1"),
+    },
+  );
   const projects = Context.get(ctx, Projects.ProjectService);
   const projectId = ProjectId.make("project" + label);
   if (!restart?.port)
@@ -714,14 +723,18 @@ it.live(
       yield* b.write("tasks/right.md", "B");
       yield* c.write("tasks/late.md", "C");
 
-      // The old acknowledgement from B cannot stand in for its new backup.
+      // A missing folder blocks that pair until B can back it up. Other
+      // content can finish its fresh backup and sync during readmission.
+      yield* a.edit({ leadRules: "available during recovery" });
       const fs = yield* FileSystem.FileSystem;
       yield* fs.rename(b.folder, b.folder + ".away");
       yield* include(b, true);
       yield* net(a, b);
       expect(b.engine.state().issues.some((i) => i.reason === "folder_missing")).toBe(true);
       expect(yield* a.read("tasks/right.md")).toBeNull();
-      expect((yield* a.engine.offer(b.env)).entries).toEqual([]);
+      yield* net(a, b);
+      expect((yield* b.config).leadRules).toBe("available during recovery");
+      expect(yield* fs.exists(b.folder)).toBe(false);
       yield* fs.rename(b.folder + ".away", b.folder);
       yield* b.engine.rescan();
       for (let i = 0; i < 3; i++) yield* net(a, b);
@@ -919,6 +932,14 @@ it.live(
           entry: { ...entry, item: { ...entry.item, path: "../current.md" } },
         }),
       ).toMatchObject({ reason: "invalid_request" });
+      // This is a valid exchange after inflation, far smaller than the wire
+      // limit when compressed. Reject it before registration or merge.
+      expect(
+        yield* rejected(syncPeer.check.path, {
+          action: "exchange",
+          inventory: { ...inventory, publicKey: "a".repeat(16 * 1024 * 1024) },
+        }),
+      ).toMatchObject({ reason: "invalid_request" });
       expect(
         yield* rejected(syncPeer.check.path, {
           action: "exchange",
@@ -934,6 +955,10 @@ it.live(
           (e) => e.item?.kind === "projectMemory" && e.item.path === name,
         ),
       ).toHaveLength(1);
+      b.advertise(descriptorOf("B", "B", { linkFileSync: true }));
+      const legacy = yield* a.transport.open(b.env);
+      const plain = yield* legacy.post(syncPeer.check.path, { action: "exchange", inventory });
+      expect(yield* plain.json).toMatchObject({ action: "exchange" });
       const received = b.received();
       b.advertise(descriptorOf("other", "other", { linkFileSync: true }));
       expect((yield* net(a, b).pipe(Effect.result))._tag).toBe("Failure");
@@ -1439,7 +1464,9 @@ it.live(
       yield* fs.makeDirectory(real, { recursive: true });
       yield* fs.makeDirectory(skillDir(a), { recursive: true });
       yield* fs.symlink(real, skill(a, "links"));
-      yield* putSkill(a, "links/SKILL.md", "linked A");
+      yield* fs.symlink(a.root + "/missing", skill(a, "broken"));
+      yield* putSkill(b, "broken/SKILL.md", "leave the unused link alone");
+      yield* putSkill(a, "links/SKILL.md", "linked B");
       yield* putSkill(a, "links/data.bin", new Uint8Array([0, 47, 255]));
       yield* putSkill(a, "deps/SKILL.md", "dependencies");
       yield* putSkill(a, "deps/.gitignore", "build/\n*.bak\n!ok.bak\n");
@@ -1475,6 +1502,11 @@ it.live(
       yield* putSkill(b, "links/unique.md", "only B");
       yield* enable;
       yield* settle(nodes);
+      expect((yield* fs.lstat(skill(a, "broken"))).type).toBe("SymbolicLink");
+      expect(yield* fs.exists(a.root + "/missing")).toBe(false);
+      expect(
+        a.engine.state().issues.some((i) => "skillId" in i && i.skillId === "codex:broken"),
+      ).toBe(false);
       expect((yield* fs.lstat(skill(a, "links"))).type).toBe("SymbolicLink");
       expect(yield* fs.readFileString(real + "/unique.md")).toBe("only B");
       for (const n of [b, c]) {
@@ -1535,6 +1567,339 @@ it.live(
       expect(yield* fs.exists(skill(a, "links/data.bin"))).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+it.live("finishes each new skill before exposing the next and safely readmits a partial copy", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B"),
+      fs = yield* FileSystem.FileSystem;
+    yield* pair(a, b);
+    yield* net(a, b);
+    yield* a.write("current.md", "notes");
+    const names = ["first", "second", "third"];
+    for (const name of names) {
+      yield* putSkill(a, name + "/SKILL.md", name);
+      yield* putSkill(a, name + "/helper.js", "helper");
+    }
+    const set = (enabled: boolean) =>
+      a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled,
+        expectedVersion: a.engine.state().version,
+      });
+    yield* set(true);
+    // Drop the link after the project, one complete skill and one marker.
+    a.routeMock.remainingContent = 4;
+    expect(yield* net(a, b).pipe(Effect.flip)).toMatchObject({
+      reason: { _tag: "StatusCodeError" },
+    });
+    // The following skill also failed, so stop instead of trying every file.
+    expect(a.routeMock.remainingContent).toBe(-2);
+    expect(yield* b.read("current.md")).toBe("notes");
+    expect(yield* fs.readFileString(skill(b, "first/helper.js"))).toBe("helper");
+    expect(yield* fs.readDirectory(skill(b, "second"))).toEqual(["SKILL.md"]);
+    expect(yield* fs.exists(skill(b, "third"))).toBe(false);
+    a.routeMock.remainingContent = Infinity;
+    yield* set(false);
+    yield* net(a, b);
+    yield* fs.remove(skill(b, "second"), { recursive: true });
+    yield* set(true);
+    for (let i = 0; i < 3; i++) yield* net(a, b);
+    for (const n of [a, b])
+      for (const name of names) {
+        expect(yield* fs.readFileString(skill(n, name + "/SKILL.md"))).toBe(name);
+        expect(yield* fs.readFileString(skill(n, name + "/helper.js"))).toBe("helper");
+      }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "retains the original edit times when resuming a partial replacement and adding a peer",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B"),
+        c = yield* machine("C"),
+        fs = yield* FileSystem.FileSystem;
+      const marker = "demo/SKILL.md",
+        script = "demo/script";
+      const set = (enabled: boolean) =>
+        a.handlers[methods.vibebossSyncSetEnabled]({
+          enabled,
+          expectedVersion: a.engine.state().version,
+        });
+      const date = (file: string, seconds: number) => fs.utimes(file, seconds, seconds);
+      for (const [node, at] of [
+        [a, 1_700_000_002],
+        [c, 1_700_000_003],
+      ] as const) {
+        yield* node.write("current.md", node.label);
+        yield* putSkill(node, marker, node.label);
+        yield* putSkill(node, script, node.label);
+        yield* date(node.file("current.md"), at);
+        yield* date(skill(node, marker), at);
+        yield* date(skill(node, script), 1_700_000_000);
+      }
+      yield* putSkill(b, marker, "older and longer");
+      yield* putSkill(b, script, "B");
+      yield* date(skill(b, marker), 1_700_000_001);
+      yield* date(skill(b, script), 1_700_000_001);
+      yield* pair(a, b);
+      yield* net(a, b);
+      yield* set(true);
+      // The newest file has already arrived when the link drops. B still has
+      // its old script, which is newer than A's script but not A's release.
+      a.routeMock.remainingContent = 2;
+      yield* net(a, b);
+      expect(a.engine.state().issues).toMatchObject([
+        { reason: "read_failed", skillId: "codex:demo" },
+      ]);
+      a.routeMock.remainingContent = Infinity;
+      expect(yield* fs.readFileString(skill(b, script))).toBe("B");
+      for (const file of [(n: Machine) => n.file("current.md"), (n: Machine) => skill(n, marker)]) {
+        expect(yield* fs.readFileString(file(b))).toBe("A");
+        expect((yield* fs.stat(file(b))).mtime).toEqual((yield* fs.stat(file(a))).mtime);
+      }
+      yield* set(false);
+      yield* net(a, b);
+      yield* set(true);
+      for (let i = 0; i < 3; i++) yield* net(a, b);
+      for (const n of [a, b]) expect(yield* fs.readFileString(skill(n, script))).toBe("A");
+      yield* pair(a, c);
+      yield* net(a, c);
+      yield* a.handlers[methods.vibebossSyncSetMember]({
+        environmentId: c.env,
+        included: true,
+        expectedVersion: a.engine.state().version,
+      });
+      for (let i = 0; i < 4; i++) {
+        yield* net(a, b);
+        yield* net(a, c);
+      }
+      for (const n of [a, b, c]) {
+        expect(yield* n.read("current.md")).toBe("C");
+        expect(yield* fs.readFileString(skill(n, marker))).toBe("C");
+        expect(yield* fs.readFileString(skill(n, script))).toBe("C");
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "deletes obsolete empty files first and preserves a save while staging the replacement",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const a = yield* machine("A");
+      let target = "";
+      let saved = false;
+      const b: Machine = yield* machine(
+        "B",
+        undefined,
+        FileSystem.make({
+          ...fs,
+          utimes: (file, access, modified) =>
+            fs.utimes(file, access, modified).pipe(
+              Effect.tap(() =>
+                Effect.gen(function* () {
+                  if (saved || !target || !file.startsWith(target + ".")) return;
+                  expect(yield* fs.exists(skill(b, "demo/obsolete"))).toBe(false);
+                  yield* fs.writeFileString(target, "editor save");
+                  saved = true;
+                }),
+              ),
+            ),
+        }),
+      );
+      target = skill(b, "demo/SKILL.md");
+      yield* putSkill(a, "demo/SKILL.md", "new");
+      yield* putSkill(b, "demo/SKILL.md", "a longer old version");
+      yield* putSkill(b, "demo/obsolete", "");
+      yield* fs.utimes(target, 1_700_000_000, 1_700_000_000);
+      yield* fs.utimes(skill(b, "demo/obsolete"), 1_700_000_000, 1_700_000_000);
+      yield* fs.utimes(skill(a, "demo/SKILL.md"), 1_700_000_001, 1_700_000_001);
+      yield* pair(a, b);
+      yield* net(a, b);
+      yield* a.handlers[methods.vibebossSyncSetEnabled]({
+        enabled: true,
+        expectedVersion: a.engine.state().version,
+      });
+      for (let i = 0; i < 3; i++) yield* net(a, b);
+      expect(saved).toBe(true);
+      for (const n of [a, b]) {
+        expect(yield* fs.readFileString(skill(n, "demo/SKILL.md"))).toBe("editor save");
+        expect(yield* fs.readDirectory(skill(n, "demo"))).toEqual(["SKILL.md"]);
+      }
+      const conflicts = (yield* b.history()).entries.filter((e) => e.action === "conflict");
+      expect(conflicts.map((e) => e.item)).toEqual([
+        { kind: "skill", skillId: "codex:demo", path: "obsolete" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("completes the initial merge despite one skill with incompatible paths", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B"),
+      fs = yield* FileSystem.FileSystem;
+    yield* putSkill(a, "demo/SKILL.md", "demo");
+    yield* putSkill(a, "demo/helpers", "file");
+    yield* putSkill(b, "demo/SKILL.md", "demo");
+    yield* putSkill(b, "demo/helpers/script", "child");
+    yield* putSkill(a, "later/SKILL.md", "normal");
+    yield* pair(a, b);
+    yield* net(a, b);
+    yield* a.handlers[methods.vibebossSyncSetEnabled]({
+      enabled: true,
+      expectedVersion: a.engine.state().version,
+    });
+    for (let i = 0; i < 3; i++) yield* net(a, b);
+    for (const n of [a, b]) {
+      expect(n.engine.state().phase).toBe("synced");
+      expect(n.engine.state().issues).toMatchObject([
+        { skillId: "codex:demo", reason: "read_failed" },
+      ]);
+      expect(yield* fs.readFileString(skill(n, "later/SKILL.md"))).toBe("normal");
+    }
+    expect(yield* fs.readFileString(skill(a, "demo/helpers"))).toBe("file");
+    expect(yield* fs.readFileString(skill(b, "demo/helpers/script"))).toBe("child");
+
+    yield* fs.rename(skill(a, "demo/helpers"), skill(a, "demo/spare"));
+    yield* a.engine.rescan(true);
+    for (let i = 0; i < 3; i++) yield* net(a, b);
+    for (const n of [a, b]) {
+      expect(n.engine.state().issues).toEqual([]);
+      expect(yield* fs.readFileString(skill(n, "demo/spare"))).toBe("file");
+      expect(yield* fs.readFileString(skill(n, "demo/helpers/script"))).toBe("child");
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("syncs case-only renames and renames back without deleting the new spelling", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B"),
+      fs = yield* FileSystem.FileSystem;
+    yield* a.write("tasks/readme.md", "notes");
+    yield* putSkill(b, "demo/SKILL.md", "demo");
+    yield* putSkill(b, "demo/readme.md", "guide");
+    yield* pair(a, b);
+    yield* net(a, b);
+    yield* a.handlers[methods.vibebossSyncSetEnabled]({
+      enabled: true,
+      expectedVersion: a.engine.state().version,
+    });
+    let name = "readme.md";
+    for (const next of ["readme.md", "README.md", "readme.md"]) {
+      if (next !== name) {
+        yield* fs.rename(a.file("tasks/" + name), a.file("tasks/" + next));
+        yield* fs.rename(skill(b, "demo/" + name), skill(b, "demo/" + next));
+        yield* a.engine.rescan(true);
+        yield* b.engine.rescan(true);
+      }
+      for (let i = 0; i < 3; i++) yield* net(a, b);
+      for (const n of [a, b]) {
+        expect(n.engine.state().issues).toEqual([]);
+        expect(yield* fs.readDirectory(n.file("tasks"))).toEqual([next]);
+        expect(yield* n.read("tasks/" + next)).toBe("notes");
+        expect((yield* fs.readDirectory(skill(n, "demo"))).toSorted()).toEqual(
+          ["SKILL.md", next].toSorted(),
+        );
+        expect(yield* fs.readFileString(skill(n, "demo/" + next))).toBe("guide");
+      }
+      name = next;
+    }
+
+    // Deleting the old file can leave a non-empty directory behind. Its
+    // spelling must converge without deleting files outside the sync scope.
+    yield* fs.makeDirectory(a.file("spec/scripts"), { recursive: true });
+    yield* a.write("spec/scripts/a.md", "notes");
+    yield* putSkill(b, "demo/scripts/a.js", "script");
+    const exchange = Effect.gen(function* () {
+      yield* a.engine.rescan(true);
+      yield* b.engine.rescan(true);
+      yield* net(a, b);
+    });
+    yield* exchange;
+    yield* b.write("spec/scripts/.DS_Store", "local");
+    yield* putSkill(a, "demo/scripts/.DS_Store", "local");
+    yield* fs.rename(a.file("spec/scripts"), a.file("spec/Scripts"));
+    yield* fs.rename(skill(b, "demo/scripts"), skill(b, "demo/Scripts"));
+    yield* exchange;
+    yield* exchange;
+    const history = () => [a, b].map((n) => n.engine.state().historyVersion);
+    const settled = history();
+    for (let i = 0; i < 3; i++) yield* exchange;
+    expect(history()).toEqual(settled);
+    expect(yield* fs.readDirectory(b.file("spec"))).toContain("Scripts");
+    expect(yield* fs.readDirectory(skill(a, "demo"))).toContain("Scripts");
+    expect(yield* b.read("spec/Scripts/a.md")).toBe("notes");
+    expect(yield* fs.readFileString(skill(a, "demo/Scripts/a.js"))).toBe("script");
+    expect(yield* b.read("spec/scripts/.DS_Store")).toBe("local");
+    expect(yield* fs.readFileString(skill(a, "demo/scripts/.DS_Store"))).toBe("local");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("keeps a complete skill on first conflict, then preserves independent edits", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B"),
+      fs = yield* FileSystem.FileSystem;
+    yield* pair(a, b);
+    yield* net(a, b);
+    const put = Effect.fn("SyncTest.version")(function* (
+      m: Machine,
+      file: string,
+      value: string,
+      time: number,
+    ) {
+      yield* putSkill(m, "demo/" + file, value);
+      const at = 1_700_000_000 + time * 10;
+      yield* fs.utimes(skill(m, "demo/" + file), at, at);
+    });
+    // The marker is identical. A has a newer script, but B has the newest
+    // file in the skill, so A's script and legacy file both need backups.
+    yield* put(a, "SKILL.md", "demo", 1);
+    yield* put(a, "script", "old release", 3);
+    yield* put(a, "legacy", "recover me", 1);
+    yield* put(a, ".gitignore", "machine.local\n", 1);
+    yield* put(a, "machine.local", "keep private", 1);
+    yield* put(b, "SKILL.md", "demo", 1);
+    yield* put(b, "script", "current release", 2);
+    yield* put(b, "notes", "latest", 4);
+    yield* a.handlers[methods.vibebossSyncSetEnabled]({
+      enabled: true,
+      expectedVersion: a.engine.state().version,
+    });
+    for (let i = 0; i < 4; i++) yield* net(a, b);
+    // A rescan would publish the local file if the losing ignore rules were deleted.
+    yield* a.engine.rescan(true);
+    yield* net(a, b);
+    expect(yield* fs.readFileString(skill(a, "demo/machine.local"))).toBe("keep private");
+    expect(yield* fs.exists(skill(b, "demo/machine.local"))).toBe(false);
+    for (const n of [a, b]) {
+      expect(yield* fs.readFileString(skill(n, "demo/.gitignore"))).toBe("machine.local\n");
+      expect(yield* fs.readFileString(skill(n, "demo/script"))).toBe("current release");
+      expect(yield* fs.exists(skill(n, "demo/legacy"))).toBe(false);
+    }
+    const conflicts = (yield* a.history()).entries.filter((e) => e.action === "conflict");
+    expect(a.engine.state().lastMerge?.conflicts).toBe(2);
+    const record = conflicts.find((e) => e.item?.kind === "skill" && e.item.path === "legacy")!;
+    expect(record.restorable).toBe(true);
+    const diff = yield* a.handlers[methods.vibebossSyncDiff]({ recordId: record.recordId });
+    yield* a.handlers[methods.vibebossSyncRestore]({
+      recordId: record.recordId,
+      expectedVersion: a.engine.state().version,
+      expectedItemVersion: diff.currentVersion,
+    });
+    yield* putSkill(a, "demo/script", "edited A");
+    yield* putSkill(b, "demo/notes", "edited B");
+    yield* a.engine.rescan(true);
+    yield* b.engine.rescan(true);
+    yield* net(a, b);
+    expect(yield* fs.readFileString(skill(b, "demo/legacy"))).toBe("recover me");
+    expect(yield* fs.readFileString(skill(b, "demo/script"))).toBe("edited A");
+    expect(yield* fs.readFileString(skill(a, "demo/notes"))).toBe("edited B");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live(
   "blocks a locally oversized skill and a merged skill over 10 MB before the first write",
   () =>
@@ -1549,7 +1914,7 @@ it.live(
       yield* putSkill(a, "large/data", new Uint8Array(10 * mb));
       yield* putSkill(a, "merged/SKILL.md", "before A");
       yield* putSkill(a, "merged/a", new Uint8Array(6 * mb));
-      yield* putSkill(b, "merged/SKILL.md", "before B");
+      yield* putSkill(b, "merged/SKILL.md", "before A");
       yield* putSkill(b, "merged/b", new Uint8Array(5 * mb));
       yield* putSkill(a, "grows/SKILL.md", "small");
       yield* putSkill(a, "grows/.venv/ignored", new Uint8Array(11 * mb));
@@ -1564,7 +1929,7 @@ it.live(
       expect(yield* fs.exists(skill(b, "merged/a"))).toBe(false);
       expect(yield* fs.exists(skill(a, "merged/b"))).toBe(false);
       expect(yield* fs.readFileString(skill(a, "merged/SKILL.md"))).toBe("before A");
-      expect(yield* fs.readFileString(skill(b, "merged/SKILL.md"))).toBe("before B");
+      expect(yield* fs.readFileString(skill(b, "merged/SKILL.md"))).toBe("before A");
       const catalog = yield* a.handlers[methods.vibebossSyncCatalog]({
         version: a.engine.state().catalogVersion,
       });
@@ -1602,6 +1967,8 @@ it.live(
       yield* fs.makeDirectory(real, { recursive: true });
       yield* fs.makeDirectory(skillDir(a), { recursive: true });
       yield* fs.symlink(real, skill(a, "links"));
+      yield* fs.symlink(a.root + "/missing", skill(a, "broken"));
+      yield* putSkill(b, "broken/SKILL.md", "leave the unused link alone");
       yield* putSkill(a, "links/SKILL.md", "one");
       yield* a.start;
       yield* b.start;

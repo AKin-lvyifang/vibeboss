@@ -1,3 +1,8 @@
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
+import { allowLongUpload } from "../httpResponseErrorGuard.ts";
+import { contentLimit, contentTimeout } from "./SyncModel.ts";
+import * as Clock from "effect/Clock";
+import { compress, gzipType, parseManifest, readManifest } from "./SyncCompression.ts";
 import * as ByteSize from "effect/ByteSize";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -157,27 +162,55 @@ const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
       const error = deviceLimit(engine.state(), { request, ingress });
       if (error) return refuse(409, error);
     }
-    const body = yield* request.json.pipe(
-      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(16 * 1024 * 1024)),
+    const body = request.json.pipe(
+      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(contentLimit)),
       Effect.mapError(() => failure("invalid_request")),
     );
     const invalid = () => failure("invalid_request");
     let reply: HttpServerResponse.HttpServerResponse;
     if (action === "check") {
-      const check = yield* decodeCheck(body).pipe(Effect.mapError(invalid));
+      const gzip = request.headers["content-type"] === gzipType;
+      const bytes = yield* readManifest(request.stream, "request");
+      const start = yield* Clock.currentTimeMillis;
+      const check = yield* parseManifest(bytes, gzip).pipe(
+        Effect.flatMap(decodeCheck),
+        Effect.mapError(invalid),
+        Effect.ensuring(
+          Effect.gen(function* () {
+            yield* Effect.annotateCurrentSpan(
+              "sync.parseMs",
+              (yield* Clock.currentTimeMillis) - start,
+            );
+          }),
+        ),
+      );
       if (check.action !== "exchange") return refuse(400, failure("invalid_request"));
-      const inventory = yield* engine.handleCheck(
+      const { inventory } = yield* engine.handleCheck(
         check.inventory,
         managed ? "vibeboss" : ingress?.accepts(request) ? "custom" : "direct",
         managed,
         sessionId,
       );
-      reply = json({ action: "exchange", inventory });
+      const payload = { action: "exchange", inventory };
+      reply = gzip
+        ? HttpServerResponse.uint8Array(yield* compress(payload), {
+            contentType: gzipType,
+            headers: noStore,
+          })
+        : json(payload);
     } else if (action === "content") {
-      const transfer = yield* decodeContent(body).pipe(Effect.mapError(invalid));
+      // Node otherwise terminates an active upload after five minutes. Only
+      // authenticated content requests use the size-based limit and idle guard.
+      allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
+      const bytes = Number(request.headers["content-length"] ?? contentLimit);
+      const data = yield* body.pipe(
+        Effect.timeout(contentTimeout(bytes)),
+        Effect.mapError(invalid),
+      );
+      const transfer = yield* decodeContent(data).pipe(Effect.mapError(invalid));
       reply = json(yield* engine.transfer(transfer, sessionId));
     } else {
-      const params = yield* decodeEvents(body).pipe(Effect.mapError(invalid));
+      const params = yield* decodeEvents(yield* body).pipe(Effect.mapError(invalid));
       const events = yield* engine.events(params, sessionId);
       const revoked = verify.pipe(
         Effect.repeat({

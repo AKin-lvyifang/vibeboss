@@ -16,6 +16,12 @@ export type Session = typeof syncPeer.events.request.Type;
 export type Transfer = typeof syncPeer.content.request.Type;
 export type Project = SyncCatalog["projects"][number];
 
+// Keep the fixed handshake budget and allow slow content transfers to make
+// progress at an estimated 8 KiB/s. Never trust a peer to set an unbounded wait.
+export const contentLimit = 16 * 1024 * 1024;
+export const contentTimeout = (encodedBytes: number) =>
+  30_000 + Math.ceil((Math.min(encodedBytes, contentLimit) * 1000) / 8192);
+
 export function routeFor(url: string): NonNullable<Link["route"]> {
   const host = new URL(url).hostname;
   if (/^vb-[a-z0-9-]+\.(?:vibeboss\.io|tunnel\.test)\.?$/iu.test(host)) return "vibeboss";

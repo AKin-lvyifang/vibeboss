@@ -126,6 +126,27 @@ describe("merged project memory", () => {
     });
   });
 
+  it("keeps a folder problem visible only on its own pair, even with a legacy peer", () => {
+    const issues = [
+      { reason: "folder_missing", environmentId: peer, skillId: "codex:linked" },
+      { reason: "read_failed", environmentId: peer, pairId: "other" },
+    ] as const;
+    const legacy = {
+      ...state,
+      phase: "paused" as const,
+      issues,
+      links: [{ ...link, phase: "paused" as const, issues }],
+    };
+    expect(syncBlocker(legacy)).toBeNull();
+    expect(syncIssues(legacy)).toHaveLength(2);
+    expect(mergedMemorySync(legacy, folders)?.status).toBe("synced");
+    const issue = { reason: "read_failed", environmentId: peer, pairId: pair.pairId } as const;
+    expect(mergedMemorySync({ ...state, issues: [...issues, issue] }, folders)).toMatchObject({
+      status: "paused",
+      issue,
+    });
+  });
+
   it("keeps an unrelated offline computer out of the pair's status", () => {
     const issue = { reason: "waiting_online", environmentId: third } as const;
     const partial = group(

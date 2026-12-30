@@ -157,10 +157,14 @@ const DiskConfig = Schema.Struct({
   ),
 });
 const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(DiskConfig));
-const writeConfig = (file: string, config: typeof DiskConfig.Type) =>
+const writeConfig = (
+  file: string,
+  config: typeof DiskConfig.Type,
+  beforeRename?: Versions.BeforeRename,
+) =>
   encodeConfig(config).pipe(
     Effect.mapError(fail("保存配置失败")),
-    Effect.flatMap((json) => Versions.atomic(file, `${json}\n`)),
+    Effect.flatMap((json) => Versions.atomic(file, `${json}\n`, beforeRename)),
   );
 
 const decodeConfig = Schema.decodeUnknownOption(Schema.fromJsonString(DiskConfig));
@@ -531,6 +535,7 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
     memoryChange?: MemoryHistory.Change;
     sync?: MemoryHistory.PendingSync;
     preserveOnboardingPending?: boolean;
+    beforeRename?: Versions.BeforeRename;
   } = {},
 ) {
   const paths = yield* resolvePaths;
@@ -579,18 +584,22 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
     (before.commonRules ?? "") === (config.commonRules ?? "")
       ? disk.commonRulesUpdatedAt
       : DateTime.formatIso(yield* DateTime.now);
-  const save = writeConfig(paths.configPath, {
-    ...config,
-    ...(commonRulesUpdatedAt ? { commonRulesUpdatedAt } : {}),
-    ...(keepPending ? { onboardingPending: true as const } : {}),
-    ...(Object.hasOwn(disk, "memoryProposalFiles")
-      ? { memoryProposalFiles: disk.memoryProposalFiles }
-      : {}),
-    draftRevisions: {
-      rules: rulesChanged ? (options.revision ?? NodeCrypto.randomUUID()) : draftRevisions.rules,
-      memory: revision,
+  const save = writeConfig(
+    paths.configPath,
+    {
+      ...config,
+      ...(commonRulesUpdatedAt ? { commonRulesUpdatedAt } : {}),
+      ...(keepPending ? { onboardingPending: true as const } : {}),
+      ...(Object.hasOwn(disk, "memoryProposalFiles")
+        ? { memoryProposalFiles: disk.memoryProposalFiles }
+        : {}),
+      draftRevisions: {
+        rules: rulesChanged ? (options.revision ?? NodeCrypto.randomUUID()) : draftRevisions.rules,
+        memory: revision,
+      },
     },
-  });
+    options.beforeRename,
+  );
   if (changed)
     yield* Versions.saveWithSnapshot(
       paths.dir,
