@@ -1,4 +1,4 @@
-"""Transfer a single run's seven outputs to an existing, unpublished GitHub release."""
+"""Transfer this run's three Windows outputs to an existing, unpublished GitHub release."""
 import hashlib
 import json
 import os
@@ -31,39 +31,33 @@ def request(path, *, method="GET", file=None):
 
 def main():
     release_id = os.environ["RELEASE_ID"]
-    tag = os.environ["GITHUB_REF_NAME"]
+    tag = 'test-windows-direct-78a62b2a-59cf-42cb-bcc7-fdf30ebb456d'
     commit = os.environ["GITHUB_SHA"]
     require(re.fullmatch(r"[1-9][0-9]*", release_id), "Invalid draft ID")
-    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag), "Invalid release tag")
+    require(release_id == "503500208" and os.environ["GITHUB_REF"] == "refs/heads/t3/github-desktop-release-builds", "Unexpected trial")
     endpoint = f"releases/{release_id}"
     root = Path("packages-to-upload")
-    mac, win = f"VibeBoss-{tag[1:]}-arm64", f"VibeBoss-{tag[1:]}-x64.exe"
-    files = {}
-    for platform, names in {
-        "mac": {mac + ".dmg", mac + ".zip", mac + ".zip.blockmap", "latest-mac.yml"},
-        "windows": {win, win + ".blockmap", "latest.yml"},
-    }.items():
-        manifest = json.loads((root / f"{platform}.json").read_text())
-        require(names == set(manifest), f"Wrong {platform} outputs")
-        for name, record in manifest.items():
-            path = root / name
-            with path.open("rb") as stream:
-                digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
-            require(record["digest"] == digest and path.stat().st_size == record["size"] > 0,
-                    f"Artifact changed in transit: {name}")
-        files.update(manifest)
+    version = "0.1.115"
+    win = f"VibeBoss-{version}-x64.exe"
+    files = json.loads((root / "windows.json").read_text())
+    require(set(files) == {win, win + ".blockmap", "latest.yml"}, "Wrong Windows outputs")
+    for name, record in files.items():
+        path = root / name
+        with path.open("rb") as stream:
+            digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+        require(record["digest"] == digest and path.stat().st_size == record["size"] > 0,
+                f"Artifact changed in transit: {name}")
 
     def draft():
-        ref = request(f"git/ref/tags/{tag}")
+        ref = request("git/ref/heads/t3/github-desktop-release-builds")
         require(ref["object"]["sha"] == commit, "Tag does not point at the workflow commit")
         release = request(endpoint)
+        require(release["name"] == '测试 · Windows 云端直传验收（不发布） fdf30ebb456d' and release["target_commitish"] == "t3/github-desktop-release-builds", "Wrong test draft")
         require(release["id"] == int(release_id) and release["tag_name"] == tag
                 and release["draft"] is True and release["prerelease"] is False,
                 "Expected this tag's existing draft")
-        assets = {a["name"]: a for a in release["assets"]}
-        require(len(assets) == len(release["assets"]) and assets.keys() <= files.keys(),
-                "Duplicate or unexpected release assets")
-        return assets
+        # A retry must leave any Mac assets already uploaded by the release host alone.
+        return {a["name"]: a for a in release["assets"] if a["name"] in files}
 
     def matches(asset, record):
         return (asset["state"] == "uploaded" and asset["size"] == record["size"]
@@ -88,8 +82,7 @@ def main():
             "Draft verification failed")
     receipt = Path("verification")
     receipt.mkdir(exist_ok=True)
-    for feed in ("latest.yml", "latest-mac.yml"):
-        shutil.copyfile(root / feed, receipt / feed)
+    shutil.copyfile(root / "latest.yml", receipt / "latest.yml")
     (receipt / "receipt.json").write_text(json.dumps({
         "tag": tag, "commit": commit, "release_id": release_id,
         "run_id": os.environ["GITHUB_RUN_ID"], "files": files,
