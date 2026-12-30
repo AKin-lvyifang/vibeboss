@@ -39,7 +39,6 @@ import {
   isAcpThoughtLevelOption,
 } from "@t3tools/provider-acp/server/sessionConfig";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
-import { advertisesInstalledSkills, isWorkBuddy } from "./VibeBossWorkBuddy.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 
 const MAX_AUTH_METHODS = 32;
@@ -294,9 +293,8 @@ function acpRegistryAdvertisesModelCatalog(
 
 export function normalizeAcpRegistryCommands(
   commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
-  settings?: AcpRegistrySettings,
+  isSkill?: AcpRegistrySupport.AcpCommandSkills["isSkill"],
 ): AcpRegistryAvailableCommands {
-  const workBuddy = settings !== undefined && isWorkBuddy(settings);
   const seen = new Set<string>();
   const slashCommands: Array<ServerProviderSlashCommand> = [];
   const skills: Array<ServerProviderSkill> = [];
@@ -312,7 +310,7 @@ export function normalizeAcpRegistryCommands(
     if (
       isDollarSkill ||
       command._meta?.["cognition.ai/category"] === "Skills" ||
-      (workBuddy && command._meta?.type === "skill")
+      isSkill?.(command)
     ) {
       const skillName = isDollarSkill ? boundedOpaqueValue(name.slice(1), MAX_ID_LENGTH) : name;
       if (skillName === undefined) continue;
@@ -601,6 +599,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       const commandsRef = yield* Ref.make<AcpRegistryAvailableCommands>(
         emptyAcpRegistryAvailableCommands(),
       );
+      const commandSkills = catalog.commandSkills?.(COMMAND_ADVERTISEMENT_GRACE);
       const commandsAdvertised = yield* Deferred.make<void>();
       const configOptionsRef = yield* Ref.make<
         ReadonlyArray<EffectAcpSchema.SessionConfigOption> | undefined
@@ -638,11 +637,10 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       yield* runtime.handleSessionUpdate((notification) => {
         const update = notification.update;
         if (update.sessionUpdate === "available_commands_update") {
-          const complete =
-            !isWorkBuddy(input.settings) || advertisesInstalledSkills(update.availableCommands);
+          const complete = commandSkills?.isComplete(update.availableCommands) ?? true;
           return Ref.set(
             commandsRef,
-            normalizeAcpRegistryCommands(update.availableCommands, input.settings),
+            normalizeAcpRegistryCommands(update.availableCommands, commandSkills?.isSkill),
           ).pipe(
             Effect.andThen(
               complete ? Deferred.succeed(commandsAdvertised, undefined) : Effect.void,

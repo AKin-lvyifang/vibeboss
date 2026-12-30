@@ -50,6 +50,8 @@ import * as Stream from "effect/Stream";
 import type { AcpRegistryDistributionPreference, AcpRegistrySettings } from "../settings.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 
+import type { AcpCommandSession } from "@t3tools/provider-acp/server/adapter";
+import type * as AcpSchema from "effect-acp/compat";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -570,9 +572,24 @@ export type AcpRegistryInspection =
       readonly documentationUrl?: string;
     };
 
+export interface AcpCommandSkills {
+  readonly isSkill: (command: AcpSchema.AvailableCommand) => boolean;
+  readonly isComplete: (commands: ReadonlyArray<AcpSchema.AvailableCommand>) => boolean;
+  readonly replace: (
+    session: AcpCommandSession,
+    commands: ReadonlyArray<AcpSchema.AvailableCommand>,
+  ) => Effect.Effect<void>;
+  readonly rewriteUserText: (
+    session: AcpCommandSession,
+    text: string,
+    inlineContextLength?: number,
+  ) => Effect.Effect<string>;
+}
+
 export class AcpRegistryCatalog extends Context.Service<
   AcpRegistryCatalog,
   {
+    readonly commandSkills?: ((grace: Duration.Input) => AcpCommandSkills) | undefined;
     /** Per-instance launch options for passive checks only, never for sign-in or chat. */
     readonly backgroundProbeOptions?: (
       spawn: AcpSessionRuntime.AcpSpawnInput,

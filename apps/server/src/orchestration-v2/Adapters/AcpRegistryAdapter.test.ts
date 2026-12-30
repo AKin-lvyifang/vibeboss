@@ -48,6 +48,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
+import { withAcpInstanceOptions } from "../../provider/Drivers/VibeBossAcpRegistryDriver.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { appendUserInputAttachmentPaths } from "../../provider/userInputAttachments.ts";
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
@@ -369,7 +370,7 @@ const openRegistryHarness = Effect.fn("openRegistryHarness")(function* (
         );
         return fake.attach(runtimeInput);
       }),
-  }).pipe(Effect.provide(coordinatorLayer));
+  }).pipe(withAcpInstanceOptions(settings), Effect.provide(coordinatorLayer));
 
   const modelSelection: ModelSelection = options.modelSelection ?? {
     instanceId,

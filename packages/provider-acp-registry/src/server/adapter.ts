@@ -41,7 +41,6 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type { AcpRegistrySettings } from "../settings.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
-import { isWorkBuddy, makeWorkBuddySkills } from "./VibeBossWorkBuddy.ts";
 import { extractClaudeSubagentUpdate, isClaudeProvisionalSubagentTool } from "./claudeAcp.ts";
 import {
   copilotClientCapabilitiesMeta,
@@ -216,9 +215,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
   const startupKey =
     options.settings.source === "local" ? `local:${options.instanceId}` : registryAgentId;
   const isDevin = registryAgentId === "devin";
-  const workBuddySkills = isWorkBuddy(options.settings)
-    ? makeWorkBuddySkills(COMMAND_ADVERTISEMENT_GRACE)
-    : undefined;
+  const commandSkills = catalog.commandSkills?.(COMMAND_ADVERTISEMENT_GRACE);
   const isAntigravityCli =
     options.settings.source === "local" &&
     /^(?:agy|antigravity)(?:\.(?:exe|cmd|bat))?$/i.test(
@@ -367,19 +364,19 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
       ? {}
       : {
           onAvailableCommandsUpdate: (commands, session) => {
-            const available = normalizeAcpRegistryCommands(commands, options.settings);
+            const available = normalizeAcpRegistryCommands(commands, commandSkills?.isSkill);
             const publish = runtimeCoordinator.publishAvailableCommands(
               options.instanceId,
               available,
             );
-            return workBuddySkills
-              ? workBuddySkills.replace(session, commands).pipe(Effect.andThen(publish))
+            return commandSkills
+              ? commandSkills.replace(session, commands).pipe(Effect.andThen(publish))
               : publish;
           },
-          ...(workBuddySkills
+          ...(commandSkills
             ? {
                 rewriteUserText: (text, turnInput, session) =>
-                  workBuddySkills.rewriteUserText(session, text, turnInput.inlineContextLength),
+                  commandSkills.rewriteUserText(session, text, turnInput.inlineContextLength),
               }
             : {}),
           ...(isDevin

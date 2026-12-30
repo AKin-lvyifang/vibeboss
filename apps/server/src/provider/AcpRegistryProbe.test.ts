@@ -34,6 +34,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { PtyExitEvent } from "@t3tools/shared/PtyAdapter";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 
+import { withAcpInstanceOptions } from "./Drivers/VibeBossAcpRegistryDriver.ts";
+import { workBuddyCommandSkills } from "./Drivers/VibeBossWorkBuddy.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 
@@ -406,7 +408,9 @@ describe("ACP Registry probe", () => {
       },
     ];
     const local = (commandPath: string) =>
-      decodeSettings({ source: "local", commandPath, commandArgs: ["--acp"] });
+      workBuddyCommandSkills(
+        decodeSettings({ source: "local", commandPath, commandArgs: ["--acp"] }),
+      )?.("5 seconds").isSkill;
     const result = normalizeAcpRegistryCommands(commands, local("C:\\tools\\codebuddy.exe"));
     expect(result.skills.map((skill) => skill.name)).toEqual(["ego-browser"]);
     expect(result.slashCommands.map((command) => command.name)).toEqual(["diff"]);
@@ -501,12 +505,13 @@ describe("ACP Registry probe", () => {
         const commandPath = NodePath.join(directory, "codebuddy");
         yield* fs.writeFileString(commandPath, twoStepCodeBuddy);
         yield* fs.chmod(commandPath, 0o755);
+        const settings = decodeSettings({ source: "local", commandPath, commandArgs: ["--acp"] });
         const result = yield* probeAcpRegistryConfiguration({
           instanceId,
-          settings: decodeSettings({ source: "local", commandPath, commandArgs: ["--acp"] }),
+          settings,
           cwd: directory,
           environment: process.env,
-        });
+        }).pipe(withAcpInstanceOptions(settings));
         expect(result.skills.map((skill) => skill.name)).toEqual(["loop", "ego-browser"]);
       }).pipe(Effect.scoped, Effect.provide(layerCatalog)),
   );
