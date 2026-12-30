@@ -1753,6 +1753,52 @@ it.live("completes the initial merge despite one skill with incompatible paths",
     }
     expect(yield* fs.readFileString(skill(a, "demo/helpers"))).toBe("file");
     expect(yield* fs.readFileString(skill(b, "demo/helpers/script"))).toBe("child");
+
+    yield* fs.rename(skill(a, "demo/helpers"), skill(a, "demo/spare"));
+    yield* a.engine.rescan(true);
+    for (let i = 0; i < 3; i++) yield* net(a, b);
+    for (const n of [a, b]) {
+      expect(n.engine.state().issues).toEqual([]);
+      expect(yield* fs.readFileString(skill(n, "demo/spare"))).toBe("file");
+      expect(yield* fs.readFileString(skill(n, "demo/helpers/script"))).toBe("child");
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("syncs case-only renames and renames back without deleting the new spelling", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B"),
+      fs = yield* FileSystem.FileSystem;
+    yield* a.write("tasks/readme.md", "notes");
+    yield* putSkill(b, "demo/SKILL.md", "demo");
+    yield* putSkill(b, "demo/readme.md", "guide");
+    yield* pair(a, b);
+    yield* net(a, b);
+    yield* a.handlers[methods.vibebossSyncSetEnabled]({
+      enabled: true,
+      expectedVersion: a.engine.state().version,
+    });
+    let name = "readme.md";
+    for (const next of ["readme.md", "README.md", "readme.md"]) {
+      if (next !== name) {
+        yield* fs.rename(a.file("tasks/" + name), a.file("tasks/" + next));
+        yield* fs.rename(skill(b, "demo/" + name), skill(b, "demo/" + next));
+        yield* a.engine.rescan(true);
+        yield* b.engine.rescan(true);
+      }
+      for (let i = 0; i < 3; i++) yield* net(a, b);
+      for (const n of [a, b]) {
+        expect(n.engine.state().issues).toEqual([]);
+        expect(yield* fs.readDirectory(n.file("tasks"))).toEqual([next]);
+        expect(yield* n.read("tasks/" + next)).toBe("notes");
+        expect((yield* fs.readDirectory(skill(n, "demo"))).toSorted()).toEqual(
+          ["SKILL.md", next].toSorted(),
+        );
+        expect(yield* fs.readFileString(skill(n, "demo/" + next))).toBe("guide");
+      }
+      name = next;
+    }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

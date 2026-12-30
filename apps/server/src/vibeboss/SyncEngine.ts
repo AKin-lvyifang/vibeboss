@@ -144,20 +144,11 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     changed: dirty,
     source: (env) => names.get(env) ?? env,
     log: Effect.fnUntraced(function* (record, previous, apply) {
-      // Preserve the recovery record before replacing anything. A rejected
-      // write did not replace the target and must not appear in history.
+      // Persist the recovery record before replacing anything, including across a crash.
       const r = yield* store
         .log({ ...record, ...(mergeId() ? { mergeId: mergeId()! } : {}) }, previous)
         .pipe(Effect.mapError(() => failure("backup_failed")));
-      const modified = apply
-        ? yield* apply.pipe(
-            Effect.tapError((e) =>
-              e.reason === "version_conflict"
-                ? store.discardLog(r.recordId).pipe(Effect.mapError(() => failure("backup_failed")))
-                : Effect.void,
-            ),
-          )
-        : null;
+      const modified = apply ? yield* apply(r.recordId) : null;
       historyVersion = r.recordId;
       dirty();
       return modified;

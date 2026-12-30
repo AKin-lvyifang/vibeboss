@@ -38,6 +38,40 @@ export const verifyTarget = <E>(read: Effect.Effect<string | null, E>, expected:
     ),
   );
 
+// A deletion names one exact file. On a case-insensitive volume lstat alone
+// can find a different file, so also check the spelling of each directory entry.
+export const syncFilePath = Effect.fnUntraced(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  folder: string,
+  relative: string,
+  deleting: boolean,
+) {
+  const segments = relative.split("/");
+  let file = folder;
+  for (const [idx, segment] of segments.entries()) {
+    const parent = file;
+    file = path.join(parent, segment);
+    const st = yield* fs.lstat(file).pipe(
+      Effect.catchIf(
+        (e) => e.reason._tag === "NotFound",
+        () => Effect.succeed(null),
+      ),
+    );
+    if (!st) {
+      if (deleting) return null;
+      continue;
+    }
+    if (st.type !== "File" && st.type !== "Directory") return yield* failure("invalid_scope");
+    if (st.type !== (idx === segments.length - 1 ? "File" : "Directory")) {
+      if (deleting) return null;
+      return yield* failure("invalid_scope");
+    }
+    if (deleting && !(yield* fs.readDirectory(parent)).includes(segment)) return null;
+  }
+  return file;
+});
+
 export const makeFiles = Effect.fn("Sync.files")(function* (
   local: EnvironmentId,
   projects: ProjectSource,
@@ -127,9 +161,14 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
   const listFiles = Effect.fn("Sync.listFiles")(function* (dir: string) {
     return yield* Memory.listFiles(dir, true).pipe(Effect.provide(env));
   });
-  const read = Effect.fn("Sync.readFile")(function* (folder: string, file: string) {
+  const read = Effect.fn("Sync.readFile")(function* (
+    folder: string,
+    file: string,
+    deleting = false,
+  ) {
     const known = Memory.classifyPath(file);
     if (typeof known === "string" || known.path !== file) return yield* failure("invalid_scope");
+    if (deleting && !(yield* syncFilePath(fs, path, folder, file, true))) return null;
     return yield* Memory.readOptional(folder, file).pipe(Effect.provide(env));
   });
   // Read the actual timestamp before publishing the file. A later stat could
@@ -162,7 +201,7 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
     const { entry, text } = input;
     if (entry.item.kind !== "projectMemory") return yield* failure("invalid_scope");
     const location = yield* locate(input.id, input.seen);
-    const current = yield* read(location.folder, entry.item.path);
+    const current = yield* read(location.folder, entry.item.path, text === null);
     if ((current === null ? null : Memory.hashOf(current)) !== input.expected)
       return yield* failure("version_conflict");
     if (current !== text)

@@ -77,6 +77,10 @@ export function mergeSkills(
   return { changes, waiting };
 }
 
+function incoming(a: Entry | undefined, b: Entry | undefined) {
+  return !a || (!!b && compareVersions(a.version, b.version).remote);
+}
+
 // For two existing skills, remove obsolete files before replacing the last
 // conflicting file. Otherwise a fresh merge can union them back in. Then
 // shrink before growing to stay under the size limit. New/removed roots still
@@ -86,9 +90,21 @@ export function transferOrder(
   theirs: ReadonlyMap<string, Entry>,
 ) {
   const ordered: string[] = [];
+  const projects = new Map<string, { removals: string[]; files: string[] }>();
   const skills = new Map<string, string[]>();
   for (const key of new Set([...ours.keys(), ...theirs.keys()])) {
-    const item = (ours.get(key) ?? theirs.get(key))!.item;
+    const a = ours.get(key),
+      b = theirs.get(key);
+    const item = (a ?? b)!.item;
+    if (item.kind === "projectMemory") {
+      // A case-only rename must free the old name before creating the new one.
+      const group = projects.get(item.pairId) ?? { removals: [], files: [] };
+      const next = incoming(a, b) ? b : a;
+      if (next?.digest === null) group.removals.push(key);
+      else group.files.push(key);
+      projects.set(item.pairId, group);
+      continue;
+    }
     if (item.kind !== "skill") {
       ordered.push(key);
       continue;
@@ -98,6 +114,7 @@ export function transferOrder(
     skills.set(item.skillId, group);
   }
 
+  for (const group of projects.values()) ordered.push(...group.removals, ...group.files);
   for (const skillId of [...skills.keys()].sort()) {
     const keys = skills.get(skillId)!;
     const marker = itemKey({ item: { kind: "skill", skillId, path: "SKILL.md" } });
@@ -108,10 +125,10 @@ export function transferOrder(
         const a = ours.get(key),
           b = theirs.get(key);
         const change = (a?.sizeBytes ?? 0) - (b?.sizeBytes ?? 0);
-        const incoming = !a || (b && compareVersions(a.version, b.version).remote);
-        const next = incoming ? b : a;
+        const fromPeer = incoming(a, b);
+        const next = fromPeer ? b : a;
         if (next?.digest === null) removals.add(key);
-        delta.set(key, incoming ? -change : change);
+        delta.set(key, fromPeer ? -change : change);
       }
       keys.sort(
         (a, b) =>

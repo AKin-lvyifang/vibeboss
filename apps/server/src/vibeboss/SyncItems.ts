@@ -43,7 +43,7 @@ export function makeItems(
     log: (
       record: Omit<SyncHistory["entries"][number], "recordId" | "at" | "restorable">,
       previous?: Entry,
-      apply?: Effect.Effect<string | null, SyncError>,
+      apply?: (recordId: string) => Effect.Effect<string | null, SyncError>,
     ) => Effect.Effect<string | null, SyncError>;
     seen: (project: ProjectId) => boolean;
     markSeen: (project: ProjectId) => Effect.Effect<void, SyncError>;
@@ -137,7 +137,7 @@ export function makeItems(
       yield* files.locate(project, true);
       for (const entry of missing.values()) {
         if (entry.item.kind !== "projectMemory") continue;
-        if ((yield* files.read(folder, entry.item.path)) !== null)
+        if ((yield* files.read(folder, entry.item.path, true)) !== null)
           return yield* failure("read_failed");
         yield* store.read(entry).pipe(Effect.mapError(() => failure("backup_failed")));
         yield* ctx.log(
@@ -212,15 +212,15 @@ export function makeItems(
     }
   });
   const read = Effect.fn("Sync.read")(function* (entry: Entry) {
-    if (entry.item.kind === "skill") return yield* skills.read(entry.item);
+    if (entry.item.kind === "skill") return yield* skills.read(entry.item, entry.digest === null);
     if (entry.item.kind !== "projectMemory") return yield* settings.read(entry.item);
     const pair = ctx.group()?.pairs.find((p) => p.pairId === entry.scopeId);
     const project = pair && projectFor(pair, local);
     if (!project) return yield* failure("not_restorable");
     const location = yield* files.locate(project, ctx.seen(project));
-    return yield* files.read(location.folder, entry.item.path);
+    return yield* files.read(location.folder, entry.item.path, entry.digest === null);
   });
-  const write = Effect.fn("Sync.write")(
+  const applyWrite = Effect.fn("Sync.write")(
     function* (entry: Entry, text: string | null, current: string | null, source: string) {
       if (entry.item.kind !== "projectMemory" && entry.item.kind !== "skill") {
         yield* settings.write(entry.item, text, current, source);
@@ -250,6 +250,22 @@ export function makeItems(
     },
     (effect) => effect.pipe(Effect.mapError((e) => problem(e, "write_failed"))),
   );
+  // Keep the prewritten recovery record if the replacement reached disk or
+  // a second read cannot tell. Remove only an attempt known not to have landed.
+  const write =
+    (entry: Entry, text: string | null, current: string | null, source: string) =>
+    (recordId: string) =>
+      applyWrite(entry, text, current, source).pipe(
+        Effect.tapError(() =>
+          Effect.gen(function* () {
+            const actual = yield* read(entry).pipe(Effect.result);
+            if (actual._tag === "Success" && actual.success !== text)
+              yield* store
+                .discardLog(recordId)
+                .pipe(Effect.mapError(() => failure("backup_failed")));
+          }),
+        ),
+      );
   const scan = Effect.fn("Sync.scan")(function* (group: Group, force = false) {
     issues.clear();
     statuses.clear();
@@ -365,9 +381,8 @@ export function makeItems(
     const current = cached?.entry.scopeJoinId === entry.scopeJoinId ? cached.entry : undefined;
     const pair = group.pairs.find((p) => p.pairId === entry.scopeId);
     const disk = yield* read(entry);
-    // Removing the root link also makes all of its children absent.
     const alreadyRemoved =
-      entry.item.kind === "skill" &&
+      (entry.item.kind === "skill" || entry.item.kind === "projectMemory") &&
       request.action === "write" &&
       entry.digest === null &&
       disk === null;
@@ -403,7 +418,8 @@ export function makeItems(
     if (text !== null)
       yield* store.backup(text).pipe(Effect.mapError(() => failure("backup_failed")));
     let modified = current ? cached!.modified : null;
-    if ((current?.digest ?? null) !== entry.digest) {
+    if (alreadyRemoved && comparison.remote) modified = null;
+    else if ((current?.digest ?? null) !== entry.digest) {
       if (comparison.remote && disk !== null)
         yield* store.backup(disk).pipe(Effect.mapError(() => failure("backup_failed")));
       const opposite = comparison.remote ? current : entry;
@@ -417,7 +433,7 @@ export function makeItems(
             : current?.digest
               ? "updated"
               : "created";
-      modified = yield* ctx.log(
+      const written = yield* ctx.log(
         {
           action,
           item: entry.item,
@@ -425,10 +441,9 @@ export function makeItems(
           ...(pair ? { title: pair.title } : {}),
         },
         opposite,
-        comparison.remote
-          ? write(next, text, disk, ctx.source(next.version.author))
-          : Effect.succeed(modified),
+        comparison.remote ? write(next, text, disk, ctx.source(next.version.author)) : undefined,
       );
+      if (comparison.remote) modified = written;
     }
     yield* store.put(next, modified);
     ctx.changed();

@@ -15,7 +15,7 @@ import ignore from "ignore";
 import * as ServerConfig from "../config.ts";
 import type { BeforeRename } from "./RulesVersions.ts";
 import { homes } from "./VibeBossCapabilities.ts";
-import { failure, problem } from "./SyncFiles.ts";
+import { failure, problem, syncFilePath } from "./SyncFiles.ts";
 import { id, json, now, type Cached } from "./SyncStore.ts";
 import { itemKey, scope, type Entry, type Group, type Inventory } from "./SyncModel.ts";
 import type { Snapshot } from "./SyncSettings.ts";
@@ -208,21 +208,14 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     if ((yield* stat(file))?.type === "File") rules.add(yield* fs.readFileString(file));
     return rules;
   });
-  const locate = Effect.fn("Sync.skillFile")(function* (item: SkillFile) {
+  const locate = Effect.fn("Sync.skillFile")(function* (item: SkillFile, deleting = false) {
     if (!allowed(item)) return yield* failure("invalid_scope");
     const target = yield* root(item.skillId);
     if (!target) return yield* failure("invalid_scope");
     if ((yield* exclusion(target.folder)).ignores(item.path))
       return yield* failure("invalid_scope");
-    const segments = item.path.split("/");
-    let file = target.folder;
-    for (const [idx, segment] of segments.entries()) {
-      file = path.join(file, segment);
-      const current = yield* stat(file);
-      if (current && current.type !== (idx === segments.length - 1 ? "File" : "Directory"))
-        return yield* failure("invalid_scope");
-    }
-    return { ...target, file };
+    const file = yield* syncFilePath(fs, path, target.folder, item.path, deleting);
+    return file ? { ...target, file } : null;
   });
   const contents = Effect.fn("Sync.skillContents")(function* (file: string) {
     const st = yield* stat(file);
@@ -231,14 +224,18 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
       return yield* failure("invalid_scope");
     return Buffer.from(yield* fs.readFile(file)).toString("base64");
   });
-  const read = (item: SkillFile) => locate(item).pipe(Effect.flatMap((t) => contents(t.file)));
+  const read = (item: SkillFile, deleting = false) =>
+    locate(item, deleting).pipe(
+      Effect.flatMap((t) => (t ? contents(t.file) : Effect.succeed(null))),
+    );
   const write = Effect.fn("Sync.writeSkill")(function* (
     item: SkillFile,
     text: string | null,
     expected: string | null,
     beforeRename: BeforeRename,
   ) {
-    const target = yield* locate(item);
+    const target = yield* locate(item, text === null);
+    if (!target) return yield* failure("version_conflict");
     const current = yield* contents(target.file);
     if (current !== expected) return yield* failure("version_conflict");
     if (text === current) return;
