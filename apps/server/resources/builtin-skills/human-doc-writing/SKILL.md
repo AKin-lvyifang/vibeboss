@@ -40,15 +40,21 @@ description: 写作或修改中文文章、文档、PRD、README、教程、发�
 | 在仓库首页判断项目、找到上手路径 | [github-readme](references/types/github-readme.md) |
 | 了解一个版本改了什么、要不要升级 | [github-release](references/types/github-release.md) |
 
-一篇里有两种任务时按主要的选，另一部分再补读一张。界面上的按钮、提示、报错文案不归这里，用 `Fdesign-review`。小说、剧本不套这些卡。
+一篇里有两种任务时按主要的选，另一部分再补读一张。界面上的按钮、提示、报错文案和说明书的章节标题不归这里，用 `Fdesign-review`。小说、剧本不套这些卡。
 
 然后把这几份一次读完：
 
 1. **每篇都读**：选中的文体卡、[AI 腔对照表](references/ai-tone-table.md)、[呈现形式](references/呈现形式.md)
-2. **公众号、小红书、社媒、评论、口播稿加读**：[结构写法与检查](references/story-structure.md)，和一张平台卡：[公众号和口播稿](references/types/wechat-article.md)、[小红书](references/types/xiaohongshu.md)、[其他社媒](references/types/social-article.md)
-3. **个人写法，有才读**：`user/preferences.md`；`user/voice-samples.md`（只学怎么说话，不搬里面的事实和观点）；`user/portrait-index.md` 里文体、用途、读者都对得上的一份画像和它的反例；`user/我的配方/` 里的同类配方
+2. **文章、评论、公众号、小红书、社媒、口播稿加读**（PRD、教程、说明书不用）：[结构写法与检查](references/story-structure.md)。发在平台上的再加一张平台卡：[公众号和口播稿](references/types/wechat-article.md)、[小红书](references/types/xiaohongshu.md)、[其他社媒](references/types/social-article.md)
+3. **个人写法，有才读**：`user/preferences.md`；`user/voice-samples.md`（只学怎么说话，不搬里面的事实和观点）；`user/portrait-index.md` 里文体、用途、读者都对得上的一份画像和它的反例；`user/我的配方/` 里的同类配方。原话样本由用户自己放，偏好只在用户明确要求时改，`user/学习记录/` 不直接读，只用脚本取
 
-再运行 `python3 scripts/learning_store.py pick --type <文体卡名> --doc <自己起的匿名稿号>`。有返回的，按 [自动学习](references/自动学习.md) 第一节用；返回是空的就继续。
+再取自动学到的写法：
+
+```bash
+python3 scripts/learning_store.py pick --type <文体卡名> --doc <自己起的匿名稿号> --project <项目文件夹名>
+```
+
+写法默认按项目存，不带 `--project` 就查不到；这篇不属于哪个项目才去掉它。用了平台卡的，把 `--type` 换成平台卡名再查一次。有返回的，按 [自动学习](references/自动学习.md) 第一节用；都是空的就继续。
 
 读完先回两行，再往下做：
 
@@ -59,11 +65,11 @@ description: 写作或修改中文文章、文档、PRD、README、教程、发�
 
 ## 三、动笔前对齐
 
-能推断的不问。用户说“直接写”就跳过这一节。
+能推断的不问。用户说“直接写”“不用确认”就跳过这一节。
 
 1. 读者或目的推断不出来：按 [动笔前引导](references/动笔前引导.md) 带选项地问，一轮最多 3 问。
 2. 表里没有合适的文体卡：按 [动笔前引导](references/动笔前引导.md) 先上网找同类写得好的，搭一份临时配方。
-3. 给一张确认卡，一屏以内，用户点头再动笔。用户只改其中一行时，改完直接动笔。这类稿的确认卡连续 3 次没被改过就不用再给，用 `learning_store.py skip-confirm --type <文体卡名>` 查。
+3. 给一张确认卡，一屏以内，用户点头再动笔。用户只改其中一行时，改完直接动笔。这类稿的确认卡连续 3 次没被改过就不用再给，用 `learning_store.py skip-confirm --type <文体卡名> --project <项目文件夹名>` 查。
 
 ```text
 【我的理解】写给谁、读完要他干什么、发在哪
@@ -105,9 +111,10 @@ description: 写作或修改中文文章、文档、PRD、README、教程、发�
 
 1. 交到飞书先读 [飞书文档](references/交付/飞书文档.md)，README 和发布说明先读 [本地 Markdown](references/交付/本地Markdown.md)。没说交到哪就存成本地 Markdown，放项目约定的文档目录，没有就放当前目录。
 2. 写完读回核对，给出完整路径或链接，说明改了哪里。改已有文件只动约定的那一段。
-3. 补过情绪和念头的，逐条列给用户过目，确认后才算定稿。用了临时配方或学到的写法，用一句话说明。
-4. 取材表、选配方过程、自检语言不进正文。不自动发送或发布。
-5. 回复最后一行填自查，按实际填，没做的写“没做”：
+3. 补过情绪和念头的，逐条列给用户过目，确认后才算定稿。用了临时配方或学到的写法，或者跳过了确认卡，用一句话说明用了什么配方。
+4. 给过确认卡的，运行 `learning_store.py outcome` 记下它有没有被改，参数见 [自动学习](references/自动学习.md) 第四节。不记，就永远攒不够“连续 3 次”。
+5. 取材表、选配方过程、自检语言不进正文。不自动发送或发布。
+6. 回复最后一行填自查，按实际填，没做的写“没做”：
 
 ```text
 自查：AI 腔改了 _ 处；最像 AI 的 5 句已重写，原句开头是“_”“_”……；只看小标题能不能看懂全文 _；加粗 _ 处；字数 _；检查脚本 _
