@@ -150,19 +150,27 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
   });
   const prepare = Effect.fn("Sync.prepareMembers")(
     function* (before: readonly VibeBossMember[], next: readonly VibeBossMember[]) {
+      const gone = before.filter((m) => {
+        const key = ids.get(m.id);
+        return key && isSyncMemberUnconfigured(m) && !next.some((p) => ids.get(p.id) === key);
+      });
+      for (const m of gone) yield* setHidden(ids.get(m.id)!, true);
       const newId = (m: VibeBossMember) => !ids.has(m.id) && !before.some((p) => p.id === m.id);
       if (!next.some(newId)) return next;
       const removed = new Map<string, Pick<VibeBossMember, "id" | "note">>();
-      for (const m of before)
-        if (isSyncMemberUnconfigured(m) && !next.some((p) => p.id === m.id)) removed.set(m.name, m);
       for (const [id, memberId] of ids) {
-        if (!hidden.has(memberId) || next.some((m) => m.id === id)) continue;
+        if (!hidden.has(memberId) || [...next, ...gone].some((m) => m.id === id)) continue;
         const item = { kind: "member" as const, memberId };
         const entry = store.items.get(itemKey({ item }))?.entry;
         if (!entry?.digest) continue;
-        const saved = yield* decodeText(item, yield* store.read(entry));
-        if (saved.kind === "member") removed.set(saved.name, { id, note: saved.note });
+        const saved = yield* store.read(entry).pipe(
+          Effect.flatMap((text) => decodeText(item, text)),
+          Effect.option,
+        );
+        if (saved._tag === "Some" && saved.value.kind === "member")
+          removed.set(saved.value.name, { id, note: saved.value.note });
       }
+      for (const m of gone) removed.set(m.name, m);
       return next.map((m) => {
         const old = newId(m) && removed.get(m.name);
         if (!old) return m;
@@ -378,6 +386,7 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
       preserveOnboardingPending: true,
       beforeRename: () => verifyTarget(fs.readFileString(paths.configPath), original),
     }).pipe(Effect.provide(env));
+    if (item.kind === "member") yield* setHidden(item.memberId, false);
     updateMembers(next);
     yield* regenerate;
   }, Versions.serialized);

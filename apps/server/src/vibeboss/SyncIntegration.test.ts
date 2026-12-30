@@ -2578,6 +2578,55 @@ it.live(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live.each(["enabled", "disabled", "deselected"])(
+  "reuses an unconfigured member removed in an earlier save while members are %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const unsynced = { ...teammate("old", "local", "unsynced"), providerInstanceId: "" };
+      yield* a.edit({ members: [unsynced] });
+      yield* a.edit({ members: [teammate("local", "local", "")] });
+      expect((yield* a.config).members).toEqual([teammate("local", "local", "")]);
+      yield* a.edit({ members: [] });
+      const writer = teammate("b", "writer", "original");
+      const helper = teammate("h", "helper", "help");
+      yield* b.edit({ members: [writer, helper] });
+      yield* join(a, b);
+      const select = (on: boolean) =>
+        mode === "disabled"
+          ? enabled(a, on)
+          : a.handlers[methods.vibebossSyncSetContent]({
+              selection: { ...a.engine.state().selection, members: on },
+              expectedVersion: a.engine.state().version,
+            });
+      if (mode !== "enabled") yield* select(false);
+      yield* net(a, b);
+      yield* a.edit({ members: [] });
+      const rows = yield* a.db<{ digest: string }>`
+        SELECT digest FROM vibeboss_sync_items WHERE json_extract(entry,'$.item.kind')='member'`;
+      const stored = (yield* Rules.resolvePaths.pipe(Effect.provide(a.ctx))).dir + "/sync/";
+      for (const { digest } of rows) yield* fs.rename(stored + digest, stored + digest + "-held");
+      const reviewer = teammate("r", "reviewer", "");
+      yield* a.edit({ members: [reviewer] });
+      expect((yield* a.config).members).toEqual([reviewer]);
+      for (const { digest } of rows) yield* fs.rename(stored + digest + "-held", stored + digest);
+      yield* a.edit({
+        members: [teammate("w", "writer", ""), teammate("n", "helper", "changed")],
+      });
+      if (mode !== "enabled") yield* select(true);
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      yield* net(a, b);
+      expect((yield* b.config).members).toEqual([writer, { ...helper, note: "changed" }]);
+      expect((yield* a.config).members).toMatchObject([
+        { name: "writer", note: "original", providerInstanceId: "codex" },
+        { name: "helper", note: "changed", providerInstanceId: "codex" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live.each(["rules", "sync", "new"])(
   "restores a hidden member or reuses its former name: %s",
   (mode) =>
