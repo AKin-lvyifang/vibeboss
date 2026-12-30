@@ -123,9 +123,11 @@ export const makeMoveRepositories = Effect.gen(function* () {
       const identity = selectable
         ? yield* identities.resolve(cwd, { refresh: true }).pipe(Effect.orElseSucceed(() => null))
         : null;
-      const common = input.sending
-        ? (yield* git(cwd, "rev-parse", "--git-common-dir"))?.trimEnd()
-        : null;
+      // Siblings of the repository would otherwise all carry its name.
+      const common =
+        input.sending && !linked.has(cwd)
+          ? (yield* git(cwd, "rev-parse", "--git-common-dir"))?.trimEnd()
+          : null;
       const name =
         common && path.basename(common) === ".git"
           ? path.basename(path.dirname(path.resolve(cwd, common)))

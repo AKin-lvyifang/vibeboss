@@ -3093,6 +3093,7 @@ it.live(
             }),
             expect.objectContaining({
               path: yield* fs.realPath(dirty),
+              name: "w123",
               reasonCode: "worktree",
               selectable: false,
               uncommitted: 1,
