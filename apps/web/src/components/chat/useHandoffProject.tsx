@@ -17,6 +17,11 @@ export function useHandoffProject(
   needsProject: boolean,
   disabled: boolean,
   projectChoices?: ReadonlyArray<ThreadHandoffProjectChoice>,
+  contents?: {
+    /** The repository that moves. Only `projectChoices` hold it, so nothing else is offered. */
+    readonly repositoryPath: string | undefined;
+    readonly suggestedProjectId?: ProjectId | undefined;
+  },
 ) {
   const gt = useGT();
   const workspace = useThreadWorkspace(threadRef);
@@ -25,10 +30,22 @@ export function useHandoffProject(
   );
   const projects = useProjects();
   const cloneTargets = useAddProjectTargets(source, useLogicalProjectEnvironments(source, false));
-  const [picked, setPicked] = useState<{ environmentId: EnvironmentId; projectId: ProjectId }>();
-  const synced = needsProject
-    ? projects.filter((project) => project.environmentId === targetId)
-    : [];
+  const [picked, setPicked] = useState<{
+    environmentId: EnvironmentId;
+    repositoryPath: string | undefined;
+    projectId: ProjectId;
+  }>();
+  const repositoryPath = contents?.repositoryPath;
+  if (
+    contents &&
+    picked &&
+    (picked.environmentId !== targetId || picked.repositoryPath !== repositoryPath)
+  ) {
+    setPicked(undefined);
+  }
+  const exact = repositoryPath !== undefined;
+  const synced =
+    needsProject && !exact ? projects.filter((project) => project.environmentId === targetId) : [];
   const candidates =
     needsProject && projectChoices
       ? [
@@ -38,13 +55,23 @@ export function useHandoffProject(
       : synced;
   const identity = source?.repositoryIdentity;
   const matches = identity && !projectChoices ? projectsWithRepository(synced, identity) : [];
+  const sameName =
+    contents && !exact ? candidates.filter((candidate) => candidate.title === source?.title) : [];
   const project =
     candidates.find(
-      (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,
-    ) ?? (matches.length === 1 ? matches[0] : undefined);
+      (candidate) =>
+        picked?.environmentId === targetId &&
+        picked?.repositoryPath === repositoryPath &&
+        picked?.projectId === candidate.id,
+    ) ??
+    candidates.find((candidate) => candidate.id === contents?.suggestedProjectId) ??
+    (matches.length === 1 ? matches[0] : undefined) ??
+    (exact && candidates.length === 1 ? candidates[0] : undefined) ??
+    (sameName.length === 1 ? sameName[0] : undefined);
 
   const clone =
     needsProject &&
+    !exact &&
     project === undefined &&
     source !== null &&
     cloneTargets.some((target) => target.environmentId === targetId) &&
@@ -66,7 +93,8 @@ export function useHandoffProject(
           value={project?.id ?? null}
           disabled={disabled}
           onValueChange={(projectId) => {
-            if (projectId && targetId) setPicked({ environmentId: targetId, projectId });
+            if (projectId && targetId)
+              setPicked({ environmentId: targetId, repositoryPath, projectId });
           }}
         >
           <SelectTrigger size="sm" aria-label={gt`Choose a project`}>

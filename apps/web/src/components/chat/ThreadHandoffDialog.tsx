@@ -31,6 +31,9 @@ import { Radio, RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { useHandoffProject } from "./useHandoffProject";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { type ThreadMoveRequest, useThreadMoveContents } from "../vibeboss/ThreadMoveContents";
+import { ThreadMoveMachines } from "../vibeboss/ThreadMoveMachines";
+import { threadMoveOptionAvailable } from "../vibeboss/threadMove.logic";
 
 export function ThreadHandoffDialogHost() {
   const request = useAtomValue(threadHandoffDialog.atom);
@@ -56,14 +59,26 @@ function ThreadHandoffDialog({
   const targets = useEnvironmentQuery(
     threadHandoffEnvironment.options({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId },
+      input: { threadId: threadRef.threadId, includeContents: true },
     }),
   );
   const start = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
   const [picked, setPicked] = useState<EnvironmentId | null>(null);
   const options = targets.data?.options ?? [];
-  const chosen = defaultHandoffTarget(options, picked);
-  const needsProject = chosen?.projectSelectionRequired === true;
+  const summary = targets.data?.summary;
+  const chosen = summary
+    ? options.find(
+        (option) => option.environmentId === picked && threadMoveOptionAvailable(option, true),
+      )
+    : defaultHandoffTarget(options, picked);
+  const contents = useThreadMoveContents({
+    threadRef,
+    summary,
+    scratch: targets.data?.scratch === true,
+    option: chosen,
+    disabled: false,
+  });
+  const needsProject = summary === undefined && chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
     threadRef,
     chosen?.environmentId,
@@ -73,7 +88,7 @@ function ThreadHandoffDialog({
   );
 
   // The move outlasts the dialog: the thread's own notice shows how it goes.
-  const move = (projectId?: ProjectId) => {
+  const move = (request: ThreadMoveRequest) => {
     if (chosen === undefined) return;
     onClose();
     void start({
@@ -81,7 +96,7 @@ function ThreadHandoffDialog({
       input: {
         threadId: threadRef.threadId,
         environmentId: chosen.environmentId,
-        ...(projectId === undefined ? {} : { projectId }),
+        ...request,
       },
     }).then((result) => {
       if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
@@ -96,6 +111,13 @@ function ThreadHandoffDialog({
     });
   };
 
+  const clone = summary ? contents?.clone : project.clone;
+  const requestFor = (cloned?: ProjectId): ThreadMoveRequest => {
+    if (contents) return contents.request(cloned);
+    const projectId = cloned ?? project.projectId;
+    return projectId === undefined ? {} : { projectId };
+  };
+
   return (
     <Dialog
       open
@@ -108,12 +130,14 @@ function ThreadHandoffDialog({
           <DialogTitle>
             <T>Continue on another machine</T>
           </DialogTitle>
-          <DialogDescription>
-            <T>
-              The thread moves with its conversation and its code, including commits you have not
-              pushed and uncommitted changes. This copy becomes read-only.
-            </T>
-          </DialogDescription>
+          {targets.data && !summary ? (
+            <DialogDescription>
+              <T>
+                The thread moves with its conversation and its code, including commits you have not
+                pushed and uncommitted changes. This copy becomes read-only.
+              </T>
+            </DialogDescription>
+          ) : null}
         </DialogHeader>
         <DialogPanel>
           {targets.data === null && targets.error === null ? (
@@ -139,6 +163,15 @@ function ThreadHandoffDialog({
                 {gt`Link one in Settings`}
               </Link>
             </p>
+          ) : summary ? (
+            <div className="flex flex-col gap-6 pt-1">
+              <ThreadMoveMachines
+                options={options}
+                value={chosen?.environmentId}
+                onChange={setPicked}
+              />
+              {contents?.panel}
+            </div>
           ) : (
             <RadioGroup
               aria-label={gt`Machine to continue on`}
@@ -153,7 +186,7 @@ function ThreadHandoffDialog({
                   <Radio
                     className="mt-0.5"
                     value={option.environmentId}
-                    disabled={option.reason !== null && !option.projectSelectionRequired}
+                    disabled={!threadMoveOptionAvailable(option, false)}
                   />
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="flex min-w-0 items-center gap-1.5 font-medium">
@@ -175,25 +208,34 @@ function ThreadHandoffDialog({
           )}
           {project.picker}
         </DialogPanel>
-        <DialogFooter>
-          <Button variant="outline" size="sm" onClick={onClose}>
+        <DialogFooter className="flex-row flex-wrap items-center justify-end">
+          {contents ? (
+            <p className="me-auto text-muted-foreground text-xs max-sm:w-full">
+              <T>The thread here becomes read-only after the move</T>
+            </p>
+          ) : null}
+          <Button variant="outline" size="sm" className="max-sm:flex-1" onClick={onClose}>
             <T>Cancel</T>
           </Button>
           <Button
             size="sm"
+            className="min-w-0 max-w-full max-sm:flex-1"
             onClick={() => {
-              if (project.clone) project.clone(move);
-              else move(project.projectId);
+              if (clone) clone((projectId) => move(requestFor(projectId)));
+              else move(requestFor());
             }}
             disabled={
-              chosen === undefined || (needsProject && !project.projectId && !project.clone)
+              chosen === undefined ||
+              (contents ? !contents.ready : needsProject && !project.projectId && !project.clone)
             }
           >
-            {project.clone
-              ? gt`Add project and move`
-              : chosen === undefined
-                ? gt`Move thread`
-                : gt`Move to ${{ machine: chosen.label }}`}
+            <span className="truncate">
+              {clone
+                ? gt`Add project and move`
+                : chosen === undefined
+                  ? gt`Move thread`
+                  : gt`Move to ${{ machine: chosen.label }}`}
+            </span>
           </Button>
         </DialogFooter>
       </DialogPopup>
