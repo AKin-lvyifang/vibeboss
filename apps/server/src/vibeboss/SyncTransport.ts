@@ -22,6 +22,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import * as PeerHttp from "./PeerHttpClient.ts";
 import type { Engine } from "./SyncEngine.ts";
+import { transferOrder } from "./SyncSkillMerge.ts";
 import { transferable } from "./SyncLimits.ts";
 import { failure } from "./SyncFiles.ts";
 import { itemKey, routeFor, compareVersions, sameVersion, type Transfer } from "./SyncModel.ts";
@@ -141,7 +142,11 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
         return yield* failure("identity_mismatch");
       const remote = reply.inventory;
       yield* engine.identity.learn(remote, DateTime.formatIso(target.link.linkedAt), prove);
-      const local = yield* engine.handleCheck(remote, route, route === "vibeboss");
+      const { inventory: local, waiting } = yield* engine.handleCheck(
+        remote,
+        route,
+        route === "vibeboss",
+      );
       if (
         !local.group?.enabled ||
         remote.group?.groupId !== local.group.groupId ||
@@ -162,15 +167,12 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       const ours = new Map(local.entries.map((e) => [itemKey(e), e]));
       const theirs = new Map(remote.entries.map((e) => [itemKey(e), e]));
       const canSync = transferable([...local.scopes, ...remote.scopes]);
-      const keys = [...new Set([...ours.keys(), ...theirs.keys()])];
-      const marker = (key: string) => {
-        const item = (ours.get(key) ?? theirs.get(key))!.item;
-        return item.kind === "skill" && item.path === "SKILL.md" ? 0 : 1;
-      };
-      for (const key of keys.sort((a, b) => marker(a) - marker(b))) {
+      for (const key of transferOrder(ours, theirs)) {
         const a = ours.get(key),
           b = theirs.get(key);
-        if (!canSync((a ?? b)!) || engine.blocked(peer, (a ?? b)!.scopeId)) continue;
+        const entry = (a ?? b)!;
+        if (!canSync(entry) || waiting?.has(entry.scopeId) || engine.blocked(peer, entry.scopeId))
+          continue;
         if (a && b && sameVersion(a.version, b.version)) continue;
         if (!offered && a && b && a.scopeJoinId === b.scopeJoinId && a.digest === b.digest)
           continue;

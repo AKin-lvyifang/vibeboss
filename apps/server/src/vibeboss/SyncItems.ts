@@ -380,13 +380,16 @@ export function makeItems(
       if (comparison.remote && disk !== null)
         yield* store.backup(disk).pipe(Effect.mapError(() => failure("backup_failed")));
       const opposite = comparison.remote ? current : entry;
-      const action = comparison.concurrent
-        ? "conflict"
-        : !entry.digest
-          ? "deleted"
-          : current?.digest
-            ? "updated"
-            : "created";
+      const wholeSkillConflict =
+        entry.item.kind === "skill" && entry.version.wholeSkill && current?.digest;
+      const action =
+        comparison.concurrent || wholeSkillConflict
+          ? "conflict"
+          : !entry.digest
+            ? "deleted"
+            : current?.digest
+              ? "updated"
+              : "created";
       yield* ctx.log(
         {
           action,
@@ -467,5 +470,5 @@ export function makeItems(
     if (group.enabled && member(group, local) && generation) yield* store.put(next, null);
     ctx.changed();
   }, Memory.serialized);
-  return { scan, forPeer, transfer, preview, restore, issues, watches, statuses };
+  return { scan, forPeer, allowed, transfer, preview, restore, issues, watches, statuses };
 }

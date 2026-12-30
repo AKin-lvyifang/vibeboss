@@ -182,7 +182,7 @@ const peerEndpoint = Effect.fn("Sync.peerEndpoint")(
         ),
       );
       if (check.action !== "exchange") return refuse(400, failure("invalid_request"));
-      const inventory = yield* engine.handleCheck(
+      const { inventory } = yield* engine.handleCheck(
         check.inventory,
         managed ? "vibeboss" : ingress?.accepts(request) ? "custom" : "direct",
         managed,

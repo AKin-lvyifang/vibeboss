@@ -1457,7 +1457,7 @@ it.live(
       yield* fs.symlink(real, skill(a, "links"));
       yield* fs.symlink(a.root + "/missing", skill(a, "broken"));
       yield* putSkill(b, "broken/SKILL.md", "leave the unused link alone");
-      yield* putSkill(a, "links/SKILL.md", "linked A");
+      yield* putSkill(a, "links/SKILL.md", "linked B");
       yield* putSkill(a, "links/data.bin", new Uint8Array([0, 47, 255]));
       yield* putSkill(a, "deps/SKILL.md", "dependencies");
       yield* putSkill(a, "deps/.gitignore", "build/\n*.bak\n!ok.bak\n");
@@ -1558,6 +1558,61 @@ it.live(
       expect(yield* fs.exists(skill(a, "links/data.bin"))).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+it.live("keeps a complete skill on first conflict, then preserves independent edits", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B"),
+      fs = yield* FileSystem.FileSystem;
+    yield* pair(a, b);
+    yield* net(a, b);
+    const put = Effect.fn("SyncTest.version")(function* (
+      m: Machine,
+      file: string,
+      value: string,
+      time: number,
+    ) {
+      yield* putSkill(m, "demo/" + file, value);
+      const at = 1_700_000_000 + time * 10;
+      yield* fs.utimes(skill(m, "demo/" + file), at, at);
+    });
+    // The marker is identical. A has a newer script, but B has the newest
+    // file in the skill, so A's script and legacy file both need backups.
+    yield* put(a, "SKILL.md", "demo", 1);
+    yield* put(a, "script", "old release", 3);
+    yield* put(a, "legacy", "recover me", 1);
+    yield* put(b, "SKILL.md", "demo", 1);
+    yield* put(b, "script", "current release", 2);
+    yield* put(b, "notes", "latest", 4);
+    yield* a.handlers[methods.vibebossSyncSetEnabled]({
+      enabled: true,
+      expectedVersion: a.engine.state().version,
+    });
+    for (let i = 0; i < 4; i++) yield* net(a, b);
+    for (const n of [a, b]) {
+      expect(yield* fs.readFileString(skill(n, "demo/script"))).toBe("current release");
+      expect(yield* fs.exists(skill(n, "demo/legacy"))).toBe(false);
+    }
+    const conflicts = (yield* a.history()).entries.filter((e) => e.action === "conflict");
+    expect(a.engine.state().lastMerge?.conflicts).toBe(2);
+    const record = conflicts.find((e) => e.item?.kind === "skill" && e.item.path === "legacy")!;
+    expect(record.restorable).toBe(true);
+    const diff = yield* a.handlers[methods.vibebossSyncDiff]({ recordId: record.recordId });
+    yield* a.handlers[methods.vibebossSyncRestore]({
+      recordId: record.recordId,
+      expectedVersion: a.engine.state().version,
+      expectedItemVersion: diff.currentVersion,
+    });
+    yield* putSkill(a, "demo/script", "edited A");
+    yield* putSkill(b, "demo/notes", "edited B");
+    yield* a.engine.rescan(true);
+    yield* b.engine.rescan(true);
+    yield* net(a, b);
+    expect(yield* fs.readFileString(skill(b, "demo/legacy"))).toBe("recover me");
+    expect(yield* fs.readFileString(skill(b, "demo/script"))).toBe("edited A");
+    expect(yield* fs.readFileString(skill(a, "demo/notes"))).toBe("edited B");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live(
   "blocks a locally oversized skill and a merged skill over 10 MB before the first write",
   () =>
@@ -1572,7 +1627,7 @@ it.live(
       yield* putSkill(a, "large/data", new Uint8Array(10 * mb));
       yield* putSkill(a, "merged/SKILL.md", "before A");
       yield* putSkill(a, "merged/a", new Uint8Array(6 * mb));
-      yield* putSkill(b, "merged/SKILL.md", "before B");
+      yield* putSkill(b, "merged/SKILL.md", "before A");
       yield* putSkill(b, "merged/b", new Uint8Array(5 * mb));
       yield* putSkill(a, "grows/SKILL.md", "small");
       yield* putSkill(a, "grows/.venv/ignored", new Uint8Array(11 * mb));
@@ -1587,7 +1642,7 @@ it.live(
       expect(yield* fs.exists(skill(b, "merged/a"))).toBe(false);
       expect(yield* fs.exists(skill(a, "merged/b"))).toBe(false);
       expect(yield* fs.readFileString(skill(a, "merged/SKILL.md"))).toBe("before A");
-      expect(yield* fs.readFileString(skill(b, "merged/SKILL.md"))).toBe("before B");
+      expect(yield* fs.readFileString(skill(b, "merged/SKILL.md"))).toBe("before A");
       const catalog = yield* a.handlers[methods.vibebossSyncCatalog]({
         version: a.engine.state().catalogVersion,
       });

@@ -24,6 +24,7 @@ import { makeSkills, skillScopes, skillCatalog } from "./SyncSkills.ts";
 import { lineView, lineProblem } from "./SyncLine.ts";
 import { makeIdentity } from "./SyncIdentity.ts";
 import type { VibeBossLineStatus } from "@t3tools/contracts/vibebossMobileAccess";
+import { mergeSkills } from "./SyncSkillMerge.ts";
 import { capacity, transferable } from "./SyncLimits.ts";
 import { makeSettings, settingsScopes } from "./SyncSettings.ts";
 import { makeItems } from "./SyncItems.ts";
@@ -666,6 +667,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       environmentId: local,
       time: corrected(yield* now),
       protocol: 1,
+      wholeSkillMerge: true,
       publicOrigin: publicOrigin(),
       publicKey: identity.publicKey,
       devices: current.devices
@@ -815,8 +817,23 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
         group.members.every((m) => remote.merge?.ready?.includes(m.environmentId)) &&
         !backupBlocked()
       ) {
-        const all = items.forPeer(peer);
-        const barriers = capacity(local, all, remote.entries);
+        const canSync = transferable([
+          ...items.statuses.values(),
+          ...skills.statuses.values(),
+          ...remote.scopes,
+        ]);
+        const all = items.forPeer(peer).filter(canSync);
+        const received = remote.entries.filter((e) => canSync(e) && items.allowed(peer, e));
+        const { changes, waiting } = remote.wholeSkillMerge
+          ? mergeSkills(local, peer, all, received)
+          : { changes: new Map<string, Entry>(), waiting: new Set<string>() };
+        const eligible = all.filter((e) => !waiting.has(e.scopeId) && !changes.has(itemKey(e)));
+        eligible.push(...changes.values());
+        const barriers = capacity(
+          local,
+          eligible,
+          received.filter((e) => !waiting.has(e.scopeId)),
+        );
         const old = limits.get(peer);
         limits.set(peer, barriers);
         for (const [key] of barriers) {
@@ -831,15 +848,13 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           historyVersion = rec.recordId;
           dirty();
         }
-        const canSync = transferable([
-          ...items.statuses.values(),
-          ...skills.statuses.values(),
-          ...remote.scopes,
-        ]);
-        const ownEntries = all.filter((e) => canSync(e) && !barriers.has(e.scopeId));
-        const otherEntries = remote.entries.filter((e) => canSync(e) && !barriers.has(e.scopeId));
-        const ours = new Map(ownEntries.map((e) => [itemKey(e), e]));
-        const updated: Entry[] = [];
+        const otherEntries = received.filter(
+          (e) => !waiting.has(e.scopeId) && !barriers.has(e.scopeId),
+        );
+        const ours = new Map(
+          eligible.filter((e) => !barriers.has(e.scopeId)).map((e) => [itemKey(e), e]),
+        );
+        const updated: Entry[] = [...changes.values()].filter((e) => !barriers.has(e.scopeId));
         for (const entry of otherEntries) {
           const key = itemKey(entry);
           const current = ours.get(key);
@@ -860,6 +875,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           dirty();
         }
         if (
+          !waiting.size &&
           ours.size === otherEntries.length &&
           otherEntries.every((entry) => {
             const oursEntry = ours.get(itemKey(entry));
@@ -872,6 +888,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
           })
         )
           yield* finish;
+        return waiting;
       }
     }
   });
@@ -892,8 +909,8 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
             yield* store.register(sessionId, remote.environmentId, true);
             if (!incoming.has(remote.environmentId)) yield* refreshOnConnect;
           }
-          yield* accept(remote, route, !!sessionId, managed);
-          return yield* manifest(remote.environmentId, !!sessionId);
+          const waiting = yield* accept(remote, route, !!sessionId, managed);
+          return { inventory: yield* manifest(remote.environmentId, !!sessionId), waiting };
         }),
       ),
     );

@@ -363,6 +363,7 @@ const Version = Schema.Struct({
   modifiedAt: IsoDateTime,
   author: EnvironmentId,
   authorVersion: PositiveInt,
+  wholeSkill: Schema.optionalKey(Schema.Literal(true)),
 });
 const Membership = Schema.Struct({ environmentId: EnvironmentId, joinId: Id });
 const Group = Schema.Struct({
@@ -402,6 +403,7 @@ const ScopeStatus = Schema.Struct({
 });
 const Inventory = Schema.Struct({
   protocol: PositiveInt,
+  wholeSkillMerge: Schema.optionalKey(Schema.Boolean),
   environmentId: EnvironmentId,
   time: IsoDateTime,
   publicKey: TrimmedNonEmptyString,
