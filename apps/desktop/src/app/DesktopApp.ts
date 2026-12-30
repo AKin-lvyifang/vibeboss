@@ -31,6 +31,7 @@ import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopTray from "../window/DesktopTray.ts";
+import * as AppIcon from "../vibeboss/AppIcon.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
@@ -472,6 +473,7 @@ const startup = Effect.gen(function* () {
   yield* appIdentity.configure;
   // Sets canInstallUpdates, which the backend bootstrap payload reads.
   yield* updates.configure;
+  yield* (yield* AppIcon.AppIcon).start;
   yield* DesktopRemoteUpdates.listen;
   yield* DesktopStartupRecovery.listen;
   // Resolve the saved frontend alongside the backend so the first window usually loads it.

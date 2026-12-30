@@ -733,6 +733,30 @@ describe("DesktopUpdates", () => {
     }),
   );
 
+  it.effect("waits for the running app icon write before starting the installer", () => {
+    const harness = makeHarness({});
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const state = yield* DesktopState.DesktopState;
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        const install = yield* state.appIconLock.withPermits(1)(
+          Effect.gen(function* () {
+            const fiber = yield* Effect.forkChild(updates.install, { startImmediately: true });
+            assert.isTrue(yield* Ref.get(state.quitting));
+            assert.isUndefined(harness.updateInProgressMarker());
+            assert.equal(harness.quitAndInstalls(), 0);
+            return fiber;
+          }),
+        );
+        assert.isTrue((yield* Fiber.join(install)).accepted);
+        assert.equal(harness.quitAndInstalls(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("marks the backend stop for an install as an update restart", () => {
     let markersAtStop: ReadonlyArray<string> = [];
     let inProgressAtStop: string | undefined;
@@ -805,10 +829,13 @@ describe("DesktopUpdates", () => {
         yield* TestClock.setTime(31_000);
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
+        const state = yield* DesktopState.DesktopState;
+        assert.isTrue(yield* Ref.get(state.previousInstallPending));
         assert.isUndefined((yield* updates.getState).notAppliedVersion);
         assert.isDefined(harness.previousInstallRecord());
 
         yield* TestClock.adjust("5 minutes");
+        assert.isFalse(yield* Ref.get(state.previousInstallPending));
         assert.equal((yield* updates.getState).notAppliedVersion, "1.2.4");
         assert.equal(harness.downloadCount(), 0);
       }),
@@ -827,6 +854,7 @@ describe("DesktopUpdates", () => {
         yield* updates.configure;
         assert.isUndefined((yield* updates.getState).notAppliedVersion);
         assert.isUndefined(harness.previousInstallRecord());
+        assert.isFalse(yield* Ref.get((yield* DesktopState.DesktopState).previousInstallPending));
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });

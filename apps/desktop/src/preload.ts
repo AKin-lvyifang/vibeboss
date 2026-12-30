@@ -8,6 +8,7 @@ import type {
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
 } from "@t3tools/contracts/ipc";
+import type { VibeBossAppIcon } from "@t3tools/contracts/vibebossAppIcon";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
@@ -145,6 +146,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getClientPlatform: () => clientPlatform,
+  ...(clientPlatform === "win32" || clientPlatform === "darwin"
+    ? {
+        getVibeBossAppIcon: () => ipcRenderer.invoke(IpcChannels.VIBEBOSS_APP_ICON_GET_CHANNEL),
+        setVibeBossAppIcon: (icon: VibeBossAppIcon | null) =>
+          ipcRenderer.invoke(IpcChannels.VIBEBOSS_APP_ICON_SET_CHANNEL, icon),
+      }
+    : {}),
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),

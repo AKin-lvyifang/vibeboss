@@ -16,6 +16,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import * as AppIcon from "../vibeboss/AppIcon.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { linuxTrayIconRegistered } from "./LinuxTrayHost.ts";
 
@@ -38,6 +39,7 @@ export const make = Effect.gen(function* () {
   const electronApp = yield* ElectronApp.ElectronApp;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
+  const appIcon = yield* AppIcon.AppIcon;
   const context = yield* Effect.context<never>();
   const runPromise = Effect.runPromiseWith(context);
   const configureMutex = yield* Semaphore.make(1);
@@ -77,6 +79,7 @@ export const make = Effect.gen(function* () {
 
   const destroyTray = Effect.sync(() => {
     const previous = tray;
+    appIcon.connectTray(null);
     tray = null;
     previous?.destroy();
   });
@@ -108,6 +111,7 @@ export const make = Effect.gen(function* () {
       return;
     }
     tray = created;
+    if (environment.platform === "win32") appIcon.connectTray(tray);
     tray.setToolTip(environment.displayName);
     applyContextMenu(tray);
     tray.on("click", activate);

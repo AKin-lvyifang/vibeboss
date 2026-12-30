@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 
@@ -18,6 +19,8 @@ export class DesktopState extends Context.Service<
   {
     readonly backendReady: Ref.Ref<boolean>;
     readonly quitting: Ref.Ref<boolean>;
+    readonly appIconLock: Semaphore.Semaphore;
+    readonly previousInstallPending: Ref.Ref<boolean>;
     // A plain quit destroyed every window and waits on shutdown; no restart or install owns the exit.
     readonly quitClosedWindows: Ref.Ref<boolean>;
     // Set by DesktopUpdates.configure, which runs before the first backend start.
@@ -34,6 +37,8 @@ export class DesktopState extends Context.Service<
 const make = Effect.all({
   backendReady: Ref.make(false),
   quitting: Ref.make(false),
+  appIconLock: Semaphore.make(1),
+  previousInstallPending: Ref.make(false),
   quitClosedWindows: Ref.make(false),
   canInstallUpdates: Ref.make(false),
   closeToTray: Ref.make(false),

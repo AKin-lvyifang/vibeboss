@@ -1187,6 +1187,8 @@ export const make = Effect.gen(function* () {
         yield* Ref.set(installRunningBackendsRef, []);
 
         return yield* Effect.gen(function* () {
+          // Quitting prevents new icon writes. Finish any change to the running bundle first.
+          yield* desktopState.appIconLock.withPermits(1)(Effect.void);
           yield* writeUpdateRestartMarker;
           yield* writeUpdateInProgressMarker;
           const state = yield* Ref.get(updateStateRef);
@@ -1699,6 +1701,7 @@ export const make = Effect.gen(function* () {
           yield* flagNotAppliedInstall(notAppliedInstall.version.value);
         } else {
           // Decide once the installer has had time to finish; it usually ends this process first.
+          yield* Ref.set(desktopState.previousInstallPending, true);
           yield* Effect.sleep(Duration.millis(notAppliedInstall.pendingMs)).pipe(
             Effect.andThen(readNotAppliedInstall),
             Effect.flatMap(({ version, pendingMs }) =>
@@ -1710,6 +1713,7 @@ export const make = Effect.gen(function* () {
                     ),
                   ),
             ),
+            Effect.ensuring(Ref.set(desktopState.previousInstallPending, false)),
             Effect.forkScoped,
           );
         }

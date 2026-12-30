@@ -22,6 +22,7 @@ import type {
   VibeBossMobileAccessState,
 } from "./vibebossMobileAccess.ts";
 import type { VibeBossHudAction, VibeBossHudSnapshot } from "./vibebossHud.ts";
+import type { VibeBossAppIcon } from "./vibebossAppIcon.ts";
 import { VibeBossLocalizedReleaseNote, type VibeBossWhatsNew } from "./vibebossWhatsNew.ts";
 import type {
   DesktopAppActivationRequest,
@@ -1145,6 +1146,8 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
+  getVibeBossAppIcon?: () => Promise<VibeBossAppIcon | null>;
+  setVibeBossAppIcon?: (icon: VibeBossAppIcon | null) => Promise<void>;
   /** macOS only: what the menu-bar HUD shows. Other platforms ignore it. */
   setVibeBossHud?: (snapshot: VibeBossHudSnapshot) => Promise<void>;
   onVibeBossHudAction?: (listener: (action: VibeBossHudAction) => void) => () => void;
