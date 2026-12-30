@@ -81,6 +81,7 @@ export function useAcpRegistrySearch(environmentId: EnvironmentId, enabled: bool
     readonly text: string;
     readonly submitted: string;
     readonly typedAt: number | null;
+    readonly fresh?: boolean;
   }>({ text: "", submitted: "", typedAt: null });
   const typingSettled = useDeadlinePassed(
     input.typedAt === null ? null : input.typedAt + ACP_REGISTRY_SEARCH_DEBOUNCE_MS,
@@ -96,7 +97,10 @@ export function useAcpRegistrySearch(environmentId: EnvironmentId, enabled: bool
     enabled
       ? serverEnvironment.searchAcpRegistry({
           environmentId,
-          input: acpRegistrySearchInput(registrySearchQuery(submittedQuery)),
+          input: {
+            ...acpRegistrySearchInput(registrySearchQuery(submittedQuery)),
+            ...(input.fresh ? { fresh: true } : {}),
+          },
         })
       : null,
     m,
@@ -121,8 +125,9 @@ export function useAcpRegistrySearch(environmentId: EnvironmentId, enabled: bool
     submit: () => {
       const trimmed = input.text.trim();
       setPrepareError(null);
-      setInput({ text: trimmed, submitted: trimmed, typedAt: null });
-      if (trimmed === submittedQuery) search.refresh();
+      const fresh = trimmed === submittedQuery;
+      setInput({ text: trimmed, submitted: trimmed, typedAt: null, fresh });
+      if (fresh && input.fresh) search.refresh();
     },
     prepare: async (
       agent: AcpRegistrySearchAgent,
@@ -300,7 +305,7 @@ export function AcpRegistrySearchStep({
               size="xs"
               variant="outline"
               disabled={search.isPending}
-              onClick={search.refresh}
+              onClick={registry.submit}
             >
               <T>Try again</T>
             </Button>

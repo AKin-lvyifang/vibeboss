@@ -748,7 +748,9 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   | HttpClient.HttpClient
   | Path.Path
   | ProviderHost.ProviderHost
+  | Scope.Scope
 > {
+  const catalogScope = yield* Effect.scope;
   const random = yield* SecureRandom.SecureRandom;
   const digester = yield* Digest.Digest;
   const sha256Hex = (data: Uint8Array) =>
@@ -2162,7 +2164,14 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
 
   const search: AcpRegistryCatalog["Service"]["search"] = Effect.fn("AcpRegistryCatalog.search")(
     function* (input) {
-      const { index: registry } = yield* recentRegistry();
+      const registry = input.fresh ? (yield* refreshRegistry()).index : yield* loadRegistry();
+      // The dialog can close before the network answers. Refresh in the catalog's lifetime.
+      if (!input.fresh) {
+        yield* recentRegistry(REGISTRY_SEARCH_MAX_AGE_MS, 60_000).pipe(
+          Effect.ignore,
+          Effect.forkIn(catalogScope, { startImmediately: true }),
+        );
+      }
       const ranked = [];
       // Agents whose npm or uv is missing stay listed; `prepare` reports the missing runner.
       for (const agent of registry.agents) {
@@ -2618,6 +2627,9 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
           },
         } satisfies ResolvedAcpRegistryAgent;
       }
+      // Resolving a managed agent can install a new version. Let an ongoing index
+      // refresh finish first, but never hold up an explicitly supplied local CLI.
+      if (!settings.commandPath.trim()) yield* registrySemaphore.withPermits(1)(Effect.void);
       const registry = yield* loadRegistry();
       return yield* resolveWithRegistry(settings, cwd, environment, registry).pipe(
         Effect.catchIf(
