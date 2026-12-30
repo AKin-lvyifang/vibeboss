@@ -10,6 +10,7 @@ import {
   VibeBossError,
   type VibeBossInstallBuiltinInput,
 } from "@t3tools/contracts/vibeboss";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -48,9 +49,10 @@ const LARK_SKILLS = [
   "lark-base",
   "lark-drive",
   "lark-mail",
-  "lark-vc",
-  "lark-minutes",
+  "lark-meeting",
 ];
+const LEGACY_LARK_SKILLS = ["lark-vc", "lark-minutes"];
+const ALL_LARK_SKILLS = [...LARK_SKILLS, ...LEGACY_LARK_SKILLS];
 
 const LARK_MCP = "lark-mcp";
 
@@ -76,19 +78,28 @@ const descriptionOf = (skillMd: string | undefined) =>
     .exec(skillSummary(skillMd ?? "") ?? "")?.[1]
     ?.replace(/^["']|["']$/g, "") ?? "";
 
-const larkCli = (args: ReadonlyArray<string>) =>
-  Effect.tryPromise({
+const larkCli = Effect.fn("VibeBossBuiltins.larkCli")(function* (args: ReadonlyArray<string>) {
+  const resolved = yield* resolveSpawnCommand("lark-cli", args);
+  return yield* Effect.tryPromise({
     try: (signal) =>
       new Promise<string>((resolve, reject) => {
         NodeChildProcess.execFile(
-          "lark-cli",
-          [...args],
-          { signal, timeout: 20_000, maxBuffer: 8 * 1024 * 1024, encoding: "utf8" },
+          resolved.command,
+          resolved.args,
+          {
+            shell: resolved.shell,
+            windowsHide: true,
+            signal,
+            timeout: 20_000,
+            maxBuffer: 8 * 1024 * 1024,
+            encoding: "utf8",
+          },
           (error, stdout) => (error ? reject(error) : resolve(stdout)),
         );
       }),
     catch: fail("运行 lark-cli 失败"),
   });
+});
 
 const LarkSkillList = Schema.fromJsonString(
   Schema.Struct({
@@ -112,7 +123,14 @@ const decodeLarkSkillDir = Schema.decodeUnknownEffect(LarkSkillDir);
 /** Skills lark-cli carries, keyed by name; null when the CLI is missing. */
 const larkSkillIndex = larkCli(["skills", "list"]).pipe(
   Effect.flatMap(decodeLarkSkillList),
-  Effect.map((list) => new Map(list.skills.map((skill) => [skill.name, skill]))),
+  Effect.map((list) => {
+    const index = new Map(list.skills.map((skill) => [skill.name, skill]));
+    // In transitional CLI versions the old names only redirect to lark-meeting.
+    if (index.has("lark-meeting")) {
+      for (const id of LEGACY_LARK_SKILLS) index.delete(id);
+    }
+    return index;
+  }),
   Effect.option,
   Effect.map(Option.getOrNull),
 );
@@ -223,8 +241,9 @@ export const listBuiltins = Effect.fn("VibeBossBuiltins.list")(function* () {
       installs: yield* installs((kind) => skillState(h, kind, id, version, directoryNames)),
     });
   }
-  for (const id of LARK_SKILLS) {
+  for (const id of lark ? ALL_LARK_SKILLS : LARK_SKILLS) {
     const skill = lark?.get(id);
+    if (lark && !skill) continue;
     items.push({
       id,
       section: "skills",
@@ -273,12 +292,13 @@ const installSkill = Effect.fn("VibeBossBuiltins.installSkill")(function* (
 ) {
   const path = yield* Path.Path;
   const bundled = BUNDLED[id];
+  if (!bundled && lark && !lark.has(id)) return;
   const version = bundled ? bundleVersion(bundled) : (lark?.get(id)?.version ?? null);
   const state = yield* skillState(h, kind, id, version, listDirNames);
   if (state === "own" || state === "installed") return;
   const files = bundled
     ? Object.entries(bundled)
-    : lark?.has(id)
+    : lark
       ? (yield* cachedLarkSkillFiles(id, version)).map(
           ([file, text]) => [file.slice(id.length + 1), text] as const,
         )
@@ -327,7 +347,7 @@ export const installBuiltin = Effect.fn("VibeBossBuiltins.install")(function* (
 ) {
   const h = yield* homes;
   if (h.previewOnly) return yield* fail("开发模式不改智能体的真实配置")();
-  const needsLark = input.ids.some((id) => LARK_SKILLS.includes(id));
+  const needsLark = input.ids.some((id) => ALL_LARK_SKILLS.includes(id));
   const lark = needsLark ? yield* larkSkillIndex : null;
   yield* Effect.forEach(
     input.ids,
