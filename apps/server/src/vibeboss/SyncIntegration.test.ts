@@ -2407,7 +2407,7 @@ it.live("removes all aliases of a deleted skill but keeps independent copies int
     expect(yield* fs.readFileString(skill(b, "dupe/SKILL.md"))).toBe("first");
     expect(yield* fs.readFileString(second + "/dupe/SKILL.md")).toBe("second");
     expect(a.engine.state().issues).toContainEqual(
-      expect.objectContaining({ skillId: "codex:dupe" }),
+      expect.objectContaining({ skillId: "codex:dupe", environmentId: b.env }),
     );
     for (const name of ["aliases", "copy"]) {
       expect(yield* fs.readFileString(skill(b, name + "/SKILL.md", "claude"))).toBe(name);
@@ -2618,5 +2618,154 @@ it.live.each(["rules", "sync", "new"])(
       yield* b.engine.rescan();
       yield* net(a, b);
       expect((yield* a.config).members).toMatchObject([{ name: "editor", note: "updated" }]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["pull", "push", "edited", "chain", "missing"])(
+  "reconciles a superseded pitfall on rejoin: %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const [caller, peer] = mode === "push" ? [b, a] : [a, b];
+      const source = {
+        quote: "private",
+        threadId: ThreadId.make("fixture"),
+        threadTitle: "fixture",
+        at: yield* now,
+      };
+      const old = yield* Taste.create(a.db, tasteFields, source);
+      yield* join(caller, peer);
+      yield* enabled(caller, false);
+      yield* net(caller, peer);
+      if (mode === "chain")
+        yield* Taste.change(a.db, {
+          id: old.id,
+          expectedVersion: old.version,
+          fields: { ...tasteFields, title: "earlier" },
+        });
+      const replace = Effect.fnUntraced(function* (id: string, title: string) {
+        const change = yield* Changes.prepareChange(
+          undefined,
+          {
+            kind: "supersede",
+            id,
+            expectedVersion: (yield* Taste.get(a.db, id))!.version,
+            fields: { ...tasteFields, title },
+            source,
+          },
+          title,
+        ).pipe(Effect.provide(a.ctx));
+        yield* Changes.commit(change.patch).pipe(Effect.provide(a.ctx));
+        return (yield* Taste.get(a.db, id))!.supersededBy!;
+      });
+      const chain = mode === "chain" || mode === "missing";
+      const first = yield* replace(old.id, chain ? "middle" : "replacement");
+      if (chain) {
+        const last = yield* replace(first, "replacement");
+        if (mode === "missing")
+          yield* Taste.change(a.db, {
+            id: last,
+            expectedVersion: (yield* Taste.get(a.db, last))!.version,
+          });
+      }
+      if (mode === "edited")
+        yield* Taste.change(b.db, {
+          id: old.id,
+          expectedVersion: (yield* Taste.get(b.db, old.id))!.version,
+          fields: { ...tasteFields, title: "edited" },
+        });
+      yield* b.write("current.md", "notes");
+      yield* putSkill(b, "demo/SKILL.md", "demo");
+      yield* enabled(caller, true);
+      yield* net(caller, peer);
+      expect(yield* a.read("current.md")).toBe("notes");
+      const fs = yield* FileSystem.FileSystem;
+      expect(yield* fs.readFileString(skill(a, "demo/SKILL.md"))).toBe("demo");
+      yield* net(caller, peer);
+      if (mode !== "edited" && mode !== "missing") {
+        expect(yield* Taste.get(b.db, old.id)).toBeNull();
+        expect((yield* Taste.get(a.db, old.id))?.supersededBy).toBeTruthy();
+        const { recordId } = (yield* b.history()).entries.find(
+          (e) => e.action === "deleted" && e.item?.kind === "pitfall",
+        )!;
+        const diff = yield* b.handlers[methods.vibebossSyncDiff]({ recordId });
+        if (mode === "push") {
+          yield* enabled(caller, false);
+          yield* net(caller, peer);
+        }
+        yield* b.handlers[methods.vibebossSyncRestore]({
+          recordId,
+          expectedItemVersion: diff.currentVersion,
+          expectedVersion: b.engine.state().version,
+        });
+        if (mode === "push") yield* enabled(caller, true);
+      }
+      yield* net(caller, peer);
+      yield* a.engine.rescan();
+      yield* net(caller, peer);
+      for (const n of [a, b]) {
+        const entries = (yield* Taste.entries(n.db)).filter((e) => !e.supersededBy);
+        expect(entries.map((e) => e.title).toSorted()).toEqual([
+          mode === "edited" ? "edited" : "Review",
+          ...(mode === "missing" ? [] : ["replacement"]),
+        ]);
+        expect(entries.find((e) => e.id === old.id)?.sources).toHaveLength(n === a ? 1 : 0);
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["pull", "push"])(
+  "reports a failed rule without skipping sibling rules, projects or skills: %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let blocked = true;
+      const a = yield* machine("A"),
+        b = yield* machine("B", undefined, {
+          ...fs,
+          rename: (src, dst) =>
+            blocked && dst.endsWith("config.json")
+              ? fs
+                  .readFileString(src)
+                  .pipe(
+                    Effect.flatMap((body) =>
+                      fs.rename(src, body.includes("important") ? dst + "/blocked" : dst),
+                    ),
+                  )
+              : fs.rename(src, dst),
+        });
+      yield* a.edit({ perAgent: { codex: "important", claude: "other" } });
+      yield* a.write("current.md", "notes");
+      yield* putSkill(a, "demo/SKILL.md", "demo");
+      const [caller, peer] = mode === "push" ? [a, b] : [b, a];
+      yield* pair(caller, peer);
+      yield* net(caller, peer);
+      yield* enabled(caller, true);
+      yield* net(caller, peer);
+      expect(yield* b.read("current.md")).toBe("notes");
+      expect(yield* fs.readFileString(skill(b, "demo/SKILL.md"))).toBe("demo");
+      expect.soft(caller.engine.state().issues).toContainEqual({
+        reason: "write_failed",
+        environmentId: b.env,
+      });
+      expect((yield* b.config).perAgent).toEqual({ claude: "other" });
+      expect(caller.engine.state().lastMerge).toBeNull();
+      blocked = false;
+      let first = true;
+      yield* caller.engine.connectionSignals.pipe(
+        Stream.filter((signal) => typeof signal === "string"),
+        Stream.take(2),
+        Stream.runForEach(() => {
+          if (!first) return net(caller, peer);
+          first = false;
+          return caller.engine.refreshAll;
+        }),
+        Effect.timeout("3 seconds"),
+      );
+      yield* net(caller, peer);
+      expect((yield* b.config).perAgent).toEqual({ codex: "important", claude: "other" });
+      expect(caller.engine.state().issues).toEqual([]);
+      expect(caller.engine.state().phase).toBe("synced");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

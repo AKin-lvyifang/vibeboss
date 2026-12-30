@@ -298,6 +298,26 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
     }
     return out;
   }, Versions.serialized);
+  const superseded = Effect.fn("Sync.superseded")(function* (
+    id: string,
+    text: string,
+    entry: Entry,
+    previous?: Entry,
+  ) {
+    let old = yield* Taste.get(db, id);
+    if (!old?.supersededBy) return false;
+    if (previous?.digest === null && entry.version.modifiedAt > previous.version.modifiedAt)
+      return false;
+    if (
+      previous?.digest !== entry.digest &&
+      json(Changes.syncFields(old)) !== text &&
+      !(yield* db`SELECT 1 FROM vibeboss_sync_log WHERE digest=${entry.digest} AND json_extract(entry,'$.item.entryId')=${id} LIMIT 1`)
+        .length
+    )
+      return false;
+    while (old?.supersededBy) old = yield* Taste.get(db, old.supersededBy);
+    return !!old;
+  });
   const read = Effect.fn("Sync.readSetting")(function* (item: Item) {
     if (item.kind === "pitfall") {
       const e = yield* Taste.get(db, item.entryId);
@@ -361,5 +381,5 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
     updateMembers(next);
     yield* regenerate;
   }, Versions.serialized);
-  return { changes, list, read, write, issues, hidden, setHidden };
+  return { changes, list, read, write, issues, hidden, setHidden, superseded };
 });

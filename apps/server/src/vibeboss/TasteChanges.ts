@@ -455,7 +455,7 @@ export const syncEntry = Effect.fn("TasteChanges.sync")(function* (
     Effect.gen(function* () {
       const before = yield* Store.get(db, id);
       const live = before && !before.supersededBy ? before : null;
-      if ((live ? json(syncFields(live)) : null) !== expected || before?.supersededBy)
+      if ((live ? json(syncFields(live)) : null) !== expected || (before?.supersededBy && !fields))
         return yield* error("避坑记忆已更新。");
       if (!live && fields) {
         const [count] = yield* db<{
@@ -470,8 +470,8 @@ export const syncEntry = Effect.fn("TasteChanges.sync")(function* (
       }
       const { kind: _kind, ...shared } = fields;
       const at = DateTime.formatIso(yield* DateTime.now);
-      if (live) {
-        yield* db`UPDATE vibeboss_taste_entries SET body=json_patch(json_remove(body,'$.linksChecked','$.question','$.exception'),${json({ ...shared, updatedAt: at, version: live.version + 1 })}),scene_checked=${Number(!!shared.scene)} WHERE id=${id}`;
+      if (before) {
+        yield* db`UPDATE vibeboss_taste_entries SET body=json_patch(json_remove(body,'$.linksChecked','$.question','$.exception','$.supersededBy','$.supersessionId'),${json({ ...shared, updatedAt: at, version: before.version + 1 })}),scene_checked=${Number(!!shared.scene)} WHERE id=${id}`;
       } else {
         const entry: TasteEntry = {
           ...shared,

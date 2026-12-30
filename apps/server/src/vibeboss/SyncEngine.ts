@@ -1000,6 +1000,7 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
       yield* autoPair;
       yield* scan();
       yield* store.prune;
+      if (transferIssues.size) dirty();
     }),
   );
   const watch = SubscriptionRef.changes(watches).pipe(
@@ -1045,17 +1046,12 @@ export const makeEngine = Effect.fn("Sync.engine")(function* (
     disconnect,
     discover,
     rescan,
-    reportTransfers: (peer: EnvironmentId, failed: ReadonlyMap<string, Entry>) =>
-      !failed.size && !transferIssues.has(peer)
+    reportTransfers: (peer: EnvironmentId, issues: SyncIssue[]) =>
+      !issues.length && !transferIssues.has(peer)
         ? Effect.void
         : serial(
             Effect.sync(() => {
               if (!sharing(peer)) return;
-              const issues: SyncIssue[] = [...failed.values()].map(({ item, scopeId }) => ({
-                reason: "read_failed",
-                ...(item.kind === "skill" ? { skillId: item.skillId } : { pairId: scopeId }),
-                environmentId: local,
-              }));
               if (json(transferIssues.get(peer) ?? []) === json(issues)) return;
               if (issues.length) transferIssues.set(peer, issues);
               else transferIssues.delete(peer);

@@ -423,6 +423,22 @@ export function makeItems(
     if (!comparison.remote && !comparison.concurrent)
       return { action: "write" as const, applied: false, entry: current! };
     const next = { ...(comparison.remote ? entry : current!), version: comparison.version };
+    if (
+      !current &&
+      entry.item.kind === "pitfall" &&
+      text !== null &&
+      (yield* settings.superseded(entry.item.entryId, text, entry, cached?.entry))
+    ) {
+      const deleted = {
+        ...entry,
+        digest: null,
+        sizeBytes: 0,
+        version: tick(local, entry.version.modifiedAt, entry.version),
+      };
+      yield* store.put(deleted, null);
+      ctx.changed();
+      return { action: "write" as const, entry: deleted, applied: true };
+    }
     if (text !== null)
       yield* store.backup(text).pipe(Effect.mapError(() => failure("backup_failed")));
     let modified = current ? cached!.modified : null;
