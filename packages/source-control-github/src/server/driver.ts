@@ -118,6 +118,10 @@ const makeInstance = Effect.gen(function* () {
       signIn: makeSignIn,
       isRepositoryStarred: makeIsRepositoryStarred,
       starRepository: makeStarRepository,
+      communityPublisher: Effect.flatMap(
+        Effect.promise(() => import("./VibeBossCommunityPublisher.ts")),
+        (module) => module.make,
+      ),
       agentEnvironment: GitHubAgentEnvironment.make,
     }).pipe(
       Effect.map(({ access, ...driver }) => ({

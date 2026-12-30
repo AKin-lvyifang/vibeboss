@@ -53,6 +53,7 @@ const DevicePanel = lazyPanel(async () => ({
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 import type { AddMarkdownSelectionToChat } from "../vibeboss/markdownSelectionQuote";
+const PluginPanel = lazyPanel(() => import("../vibeboss/plugins/PluginPanel"));
 const DemoPanel = lazyPanel(async () => ({
   default: (await import("../vibeboss/DemoPanel")).DemoPanel,
 }));
@@ -272,6 +273,18 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
   switch (surface.kind) {
     case "memory-proposal":
       return <MemoryProposalPanel threadRef={threadRef} />;
+    case "plugin":
+      return visible && props.files.projectId ? (
+        <Suspense fallback={null}>
+          <PluginPanel
+            key={`${surface.id}:${props.files.projectId}:${surface.source?.itemId ?? ""}:${surface.source?.mode ?? ""}`}
+            surface={surface}
+            threadRef={threadRef}
+            serverThreadRef={props.serverThreadRef}
+            projectId={props.files.projectId}
+          />
+        </Suspense>
+      ) : null;
     case "demo":
       return (
         <Suspense fallback={null}>

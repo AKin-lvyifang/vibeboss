@@ -27,9 +27,11 @@ import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-reques
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatKnowledgeRouteImport } from './routes/_chat.knowledge'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
+import { Route as ChatCommunityRouteImport } from './routes/_chat.community'
 import { Route as ChatCapabilitiesRouteImport } from './routes/_chat.capabilities'
 import { Route as ChatAgentsRouteImport } from './routes/_chat.agents'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
+import { Route as ChatVibebossPluginPluginIdRouteImport } from './routes/_chat.vibeboss-plugin.$pluginId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
 import { Route as ChatSettingsToolsRouteImport } from './routes/_chat.settings.tools'
@@ -155,6 +157,11 @@ const ChatIssuesRoute = ChatIssuesRouteImport.update({
   path: '/issues',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatCommunityRoute = ChatCommunityRouteImport.update({
+  id: '/community',
+  path: '/community',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatCapabilitiesRoute = ChatCapabilitiesRouteImport.update({
   id: '/capabilities',
   path: '/capabilities',
@@ -170,6 +177,12 @@ const ThreadsEnvironmentIdThreadIdRoute =
     id: '/threads/$environmentId/$threadId',
     path: '/threads/$environmentId/$threadId',
     getParentRoute: () => rootRouteImport,
+  } as any)
+const ChatVibebossPluginPluginIdRoute =
+  ChatVibebossPluginPluginIdRouteImport.update({
+    id: '/vibeboss-plugin/$pluginId',
+    path: '/vibeboss-plugin/$pluginId',
+    getParentRoute: () => ChatRoute,
   } as any)
 const ChatSettingsWorktreesRoute = ChatSettingsWorktreesRouteImport.update({
   id: '/worktrees',
@@ -366,6 +379,7 @@ export interface FileRoutesByFullPath {
   '/wrapped': typeof WrappedRoute
   '/agents': typeof ChatAgentsRoute
   '/capabilities': typeof ChatCapabilitiesRoute
+  '/community': typeof ChatCommunityRoute
   '/issues': typeof ChatIssuesRoute
   '/knowledge': typeof ChatKnowledgeRoute
   '/new': typeof ChatNewRoute
@@ -410,6 +424,7 @@ export interface FileRoutesByFullPath {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/vibeboss-plugin/$pluginId': typeof ChatVibebossPluginPluginIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -422,6 +437,7 @@ export interface FileRoutesByTo {
   '/wrapped': typeof WrappedRoute
   '/agents': typeof ChatAgentsRoute
   '/capabilities': typeof ChatCapabilitiesRoute
+  '/community': typeof ChatCommunityRoute
   '/issues': typeof ChatIssuesRoute
   '/knowledge': typeof ChatKnowledgeRoute
   '/new': typeof ChatNewRoute
@@ -467,6 +483,7 @@ export interface FileRoutesByTo {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/vibeboss-plugin/$pluginId': typeof ChatVibebossPluginPluginIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -481,6 +498,7 @@ export interface FileRoutesById {
   '/wrapped': typeof WrappedRoute
   '/_chat/agents': typeof ChatAgentsRoute
   '/_chat/capabilities': typeof ChatCapabilitiesRoute
+  '/_chat/community': typeof ChatCommunityRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/knowledge': typeof ChatKnowledgeRoute
   '/_chat/new': typeof ChatNewRoute
@@ -526,6 +544,7 @@ export interface FileRoutesById {
   '/_chat/settings/tools': typeof ChatSettingsToolsRoute
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/_chat/vibeboss-plugin/$pluginId': typeof ChatVibebossPluginPluginIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -541,6 +560,7 @@ export interface FileRouteTypes {
     | '/wrapped'
     | '/agents'
     | '/capabilities'
+    | '/community'
     | '/issues'
     | '/knowledge'
     | '/new'
@@ -585,6 +605,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/vibeboss-plugin/$pluginId'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesByTo: FileRoutesByTo
@@ -597,6 +618,7 @@ export interface FileRouteTypes {
     | '/wrapped'
     | '/agents'
     | '/capabilities'
+    | '/community'
     | '/issues'
     | '/knowledge'
     | '/new'
@@ -642,6 +664,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/vibeboss-plugin/$pluginId'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   id:
@@ -655,6 +678,7 @@ export interface FileRouteTypes {
     | '/wrapped'
     | '/_chat/agents'
     | '/_chat/capabilities'
+    | '/_chat/community'
     | '/_chat/issues'
     | '/_chat/knowledge'
     | '/_chat/new'
@@ -700,6 +724,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/tools'
     | '/_chat/settings/voice'
     | '/_chat/settings/worktrees'
+    | '/_chat/vibeboss-plugin/$pluginId'
     | '/threads/$environmentId/$threadId'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesById: FileRoutesById
@@ -844,6 +869,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatIssuesRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/community': {
+      id: '/_chat/community'
+      path: '/community'
+      fullPath: '/community'
+      preLoaderRoute: typeof ChatCommunityRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/capabilities': {
       id: '/_chat/capabilities'
       path: '/capabilities'
@@ -864,6 +896,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/threads/$environmentId/$threadId'
       preLoaderRoute: typeof ThreadsEnvironmentIdThreadIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_chat/vibeboss-plugin/$pluginId': {
+      id: '/_chat/vibeboss-plugin/$pluginId'
+      path: '/vibeboss-plugin/$pluginId'
+      fullPath: '/vibeboss-plugin/$pluginId'
+      preLoaderRoute: typeof ChatVibebossPluginPluginIdRouteImport
+      parentRoute: typeof ChatRoute
     }
     '/_chat/settings/worktrees': {
       id: '/_chat/settings/worktrees'
@@ -1188,6 +1227,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 interface ChatRouteChildren {
   ChatAgentsRoute: typeof ChatAgentsRoute
   ChatCapabilitiesRoute: typeof ChatCapabilitiesRoute
+  ChatCommunityRoute: typeof ChatCommunityRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatKnowledgeRoute: typeof ChatKnowledgeRoute
   ChatNewRoute: typeof ChatNewRoute
@@ -1201,12 +1241,14 @@ interface ChatRouteChildren {
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatSampleSampleSlugRoute: typeof ChatSampleSampleSlugRoute
+  ChatVibebossPluginPluginIdRoute: typeof ChatVibebossPluginPluginIdRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
 
 const ChatRouteChildren: ChatRouteChildren = {
   ChatAgentsRoute: ChatAgentsRoute,
   ChatCapabilitiesRoute: ChatCapabilitiesRoute,
+  ChatCommunityRoute: ChatCommunityRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatKnowledgeRoute: ChatKnowledgeRoute,
   ChatNewRoute: ChatNewRoute,
@@ -1220,6 +1262,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatSampleSampleSlugRoute: ChatSampleSampleSlugRoute,
+  ChatVibebossPluginPluginIdRoute: ChatVibebossPluginPluginIdRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,
 }

@@ -67,6 +67,7 @@ import * as Favicons from "../project/ProjectFaviconResolver.ts";
 import * as Identity from "../project/RepositoryIdentityResolver.ts";
 import * as PeerHttp from "./PeerHttpClient.ts";
 import * as Sync from "./VibeBossSync.ts";
+import * as MarketFiles from "./SkillMarketFiles.ts";
 import { makeEngine } from "./SyncEngine.ts";
 import { makeTransport, start } from "./SyncTransport.ts";
 import { MEMORY_FOLDER, hashOf, writeFile, readFile } from "./ProjectMemory.ts";
@@ -2944,5 +2945,64 @@ it.live("delivers a stop between small uploads over a one-way connection", () =>
     expect(
       [yield* b.read("tasks/one.md"), yield* b.read("tasks/two.md")].filter(Boolean),
     ).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("propagates market updates, removal and undo even with leftover machine caches", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B"),
+      fs = yield* FileSystem.FileSystem;
+    yield* pair(a, b);
+    yield* net(a, b);
+    const left = yield* MarketFiles.make.pipe(Effect.provide(a.ctx));
+    const right = yield* MarketFiles.make.pipe(Effect.provide(b.ctx));
+    const folder = "market-example";
+    const pkg = (revision: string) => ({
+      folder,
+      sha256: revision.repeat(64),
+      files: new Map([
+        ["SKILL.md", Buffer.from(revision)],
+        ["ref/data", Buffer.from("example")],
+      ]),
+    });
+    const update = Effect.fn("SyncTest.marketInstall")(function* (
+      client: typeof left,
+      revision: string,
+    ) {
+      const plan = yield* client.plan("codex", folder, pkg(revision), yield* now);
+      expect(plan).not.toBeNull();
+      yield* plan!.apply;
+    });
+    const sync = Effect.gen(function* () {
+      yield* a.engine.refreshAll;
+      yield* b.engine.refreshAll;
+      yield* net(a, b);
+      yield* net(a, b);
+    });
+    yield* a.handlers[methods.vibebossSyncSetEnabled]({
+      enabled: true,
+      expectedVersion: a.engine.state().version,
+    });
+    yield* update(left, "a");
+    yield* sync;
+    expect((yield* right.locate("codex", folder, pkg("a"))).state).toBe("installed");
+    yield* update(left, "b");
+    yield* sync;
+    expect(yield* fs.readFileString(skill(b, folder + "/SKILL.md"))).toBe("b");
+    yield* putSkill(b, folder + "/__pycache__/cached.pyc", "cache");
+    const at = yield* now;
+    yield* left.remove("codex", folder, pkg("b"), at);
+    yield* sync;
+    expect((yield* right.locate("codex", folder, pkg("b"))).state).toBe("missing");
+    yield* left.undo("codex", folder, pkg("b"), at);
+    yield* sync;
+    expect((yield* right.locate("codex", folder, pkg("b"))).state).toBe("installed");
+    yield* left.remove("codex", folder, pkg("b"), yield* now);
+    yield* sync;
+    yield* update(right, "b");
+    yield* sync;
+    expect((yield* left.locate("codex", folder, pkg("b"))).state).toBe("installed");
+    expect(yield* fs.readFileString(skill(b, folder + "/__pycache__/cached.pyc"))).toBe("cache");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

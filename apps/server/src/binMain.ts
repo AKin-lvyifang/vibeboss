@@ -25,6 +25,9 @@ export async function runCliCommand() {
     const { text } = await import("node:stream/consumers");
     // A worktree can hold more folders than fit in a Windows command line.
     removeRebuildableFolders(JSON.parse(await text(process.stdin)) as string[]);
+  } else if (command === "__vibeboss-plugin") {
+    const { runPluginWorker } = await import("./vibeboss/plugins/PluginWorker.ts");
+    await runPluginWorker();
   } else if (command === "__document-text") {
     const { extractOfficeText, isOfficeExtension } = await import("./provider/officeText.ts");
     const path = process.argv[3]!;

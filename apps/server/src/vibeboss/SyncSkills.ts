@@ -12,8 +12,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import ignore from "ignore";
-import * as ServerConfig from "../config.ts";
 import type { BeforeRename } from "./RulesVersions.ts";
+import * as Policy from "./CommunityPolicy.ts";
 import { homes } from "./VibeBossCapabilities.ts";
 import { failure, prepareSyncParents, problem, syncFilePath } from "./SyncFiles.ts";
 import { id, json, now, type Cached } from "./SyncStore.ts";
@@ -106,15 +106,10 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
   cache: ReadonlyMap<string, Cached>,
 ) {
   const fs = yield* FileSystem.FileSystem,
-    path = yield* Path.Path,
-    config = yield* ServerConfig.ServerConfig;
+    path = yield* Path.Path;
+  const policy = yield* Policy.Runtime;
   const dirs = (yield* homes).skillDirs;
-  const roots = (agent: Agent) =>
-    config.devUrl
-      ? dirs[agent].map((_, i) =>
-          path.join(config.stateDir, "vibeboss", "preview", agent, i ? "skills-" + i : "skills"),
-        )
-      : dirs[agent];
+  const roots = (agent: Agent) => dirs[agent];
   const catalogs = new Map<EnvironmentId, readonly Skill[]>();
   const issues = new Map<string, SyncIssue>();
   const statuses = new Map<string, Inventory["scopes"][number]>();
@@ -299,6 +294,8 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
         Effect.andThen(fs.rename(tmp, target.file)),
         Effect.onError(() => fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
       );
+    if (policy && (item.path === "SKILL.md" || item.path === ".vibeboss-builtin.json"))
+      yield* policy.rescan;
   });
   const walk = Effect.fn("Sync.scanSkill")(function* (
     folder: string,

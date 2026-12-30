@@ -91,7 +91,7 @@ const isLocal = (
 };
 
 // Connect only to checked addresses to prevent DNS rebinding.
-const publicAddresses = async (
+export const publicAddresses = async (
   host: string,
   fakeIpHosts: Map<string, string>,
   networkInterfaces: () => ReturnType<typeof NodeOS.networkInterfaces>,

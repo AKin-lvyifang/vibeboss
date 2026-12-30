@@ -25,6 +25,7 @@ import { readAlwaysOn } from "../cloud/alwaysOn.ts";
 import { readAgentActivityPublishingActive } from "../cloud/config.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
+import { availableGuides } from "../vibeboss/SkillMarketGuides.ts";
 import * as ServerConfig from "../config.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -243,6 +244,10 @@ export const make = Effect.gen(function* () {
       reviewFileGroups: true,
       issueTrackerAccounts: true,
       sideChats: true,
+      vibebossPlugins: 1,
+      vibebossBuiltinSkills: availableGuides,
+      vibebossCommunity: true,
+      vibebossSkillMarket: true,
       vibebossDemoStatus: true,
       vibebossDemoVersions: true,
       vcsBranchStatus: true,

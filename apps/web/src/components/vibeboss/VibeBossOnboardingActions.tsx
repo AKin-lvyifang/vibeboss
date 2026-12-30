@@ -116,7 +116,7 @@ export function TaskSheet(props: {
     gt`Install agents`,
     gt`Team and rules`,
     gt`Connect GitHub`,
-    gt`Built-in skills`,
+    gt`Skills`,
     gt`Memory and knowledge`,
     gt`Today and to-dos`,
     gt`New project`,

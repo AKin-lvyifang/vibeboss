@@ -363,6 +363,7 @@ export type VibeBossCapabilityInstall = typeof VibeBossCapabilityInstall.Type;
 
 /** A skill, MCP server or plugin and the agents that have it installed. */
 export const VibeBossCapability = Schema.Struct({
+  builtin: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
   kinds: Schema.Array(VibeBossAgentKind),
   /** Installed under the same name for several agents with different contents. */
@@ -371,7 +372,15 @@ export const VibeBossCapability = Schema.Struct({
 });
 export type VibeBossCapability = typeof VibeBossCapability.Type;
 
+export const VibeBossDelistedSkill = Schema.Struct({
+  id: Schema.String,
+  kind: VibeBossAgentKind,
+  folders: Schema.Array(Schema.String),
+});
+export type VibeBossDelistedSkill = typeof VibeBossDelistedSkill.Type;
+
 export const VibeBossCapabilities = Schema.Struct({
+  delistedSkills: Schema.optionalKey(Schema.Array(VibeBossDelistedSkill)),
   skills: Schema.Array(VibeBossCapability),
   mcpServers: Schema.Array(VibeBossCapability),
   plugins: Schema.Array(VibeBossCapability),

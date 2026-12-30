@@ -1,4 +1,5 @@
 import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import type { CommunityCommand, CommunityReply } from "@t3tools/contracts/vibebossCommunity";
 import type {
   VibeBossMobileAccessCommand,
   VibeBossMobileAccessState,
@@ -56,6 +57,7 @@ const PUBLIC_PROBE_OUTAGE_LIMIT = Duration.toMillis("2 minutes");
 export class MobileAccess extends Context.Service<
   MobileAccess,
   {
+    readonly community: (input: CommunityCommand) => Effect.Effect<CommunityReply>;
     readonly backendChanged: (url: URL | null, secret?: string) => Effect.Effect<void>;
     readonly execute: (
       command: VibeBossMobileAccessCommand,
@@ -472,7 +474,7 @@ const make = Effect.gen(function* () {
     const state = yield* snapshot;
     return error ? { ...state, phase: error } : state;
   }, lock);
-  return MobileAccess.of({ backendChanged, execute });
+  return MobileAccess.of({ backendChanged, execute, community: account.community });
 });
 
 export const layer = Layer.effect(MobileAccess, make);

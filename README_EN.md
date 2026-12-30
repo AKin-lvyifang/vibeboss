@@ -37,7 +37,7 @@
 | 📚 **Local knowledge base**                 | Drop files into a folder and they get named and filed automatically, with versions of the same document grouped together. Tick it in the chat and agents check your material before answering.                       |
 | 🧠 **Memory follows the project**           | Each project has one memory shared by every agent: status, decisions, conventions and tasks. Hand the work to another agent and you don't have to explain the background again.                                      |
 | 🇨🇳 **Built for Chinese users**              | Supports the Doubao agent, which reads your own Lark after a QR-code login. The UI defaults to Chinese and chat titles follow the language you write in.                                                             |
-| 🧰 **Built-in skills**                      | Ships with skills for writing PRDs, Chinese writing, UI design and making videos, installable into every agent in one click. Lark skills and the Lark MCP install from the same page.                                |
+| 🧰 **Skills**                               | Browse the Developer Community for writing, UI design, video and Lark skills. Choose which agents to install them for.                                                                                               |
 | 🧩 **Skills, MCP and plugins in one place** | See what every agent has installed on one page, roughly how much context it takes, and switch off what you don't need.                                                                                               |
 
 ## Who it's for
@@ -106,9 +106,9 @@ Each agent normally keeps its own memory that the others can't see. VibeBoss man
 - **Project memory**: every project folder has a `.vibeboss-memory/` with status, decisions, conventions, tasks and archive. The lead writes it and every member can read it, so a new agent knows where the project stands and what has been decided. You can read and edit it in the Memory panel on the right; every change is recorded and can be undone.
 - **Personal memory**: how you like to be addressed, your habits and preferences are written once and synced into every agent's rules file. The lead records new habits it notices during chats, and the first version can be generated from your chat history. Original files are backed up before writing.
 
-## Built-in skills
+## Skills
 
-Click "Install recommended" on the Skills, MCP & Plugins page to install these into every agent:
+Choose skills in the Developer Community and install them for Claude, Codex or Antigravity. The built-in Create skill guide works offline. Configure Lark MCP under Skills, MCP & Plugins.
 
 | Skill           | What it's for                                                                                         |
 | --------------- | ----------------------------------------------------------------------------------------------------- |

@@ -23,13 +23,28 @@ function files(dir: string, prefix = ""): Array<[string, string]> {
     });
 }
 
+const guides = new Set(["vibeboss-create-skill", "vibeboss-create-plugin"]);
 const skills = Object.fromEntries(
   NodeFS.readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .toSorted()
-    .map((name) => [name, Object.fromEntries(files(NodePath.join(root, name)))]),
+    .map((name) => {
+      const contents = files(NodePath.join(root, name));
+      const permitted =
+        name === "vibeboss-create-plugin" ? ["SKILL.md", "references/写法.md"] : ["SKILL.md"];
+      if (
+        !guides.has(name) ||
+        contents.length !== permitted.length ||
+        contents.some(([file, text]) => !permitted.includes(file) || !text.trim())
+      ) {
+        throw new Error("Only built-in creation guides belong here: " + name);
+      }
+      return [name, Object.fromEntries(contents)];
+    }),
 );
+for (const name of guides)
+  if (!skills[name]) throw new Error("Missing built-in creation guide: " + name);
 const expected = `${JSON.stringify(skills, null, 2)}\n`;
 
 if (process.argv.includes("--check")) {

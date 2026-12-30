@@ -23,14 +23,10 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY } from "../../vibeboss";
 import { useMascotLift, useMascotSide, useSplashImage } from "../../vibebossAppearance";
-import { BotIcon } from "../animate-ui/icons/bot";
-import { CalendarClockIcon } from "../animate-ui/icons/calendar-clock";
 import { ChartNoAxesColumnIcon } from "../animate-ui/icons/chart-no-axes-column";
 import { CircleAlertIcon } from "../animate-ui/icons/circle-alert";
-import { LibraryIcon } from "../animate-ui/icons/library";
 import { RouteIcon } from "../animate-ui/icons/route";
 import { SettingsIcon } from "../animate-ui/icons/settings";
-import { SunIcon } from "../animate-ui/icons/sun";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import {
@@ -48,6 +44,7 @@ import {
   SidebarTrigger,
   useSidebarMobile,
 } from "../ui/sidebar";
+import { MobilePluginNav, useVibeBossNavItems } from "../vibeboss/VibeBossRail";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -263,24 +260,6 @@ function SidebarUtilityItem({
   );
 }
 
-type VibeBossNavTarget =
-  | "/settings/scheduled-tasks"
-  | "/usage"
-  | "/agents"
-  | "/knowledge"
-  | "/today";
-
-export function useVibeBossNavItems() {
-  const gt = useGT();
-  const items: ReadonlyArray<{ to: VibeBossNavTarget; label: string; icon: ReactNode }> = [
-    { to: "/today", label: gt`Today`, icon: <SunIcon /> },
-    { to: "/settings/scheduled-tasks", label: gt`Scheduled tasks`, icon: <CalendarClockIcon /> },
-    { to: "/agents", label: gt`Roles & rules`, icon: <BotIcon /> },
-    { to: "/knowledge", label: gt`Knowledge`, icon: <LibraryIcon /> },
-  ];
-  return items;
-}
-
 /** VibeBoss destinations as labelled rows under the search box, like a desktop app's nav. */
 export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
   const navigate = useNavigate();
@@ -306,6 +285,7 @@ export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
           </SidebarMenuItem>
         </AnimateIcon>
       ))}
+      <MobilePluginNav />
     </SidebarMenu>
   );
 });

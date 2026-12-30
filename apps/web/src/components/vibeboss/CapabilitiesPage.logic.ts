@@ -263,21 +263,6 @@ export function missingBuiltins(
   );
 }
 
-/** One click installs these: recommended, missing, and installable without asking anything. */
-export function recommendedMissing(
-  builtins: VibeBossBuiltins | null,
-  kind: VibeBossAgentKind | null,
-): Array<string> {
-  return (builtins?.items ?? [])
-    .filter(
-      (builtin) =>
-        builtin.recommended &&
-        builtinState(builtin, kind) === "missing" &&
-        (builtin.needs === "none" || (builtin.needs === "lark-cli" && builtins?.larkCli === true)),
-    )
-    .map((builtin) => builtin.id);
-}
-
 // ── Unified MCP servers ─────────────────────────────────────────────
 // The environment's own `mcpServers`, which VibeBoss hands every agent's sessions. The page shows
 // them above the servers each agent configures itself.

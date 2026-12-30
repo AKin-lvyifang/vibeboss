@@ -1,4 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import type { McpServerConfig } from "@t3tools/contracts/agentTools";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -14,6 +15,7 @@ import {
   EllipsisIcon,
   KeyRoundIcon,
   LayersIcon,
+  MessageSquareCodeIcon,
   MinusIcon,
   PencilIcon,
   PlusIcon,
@@ -51,7 +53,6 @@ import {
   pageItems,
   promoteSources,
   receivesUnified,
-  recommendedMissing,
   secretsChanged,
   SECTIONS,
   setCapabilityInput,
@@ -63,6 +64,9 @@ import {
   type PageItem,
   type UnifiedServers,
 } from "./CapabilitiesPage.logic";
+import { agentName } from "./community/community";
+import { usePluginSnapshot } from "./plugins/usePlugins";
+import { InstalledPlugins, DelistedSkillAction } from "./InstalledCommunityItems";
 import { LarkMcpDialog } from "./LarkMcpDialog";
 import { McpFailureBadge, McpFailureNotice } from "./McpFailureMarks";
 import { UnifiedMcpPanel, type UnifiedPanelMode, type UnifiedSubmit } from "./UnifiedMcpPanel";
@@ -225,7 +229,12 @@ function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> 
   );
 }
 
-export function CapabilitiesPage() {
+export function CapabilitiesPage({
+  initialSection = "skills",
+}: {
+  initialSection?: "skills" | "plugins" | undefined;
+}) {
+  const navigate = useNavigate();
   const gt = useGT();
   const m = useMessages();
   const { environmentId, data: vibeboss } = useVibeBossState();
@@ -244,6 +253,15 @@ export function CapabilitiesPage() {
   const [installing, setInstalling] = useState(false);
   const [larkMcpOpen, setLarkMcpOpen] = useState(false);
   const serverConfig = useAtomValue(primaryServerConfigAtom);
+  const mayListPlugins = useAtomValue(
+    vibeBossEnvironment.plugins.list.permissionAtom(environmentId),
+  );
+  const installed = usePluginSnapshot(
+    serverConfig?.environment.capabilities.vibebossPlugins === 1 && mayListPlugins
+      ? environmentId
+      : null,
+  );
+  const plugins = installed.data?.installed ?? [];
   const mcpFailureEntries = useAtomValue(mcpFailuresByEnvironmentAtom);
   const registry = useContext(RegistryContext);
   const agents = serverConfig
@@ -263,7 +281,7 @@ export function CapabilitiesPage() {
     agents.find((agent) => agent.key === picked) ??
     agents.find((agent) => agent.key === leadKey) ??
     agents[0];
-  const [section, setSection] = useState<VibeBossCapabilitySection>("skills");
+  const [section, setSection] = useState<VibeBossCapabilitySection>(initialSection);
   const [filter, setFilter] = useState<Filter>("all");
   const [byUsage, setByUsage] = useState(false);
   const [showTop, setShowTop] = useState(false);
@@ -336,7 +354,6 @@ export function CapabilitiesPage() {
   };
 
   const builtinById = (id: string) => builtins?.items.find((builtin) => builtin.id === id);
-  const recommended = recommendedMissing(builtins ?? null, kind);
 
   const installButton = (builtin: VibeBossBuiltin, update = false) => {
     const blocked = builtin.needs === "lark-cli" && builtins?.larkCli !== true;
@@ -910,8 +927,18 @@ export function CapabilitiesPage() {
   };
 
   const usage = selected ? agentUsage(items, selected.key, unifiedUsage) : null;
+  const guides = data?.skills.filter((skill) => skill.builtin) ?? [];
+  const showGuides = section === "skills" && filter === "all";
   const extraBuiltins =
     filter === "all" ? missingBuiltins(builtins ?? null, items[section], section, kind) : [];
+  const showPlugins = section === "plugins" && filter === "all" && plugins.length > 0;
+  const removedSkills = data?.delistedSkills ?? [];
+  const hiddenSkills = removedSkills.filter(
+    (skill) =>
+      !agents.some((a) => a.kind === skill.kind) ||
+      !skill.folders.some((folder) => items.skills.some((item) => item.name === folder)),
+  );
+  const showHidden = showGuides && hiddenSkills.length > 0;
   const list = items[section]
     .filter((item) => matches(item, filter))
     .toSorted((left, right) =>
@@ -1008,9 +1035,22 @@ export function CapabilitiesPage() {
         ) : null
       }
       actions={
-        selected ? (
-          <AgentStack agents={agents} selected={selected.key} roles={roles} onSelect={setPicked} />
-        ) : null
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+          <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/community" })}>
+            <MessageSquareCodeIcon />
+            {gt`Developer community`}
+          </Button>
+          {selected ? (
+            <div className="scrollbar-none min-w-0 overflow-x-auto">
+              <AgentStack
+                agents={agents}
+                selected={selected.key}
+                roles={roles}
+                onSelect={setPicked}
+              />
+            </div>
+          ) : null}
+        </div>
       }
     >
       {pageError ? <p className="text-destructive text-sm">{pageError}</p> : null}
@@ -1108,7 +1148,10 @@ export function CapabilitiesPage() {
             <ToggleGroupItem key={key} value={key}>
               {sectionLabel(key)}
               <span className="text-muted-foreground">
-                {key === "mcpServers" ? mcpCount : items[key].length}
+                {key === "mcpServers"
+                  ? mcpCount
+                  : items[key].length +
+                    (key === "skills" ? guides.length + hiddenSkills.length : plugins.length)}
               </span>
             </ToggleGroupItem>
           ))}
@@ -1127,16 +1170,6 @@ export function CapabilitiesPage() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {recommended.length > 0 ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={installing}
-            onClick={() => void install(recommended)}
-          >
-            {gt`Install recommended (${{ count: recommended.length }})`}
-          </Button>
-        ) : null}
         <button
           type="button"
           aria-pressed={byUsage}
@@ -1178,23 +1211,43 @@ export function CapabilitiesPage() {
           )}
         </section>
       ) : null}
+      {showPlugins && environmentId ? (
+        <InstalledPlugins environmentId={environmentId} items={plugins} />
+      ) : null}
       <section
         className={cn(
           "overflow-hidden rounded-xl border",
           section === "mcpServers" && "@container/mcp",
+          section === "skills" && "@container/skills",
         )}
       >
-        {section === "mcpServers" ? (
+        {section === "mcpServers" || showPlugins ? (
           <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
             <BotIcon className="size-4 text-muted-foreground" />
             <h2 className="font-medium text-sm">
               <T>Installed by each agent</T>
             </h2>
             <span className="text-muted-foreground text-xs tabular-nums">
-              {items.mcpServers.length}
+              {items[section].length}
             </span>
           </div>
         ) : null}
+        {showGuides
+          ? guides.map(({ name }) => (
+              <div key={name} className={capabilityRowClass}>
+                <span className="min-w-0 truncate text-sm">
+                  {name === "vibeboss-create-skill"
+                    ? gt`Create skill`
+                    : name === "vibeboss-create-plugin"
+                      ? gt`Create plugin`
+                      : name}
+                </span>
+                <Badge variant="outline">
+                  <T>Built-in</T>
+                </Badge>
+              </div>
+            ))
+          : null}
         {extraBuiltins.map((builtin) => (
           <div key={builtin.id} className="flex items-center gap-3 border-b px-4 py-2.5">
             <span className="min-w-0 truncate text-sm">{builtin.id}</span>
@@ -1207,7 +1260,28 @@ export function CapabilitiesPage() {
             {installButton(builtin)}
           </div>
         ))}
-        {list.length === 0 && extraBuiltins.length === 0 ? (
+        {showHidden && environmentId
+          ? hiddenSkills.map((skill) => (
+              <div
+                key={skill.kind + ":" + skill.id}
+                className="flex items-center gap-2 border-b px-4 py-2.5 last:border-b-0"
+              >
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  {skill.id} · {agentName[skill.kind]}
+                </span>
+                <span className="shrink-0 text-muted-foreground text-xs">{gt`Delisted`}</span>
+                <DelistedSkillAction
+                  skill={skill}
+                  environmentId={environmentId}
+                  refresh={refresh}
+                />
+              </div>
+            ))
+          : null}
+        {list.length === 0 &&
+        extraBuiltins.length === 0 &&
+        !showHidden &&
+        !(showGuides && guides.length) ? (
           <p className="px-4 py-6 text-center text-muted-foreground text-sm">
             <T>Nothing here</T>
           </p>
@@ -1215,12 +1289,23 @@ export function CapabilitiesPage() {
           list.map((item) => {
             const install = selected ? installOf(item, selected.key) : undefined;
             const itemId = install && "id" in install.target ? install.target.id : null;
+            const removed =
+              section === "skills" &&
+              removedSkills.find(
+                (skill) => skill.kind === kind && skill.folders.includes(item.name),
+              );
             const nameClass = cn(
               "min-w-0 flex-1 truncate text-sm",
               install?.enabled === false && "text-muted-foreground",
             );
             return (
-              <div key={item.key} className={capabilityRowClass}>
+              <div
+                key={item.key}
+                className={cn(
+                  capabilityRowClass,
+                  removed && "@max-xl/skills:flex-wrap @max-xl/skills:gap-2 @max-xl/skills:px-3",
+                )}
+              >
                 {/* Two servers of one name come from different plugins; the id tells them apart. */}
                 {itemId && itemId !== item.name ? (
                   <SharedTooltipTrigger label={itemId} render={<span className={nameClass} />}>
@@ -1229,7 +1314,16 @@ export function CapabilitiesPage() {
                 ) : (
                   <span className={nameClass}>{item.name}</span>
                 )}
-                <div className={mcpDetailsClass}>
+                <div
+                  className={cn(
+                    mcpDetailsClass,
+                    removed &&
+                      "@max-xl/skills:order-last @max-xl/skills:flex @max-xl/skills:w-full @max-xl/skills:flex-wrap @max-xl/skills:items-center @max-xl/skills:gap-2 @max-xl/skills:[&>:last-child]:ml-auto @max-xl/skills:[&>:last-child]:w-auto",
+                  )}
+                >
+                  {removed ? (
+                    <span className="shrink-0 text-muted-foreground text-xs">{gt`Delisted`}</span>
+                  ) : null}
                   {item.differs ? (
                     <Badge variant="warning">
                       <T>Versions differ</T>
@@ -1247,6 +1341,13 @@ export function CapabilitiesPage() {
                   {tokensFor(item)}
                 </div>
                 {switchFor(section, item)}
+                {removed && environmentId ? (
+                  <DelistedSkillAction
+                    skill={removed}
+                    environmentId={environmentId}
+                    refresh={refresh}
+                  />
+                ) : null}
                 {section === "mcpServers" ? promoteMenu(item) : null}
               </div>
             );

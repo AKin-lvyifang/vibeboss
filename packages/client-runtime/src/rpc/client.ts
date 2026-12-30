@@ -74,6 +74,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeAuthAccess
   | typeof WS_METHODS.subscribeServerConfig
   | typeof WS_METHODS.subscribeServerLifecycle
+  | typeof WS_METHODS.vibebossPluginsSubscribe
   | typeof WS_METHODS.vibebossSyncSubscribe
   | typeof WS_METHODS.vibebossDemoSubscribe
   | typeof WS_METHODS.scheduledTasksSubscribe
