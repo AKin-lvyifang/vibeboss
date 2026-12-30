@@ -1,3 +1,4 @@
+import { AnimateIcon } from "@animate-ui/react/icons";
 import { useAtomValue } from "@effect/atom-react";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -47,6 +48,7 @@ import {
 import { SidebarMenuItem } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { VibeBossRailTip } from "../vibeboss/VibeBossRailTip";
 import {
   DesktopUpdateStatusIcon,
   type DesktopUpdateStatusIconState,
@@ -245,9 +247,11 @@ export async function confirmAndInstallLocalUpdate(
 function ManualUpdateNotice({
   version,
   channel,
+  rail,
 }: {
   version: string;
   channel: DesktopUpdateState["channel"];
+  rail: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -268,7 +272,7 @@ function ManualUpdateNotice({
         >
           <ArrowUpCircleIcon />
         </PopoverTrigger>
-        <PopoverPopup side="top" align="end" width="md">
+        <PopoverPopup side={rail ? "right" : "top"} align="end" width="md">
           <PopoverTitle>{title}</PopoverTitle>
           <p className="mt-2 text-sm text-muted-foreground">{messages(manualUpdateGuidance)}</p>
           <div className="mt-3 flex justify-end gap-2">
@@ -288,11 +292,11 @@ function ManualUpdateNotice({
   );
 }
 
-export function SidebarUpdatePill() {
-  return <SidebarUpdateControl />;
+export function SidebarUpdatePill({ rail = false }: { rail?: boolean }) {
+  return <SidebarUpdateControl rail={rail} />;
 }
 
-function SidebarUpdateControl() {
+function SidebarUpdateControl({ rail }: { rail: boolean }) {
   const state = useDesktopUpdateState();
   const gt = useGT();
   const messages = useMessages();
@@ -355,7 +359,8 @@ function SidebarUpdateControl() {
   const run = useUpdateEverythingRun();
   const isRunningEverything = run !== null;
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
-    isAnimationLatched: isCheckAnimationLatched,
+    // Rail icons only animate on hover, so they have no spin iteration to wait for.
+    isAnimationLatched: !rail && isCheckAnimationLatched,
     isChecking: updateStatus === "checking" || isCheckingProviders,
     prefersReducedMotion,
   });
@@ -388,7 +393,8 @@ function SidebarUpdateControl() {
       : showUpdateDetails
         ? isDesktopUpdateButtonDisabled(state)
         : !canCheckForUpdate(state);
-  const isInteractionDisabled = disabled || isActionPending || isRunningEverything;
+  const isInteractionDisabled =
+    disabled || isActionPending || isRunningEverything || (rail && updatesDenial !== undefined);
   const showReleaseNotesPopover =
     !isRunningEverything && shouldUseSidebarUpdateReleaseNotesPopover(showUpdateDetails, state);
 
@@ -553,10 +559,12 @@ function SidebarUpdateControl() {
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
   let control: ReactNode = null;
-  if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
+  const showRailCheck = rail && state !== null && state.status !== "manual";
+  if (showRailCheck || canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}
+        rail={rail}
         downloadPercent={state?.downloadPercent ?? null}
         isCheckAnimating={showCheckIcon && !prefersReducedMotion}
         onCheckAnimationIteration={handleCheckAnimationIteration}
@@ -614,16 +622,20 @@ function SidebarUpdateControl() {
           className={cn(
             "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
             isInteractionDisabled ? "cursor-not-allowed" : "cursor-pointer",
-            showUpdateIconState
-              ? cn(
-                  "bg-sidebar-control-surface text-sidebar-foreground",
-                  !isInteractionDisabled && "hover:bg-sidebar-row-hover",
-                )
-              : cn(
-                  "text-(--sidebar-icon-color)",
-                  !isInteractionDisabled &&
-                    "hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-                ),
+            rail
+              ? showUpdateIconState
+                ? "bg-accent text-foreground"
+                : "rounded-lg text-(--sidebar-icon-color) hover:bg-foreground/4 hover:text-foreground"
+              : showUpdateIconState
+                ? cn(
+                    "bg-sidebar-control-surface text-sidebar-foreground",
+                    !isInteractionDisabled && "hover:bg-sidebar-row-hover",
+                  )
+                : cn(
+                    "text-(--sidebar-icon-color)",
+                    !isInteractionDisabled &&
+                      "hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+                  ),
             disabled && !showUpdateIconState && "opacity-60",
           )}
           onClick={handleAction}
@@ -650,7 +662,13 @@ function SidebarUpdateControl() {
             );
           }}
         >
-          {statusIcon}
+          {rail ? (
+            <AnimateIcon animateOnHover asChild>
+              <span className="grid size-8 place-items-center">{statusIcon}</span>
+            </AnimateIcon>
+          ) : (
+            statusIcon
+          )}
         </button>
       );
 
@@ -674,6 +692,7 @@ function SidebarUpdateControl() {
           >
             <Tooltip disabled={showReleaseNotesPopover}>
               <TooltipTrigger
+                delay={rail ? 0 : undefined}
                 id={releaseNotesTriggerId}
                 render={
                   <PopoverTrigger
@@ -692,7 +711,12 @@ function SidebarUpdateControl() {
                   />
                 }
               />
-              {!showReleaseNotesPopover ? (
+              {!showReleaseNotesPopover && rail ? (
+                <VibeBossRailTip>
+                  {tooltip}
+                  {idleTooltip?.detail ? <div>{idleTooltip.detail}</div> : null}
+                </VibeBossRailTip>
+              ) : !showReleaseNotesPopover ? (
                 <TooltipPopup
                   align="center"
                   side="top"
@@ -723,7 +747,8 @@ function SidebarUpdateControl() {
                   }
                 }}
                 ref={releaseNotesPopupRef}
-                side="top"
+                side={rail ? "right" : "top"}
+                sideOffset={rail ? 8 : 4}
                 tooltipStyle
               >
                 <SidebarUpdateReleaseNotes shell={window.desktopBridge} state={state} />
@@ -738,7 +763,7 @@ function SidebarUpdateControl() {
   return (
     <>
       {manualVersion && state && !run ? (
-        <ManualUpdateNotice version={manualVersion} channel={state.channel} />
+        <ManualUpdateNotice version={manualVersion} channel={state.channel} rail={rail} />
       ) : null}
       {control}
       {confirmDialog}

@@ -69,7 +69,7 @@ import {
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { VIBEBOSS_RAIL } from "../vibeboss";
-import { VibeBossRail } from "./vibeboss/VibeBossRail";
+import { VibeBossRail, VibeBossRailToggle } from "./vibeboss/VibeBossRail";
 import {
   setSplitColumnElement,
   useSplitByProject,
@@ -396,7 +396,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   // Wrapped fills the window under the dialogs, where this control would sit on top of it.
   const wrappedOpen = useLocation({ select: (location) => location.pathname === "/wrapped" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, isMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -469,7 +469,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       )}
       data-sidebar-control=""
     >
-      {showSidebar ? (
+      {showSidebar && VIBEBOSS_RAIL && !isMobile ? (
+        <VibeBossRailToggle />
+      ) : showSidebar ? (
         <SharedTooltipTrigger
           render={
             <SidebarTrigger

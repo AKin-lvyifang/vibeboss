@@ -428,7 +428,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       )}
       <SidebarThreadUndoNotice />
       <SidebarHostPressureWarning />
-      <SidebarUpdatePill />
+      {VIBEBOSS_RAIL && !isMobile ? null : <SidebarUpdatePill />}
     </SidebarMenu>
   );
 });
