@@ -1,17 +1,109 @@
 name: VibeBoss Release
+run-name: VibeBoss ${{ github.ref_name }} draft ${{ inputs.release_id }}
 
 on:
-  push:
-    branches: [t3/github-desktop-release-builds]
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: Existing draft release ID
+        type: string
+        required: true
 
 permissions:
   contents: read
 
-env:
-  VERSION: "0.1.115"
+concurrency:
+  group: vibeboss-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  prepare:
+    if: github.repository == 'AKin-lvyifang/vibeboss' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /apps/desktop/package.json
+            /apps/server/package.json
+            /apps/web/package.json
+            /packages/contracts/package.json
+      - name: Confirm release versions
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${GITHUB_REF_NAME#v}
+          for manifest in apps/{desktop,server,web}/package.json packages/contracts/package.json; do
+            test "$(jq -r .version "$manifest")" = "$version"
+          done
+          previous=$(gh api repos/AKin-lvyifang/vibeboss/releases/latest --jq .tag_name)
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "previous=${previous#v}" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: prepare
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    name: Build Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - run: vp install --frozen-lockfile
+
+      - name: Build installer
+        shell: bash
+        env:
+          VIBEBOSS_SKIP_SERVER_COMPILE_CACHE: "true"
+          RUSTUP_TOOLCHAIN: "1.100.0"
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          node scripts/build-desktop-artifact.ts --platform win --target nsis --arch x64 --build-version "$VERSION"
+          python .github/scripts/vibeboss-digests.py windows "$VERSION"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VibeBoss-windows-x64
+          path: |
+            release/VibeBoss-${{ env.VERSION }}-x64.exe
+            release/VibeBoss-${{ env.VERSION }}-x64.exe.blockmap
+            release/latest.yml
+            release/windows.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
   mac:
+    needs: prepare
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     name: Build macOS arm64
     environment: release
     runs-on: macos-26
@@ -52,9 +144,9 @@ jobs:
         with:
           name: VibeBoss-mac-arm64
           path: |
-            release/*.zip
-            release/*.zip.blockmap
-            release/*.dmg
+            release/VibeBoss-${{ env.VERSION }}-arm64.zip
+            release/VibeBoss-${{ env.VERSION }}-arm64.zip.blockmap
+            release/VibeBoss-${{ env.VERSION }}-arm64.dmg
             release/latest-mac.yml
             release/mac.json
           compression-level: 0
@@ -62,7 +154,10 @@ jobs:
           retention-days: 1
 
   upgrade:
-    needs: mac
+    needs: [prepare, mac]
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PREVIOUS: ${{ needs.prepare.outputs.previous }}
     name: Upgrade the published app on a fresh Mac
     runs-on: macos-26
     timeout-minutes: 25
@@ -89,7 +184,7 @@ jobs:
           set -euo pipefail
           if security find-certificate -c 'VibeBoss Local Signing' >/dev/null 2>&1; then exit 1; fi
           echo "No VibeBoss certificate in the upgrade runner keychain."
-          curl --fail --location --retry 3 -sS https://github.com/AKin-lvyifang/vibeboss/releases/download/v0.1.114/VibeBoss-0.1.114-arm64.zip -o "$RUNNER_TEMP/old.zip"
+          curl --fail --location --retry 3 -sS "https://github.com/AKin-lvyifang/vibeboss/releases/download/v$PREVIOUS/VibeBoss-$PREVIOUS-arm64.zip" -o "$RUNNER_TEMP/old.zip"
           mkdir -p "$HOME/Applications" "$RUNNER_TEMP/new" "$RUNNER_TEMP/dmg"
           ditto -x -k "$RUNNER_TEMP/old.zip" "$HOME/Applications"
           ditto -x -k "release/VibeBoss-$VERSION-arm64.zip" "$RUNNER_TEMP/new"
@@ -123,84 +218,40 @@ jobs:
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           curl --retry 25 --retry-connrefused --retry-delay 1 -fsS http://localhost:31993/latest-mac.yml
-          cd scripts
-          node --input-type=commonjs <<'NODE'
-          // Executed from scripts/ using the same packaged-app bridge as the desktop smoke test.
-          const { chromium } = require("playwright-core");
-          const { spawn, execFileSync } = require("node:child_process");
-          const { setTimeout: delay } = require("node:timers/promises");
-          const { once } = require("node:events");
-          const { readFileSync, existsSync } = require("node:fs");
-          const path = require("node:path");
-          const app = process.env.HOME + "/Applications/VibeBoss.app";
-          const exe = app + "/Contents/MacOS/VibeBoss";
-          const plist = app + "/Contents/Info.plist";
-          const expected = process.env.VERSION;
-          const run = (cmd, ...args) => execFileSync(cmd,args,{encoding:"utf8"}).trim();
-          const startup = spawn(exe, ["--remote-debugging-port=0"], {stdio:["ignore","inherit","pipe"]});
-          async function main() {
-            const url = await new Promise((resolve,reject) => {
-              let text="";
-              const timeout = setTimeout(()=>reject(Error("No desktop window")),60000);
-              startup.stderr.on("data",chunk=>{
-                text += chunk;
-                const match=text.match(/DevTools listening on (ws:\/\/\S+)/);
-                if (match) { clearTimeout(timeout); resolve(match[1]); }
-              });
-              startup.once("exit",code=>reject(Error("Startup exited "+code)));
-            });
-            const browser = await chromium.connectOverCDP(url);
-            const context = browser.contexts()[0];
-            const page = context.pages()[0] || await context.waitForEvent("page",{timeout:60000});
-            await page.waitForFunction(()=>window.desktopBridge?.getUpdateState,undefined,{timeout:90000});
-            const state=()=>page.evaluate(()=>window.desktopBridge.getUpdateState());
-            const old=await state();
-            console.log("Installed app",old.currentVersion,old.status);
-            if(old.currentVersion!=="0.1.114") throw Error("Wrong starting version");
-            await page.evaluate(()=>window.desktopBridge.checkForUpdate());
-            for(let i=0;i<90;i++){
-              const s=await state();
-              if(s.status==="available") {
-                if(s.availableVersion!==expected) throw Error("Wrong offered version");
-                console.log("Offered",s.availableVersion);
-                await page.evaluate(()=>window.desktopBridge.downloadUpdate());
-                break;
-              }
-              if(["downloading","downloaded"].includes(s.status)) break;
-              if(["error","disabled"].includes(s.status)||i===89) throw Error(JSON.stringify(s));
-              await delay(1000);
-            }
-            for(let i=0;i<120;i++){
-              const s=await state();
-              if(s.status==="downloaded" && s.downloadedVersion===expected) break;
-              if(s.status==="error"||i===119) throw Error(JSON.stringify(s));
-              await delay(1000);
-            }
-            console.log("Downloaded",expected,"requesting native install");
-            const result=await page.evaluate(v=>window.desktopBridge.installUpdate(v),expected)
-              .catch(e=>{if(!/closed|destroyed/.test(e.message)) throw e;});
-            if(result && (!result.accepted || result.state?.status==="error")) throw Error(JSON.stringify(result));
-            for(let i=0;i<150;i++){
-              await delay(1000);
-              if(startup.exitCode===null && startup.signalCode===null) {
-                const s=await state().catch(()=>null);
-                if(s?.status==="error") throw Error(JSON.stringify(s));
-                continue;
-              }
-              if(!existsSync(plist)) continue;
-              const version=run("/usr/bin/plutil","-extract","CFBundleShortVersionString","raw",plist);
-              const running=run("/bin/ps","-axo","pid=,command=").split("\n").some(line=>{
-                const match=line.trim().match(/^(\d+)\s+(.+)/);
-                return match && +match[1]!==startup.pid && (match[2]===exe || match[2].startsWith(exe+" "));
-              });
-              if(version===expected && running) {
-                console.log("Native updater installed and relaunched",version);
-                return;
-              }
-            }
-            throw Error("Timed out waiting for the updated process");
-          }
-          main().then(()=>process.exit(0),error=>{console.error(error);process.exit(1)});
-          NODE
+          node .github/scripts/vibeboss-upgrade.cjs
           codesign --verify --deep --strict "$HOME/Applications/VibeBoss.app"
           test "$(plutil -extract CFBundleShortVersionString raw "$HOME/Applications/VibeBoss.app/Contents/Info.plist")" = "$VERSION"
+
+  upload:
+    name: Verify and upload to draft
+    needs: [windows, mac, upgrade]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/scripts/vibeboss-upload.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: VibeBoss-windows-x64
+          path: packages-to-upload
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: VibeBoss-mac-arm64
+          path: packages-to-upload
+      - name: Upload only missing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: python3 .github/scripts/vibeboss-upload.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VibeBoss-verification
+          path: verification/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
