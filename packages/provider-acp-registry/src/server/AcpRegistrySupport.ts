@@ -22,7 +22,6 @@ import {
 } from "@t3tools/shared/shell";
 import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
 import { npmNodeShimScript } from "@t3tools/shared/VibeBossNpmNodeShim";
-import { deepSeekDesktopLaunch, type LocalNodeLaunch } from "./VibeBossDeepSeekDesktop.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -642,6 +641,20 @@ export const layerFromHost = Layer.merge(
   AcpRegistryRuntimeCoordinator.layer,
 );
 
+export interface LocalNodeLaunch {
+  readonly node: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export const AcpRegistryHostOptions = Context.Reference<{
+  readonly resolveLocalLaunch?: (
+    executable: string,
+    resolvedPath: string | undefined,
+    environment: NodeJS.ProcessEnv,
+  ) => Effect.Effect<LocalNodeLaunch | undefined>;
+}>("@t3tools/provider-acp-registry/server/AcpRegistryHostOptions", { defaultValue: () => ({}) });
+
 export interface AcpRegistryCatalogOptions {
   readonly cacheDir: string;
   readonly toolsDir: string;
@@ -772,6 +785,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   | ProviderHost.ProviderHost
   | Scope.Scope
 > {
+  const hostOptions = yield* AcpRegistryHostOptions;
   const catalogScope = yield* Effect.scope;
   const random = yield* SecureRandom.SecureRandom;
   const digester = yield* Digest.Digest;
@@ -2315,55 +2329,13 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     if (command !== undefined) {
       const shim = yield* npmNodeShimLaunch(command, environment);
       if (shim !== undefined) return shim;
-      if (platform === "win32") {
-        const desktop = yield* deepSeekDesktopLaunch(fileSystem, path, path.resolve(command));
-        if (desktop !== undefined) return desktop;
-      }
-      yield* validateLocalExecutable(command);
-      return command;
     }
-
-    // The Windows desktop app bundles both Node and dsh without adding them to PATH.
-    if (platform !== "win32" || executable !== "dsh") return undefined;
-    const resources = expandLocalCommandPath(
-      "%LOCALAPPDATA%/Programs/DeepSeek Harness/resources",
-      environment,
-      platform,
-      homeDirectory,
-      path,
-    );
-    if (!path.isAbsolute(resources)) return undefined;
-    const desktop = yield* deepSeekDesktopLaunch(
-      fileSystem,
-      path,
-      path.join(resources, "runtime", "cli", "bin", "dsh.cmd"),
-    );
-    if (desktop !== undefined) return desktop;
-    // Installations whose app.asar was unpacked have no such launcher target.
-    const node = path.join(
-      resources,
-      "runtime",
-      "primary-runtime",
-      "dependencies",
-      "node",
-      "bin",
-      "node.exe",
-    );
-    const script = path.join(
-      resources,
-      "app",
-      "dsh",
-      "node_modules",
-      "@deepseek-ai",
-      "dsh",
-      "lib",
-      "bin.js",
-    );
-    for (const file of [node, script]) {
-      const info = yield* fileSystem.stat(file).pipe(Effect.option);
-      if (Option.isNone(info) || info.value.type !== "File") return undefined;
+    if (hostOptions.resolveLocalLaunch) {
+      const launch = yield* hostOptions.resolveLocalLaunch(executable, command, environment);
+      if (launch !== undefined) return launch;
     }
-    return { node, args: [script] } as LocalNodeLaunch;
+    if (command !== undefined) yield* validateLocalExecutable(command);
+    return command;
   });
 
   const inspect: AcpRegistryCatalog["Service"]["inspect"] = Effect.fn("AcpRegistryCatalog.inspect")(
