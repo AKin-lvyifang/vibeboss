@@ -825,28 +825,50 @@ it.effect(
   },
 );
 
+it.effect.each([
+  ["after it was online", [0, 7000, 11000, 11000, 11000]],
+  ["right after it registers", [7000, 11000, 11000]],
+])("keeps a registered connector while the network is slow %s", ([, slow]) => {
+  const delays = [...slow];
+  return withFreeTunnel(
+    {
+      publicProbe: Effect.suspend(() => Effect.sleep(delays.shift() ?? 0)),
+      renew: (reply) => Effect.succeed(reply({ status: "renewed", generation: 1 })),
+    },
+    ({ started, ingress, status, attempts }) =>
+      Effect.gen(function* () {
+        yield* Queue.take(started);
+        yield* TestClock.adjust("3 seconds");
+        yield* Queue.takeAll(ingress);
+        yield* TestClock.adjust("100 seconds");
+        NodeAssert.deepEqual(delays, []);
+        NodeAssert.equal(yield* Queue.size(ingress), 0, "a slow network closed the phone ingress");
+        NodeAssert.equal(yield* Queue.size(attempts), 1);
+        NodeAssert.equal((yield* status).phase, "online");
+      }),
+  );
+});
+
 it.effect(
-  "restarts after consecutive public probe timeouts and recovers on the same address",
+  "restarts after two minutes of failed public probes and recovers on the same address",
   () => {
-    const delays = [0, 7000, 11000];
+    let broken = false;
     return withFreeTunnel(
       {
-        publicProbe: Effect.suspend(() => Effect.sleep(delays.shift() ?? 0)),
+        publicProbe: Effect.suspend(() => (broken ? Effect.sleep("11 seconds") : Effect.void)),
         renew: (reply) => Effect.succeed(reply({ status: "renewed", generation: 1 })),
       },
       ({ connected, ingress, status, attempts }) =>
         Effect.gen(function* () {
           const address = yield* connected;
           yield* Queue.takeAll(ingress);
-          yield* TestClock.adjust("41 seconds");
-          NodeAssert.equal(
-            yield* Queue.size(ingress),
-            0,
-            "closed before the confirmation timed out",
-          );
-          yield* TestClock.adjust("6 seconds");
+          broken = true;
+          yield* TestClock.adjust("2 minutes");
+          NodeAssert.equal(yield* Queue.size(ingress), 0, "restarted before the outage limit");
+          yield* TestClock.adjust("50 seconds");
           NodeAssert.deepEqual(Array.from(yield* Queue.takeAll(ingress)), [null]);
           NodeAssert.equal((yield* status).phase, "offline");
+          broken = false;
           yield* TestClock.adjust("66 seconds");
           NodeAssert.equal(yield* Queue.size(attempts), 2);
           NodeAssert.equal(yield* connected, address);
