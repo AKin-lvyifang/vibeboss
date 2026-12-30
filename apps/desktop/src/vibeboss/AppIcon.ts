@@ -130,12 +130,8 @@ export const make = Effect.gen(function* () {
   const setDock = Effect.fn("desktop.appIcon.setDock")(function* (
     image: Electron.NativeImage | null,
   ) {
-    const icon =
-      image ??
-      (env.isPackaged
-        ? Electron.nativeImage.createEmpty()
-        : Option.getOrThrow((yield* assets.iconPaths).png));
-    Electron.app.dock?.setIcon(icon);
+    // An empty image keeps the icon the app launched with, which after a restart is the user's own.
+    Electron.app.dock?.setIcon(image ?? Option.getOrThrow((yield* assets.iconPaths).png));
   });
 
   const setWindows = Effect.fn("desktop.appIcon.setWindows")(function* (icon: string | null) {
