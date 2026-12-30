@@ -21,13 +21,11 @@ VISUAL = ['底色', '主色', '辅色', '强调色', '字体', '材质与光影'
 ASSET_TAGS = ('录屏', '静图', 'Flow', '原片')      # 这几类填素材，不比对代码
 CODE_TAGS = ('网页动效', 'Three.js', 'Blender', 'Godot')
 KEEP = 0.25        # 搬来的代码至少保留原件的比例。实测真搬的 32%–82%，自己写的都不到 17%
-RULE_SECTIONS = '二四五六'
+RULE_FILES = ('镜头规则.md', '自查.md')      # --rules 打印这两份，规则版本按它们算
 
 
 def rules():
-    text = (SKILL / 'SKILL.md').read_text(encoding='utf-8')
-    parts = re.split(r'(?m)^(?=## )', text)
-    body = ''.join(p for p in parts if re.match(rf'## [{RULE_SECTIONS}]、', p))
+    body = '\n'.join((SKILL / 'references' / f).read_text(encoding='utf-8') for f in RULE_FILES)
     return body, hashlib.sha256(body.encode()).hexdigest()[:8]
 
 
@@ -113,7 +111,7 @@ def check(sheet, project, final):
         tag, src, dst = row['画面来源标签'], row['现成源码'], row['工程文件']
         asset = any(t in tag for t in ASSET_TAGS) and not any(t in tag for t in CODE_TAGS)
         if not asset and not any(t in tag for t in CODE_TAGS):
-            bad.append(f'{name}标签「{tag}」不在 SKILL.md 第一节的标签表里。')
+            bad.append(f'{name}标签「{tag}」不在 references/镜头规则.md 的标签表里。')
         targets = [(t, resolve(t, [project, sheet.parent.parent])) for t in ticks(dst)]
         used |= {p.resolve() for _, p in targets if p}
 

@@ -60,9 +60,9 @@ description: 把已有视频做成另一种语言的版本，剪辑用 DogSC，�
 ## 用 DogSC 做（默认）
 
 - **A 只加译文字幕**：先按 `video-captions` 的 DogSC 做法把原文字幕做好、核对完，再逐条把译文写进字幕的 `secondary`（双语）；只要译文时，把正文换成译文。`subtitles_set_from_words` 生成时就能带上每条的 `secondary`，事后改单条用 `subtitles_update_text`。译文跟着原文那一条走，不另断句；某条译文太长就先精简措辞。
-- **B、C 配音和口型**：DogSC 不生成配音和口型。配音按 `video-director` 第七节生成好，再 `timeline_add_audio` 放进 DogSC 对轨；口型同步没有固定工具，用户要时先问用什么。
+- **B、C 配音和口型**：DogSC 不生成配音和口型。配音按 [video-director 的配音说明](../video-director/references/配音.md) 生成好，再 `timeline_add_audio` 放进 DogSC 对轨；口型同步没有固定工具，用户要时先问用什么。
 - **盖住原字幕**（第 5 节选了 1）：在叠加轨放一块不透明色块盖住原字幕区域（`html_create` 写一个纯色块，或 `timeline_add_sticker` 放色块图），译文字幕放在原位置；用 `canvas_snapshot` 看短句和句间空档有没有露出原字。
-- 交付按 `video-director` 第九节：在 DogSC 里导出，译制版单独命名。
+- 交付按 `video-director` 第三节：在 DogSC 里导出，译制版单独命名。
 
 ## 代码做的片子
 
