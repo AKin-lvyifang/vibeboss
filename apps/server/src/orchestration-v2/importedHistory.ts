@@ -1,4 +1,5 @@
 import { EventId, MessageId, TurnItemId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import type {
   OrchestrationV2ConversationMessage,
@@ -12,29 +13,36 @@ export interface ImportedHistoryMessage {
   readonly role: "user" | "assistant" | "reasoning";
   readonly text: string;
   readonly createdAt: string;
+  readonly attachments?: readonly ChatAttachment[];
   readonly context?: OrchestrationMessageContext | undefined;
 }
 
 /**
- * The context a message keeps in another environment. Its files do not move with it, and guest
- * attribution names a share only the environment that opened it can vouch for.
+ * Only keep references to files that actually travelled. A guest identity belongs to its original share.
  */
 export function importableContext(
   context: OrchestrationMessageContext | undefined,
+  attachments: readonly ChatAttachment[] = [],
 ): OrchestrationMessageContext | undefined {
-  const records = context?.records
-    .filter(({ kind }) => kind !== "image" && kind !== "file")
-    .map((record) => {
-      if (
-        record.kind !== "preview-annotation" ||
-        !("screenshotContextId" in record) ||
-        record.screenshotContextId === undefined
-      ) {
-        return record;
-      }
-      const { screenshotContextId: _removed, ...annotation } = record;
-      return annotation;
-    });
+  const kept = context?.records.filter(
+    (record) =>
+      (record.kind !== "image" && record.kind !== "file") ||
+      ("attachmentId" in record && attachments.some((file) => file.id === record.attachmentId)),
+  );
+  const records = kept?.map((record) => {
+    if (
+      record.kind !== "preview-annotation" ||
+      !("screenshotContextId" in record) ||
+      record.screenshotContextId === undefined ||
+      kept?.some(
+        (other) => other.kind === "image" && other.contextId === record.screenshotContextId,
+      )
+    ) {
+      return record;
+    }
+    const { screenshotContextId: _removed, ...annotation } = record;
+    return annotation;
+  });
   return records?.length ? { version: 1, records } : undefined;
 }
 
@@ -82,7 +90,9 @@ export function importedMessageEvents(input: {
     ];
   }
   const context =
-    input.message.role === "user" ? importableContext(input.message.context) : undefined;
+    input.message.role === "user"
+      ? importableContext(input.message.context, input.message.attachments)
+      : undefined;
   const message: OrchestrationV2ConversationMessage = {
     createdBy: input.message.role === "user" ? "user" : "agent",
     creationSource: "server",
@@ -92,7 +102,7 @@ export function importedMessageEvents(input: {
     nodeId: null,
     role: input.message.role,
     text: input.message.text,
-    attachments: [],
+    attachments: input.message.attachments ?? [],
     ...(context ? { context } : {}),
     streaming: false,
     createdAt: at,
@@ -108,7 +118,7 @@ export function importedMessageEvents(input: {
           messageId,
           inputIntent: "turn_start",
           text: input.message.text,
-          attachments: [],
+          attachments: input.message.attachments ?? [],
           ...(context ? { context } : {}),
         }
       : {

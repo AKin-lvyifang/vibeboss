@@ -13,6 +13,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { createAttachmentId, resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import {
   linkOriginIsFenced,
@@ -217,6 +218,7 @@ const layerOrchestration = (
   workspace: string,
   captured: Ref.Ref<ReadonlyArray<CapturedTurn>>,
   holdTurn?: Effect.Effect<void>,
+  serverConfig?: ServerConfig.ServerConfig["Service"],
 ) => {
   const layerDatabase = SqlitePersistence.layerMemory;
   const layerStores = Layer.mergeAll(
@@ -240,7 +242,7 @@ const layerOrchestration = (
         ...(holdTurn === undefined ? {} : { holdTurn }),
       }),
     ),
-    { databaseLayer: layerDatabase },
+    { databaseLayer: layerDatabase, ...(serverConfig ? { serverConfig } : {}) },
   );
   return ThreadManagement.layer.pipe(
     Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
@@ -259,9 +261,12 @@ const serveBox = (
   descriptor = box,
 ) =>
   Effect.gen(function* () {
+    const serverConfig = yield* ServerConfig.ServerConfig.pipe(
+      Effect.provide(ServerConfig.layerTest(process.cwd(), stateDir)),
+    );
     const core = yield* Layer.mergeAll(
       ThreadImportService.layer.pipe(
-        Layer.provideMerge(layerOrchestration("box", boxRepo, captured)),
+        Layer.provideMerge(layerOrchestration("box", boxRepo, captured, undefined, serverConfig)),
       ),
       VcsProcess.layer,
     ).pipe(
@@ -314,11 +319,15 @@ const serveBox = (
       Layer.provide(layerUploads),
       Layer.provide(NodeCrypto.layer),
     );
-    const served = yield* servePeer(descriptor, tools, ServerHttp.layerAttachmentUploadRoute).pipe(
-      Effect.provide(Layer.merge(layerCore, layerUploads)),
-    );
+    const served = yield* servePeer(
+      descriptor,
+      tools,
+      ServerHttp.layerAttachmentUploadRoute,
+      stateDir,
+    ).pipe(Effect.provide(Layer.merge(layerCore, layerUploads)));
     return {
       ...served,
+      attachmentsDir: serverConfig.attachmentsDir,
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
     };
   });
@@ -486,6 +495,7 @@ const makeLaptop = (
     );
     const here = yield* Layer.build(layerHere);
     return {
+      attachmentsDir: Context.get(core, ServerConfig.ServerConfig).attachmentsDir,
       links: Context.get(linking, PeerLinks.PeerLinks),
       sink: Context.get(core, EventSink.EventSinkV2),
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
@@ -1331,6 +1341,21 @@ it.live("moves only this No project folder and resumes once after a lost reply",
       expect(yield* fs.readFileString(path.join(cwd, "results", "notes.md"))).toBe("# findings");
       expect(yield* fs.exists(path.join(cwd, "private.txt"))).toBe(false);
       expect(yield* fs.exists(path.join(cwd, "other-thread.txt"))).toBe(false);
+      const chatId = ThreadId.make("thread:empty-scratch");
+      yield* fs.makeDirectory(folder);
+      yield* fs.writeFileString(path.join(folder, "local.md"), "not moved");
+      yield* createThread(a, folder, chatId);
+      const chat = yield* a.handoff.start({
+        threadId: chatId,
+        environmentId: box.environmentId,
+        contents: "conversation",
+      });
+      expect(chat.state).toBe("departed");
+      if (chat.state !== "departed") return;
+      const empty = yield* b.orchestrator.getThreadProjection(chat.threadId);
+      expect(empty.runs).toHaveLength(0);
+      expect(path.dirname(empty.thread.worktreePath!)).toBe(destination);
+      expect(yield* fs.readDirectory(empty.thread.worktreePath!)).toEqual([]);
       expect(there.runs).toHaveLength(1);
     }),
   ).pipe(Effect.provide(layerTestHost)),
@@ -2335,4 +2360,260 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
       ).toContain(lastError);
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "a conversation survives truncation and lost replies with its own attachments, without an automatic turn",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "move-files-" });
+        const from = path.join(root, "from");
+        const to = path.join(root, "to");
+        yield* fs.makeDirectory(from);
+        yield* fs.makeDirectory(to);
+        yield* fs.writeFileString(path.join(from, "stay.txt"), "local");
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(to, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(
+          from,
+          yield* Ref.make<ReadonlyArray<CapturedTurn>>([]),
+          undefined,
+          [lostImportReply, lostImportReply],
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, from);
+        const seeded = yield* a.orchestrator.getThreadProjection(threadId);
+        const asked = seeded.turnItems.find((item) => item.type === "user_message")!;
+        const image = {
+          type: "image" as const,
+          id: createAttachmentId(threadId)!,
+          name: "map.png",
+          mimeType: "image/png",
+          sizeBytes: 4,
+        };
+        const file = {
+          type: "file" as const,
+          id: createAttachmentId(threadId, "txt")!,
+          name: "notes.txt",
+          mimeType: "text/plain",
+          sizeBytes: 6,
+        };
+        const missing = { ...file, id: createAttachmentId(threadId, "txt")!, name: "absent.txt" };
+        const large = {
+          ...missing,
+          id: createAttachmentId(threadId, "txt")!,
+          name: "large.txt",
+          sizeBytes: 60 * 1024 * 1024,
+        };
+        const stored = (attachment: typeof image | typeof file) =>
+          resolveAttachmentPath({ attachmentsDir: a.attachmentsDir, attachment })!;
+        yield* fs.writeFileString(stored(image), "abcd");
+        yield* fs.writeFileString(stored(file), "secret");
+        const rows = [
+          ...Array.from({ length: 22 }, (_, i) => ({
+            text: ("history " + i).padEnd(198000, "x"),
+            attachments: [],
+          })),
+          { text: "", attachments: [image] },
+          {
+            text: "RECENT [Notes](t3-context://v1/file/notes)",
+            attachments: [missing, file, image, large],
+            context: {
+              version: 1 as const,
+              records: [
+                {
+                  kind: "file" as const,
+                  version: 1 as const,
+                  contextId: ComposerContextId.make("notes"),
+                  label: "Notes",
+                  attachmentId: file.id,
+                  name: file.name,
+                  mimeType: file.mimeType,
+                  sizeBytes: file.sizeBytes,
+                },
+              ],
+            },
+          },
+        ];
+        const now = yield* DateTime.now;
+        yield* a.sink.write({
+          events: rows.map((row, index) => ({
+            type: "turn-item.updated" as const,
+            threadId,
+            id: EventId.make("event:files:" + index),
+            occurredAt: now,
+            payload: {
+              ...asked,
+              ...row,
+              id: TurnItemId.make("item:files:" + index),
+              messageId: MessageId.make("message:files:" + index),
+              ordinal: index + 100,
+            },
+          })),
+        });
+        const preview = yield* a.handoff.options(threadId, true);
+        expect(preview.summary).toMatchObject({
+          attachmentCount: 3,
+          truncated: true,
+          skippedAttachments: [
+            { name: "absent.txt", reason: "missing" },
+            { name: "large.txt", reason: "too_large" },
+          ],
+        });
+        yield* Effect.flip(
+          a.handoff.start({
+            threadId,
+            environmentId: box.environmentId,
+            projectId: ProjectId.make("project:box"),
+            contents: "conversation",
+          }),
+        );
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+          "departing",
+        );
+        yield* fs.remove(stored(image));
+        yield* a.handoff.settle(threadId);
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+          "departed",
+        );
+        const { threads } = yield* b.orchestrator.getShellSnapshot();
+        expect(threads).toHaveLength(1);
+        const id = threads[0]!.id;
+        const moved = yield* b.orchestrator.getThreadProjection(id);
+        expect(moved.runs).toHaveLength(0);
+        expect(moved.thread.worktreePath).toBeNull();
+        expect(yield* fs.exists(path.join(to, "stay.txt"))).toBe(false);
+        expect(moved.messages).toHaveLength(preview.summary!.messageCount + 1);
+        const last = moved.messages.slice(-3);
+        expect(last[0]).toMatchObject({
+          text: "",
+          attachments: [{ name: image.name, type: "image" }],
+        });
+        expect(last[1]?.attachments).toMatchObject([{ name: file.name }, { name: image.name }]);
+        const received = last[1]!.attachments[0]!;
+        expect(received.id).not.toBe(file.id);
+        expect(last[1]?.context?.records[0]).toMatchObject({ attachmentId: received.id });
+        expect(last[2]?.text).toContain("截断");
+        expect(last[2]?.text).toContain("absent.txt");
+        expect(last[2]?.text).toContain("large.txt");
+        expect(last[2]?.text).toContain("t3-thread://");
+        const local = resolveAttachmentPath({
+          attachmentsDir: b.attachmentsDir,
+          attachment: received,
+        })!;
+        expect(yield* fs.readFileString(local)).toBe("secret");
+        expect(
+          yield* fs.readFileString(
+            resolveAttachmentPath({
+              attachmentsDir: b.attachmentsDir,
+              attachment: last[0]!.attachments[0]!,
+            })!,
+          ),
+        ).toBe("abcd");
+        expect(yield* fs.readDirectory(b.attachmentsDir)).toHaveLength(3);
+        yield* b.orchestrator.dispatch({
+          type: "message.dispatch",
+          threadId: id,
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:continue"),
+          messageId: MessageId.make("message:continue"),
+          text: "read the notes",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* idle(b.orchestrator, id);
+        const [turn] = yield* Ref.get(turns);
+        expect(turn?.text).toContain("RECENT");
+        expect(turn?.text).toContain(local);
+        expect(turn?.text).not.toContain(a.attachmentsDir);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "a peer refusing messageAttachments does not receive a stripped retry or lock the sender",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "move-refused-" });
+        const from = path.join(root, "from");
+        const to = path.join(root, "to");
+        yield* fs.makeDirectory(from);
+        yield* fs.makeDirectory(to);
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(to, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(
+          from,
+          turns,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          "messageAttachments",
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedThread(a, from);
+        const asked = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.find(
+          (item) => item.type === "user_message",
+        )!;
+        const image = {
+          type: "image" as const,
+          id: createAttachmentId(threadId)!,
+          name: "map.png",
+          mimeType: "image/png",
+          sizeBytes: 4,
+        };
+        yield* fs.writeFileString(
+          resolveAttachmentPath({ attachmentsDir: a.attachmentsDir, attachment: image })!,
+          "abcd",
+        );
+        yield* a.sink.write({
+          events: [
+            {
+              type: "turn-item.updated",
+              threadId,
+              id: EventId.make("event:files:legacy"),
+              occurredAt: yield* DateTime.now,
+              payload: { ...asked, attachments: [image] },
+            },
+          ],
+        });
+        const reason = yield* Effect.flip(
+          a.handoff.start({
+            threadId,
+            environmentId: box.environmentId,
+            projectId: ProjectId.make("project:box"),
+            contents: "conversation",
+          }),
+        );
+        expect(reason.message).toContain("更新");
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+          "failed",
+        );
+        expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(0);
+        expect(yield* fs.readDirectory(b.attachmentsDir)).toEqual([]);
+        yield* a.orchestrator.dispatch({
+          type: "message.dispatch",
+          threadId,
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:again"),
+          messageId: MessageId.make("message:again"),
+          text: "stay here",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        expect(
+          (yield* idle(a.orchestrator, threadId)).messages.some((m) => m.text === "stay here"),
+        ).toBe(true);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );

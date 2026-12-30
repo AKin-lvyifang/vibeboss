@@ -642,8 +642,16 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           );
         const coverage = handoffCoverage({ ...input, coveredRunOrdinals: { from: 1, to: 1 } });
         const commented = new Map<string, OrchestrationV2TurnItem>();
+        const items = input.items.map((item) => {
+          if (item.type !== "user_message" || !item.attachments.length) return item;
+          const files = item.attachments.flatMap((attachment) => {
+            const path = resolveAttachmentPath({ attachmentsDir, attachment });
+            return path ? [JSON.stringify({ name: attachment.name, path })] : [];
+          });
+          return { ...item, text: [item.text, ...files].join("\n") };
+        });
         const selected = selectHistory({
-          messages: input.items.flatMap((item) => {
+          messages: items.flatMap((item) => {
             const message = historicalMessage(limitCommandOutput(item));
             if (message === null) return [];
             if (hasAttachedContext(item)) commented.set(item.id, item);
@@ -665,7 +673,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           strategy: "manual_context",
           status: "ready",
           summaryMessageId: null,
-          summaryText: makeLegacyImportSummary(input.items),
+          summaryText: makeLegacyImportSummary(items),
           history: {
             messages: selected.messages,
             coverage,

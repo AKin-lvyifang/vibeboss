@@ -752,7 +752,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         const handoffs = yield* HandoffImport.HandoffImport;
         const uploadOwner = McpInvocationContext.pendingUploadOwner(scope);
-        const { projectId, workspace: scratch } = yield* handoffs.destination(input, uploadOwner);
+        const {
+          projectId,
+          workspace: scratch,
+          claimHistory,
+        } = yield* handoffs.destination(input, uploadOwner);
         const projects = yield* access;
         const project = yield* projects
           .getById(projectId)
@@ -821,6 +825,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         return yield* imports
           .importThread({
             ...moved,
+            claimHistory,
             projectId,
             ...(scope.threadGroups === true && group !== undefined ? { group } : {}),
             ...(worktreePath === undefined ? {} : { worktreePath }),

@@ -23,6 +23,8 @@ import type * as ThreadImportService from "../../orchestration-v2/ThreadImportSe
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import { claimMovedHistory } from "../../vibeboss/MoveAttachments.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffScratch from "./HandoffScratch.ts";
 
@@ -38,12 +40,17 @@ export class HandoffImport extends Context.Service<
     ) => Effect.Effect<
       {
         readonly projectId: ProjectId;
+        readonly claimHistory?:
+          | ((
+              threadId: ThreadId,
+            ) => Effect.Effect<ThreadImportService.ImportedHistoryClaim, OrchestratorMcpFailure>)
+          | undefined;
         readonly workspace?: (
           threadId: ThreadId,
         ) => Effect.Effect<ThreadImportService.ImportedWorkspace, OrchestratorMcpFailure>;
       },
       OrchestratorMcpFailure,
-      ManagedProjectFolders.ManagedProjectFolders
+      ManagedProjectFolders.ManagedProjectFolders | DocumentText.DocumentText
     >;
     readonly applyBundle: (input: {
       readonly projectId: ProjectId;
@@ -104,13 +111,23 @@ const make = Effect.gen(function* () {
     "HandoffImport.destination",
   )(function* (input, uploadOwner) {
     const { scratch } = input;
+    const documents = yield* DocumentText.DocumentText;
+    const claimHistory =
+      input.messageAttachments === undefined
+        ? undefined
+        : (threadId: ThreadId) =>
+            claimMovedHistory(threadId, input, (id) => pendingUpload(id, uploadOwner)).pipe(
+              Effect.provideService(ServerConfig.ServerConfig, config),
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(DocumentText.DocumentText, documents),
+            );
     if (scratch === undefined) {
       if (input.projectId === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message: "A move needs a project or a No project folder.",
         });
-      return { projectId: input.projectId };
+      return { projectId: input.projectId, claimHistory };
     }
     if (
       input.projectId !== undefined ||
@@ -152,7 +169,7 @@ const make = Effect.gen(function* () {
         } satisfies ThreadImportService.ImportedWorkspace;
       }).pipe(Effect.tapError(() => cleanupPendingUpload));
     });
-    return { projectId, workspace };
+    return { projectId, workspace, claimHistory };
   });
 
   const applyBundle: HandoffImport["Service"]["applyBundle"] = Effect.fn(
