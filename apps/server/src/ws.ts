@@ -2615,7 +2615,12 @@ export const layerServerConfigWsRpc = (options: {
               if (canManageProviders) yield* providerInstallation.bindOnboardingAgents;
               return { providers: [] };
             }
-            if (input.acpPresetsOnly === true) return yield* providerInstallation.detectAcpPresets;
+            if (input.acpPresetsOnly === true) {
+              const detected = yield* providerInstallation.detectAcpPresets;
+              return canManageProviders
+                ? detected
+                : { providers: [], acpPresets: detected.acpPresets ?? [] };
+            }
             if (input.modelCatalogOnly === true) {
               yield* providerRegistry.refreshModelCatalog;
               return { providers: [] };

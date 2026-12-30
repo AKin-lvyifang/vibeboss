@@ -37,7 +37,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
-import { findInstalledAgents } from "../vibeboss/AgentDiscovery.ts";
+import { findInstalledAgents, installedAgentId } from "../vibeboss/AgentDiscovery.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
@@ -113,17 +113,17 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const home = yield* HostProcess.HomeDirectory;
   const { awaitShellPath } = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
   const findAgents = Effect.fn("ProviderInstallation.findAgents")(
-    function* (onboarding: boolean) {
+    function* (readOnly: boolean) {
       yield* awaitShellPath;
       const env = yield* presetHostEnvironment();
-      const history = onboarding ? {} : (yield* settings.getSettings).vibebossAgentDiscovery;
+      const history = readOnly ? {} : (yield* settings.getSettings).vibebossAgentDiscovery;
       const desktopDeepSeek = catalog
         .inspect(decodeAcpSettings(acpCliPresetConfig("deepseek", platform)), env)
         .pipe(
           Effect.map((inspection) => inspection.status === "ready"),
           Effect.orElseSucceed(() => false),
         );
-      return yield* findInstalledAgents(env, history, desktopDeepSeek, onboarding);
+      return yield* findInstalledAgents(env, history, desktopDeepSeek, readOnly);
     },
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(Path.Path, path),
@@ -135,9 +135,21 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   );
   const detectAcpPresets = Effect.fn("ProviderInstallation.detectAcpPresets")(function* () {
     const found = yield* findAgents(true).pipe(Effect.orElseSucceed(() => []));
+    const instances = yield* settings.getSettings.pipe(
+      Effect.map((current) => Object.values(current.providerInstances)),
+      Effect.orElseSucceed(() => []),
+    );
+    const added = new Set(instances.map(installedAgentId));
     const ids = [...acpCliPresetIds, "doubao", "claudeAgent", "codex", "antigravity"] as const;
     return {
       providers: [],
+      installedAgents: found.map(({ id, instance }) => ({
+        id,
+        name: instance.displayName,
+        driver: instance.driver,
+        config: instance.config,
+        added: added.has(id),
+      })),
       acpPresets: ids.map((id) => ({ id, installed: found.some((item) => item.id === id) })),
     };
   });

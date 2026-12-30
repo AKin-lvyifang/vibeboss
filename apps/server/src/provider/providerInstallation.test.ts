@@ -428,6 +428,19 @@ describe("provider installation routing", () => {
         const local = yield* router.detectAcpPresets.pipe(
           Effect.provideService(HostProcess.Environment, env),
         );
+        assert.deepInclude(
+          local.installedAgents?.find(({ id }) => id === "gemini"),
+          {
+            driver: acp,
+            added: true,
+            config: {
+              source: "registry",
+              agentId: "gemini",
+              distribution: "auto",
+              commandPath: bin + "/gemini",
+            },
+          },
+        );
         assert.includeDeepMembers(
           [...(local.acpPresets ?? [])],
           [
@@ -491,19 +504,30 @@ describe("provider installation routing", () => {
         const result = yield* router.detectAcpPresets.pipe(
           Effect.provideService(HostProcess.Environment, { HOME: home, PATH: home }),
         );
-        assert.deepEqual(result, {
-          providers: [],
-          acpPresets: [
-            { id: "trae", installed: true },
-            { id: "workbuddy", installed: true },
-            { id: "deepseek", installed: true },
-            { id: "qoder-cn", installed: false },
-            { id: "doubao", installed: false },
-            { id: "claudeAgent", installed: false },
-            { id: "codex", installed: false },
-            { id: "antigravity", installed: false },
+        assert.deepEqual(
+          result.installedAgents?.map(({ id, config, added }) => [id, config.commandPath, added]),
+          [
+            ["trae", home + "/.local/bin/traecli", false],
+            ["workbuddy", home + "/codebuddy", false],
+            ["deepseek", home + "/dsh", false],
           ],
-        });
+        );
+        assert.deepEqual(
+          { providers: result.providers, acpPresets: result.acpPresets },
+          {
+            providers: [],
+            acpPresets: [
+              { id: "trae", installed: true },
+              { id: "workbuddy", installed: true },
+              { id: "deepseek", installed: true },
+              { id: "qoder-cn", installed: false },
+              { id: "doubao", installed: false },
+              { id: "claudeAgent", installed: false },
+              { id: "codex", installed: false },
+              { id: "antigravity", installed: false },
+            ],
+          },
+        );
         assert.isFalse(yield* fs.exists(home + "/ran"));
         assert.deepEqual(calls, []);
       }).pipe(

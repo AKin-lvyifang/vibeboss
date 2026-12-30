@@ -162,6 +162,7 @@ interface AcpRegistrySearchStepProps {
   readonly onLocalConfiguration: () => void;
   readonly onPresetSelected?: (preset: AcpLocalPreset) => void;
   readonly nativeOptions?: readonly ProviderClientDefinition[];
+  readonly installedIds?: ReadonlySet<string>;
   readonly onNativeSelected?: (driver: ProviderDriverKind) => void;
   readonly searchInputRef?: Ref<HTMLInputElement>;
 }
@@ -175,6 +176,7 @@ export function AcpRegistrySearchStep({
   onLocalConfiguration,
   onPresetSelected,
   nativeOptions,
+  installedIds,
   onNativeSelected,
   searchInputRef,
 }: AcpRegistrySearchStepProps) {
@@ -193,16 +195,19 @@ export function AcpRegistrySearchStep({
   };
 
   const { matches: native, exact } = matchingNativeAgents(nativeOptions ?? [], query);
+  const visible = (id: string) => query.trim() !== "" || !installedIds?.has(id);
   const results = exact
     ? []
     : (search.data?.agents
-        .filter((agent) => agent.id !== "kimi" && !isFirstClassAcpAgent(agent))
+        .filter((agent) => agent.id !== "kimi" && !isFirstClassAcpAgent(agent) && visible(agent.id))
         .map((agent) => localizeRegistryAgent(agent, m)) ?? null);
   const isInitialSearch = search.isPending && results === null;
   const isRefreshing = search.isPending && results !== null;
   const presets =
     onPresetSelected && !exact
-      ? ACP_LOCAL_PRESETS.filter((preset) => matchesAcpLocalPreset(preset, query))
+      ? ACP_LOCAL_PRESETS.filter(
+          (preset) => visible(preset.id) && matchesAcpLocalPreset(preset, query),
+        )
       : [];
   const resultCount = (results?.length ?? 0) + presets.length + native.length;
 

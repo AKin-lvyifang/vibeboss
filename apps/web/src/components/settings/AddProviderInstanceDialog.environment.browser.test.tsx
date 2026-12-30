@@ -1,6 +1,8 @@
 import type { AcpRegistrySearchAgent } from "@t3tools/contracts/acpRegistry";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import * as Effect from "effect/Effect";
+import { serverEnvironment } from "../../state/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
@@ -173,6 +175,64 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
+  it("preserves the selected card and adds a detected registry agent from the remote path", async () => {
+    setup();
+    const detected = deferred<void>();
+    const config = {
+      source: "registry",
+      agentId: "gemini",
+      distribution: "auto",
+      commandPath: "/remote/bin/gemini",
+    };
+    using scan = vi.spyOn(serverEnvironment.refreshProviders, "run").mockImplementation(() =>
+      Effect.promise(() => detected.promise).pipe(
+        Effect.as({
+          providers: [],
+          installedAgents: [
+            {
+              id: "gemini",
+              driver: ProviderDriverKind.make("acpRegistry"),
+              name: "Gemini CLI",
+              config,
+              added: false,
+            },
+            {
+              id: "opencode",
+              driver: ProviderDriverKind.make("opencode"),
+              name: "OpenCode",
+              config: { binaryPath: "/remote/bin/opencode" },
+              added: true,
+            },
+          ],
+        }),
+      ),
+    );
+    await using screen = await render(dialog());
+    await choose("Claude");
+    await act(async () => detected.resolve(undefined));
+    await expect
+      .element(screen.getByRole("radio", { name: /Gemini CLI.*Installed/ }))
+      .toBeVisible();
+    expect(scan).toHaveBeenCalledWith(expect.anything(), {
+      environmentId: remoteEnvironmentId,
+      input: { acpPresetsOnly: true },
+    });
+    expect(settingsHooks.mutate).not.toHaveBeenCalled();
+    await expect
+      .element(screen.getByRole("radio", { name: /Claude/ }))
+      .toHaveAttribute("aria-checked", "true");
+    await expect.element(screen.getByRole("radio", { name: /OpenCode.*Added/ })).toBeVisible();
+    await choose("Gemini CLI");
+    await click("Next");
+    await click("Add provider");
+    expect(settingsHooks.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "create",
+        instance: expect.objectContaining({ driver: "acpRegistry", config }),
+      }),
+    );
+  });
+
   it("chooses an unused identity for another account without replacing configured instances", async () => {
     setup();
     settingsHooks.read.mockReturnValue({

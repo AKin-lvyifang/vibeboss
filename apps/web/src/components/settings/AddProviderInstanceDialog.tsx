@@ -33,13 +33,18 @@ import {
   ProviderInstanceId,
   type ProviderInstanceEnvironmentVariable,
 } from "@t3tools/contracts/providerInstance";
-import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { AlertTriangleIcon, CheckIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { acpLocalPresetCommand, type AcpLocalPreset } from "./acpLocalPresets";
+import { providerTiles, useInstalledAgents, type InstalledAgent } from "./VibeBossInstalledAgents";
+import {
+  ACP_LOCAL_PRESETS,
+  acpLocalPresetCommand,
+  acpLocalPresetIconKey,
+  type AcpLocalPreset,
+} from "./acpLocalPresets";
 import { VibeBossLocalAgentSetup } from "./VibeBossLocalAgentSetup";
 
 import {
@@ -104,19 +109,30 @@ const ACP_ID_ADVANCED_FORM = pickAcpFields("commandPath", "authMethodId");
 
 /** What is being added: a built-in provider, or one of the three ways to add another agent. */
 type Choice =
-  | { readonly kind: "provider"; readonly driver: ProviderDriverKind }
+  | {
+      readonly kind: "provider";
+      readonly driver: ProviderDriverKind;
+      readonly installed?: InstalledAgent | undefined;
+    }
+  | { readonly kind: "installed"; readonly agent: InstalledAgent }
   | { readonly kind: "agent"; readonly agent: AcpRegistrySearchAgent }
-  | { readonly kind: "command"; readonly preset?: AcpLocalPreset }
+  | {
+      readonly kind: "command";
+      readonly preset?: AcpLocalPreset;
+      readonly installed?: InstalledAgent;
+    }
   | { readonly kind: "agentId" };
 
 const choiceKey = (choice: Choice): string =>
-  choice.kind === "provider"
-    ? choice.driver
-    : choice.kind === "agent"
-      ? `agent:${choice.agent.id}`
-      : choice.kind === "command" && choice.preset
-        ? `preset:${choice.preset.id}`
-        : choice.kind;
+  choice.kind === "installed"
+    ? "installed:" + choice.agent.id
+    : choice.kind === "provider"
+      ? choice.driver
+      : choice.kind === "agent"
+        ? `agent:${choice.agent.id}`
+        : choice.kind === "command" && choice.preset
+          ? `preset:${choice.preset.id}`
+          : choice.kind;
 
 interface Draft {
   /** Null while the name is the suggested one. */
@@ -133,15 +149,21 @@ const newDraft = (choice: Choice, platform: ExecutionEnvironmentPlatformOs | und
   accentColor: "",
   instanceIdOverride: null,
   config:
-    choice.kind === "agent"
-      ? acpRegistryAgentConfig(choice.agent)
-      : choice.kind === "command"
-        ? {
-            source: "local",
-            commandArgs: [...(choice.preset?.commandArgs ?? [])],
-            ...(choice.preset && { commandPath: acpLocalPresetCommand(choice.preset, platform) }),
-          }
-        : undefined,
+    choice.kind === "installed"
+      ? choice.agent.config
+      : "installed" in choice && choice.installed
+        ? choice.installed.config
+        : choice.kind === "agent"
+          ? acpRegistryAgentConfig(choice.agent)
+          : choice.kind === "command"
+            ? {
+                source: "local",
+                commandArgs: [...(choice.preset?.commandArgs ?? [])],
+                ...(choice.preset && {
+                  commandPath: acpLocalPresetCommand(choice.preset, platform),
+                }),
+              }
+            : undefined,
   environment: [],
 });
 
@@ -152,9 +174,9 @@ function ProviderOptionGrid({
   disabled,
   onValueChange,
 }: {
-  readonly options: ReadonlyArray<ProviderClientDefinition>;
+  readonly options: ReturnType<typeof providerTiles>;
   readonly added: ReadonlySet<string>;
-  readonly value: ProviderDriverKind | null;
+  readonly value: string;
   readonly disabled: boolean;
   readonly onValueChange: (value: string) => void;
 }) {
@@ -171,13 +193,19 @@ function ProviderOptionGrid({
     >
       {options.map((option) => (
         <RadioPrimitive.Root
-          key={option.driverKind}
-          value={option.driverKind}
+          key={option.key}
+          value={option.key}
           className="relative flex min-h-11 cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-2 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
         >
           <ProviderInstanceIcon
             driverKind={option.driverKind}
             displayName={option.label}
+            acpRegistryAgentId={
+              option.agent && option.driverKind === ACP_DRIVER_KIND
+                ? (acpLocalPresetIconKey(String(option.agent.config.commandPath)) ??
+                  option.agent.id)
+                : undefined
+            }
             iconClassName="size-4"
           />
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
@@ -188,9 +216,14 @@ function ProviderOptionGrid({
               {option.badgeLabel}
             </Badge>
           ) : null}
-          {added.has(option.driverKind) ? (
-            <span className="text-xs text-muted-foreground">
+          {option.agent?.added ||
+          (option.driverKind !== ACP_DRIVER_KIND && added.has(option.driverKind)) ? (
+            <span className="shrink-0 text-xs text-muted-foreground">
               {gt({ context: "provider is already set up" })`Added`}
+            </span>
+          ) : option.agent ? (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              <T>Installed</T>
             </span>
           ) : null}
           <RadioPrimitive.Indicator
@@ -351,7 +384,9 @@ export function AddProviderInstanceDialog({
         },
   );
   // The tile Back returns to after an agent was opened from the list below the tiles.
-  const [selectedDriver, setSelectedDriver] = useState(
+  const installed = useInstalledAgents(environmentId, open && canManageProviders && !preset);
+  const tiles = providerTiles(options, installed, agentsAllowed);
+  const [selectedKey, setSelectedKey] = useState<string>(
     choice.kind === "provider" ? choice.driver : CODEX_DRIVER_KIND,
   );
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -402,7 +437,7 @@ export function AddProviderInstanceDialog({
   const suggestedLabel =
     choice.kind === "provider"
       ? defaultNewProviderName(driver, taken)
-      : choice.kind === "agent"
+      : choice.kind === "agent" || choice.kind === "installed"
         ? choice.agent.name
         : (selectedPreset?.name ?? "");
   const label = draft.label ?? suggestedLabel;
@@ -469,6 +504,20 @@ export function AddProviderInstanceDialog({
     formRef.current?.scrollIntoView({ block: "start" });
     nameRef.current?.focus({ preventScroll: true });
     nameRef.current?.select();
+  };
+
+  const openTile = (key: string) => {
+    const tile = tiles.find((item) => item.key === key);
+    if (!tile) return;
+    const { agent, driverKind } = tile;
+    if (driverKind !== ACP_DRIVER_KIND) {
+      openDetails({ kind: "provider", driver: driverKind, installed: agent });
+    } else if (agent) {
+      const preset = ACP_LOCAL_PRESETS.find((item) => item.id === agent.id);
+      openDetails(
+        preset ? { kind: "command", preset, installed: agent } : { kind: "installed", agent },
+      );
+    }
   };
 
   const goBack = () => {
@@ -574,7 +623,10 @@ export function AddProviderInstanceDialog({
     if (
       signInAfterAdding &&
       !closed.current &&
-      (driver === CODEX_DRIVER_KIND || choice.kind === "agent" || choice.kind === "agentId")
+      (driver === CODEX_DRIVER_KIND ||
+        choice.kind === "agent" ||
+        choice.kind === "installed" ||
+        choice.kind === "agentId")
     ) {
       setCreated({ instanceId: id, name });
       return;
@@ -611,7 +663,7 @@ export function AddProviderInstanceDialog({
   const choiceName =
     choice.kind === "provider"
       ? definition.label
-      : choice.kind === "agent"
+      : choice.kind === "agent" || choice.kind === "installed"
         ? choice.agent.name
         : choice.kind === "command"
           ? gt`Local command`
@@ -694,12 +746,12 @@ export function AddProviderInstanceDialog({
                 summaries={[choiceName, null]}
                 showSummaries
                 isStepDisabled={(index) =>
-                  isSaving || isPreparingAgent || (index === 1 && options.length === 0)
+                  isSaving || isPreparingAgent || (index === 1 && tiles.length === 0)
                 }
                 onStepChange={(next) => {
                   if (next === step) return;
                   if (next === 0) goBack();
-                  else openDetails({ kind: "provider", driver: selectedDriver });
+                  else openTile(selectedKey);
                 }}
               />
             </WizardHeader>
@@ -707,13 +759,13 @@ export function AddProviderInstanceDialog({
             <WizardPanel>
               {step === 0 ? (
                 <div className="grid gap-6">
-                  {options.length > 0 ? (
+                  {tiles.length > 0 ? (
                     <ProviderOptionGrid
-                      options={options}
+                      options={tiles}
                       added={addedDrivers}
-                      value={selectedDriver}
+                      value={selectedKey}
                       disabled={isPreparingAgent}
-                      onValueChange={(value) => setSelectedDriver(ProviderDriverKind.make(value))}
+                      onValueChange={setSelectedKey}
                     />
                   ) : null}
                   {agentsAllowed ? (
@@ -721,8 +773,9 @@ export function AddProviderInstanceDialog({
                       environmentId={environmentId}
                       registry={registry}
                       nativeOptions={options}
+                      installedIds={new Set(installed.map(({ id }) => id))}
                       onNativeSelected={(driver) => {
-                        setSelectedDriver(driver);
+                        setSelectedKey(driver);
                         openDetails({ kind: "provider", driver });
                       }}
                       providerInstances={settings.providerInstances}
@@ -988,12 +1041,12 @@ export function AddProviderInstanceDialog({
                     <T>Add provider</T>
                   )}
                 </Button>
-              ) : options.length > 0 ? (
+              ) : tiles.length > 0 ? (
                 <Button
                   key="next"
                   size="sm"
                   disabled={isPreparingAgent}
-                  onClick={() => openDetails({ kind: "provider", driver: selectedDriver })}
+                  onClick={() => openTile(selectedKey)}
                 >
                   <T>Next</T>
                 </Button>
