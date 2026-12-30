@@ -44,6 +44,21 @@ export function mergeSkills(
   for (const [scopeId, files] of bySkill(ours)) {
     const other = remote.get(scopeId);
     if (!other) continue;
+    const marker = files.get("SKILL.md"),
+      removed = other.get("SKILL.md");
+    if (marker?.digest && removed?.digest === null && !incoming(marker, removed)) {
+      for (const [path, file] of files) {
+        const deletion = other.get(path);
+        if (!file.digest || deletion?.digest !== null) continue;
+        const order = compareVersions(file.version, deletion.version);
+        if (order.remote || order.concurrent)
+          changes.set(itemKey(file), {
+            ...file,
+            version: tick(local, file.version.modifiedAt, order.version),
+          });
+      }
+      continue;
+    }
     const a = independent(files, peer),
       b = independent(other, local);
     if (!a || !b) continue;

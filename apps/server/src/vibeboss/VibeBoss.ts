@@ -527,6 +527,11 @@ function sameMembers(a: VibeBossConfig["members"], b: VibeBossConfig["members"])
   });
 }
 
+type Members = VibeBossConfig["members"];
+export const prepareMembers = new Map<
+  string,
+  (before: Members, next: Members) => Effect.Effect<Members, VibeBossError>
+>();
 export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   config: VibeBossConfig,
   options: {
@@ -541,6 +546,9 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   const paths = yield* resolvePaths;
   const disk: typeof DiskConfig.Type = yield* loadDiskConfig(paths);
   const { draftRevisions = initialRevisions, ...before } = disk;
+  const prepare = prepareMembers.get(paths.dir);
+  if (prepare && !sameMembers(before.members, config.members))
+    config = { ...config, members: yield* prepare(before.members, config.members) };
   const changed = Versions.version(before) !== Versions.version(config);
   yield* MemoryHistory.finish(paths.dir, draftRevisions.memory);
   const rulesChanged =

@@ -22,8 +22,8 @@ import * as Changes from "./TasteChanges.ts";
 import { rosterCheck } from "./SyncMembers.ts";
 import { hashOf } from "./ProjectMemory.ts";
 import { failure, verifyTarget } from "./SyncFiles.ts";
-import { id, json, now } from "./SyncStore.ts";
-import { scope, type Group, type Entry, type Transfer } from "./SyncModel.ts";
+import { id, json, now, type Store } from "./SyncStore.ts";
+import { itemKey, scope, type Group, type Entry, type Transfer } from "./SyncModel.ts";
 
 type Item = Entry["item"];
 type Content = Extract<Transfer, { action: "write" }>["content"];
@@ -84,6 +84,7 @@ export const encodeText = (item: Item, value: Content) => {
 export const makeSettings = Effect.fn("Sync.settings")(function* (
   local: EnvironmentId,
   providers: Effect.Effect<readonly ServerProvider[]>,
+  store: Store,
 ) {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path,
@@ -101,17 +102,6 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
       Effect.map((c) => c.members.some((m) => m.name === name && isSyncMemberUnconfigured(m))),
       Effect.orElseSucceed(() => true),
     );
-  yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      Changes.notifyChanges.set(db, notify);
-      rosterCheck.set(config.stateDir, check);
-    }),
-    () =>
-      Effect.sync(() => {
-        if (Changes.notifyChanges.get(db) === notify) Changes.notifyChanges.delete(db);
-        if (rosterCheck.get(config.stateDir) === check) rosterCheck.delete(config.stateDir);
-      }),
-  );
   const changes = Stream.merge(
     SubscriptionRef.changes(changed).pipe(
       Stream.drop(1),
@@ -142,6 +132,67 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
     ids.set(hostId, memberId);
   });
   const find = (cfg: VibeBossConfig, key: string) => cfg.members.find((m) => ids.get(m.id) === key);
+  const hidden = new Set(
+    (yield* db<{
+      value: string;
+    }>`SELECT value FROM vibeboss_sync_group WHERE key LIKE 'member-hidden:%'`).map((r) => r.value),
+  );
+  const setHidden = Effect.fn("Sync.hideMember")(function* (key: string, hide: boolean) {
+    if (hidden.has(key) === hide) return;
+    const name = "member-hidden:" + key;
+    if (hide) {
+      yield* db`INSERT OR REPLACE INTO vibeboss_sync_group(key,value) VALUES(${name},${key})`;
+      hidden.add(key);
+    } else {
+      yield* db`DELETE FROM vibeboss_sync_group WHERE key=${name}`;
+      hidden.delete(key);
+    }
+  });
+  const prepare = Effect.fn("Sync.prepareMembers")(
+    function* (before: readonly VibeBossMember[], next: readonly VibeBossMember[]) {
+      const gone = before.filter((m) => {
+        const key = ids.get(m.id);
+        return key && isSyncMemberUnconfigured(m) && !next.some((p) => ids.get(p.id) === key);
+      });
+      for (const m of gone) yield* setHidden(ids.get(m.id)!, true);
+      const newId = (m: VibeBossMember) => !ids.has(m.id) && !before.some((p) => p.id === m.id);
+      if (!next.some(newId)) return next;
+      const removed = new Map<string, Pick<VibeBossMember, "id" | "note">>();
+      for (const [id, memberId] of ids) {
+        if (!hidden.has(memberId) || [...next, ...gone].some((m) => m.id === id)) continue;
+        const item = { kind: "member" as const, memberId };
+        const entry = store.items.get(itemKey({ item }))?.entry;
+        if (!entry?.digest) continue;
+        const saved = yield* store.read(entry).pipe(
+          Effect.flatMap((text) => decodeText(item, text)),
+          Effect.option,
+        );
+        if (saved._tag === "Some" && saved.value.kind === "member")
+          removed.set(saved.value.name, { id, note: saved.value.note });
+      }
+      for (const m of gone) removed.set(m.name, m);
+      return next.map((m) => {
+        const old = newId(m) && removed.get(m.name);
+        if (!old) return m;
+        removed.delete(m.name);
+        return { ...m, id: old.id, note: m.note || old.note };
+      });
+    },
+    Effect.mapError(() => Versions.error("无法读写规则版本")),
+  );
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      Changes.notifyChanges.set(db, notify);
+      rosterCheck.set(config.stateDir, check);
+      Rules.prepareMembers.set(paths.dir, prepare);
+    }),
+    () =>
+      Effect.sync(() => {
+        if (Rules.prepareMembers.get(paths.dir) === prepare) Rules.prepareMembers.delete(paths.dir);
+        if (Changes.notifyChanges.get(db) === notify) Changes.notifyChanges.delete(db);
+        if (rosterCheck.get(config.stateDir) === check) rosterCheck.delete(config.stateDir);
+      }),
+  );
   const issues = new Map<string, SyncIssue>();
   const updateMembers = (cfg: VibeBossConfig) => {
     for (const [k, v] of issues) if (v.reason === "member_unconfigured") issues.delete(k);
@@ -225,15 +276,26 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
       for (const [agent, text] of Object.entries(cfg.perAgent))
         if (text && agent.trim())
           out.push({ item: { kind: "globalRules", agent }, text, at: stamp });
-    if (g.selection.members)
+    if (g.selection.members) {
+      for (const memberId of new Set(ids.values())) {
+        if (hidden.has(memberId) || find(cfg, memberId)) continue;
+        const entry = store.items.get(itemKey({ item: { kind: "member", memberId } }))?.entry;
+        if (!entry?.digest) continue;
+        const before = previous.flatMap((v) => v.members).find((m) => ids.get(m.id) === memberId);
+        if (!before || isSyncMemberUnconfigured(before)) yield* setHidden(memberId, true);
+      }
       for (const m of cfg.members) {
         if (!m.name.trim()) continue;
         if (!ids.has(m.id)) {
           const unique = cfg.members.filter((r) => r.name === m.name).length === 1;
           const shared = hashOf("member:" + m.name);
-          const key = unique && !find(cfg, shared) ? shared : hashOf(json([local, m.id]));
+          const key =
+            unique && !hidden.has(shared) && !find(cfg, shared)
+              ? shared
+              : hashOf(json([local, m.id]));
           yield* associate(m.id, key);
         }
+        yield* setHidden(ids.get(m.id)!, false);
         const at =
           previous.find((v) => {
             const before = v.members.find((p) => p.id === m.id);
@@ -241,8 +303,29 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
           })?.at ?? stamp;
         out.push({ item: { kind: "member", memberId: ids.get(m.id)! }, text: memberBody(m), at });
       }
+    }
     return out;
   }, Versions.serialized);
+  const superseded = Effect.fn("Sync.superseded")(function* (
+    id: string,
+    text: string,
+    entry: Entry,
+    previous?: Entry,
+  ) {
+    let old = yield* Taste.get(db, id);
+    if (!old?.supersededBy) return false;
+    if (previous?.digest === null && entry.version.modifiedAt > previous.version.modifiedAt)
+      return false;
+    if (
+      previous?.digest !== entry.digest &&
+      json(Changes.syncFields(old)) !== text &&
+      !(yield* db`SELECT 1 FROM vibeboss_sync_log WHERE digest=${entry.digest} AND json_extract(entry,'$.item.entryId')=${id} LIMIT 1`)
+        .length
+    )
+      return false;
+    while (old?.supersededBy) old = yield* Taste.get(db, old.supersededBy);
+    return !!old;
+  });
   const read = Effect.fn("Sync.readSetting")(function* (item: Item) {
     if (item.kind === "pitfall") {
       const e = yield* Taste.get(db, item.entryId);
@@ -269,6 +352,7 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
     // change any field in the shared file while we prepare the replacement.
     const original = yield* fs.readFileString(paths.configPath);
     const cfg = yield* Rules.readConfig().pipe(Effect.provide(env));
+    if (item.kind === "member" && hidden.has(item.memberId) && !find(cfg, item.memberId)) return;
     if (fieldValue(cfg, item) !== expected) return yield* failure("version_conflict");
     let next: VibeBossConfig;
     if (item.kind === "member") {
@@ -302,8 +386,9 @@ export const makeSettings = Effect.fn("Sync.settings")(function* (
       preserveOnboardingPending: true,
       beforeRename: () => verifyTarget(fs.readFileString(paths.configPath), original),
     }).pipe(Effect.provide(env));
+    if (item.kind === "member") yield* setHidden(item.memberId, false);
     updateMembers(next);
     yield* regenerate;
   }, Versions.serialized);
-  return { changes, list, read, write, issues };
+  return { changes, list, read, write, issues, hidden, setHidden, superseded };
 });

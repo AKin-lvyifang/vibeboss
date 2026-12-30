@@ -16,12 +16,14 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
 import { ProjectId, CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Net from "@t3tools/shared/Net";
 import { type SyncState, syncPeer, SYNC_METHODS as methods } from "@t3tools/contracts/vibebossSync";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -43,6 +45,7 @@ import type { VibeBossLineStatus } from "@t3tools/contracts/vibebossMobileAccess
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
 import * as Rules from "./VibeBoss.ts";
+import * as Guide from "./RulesGuide.ts";
 import * as Versions from "./RulesVersions.ts";
 import * as Personal from "./PersonalMemory.ts";
 import * as Taste from "./TasteStore.ts";
@@ -117,7 +120,13 @@ const machine = Effect.fn("SyncTest.machine")(function* (
   let advertised = descriptor;
   let received = 0;
   let desktopLine: VibeBossLineStatus | undefined;
-  const routeMock = { publicTarget: "", failDirect: false, proofs: 0, remainingContent: Infinity };
+  const routeMock = {
+    publicTarget: "",
+    failDirect: false,
+    proofs: 0,
+    remainingContent: Infinity,
+    hold: undefined as ((signal: AbortSignal) => Promise<void>) | undefined,
+  };
   const wrapFetch =
     (next: typeof globalThis.fetch): typeof globalThis.fetch =>
     (input, init) => {
@@ -136,6 +145,8 @@ const machine = Effect.fn("SyncTest.machine")(function* (
         (url.pathname === syncPeer.content.path && routeMock.remainingContent-- <= 0)
       )
         return Promise.resolve(new Response(null, { status: 503 }));
+      if (url.pathname === syncPeer.content.path && routeMock.hold)
+        return routeMock.hold(init!.signal!).then(() => next(input, init));
       return next(input, init);
     };
   let tunnel = false;
@@ -2343,4 +2354,595 @@ it.live(
       )!;
       expect(newer.scopeJoinId).not.toBe(saved.scopeJoinId);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const enabled = (node: Machine, enabled: boolean) =>
+  node.handlers[methods.vibebossSyncSetEnabled]({
+    enabled,
+    expectedVersion: node.engine.state().version,
+  });
+const join = Effect.fn("SyncTest.join")(function* (a: Machine, b: Machine) {
+  yield* pair(a, b);
+  yield* net(a, b);
+  yield* enabled(a, true);
+  yield* net(a, b);
+  yield* net(a, b);
+  yield* net(a, b);
+});
+
+it.live("removes all aliases of a deleted skill but keeps independent copies intact", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    const second = skillDir(b) + "-1";
+    yield* fs.makeDirectory(second, { recursive: true });
+    yield* fs.makeDirectory(skillDir(b));
+    for (const name of ["aliases", "copy"]) {
+      yield* putSkill(b, name + "/SKILL.md", name, "claude");
+      yield* putSkill(b, name + "/tool", "keep", "claude");
+      yield* fs.symlink(skill(b, name, "claude"), skill(b, name));
+    }
+    yield* fs.symlink(skill(b, "aliases", "claude"), second + "/aliases");
+    yield* fs.makeDirectory(second + "/copy");
+    yield* fs.writeFileString(second + "/copy/SKILL.md", "independent");
+    yield* putSkill(b, "dupe/SKILL.md", "first");
+    yield* fs.makeDirectory(second + "/dupe");
+    yield* fs.writeFileString(second + "/dupe/SKILL.md", "second");
+    yield* fs.makeDirectory(second + "/plain");
+    yield* putSkill(b, "plain/SKILL.md", "plain");
+    yield* putSkill(b, "plain/tool", "remove");
+    yield* join(a, b);
+    yield* fs.remove(skill(a, "plain/tool"));
+    yield* a.engine.rescan();
+    yield* net(a, b);
+    expect(yield* fs.readDirectory(skill(b, "plain"))).toEqual(["SKILL.md"]);
+    for (const name of ["aliases", "copy", "dupe", "plain"])
+      yield* fs.remove(skill(a, name), { recursive: true });
+    for (let i = 0; i < 3; i++) {
+      yield* a.engine.rescan(true);
+      yield* b.engine.rescan(true);
+      yield* net(a, b);
+    }
+    expect(yield* fs.exists(skill(b, "plain/SKILL.md"))).toBe(false);
+    expect(yield* fs.exists(skill(b, "aliases"))).toBe(false);
+    expect.soft(yield* fs.exists(second + "/aliases")).toBe(false);
+    expect.soft(yield* fs.exists(skill(a, "aliases/SKILL.md"))).toBe(false);
+    expect.soft(yield* fs.exists(skill(b, "copy"))).toBe(true);
+    expect
+      .soft(b.engine.state().issues.concat(a.engine.state().issues))
+      .toContainEqual(expect.objectContaining({ skillId: "codex:copy" }));
+    expect(yield* fs.readFileString(second + "/copy/SKILL.md")).toBe("independent");
+    expect(yield* fs.readFileString(skill(b, "dupe/SKILL.md"))).toBe("first");
+    expect(yield* fs.readFileString(second + "/dupe/SKILL.md")).toBe("second");
+    expect(a.engine.state().issues).toContainEqual(
+      expect.objectContaining({ skillId: "codex:dupe", environmentId: b.env }),
+    );
+    for (const name of ["aliases", "copy"]) {
+      expect(yield* fs.readFileString(skill(b, name + "/SKILL.md", "claude"))).toBe(name);
+      expect(yield* fs.readFileString(skill(b, name + "/tool", "claude"))).toBe("keep");
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("protects the original skill until the other agent's link is removed", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    for (const n of [a, b])
+      n.providers.push({ ...n.providers[0]!, driver: ProviderDriverKind.make("antigravity") });
+    yield* putSkill(b, "demo/SKILL.md", "demo");
+    yield* putSkill(b, "demo/tool", "keep");
+    yield* fs.makeDirectory(skillDir(b, "agy"), { recursive: true });
+    yield* fs.symlink(skill(b, "demo"), skill(b, "demo", "agy"));
+    yield* join(a, b);
+    yield* fs.remove(skill(a, "demo"), { recursive: true });
+    yield* a.engine.rescan();
+    yield* net(a, b);
+    for (const n of [a, b])
+      expect(yield* fs.readFileString(skill(n, "demo/tool", "agy"))).toBe("keep");
+    yield* fs.remove(skill(a, "demo", "agy"), { recursive: true });
+    yield* a.engine.rescan();
+    yield* net(a, b);
+    expect(yield* fs.exists(skill(b, "demo", "agy"))).toBe(false);
+    expect(yield* fs.readDirectory(skill(b, "demo"))).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("retains the whole skill when a newer marker beats an offline deletion", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    yield* putSkill(a, "demo/SKILL.md", "old");
+    yield* putSkill(a, "demo/tool", "keep");
+    yield* join(a, b);
+    yield* fs.remove(skill(b, "demo"), { recursive: true });
+    yield* b.engine.rescan();
+    yield* putSkill(a, "demo/SKILL.md", "new");
+    const later = Date.parse(yield* now) / 1000 + 1;
+    yield* fs.utimes(skill(a, "demo/SKILL.md"), later, later);
+    yield* a.engine.rescan(true);
+    yield* net(a, b);
+    yield* net(a, b);
+    for (const n of [a, b]) {
+      expect(yield* fs.readFileString(skill(n, "demo/SKILL.md"))).toBe("new");
+      expect(yield* fs.readFileString(skill(n, "demo/tool"))).toBe("keep");
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "keeps unconfigured removals local through restart, rename, rejoin and removal by the owner",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const scope = yield* Scope.make();
+      const a = yield* machine("A", { home, port: 0 }).pipe(
+        Effect.provideService(Scope.Scope, scope),
+      );
+      const b = yield* machine("B");
+      const writer = teammate("b", "writer", "original");
+      const helper = teammate("h", "helper", "help");
+      yield* b.edit({ members: [writer, helper] });
+      yield* join(b, a);
+      const originalId = (yield* a.config).members.find((m) => m.name === "writer")!.id;
+      yield* a.edit({ members: [] });
+      yield* a.engine.rescan();
+      yield* net(b, a);
+      expect((yield* b.config).members).toEqual([writer, helper]);
+      yield* Scope.close(scope, Exit.void);
+      const resumed = yield* machine("A", { home, port: a.port });
+      yield* net(b, resumed);
+      const editor = { ...writer, name: "editor", note: "updated" };
+      yield* b.edit({ members: [editor] });
+      yield* b.engine.rescan();
+      yield* net(b, resumed);
+      expect((yield* resumed.config).members).toEqual([]);
+      yield* enabled(b, false);
+      yield* net(b, resumed);
+      yield* enabled(b, true);
+      yield* net(b, resumed);
+      yield* net(b, resumed);
+      expect((yield* resumed.config).members).toEqual([]);
+      expect((yield* b.config).members).toEqual([editor]);
+      const added = { ...teammate("new", "editor", ""), id: originalId };
+      const saved = yield* Personal.saveUserConfig(
+        {
+          patch: { members: [teammate("new", "editor", "")] },
+          expectedVersion: Versions.configVersion(yield* resumed.config),
+        },
+        resumed.providers,
+      ).pipe(Effect.provide(resumed.ctx));
+      expect(saved.state.config.members).toEqual([{ ...added, note: "updated" }]);
+      yield* resumed.engine.rescan();
+      yield* net(b, resumed);
+      expect((yield* resumed.config).members).toEqual([{ ...added, note: "updated" }]);
+      expect((yield* b.config).members).toEqual([editor]);
+      yield* resumed.edit({ members: [added] });
+      yield* resumed.engine.rescan();
+      yield* net(b, resumed);
+      expect((yield* b.config).members).toEqual([{ ...editor, note: "" }]);
+      yield* b.edit({ members: [{ ...editor, note: "" }, helper] });
+      yield* b.engine.rescan();
+      yield* net(b, resumed);
+      expect((yield* resumed.config).members.map((m) => m.name)).toEqual(["editor", "helper"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "distinguishes immediate replacement, default model and offline removal of a hidden member",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const writer = teammate("b", "writer", "original");
+      const helper = teammate("h", "helper", "help");
+      const owner = teammate("o", "owner", "lead");
+      yield* b.edit({ members: [writer, helper, owner] });
+      yield* join(a, b);
+      const members = (yield* a.config).members;
+      yield* a.edit({
+        members: members.map((m) =>
+          m.name === "helper"
+            ? { ...m, providerInstanceId: "codex" }
+            : m.name === "owner"
+              ? teammate(m.id, m.name, m.note)
+              : m,
+        ),
+      });
+      const newWriter = teammate("new", "writer", "");
+      yield* a.edit({ members: [newWriter] });
+      const restored = (yield* a.config).members[0]!;
+      expect(restored.id).toBe(members.find((m) => m.name === "writer")!.id);
+      expect(restored.note).toBe("original");
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect((yield* b.config).members).toEqual([writer]);
+      yield* a.edit({ members: [{ ...restored, providerInstanceId: "", model: "" }] });
+      yield* a.edit({ members: [] });
+      const dir = (yield* Rules.resolvePaths.pipe(Effect.provide(a.ctx))).dir;
+      yield* (yield* FileSystem.FileSystem).remove(dir + "/lead-history", { recursive: true });
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      expect((yield* b.config).members).toEqual([writer]);
+      yield* enabled(a, false);
+      yield* net(a, b);
+      yield* b.edit({ members: [] });
+      yield* enabled(a, true);
+      yield* net(a, b);
+      yield* net(a, b);
+      for (const n of [a, b]) expect((yield* n.config).members).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["enabled", "disabled", "deselected"])(
+  "reuses an unconfigured member removed in an earlier save while members are %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const unsynced = { ...teammate("old", "local", "unsynced"), providerInstanceId: "" };
+      yield* a.edit({ members: [unsynced] });
+      yield* a.edit({ members: [teammate("local", "local", "")] });
+      expect((yield* a.config).members).toEqual([teammate("local", "local", "")]);
+      yield* a.edit({ members: [] });
+      const writer = teammate("b", "writer", "original");
+      const helper = teammate("h", "helper", "help");
+      yield* b.edit({ members: [writer, helper] });
+      yield* join(a, b);
+      const select = (on: boolean) =>
+        mode === "disabled"
+          ? enabled(a, on)
+          : a.handlers[methods.vibebossSyncSetContent]({
+              selection: { ...a.engine.state().selection, members: on },
+              expectedVersion: a.engine.state().version,
+            });
+      if (mode !== "enabled") yield* select(false);
+      yield* net(a, b);
+      yield* a.edit({ members: [] });
+      const rows = yield* a.db<{ digest: string }>`
+        SELECT digest FROM vibeboss_sync_items WHERE json_extract(entry,'$.item.kind')='member'`;
+      const stored = (yield* Rules.resolvePaths.pipe(Effect.provide(a.ctx))).dir + "/sync/";
+      for (const { digest } of rows) yield* fs.rename(stored + digest, stored + digest + "-held");
+      const reviewer = teammate("r", "reviewer", "");
+      yield* a.edit({ members: [reviewer] });
+      expect((yield* a.config).members).toEqual([reviewer]);
+      for (const { digest } of rows) yield* fs.rename(stored + digest + "-held", stored + digest);
+      yield* a.edit({
+        members: [teammate("w", "writer", ""), teammate("n", "helper", "changed")],
+      });
+      if (mode !== "enabled") yield* select(true);
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      yield* net(a, b);
+      expect((yield* b.config).members).toEqual([writer, { ...helper, note: "changed" }]);
+      expect((yield* a.config).members).toMatchObject([
+        { name: "writer", note: "original", providerInstanceId: "codex" },
+        { name: "helper", note: "changed", providerInstanceId: "codex" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["rules", "sync", "new"])(
+  "restores a hidden member or reuses its former name: %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const writer = teammate("b", "writer", "original");
+      const editor = { ...writer, name: "editor", note: "updated" };
+      yield* b.edit({ members: [writer] });
+      yield* join(a, b);
+      yield* a.edit({ members: [] });
+      yield* a.engine.rescan();
+      yield* b.edit({ members: [editor] });
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      if (mode === "rules") {
+        const dir = (yield* Rules.resolvePaths.pipe(Effect.provide(a.ctx))).dir;
+        const history = yield* Versions.history(dir, yield* a.config).pipe(Effect.provide(a.ctx));
+        yield* Guide.restore(
+          { expectedVersion: history.version, versionId: history.versions[0]!.id },
+          a.providers,
+        ).pipe(Effect.provide(a.ctx));
+      } else if (mode === "sync") {
+        const { recordId } = (yield* a.history()).entries.find(
+          (e) => e.item?.kind === "member" && e.action === "updated",
+        )!;
+        const diff = yield* a.handlers[methods.vibebossSyncDiff]({ recordId });
+        expect(diff.current.content.kind).toBe("deleted");
+        yield* a.handlers[methods.vibebossSyncRestore]({
+          recordId,
+          expectedItemVersion: diff.currentVersion,
+          expectedVersion: a.engine.state().version,
+        });
+      } else yield* a.edit({ members: [teammate("fresh", "writer", "distinct")] });
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      if (mode === "new") {
+        expect((yield* b.config).members).toMatchObject([
+          editor,
+          { name: "writer", note: "distinct" },
+        ]);
+        return;
+      }
+      expect((yield* a.config).members).toMatchObject([{ name: "writer", note: "original" }]);
+      expect((yield* b.config).members).toEqual([writer]);
+      yield* b.edit({ members: [editor] });
+      yield* b.engine.rescan();
+      yield* net(a, b);
+      expect((yield* a.config).members).toMatchObject([{ name: "editor", note: "updated" }]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["pull", "push", "edited", "chain", "missing"])(
+  "reconciles a superseded pitfall on rejoin: %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const [caller, peer] = mode === "push" ? [b, a] : [a, b];
+      const source = {
+        quote: "private",
+        threadId: ThreadId.make("fixture"),
+        threadTitle: "fixture",
+        at: yield* now,
+      };
+      const old = yield* Taste.create(a.db, tasteFields, source);
+      yield* join(caller, peer);
+      yield* enabled(caller, false);
+      yield* net(caller, peer);
+      if (mode === "chain")
+        yield* Taste.change(a.db, {
+          id: old.id,
+          expectedVersion: old.version,
+          fields: { ...tasteFields, title: "earlier" },
+        });
+      const replace = Effect.fnUntraced(function* (id: string, title: string) {
+        const change = yield* Changes.prepareChange(
+          undefined,
+          {
+            kind: "supersede",
+            id,
+            expectedVersion: (yield* Taste.get(a.db, id))!.version,
+            fields: { ...tasteFields, title },
+            source,
+          },
+          title,
+        ).pipe(Effect.provide(a.ctx));
+        yield* Changes.commit(change.patch).pipe(Effect.provide(a.ctx));
+        return (yield* Taste.get(a.db, id))!.supersededBy!;
+      });
+      const chain = mode === "chain" || mode === "missing";
+      const first = yield* replace(old.id, chain ? "middle" : "replacement");
+      if (chain) {
+        const last = yield* replace(first, "replacement");
+        if (mode === "missing")
+          yield* Taste.change(a.db, {
+            id: last,
+            expectedVersion: (yield* Taste.get(a.db, last))!.version,
+          });
+      }
+      if (mode === "edited")
+        yield* Taste.change(b.db, {
+          id: old.id,
+          expectedVersion: (yield* Taste.get(b.db, old.id))!.version,
+          fields: { ...tasteFields, title: "edited" },
+        });
+      yield* b.write("current.md", "notes");
+      yield* putSkill(b, "demo/SKILL.md", "demo");
+      yield* enabled(caller, true);
+      yield* net(caller, peer);
+      expect(yield* a.read("current.md")).toBe("notes");
+      const fs = yield* FileSystem.FileSystem;
+      expect(yield* fs.readFileString(skill(a, "demo/SKILL.md"))).toBe("demo");
+      yield* net(caller, peer);
+      if (mode !== "edited" && mode !== "missing") {
+        expect(yield* Taste.get(b.db, old.id)).toBeNull();
+        expect((yield* Taste.get(a.db, old.id))?.supersededBy).toBeTruthy();
+        const { recordId } = (yield* b.history()).entries.find(
+          (e) => e.action === "deleted" && e.item?.kind === "pitfall",
+        )!;
+        const diff = yield* b.handlers[methods.vibebossSyncDiff]({ recordId });
+        if (mode === "push") {
+          yield* enabled(caller, false);
+          yield* net(caller, peer);
+        }
+        yield* b.handlers[methods.vibebossSyncRestore]({
+          recordId,
+          expectedItemVersion: diff.currentVersion,
+          expectedVersion: b.engine.state().version,
+        });
+        if (mode === "push") yield* enabled(caller, true);
+      }
+      yield* net(caller, peer);
+      yield* a.engine.rescan();
+      yield* net(caller, peer);
+      for (const n of [a, b]) {
+        const entries = (yield* Taste.entries(n.db)).filter((e) => !e.supersededBy);
+        expect(entries.map((e) => e.title).toSorted()).toEqual([
+          mode === "edited" ? "edited" : "Review",
+          ...(mode === "missing" ? [] : ["replacement"]),
+        ]);
+        expect(entries.find((e) => e.id === old.id)?.sources).toHaveLength(n === a ? 1 : 0);
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["pull", "push"])(
+  "reports a failed rule without skipping sibling rules, projects or skills: %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let blocked = true;
+      const a = yield* machine("A"),
+        b = yield* machine("B", undefined, {
+          ...fs,
+          rename: (src, dst) =>
+            blocked && dst.endsWith("config.json")
+              ? fs
+                  .readFileString(src)
+                  .pipe(
+                    Effect.flatMap((body) =>
+                      fs.rename(src, body.includes("important") ? dst + "/blocked" : dst),
+                    ),
+                  )
+              : fs.rename(src, dst),
+        });
+      yield* a.edit({ perAgent: { codex: "important", claude: "other" } });
+      yield* a.write("current.md", "notes");
+      yield* putSkill(a, "demo/SKILL.md", "demo");
+      const [caller, peer] = mode === "push" ? [a, b] : [b, a];
+      yield* pair(caller, peer);
+      yield* net(caller, peer);
+      yield* enabled(caller, true);
+      yield* net(caller, peer);
+      expect(yield* b.read("current.md")).toBe("notes");
+      expect(yield* fs.readFileString(skill(b, "demo/SKILL.md"))).toBe("demo");
+      expect.soft(caller.engine.state().issues).toContainEqual({
+        reason: "write_failed",
+        environmentId: b.env,
+      });
+      expect((yield* b.config).perAgent).toEqual({ claude: "other" });
+      expect(caller.engine.state().lastMerge).toBeNull();
+      blocked = false;
+      let first = true;
+      yield* caller.engine.connectionSignals.pipe(
+        Stream.filter((signal) => typeof signal === "string"),
+        Stream.take(2),
+        Stream.runForEach(() => {
+          if (!first) return net(caller, peer);
+          first = false;
+          return caller.engine.refreshAll;
+        }),
+        Effect.timeout("3 seconds"),
+      );
+      yield* net(caller, peer);
+      expect((yield* b.config).perAgent).toEqual({ codex: "important", claude: "other" });
+      expect(caller.engine.state().issues).toEqual([]);
+      expect(caller.engine.state().phase).toBe("synced");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["upload", "download", "stop"])(
+  "interrupts a stalled transfer after a session change: %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const source = mode === "download" ? b : a;
+      yield* b.edit({ members: [teammate("b", "writer", "local")] });
+      yield* putSkill(source, "demo/SKILL.md", "demo");
+      yield* join(a, b);
+      yield* a.edit({ members: [] });
+      yield* a.engine.rescan();
+      yield* net(a, b);
+      const size = 1024 * 1024;
+      yield* putSkill(source, "demo/large.bin", new Uint8Array(size));
+      yield* source.engine.rescan();
+      const started = Promise.withResolvers<AbortSignal>();
+      const aborted = Promise.withResolvers<void>();
+      a.routeMock.hold = (signal) => {
+        a.routeMock.hold = undefined;
+        signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+        started.resolve(signal);
+        return aborted.promise;
+      };
+      let disconnects = 0;
+      const monitored = yield* makeTransport({
+        ...a.engine,
+        disconnect: (id, issue) => {
+          disconnects++;
+          return a.engine.disconnect(id, issue);
+        },
+      }).pipe(Effect.provide(a.ctx));
+      yield* monitored.connect(b.env).pipe(Effect.forkScoped);
+      const signal = yield* Effect.promise(() => started.promise);
+      yield* a.write("tasks/other.md", "next");
+      yield* a.engine.rescan();
+      expect(signal.aborted).toBe(false);
+      const include = (included: boolean) =>
+        a.handlers[methods.vibebossSyncSetMember]({
+          environmentId: b.env,
+          included,
+          expectedVersion: a.engine.state().version,
+        });
+      yield* include(false);
+      if (mode !== "stop") yield* include(true);
+      yield* Effect.promise(() => aborted.promise);
+      if (mode === "stop") {
+        yield* b.wait((s) => s.phase === "disconnected");
+        return;
+      }
+      yield* a.wait((s) => s.phase === "synced");
+      expect(Number((yield* fs.stat(skill(source === a ? b : a, "demo/large.bin"))).size)).toBe(
+        size,
+      );
+      expect(yield* b.read("tasks/other.md")).toBe("next");
+      expect(disconnects).toBe(0);
+      expect((yield* a.config).members).toEqual([]);
+      expect((yield* b.config).members).toHaveLength(1);
+    }).pipe(Effect.timeout("10 seconds"), Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("commits the received file and version together when interrupted after rename", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const renamed = Promise.withResolvers<void>(),
+      finish = Promise.withResolvers<void>();
+    const a = yield* machine("A", undefined, {
+      ...fs,
+      rename: (src, dst) =>
+        fs.rename(src, dst).pipe(
+          Effect.andThen(() => {
+            if (!dst.endsWith("/demo/SKILL.md")) return Effect.void;
+            renamed.resolve();
+            return Effect.promise(() => finish.promise);
+          }),
+        ),
+    });
+    const b = yield* machine("B");
+    yield* join(a, b);
+    yield* putSkill(b, "demo/SKILL.md", "demo");
+    yield* b.engine.rescan();
+    const exchange = yield* net(a, b).pipe(Effect.forkScoped);
+    yield* Effect.promise(() => renamed.promise);
+    yield* Fiber.interrupt(exchange).pipe(Effect.forkScoped({ startImmediately: true }));
+    finish.resolve();
+    yield* Fiber.await(exchange);
+    yield* a.engine.rescan(true);
+    yield* net(a, b);
+    expect(yield* fs.readFileString(skill(a, "demo/SKILL.md"))).toBe("demo");
+    expect((yield* a.history()).entries.filter((e) => e.item?.kind === "skill")).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("delivers a stop between small uploads over a one-way connection", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    yield* join(a, b);
+    yield* a.write("tasks/one.md", "one");
+    yield* a.write("tasks/two.md", "two");
+    yield* a.engine.rescan();
+    let remaining = 2;
+    const transport = yield* makeTransport({
+      ...a.engine,
+      transfer: (request, session) =>
+        Effect.gen(function* () {
+          if (--remaining === 0) yield* enabled(a, false);
+          return yield* a.engine.transfer(request, session);
+        }),
+    }).pipe(Effect.provide(a.ctx));
+    yield* (yield* transport.open(b.env)).exchange;
+    expect(b.engine.state().phase).toBe("off");
+    expect(
+      [yield* b.read("tasks/one.md"), yield* b.read("tasks/two.md")].filter(Boolean),
+    ).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -111,7 +111,9 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
   const dirs = (yield* homes).skillDirs;
   const roots = (agent: Agent) =>
     config.devUrl
-      ? [path.join(config.stateDir, "vibeboss", "preview", agent, "skills")]
+      ? dirs[agent].map((_, i) =>
+          path.join(config.stateDir, "vibeboss", "preview", agent, i ? "skills-" + i : "skills"),
+        )
       : dirs[agent];
   const catalogs = new Map<EnvironmentId, readonly Skill[]>();
   const issues = new Map<string, SyncIssue>();
@@ -166,6 +168,13 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
       !ignored.get(item.skillId)?.ignores(item.path)
     );
   };
+  const resolveLink = (entry: string) =>
+    fs.realPath(entry).pipe(
+      Effect.catchIf(
+        (e) => e.reason._tag === "NotFound",
+        () => Effect.succeed(null),
+      ),
+    );
   const root = Effect.fn("Sync.skillRoot")(function* (skillId: string) {
     const info = identity(skillId);
     if (!info || !installed.has(info.agent)) return yield* failure("invalid_scope");
@@ -176,14 +185,7 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
         st = yield* stat(entry);
       if (!st) continue;
       const link = st.type === "SymbolicLink";
-      const folder = link
-        ? yield* fs.realPath(entry).pipe(
-            Effect.catchIf(
-              (e) => e.reason._tag === "NotFound",
-              () => Effect.succeed(null),
-            ),
-          )
-        : entry;
+      const folder = link ? yield* resolveLink(entry) : entry;
       if (folder === null) {
         // The same skill can live in another agent directory. A link skipped
         // before that directory's first backup never owned its files.
@@ -243,8 +245,28 @@ export const makeSkills = Effect.fn("Sync.skills")(function* (
     if (text === current) return;
     if (text === null) {
       // SKILL.md is sent first for whole-skill removals. Never remove the link target.
-      yield* fs.remove(target.link && item.path === "SKILL.md" ? target.entry : target.file);
-      return;
+      if (item.path !== "SKILL.md") return yield* fs.remove(target.file);
+      const info = identity(item.skillId)!;
+      const aliases: string[] = [];
+      const original = yield* fs.realPath(target.folder);
+      for (const agent of target.link ? [info.agent] : agents)
+        for (const dir of roots(agent)) {
+          const entry = path.join(dir, info.name);
+          if (entry === target.entry) continue;
+          const st = yield* stat(entry);
+          if (!st) continue;
+          const link = st.type === "SymbolicLink";
+          const folder = link ? yield* resolveLink(entry) : entry;
+          if (!folder || (agent !== info.agent && (!link || folder !== original))) continue;
+          if (agent === info.agent && link && folder === original) aliases.push(entry);
+          else if (
+            st.type !== "File" &&
+            (yield* stat(path.join(folder, "SKILL.md")))?.type === "File"
+          )
+            return yield* failure("write_failed");
+        }
+      for (const entry of aliases) yield* fs.remove(entry, { force: true });
+      return yield* fs.remove(target.link ? target.entry : target.file, { force: true });
     }
     const bytes = Buffer.from(text, "base64");
     if (bytes.length > SYNC_SKILL_MAX_BYTES) return yield* failure("too_large");
