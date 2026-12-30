@@ -16,6 +16,7 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
 import { ProjectId, CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Net from "@t3tools/shared/Net";
 import { type SyncState, syncPeer, SYNC_METHODS as methods } from "@t3tools/contracts/vibebossSync";
@@ -2343,4 +2344,121 @@ it.live(
       )!;
       expect(newer.scopeJoinId).not.toBe(saved.scopeJoinId);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const enabled = (node: Machine, enabled: boolean) =>
+  node.handlers[methods.vibebossSyncSetEnabled]({
+    enabled,
+    expectedVersion: node.engine.state().version,
+  });
+const join = Effect.fn("SyncTest.join")(function* (a: Machine, b: Machine) {
+  yield* pair(a, b);
+  yield* net(a, b);
+  yield* enabled(a, true);
+  yield* net(a, b);
+  yield* net(a, b);
+  yield* net(a, b);
+});
+
+it.live("removes all aliases of a deleted skill but keeps independent copies intact", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    const second = skillDir(b) + "-1";
+    yield* fs.makeDirectory(second, { recursive: true });
+    yield* fs.makeDirectory(skillDir(b));
+    for (const name of ["aliases", "copy"]) {
+      yield* putSkill(b, name + "/SKILL.md", name, "claude");
+      yield* putSkill(b, name + "/tool", "keep", "claude");
+      yield* fs.symlink(skill(b, name, "claude"), skill(b, name));
+    }
+    yield* fs.symlink(skill(b, "aliases", "claude"), second + "/aliases");
+    yield* fs.makeDirectory(second + "/copy");
+    yield* fs.writeFileString(second + "/copy/SKILL.md", "independent");
+    yield* putSkill(b, "dupe/SKILL.md", "first");
+    yield* fs.makeDirectory(second + "/dupe");
+    yield* fs.writeFileString(second + "/dupe/SKILL.md", "second");
+    yield* fs.makeDirectory(second + "/plain");
+    yield* putSkill(b, "plain/SKILL.md", "plain");
+    yield* putSkill(b, "plain/tool", "remove");
+    yield* join(a, b);
+    yield* fs.remove(skill(a, "plain/tool"));
+    yield* a.engine.rescan();
+    yield* net(a, b);
+    expect(yield* fs.readDirectory(skill(b, "plain"))).toEqual(["SKILL.md"]);
+    for (const name of ["aliases", "copy", "dupe", "plain"])
+      yield* fs.remove(skill(a, name), { recursive: true });
+    for (let i = 0; i < 3; i++) {
+      yield* a.engine.rescan(true);
+      yield* b.engine.rescan(true);
+      yield* net(a, b);
+    }
+    expect(yield* fs.exists(skill(b, "plain/SKILL.md"))).toBe(false);
+    expect(yield* fs.exists(skill(b, "aliases"))).toBe(false);
+    expect.soft(yield* fs.exists(second + "/aliases")).toBe(false);
+    expect.soft(yield* fs.exists(skill(a, "aliases/SKILL.md"))).toBe(false);
+    expect.soft(yield* fs.exists(skill(b, "copy"))).toBe(true);
+    expect
+      .soft(b.engine.state().issues.concat(a.engine.state().issues))
+      .toContainEqual(expect.objectContaining({ skillId: "codex:copy" }));
+    expect(yield* fs.readFileString(second + "/copy/SKILL.md")).toBe("independent");
+    expect(yield* fs.readFileString(skill(b, "dupe/SKILL.md"))).toBe("first");
+    expect(yield* fs.readFileString(second + "/dupe/SKILL.md")).toBe("second");
+    expect(a.engine.state().issues).toContainEqual(
+      expect.objectContaining({ skillId: "codex:dupe" }),
+    );
+    for (const name of ["aliases", "copy"]) {
+      expect(yield* fs.readFileString(skill(b, name + "/SKILL.md", "claude"))).toBe(name);
+      expect(yield* fs.readFileString(skill(b, name + "/tool", "claude"))).toBe("keep");
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("protects the original skill until the other agent's link is removed", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    for (const n of [a, b])
+      n.providers.push({ ...n.providers[0]!, driver: ProviderDriverKind.make("antigravity") });
+    yield* putSkill(b, "demo/SKILL.md", "demo");
+    yield* putSkill(b, "demo/tool", "keep");
+    yield* fs.makeDirectory(skillDir(b, "agy"), { recursive: true });
+    yield* fs.symlink(skill(b, "demo"), skill(b, "demo", "agy"));
+    yield* join(a, b);
+    yield* fs.remove(skill(a, "demo"), { recursive: true });
+    yield* a.engine.rescan();
+    yield* net(a, b);
+    for (const n of [a, b])
+      expect(yield* fs.readFileString(skill(n, "demo/tool", "agy"))).toBe("keep");
+    yield* fs.remove(skill(a, "demo", "agy"), { recursive: true });
+    yield* a.engine.rescan();
+    yield* net(a, b);
+    expect(yield* fs.exists(skill(b, "demo", "agy"))).toBe(false);
+    expect(yield* fs.readDirectory(skill(b, "demo"))).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("retains the whole skill when a newer marker beats an offline deletion", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    yield* putSkill(a, "demo/SKILL.md", "old");
+    yield* putSkill(a, "demo/tool", "keep");
+    yield* join(a, b);
+    yield* fs.remove(skill(b, "demo"), { recursive: true });
+    yield* b.engine.rescan();
+    yield* putSkill(a, "demo/SKILL.md", "new");
+    const later = Date.parse(yield* now) / 1000 + 1;
+    yield* fs.utimes(skill(a, "demo/SKILL.md"), later, later);
+    yield* a.engine.rescan(true);
+    yield* net(a, b);
+    yield* net(a, b);
+    for (const n of [a, b]) {
+      expect(yield* fs.readFileString(skill(n, "demo/SKILL.md"))).toBe("new");
+      expect(yield* fs.readFileString(skill(n, "demo/tool"))).toBe("keep");
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

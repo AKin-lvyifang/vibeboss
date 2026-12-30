@@ -189,6 +189,11 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
       const canSync = transferable([...local.scopes, ...remote.scopes]);
       const failed = new Map(lineFailures);
       let consecutiveFailures = 0;
+      const markerKept = (sent: Entry, written: Entry) =>
+        sent.item.kind === "skill" &&
+        sent.item.path === "SKILL.md" &&
+        !sent.digest &&
+        written.digest;
       const transfer = Effect.fnUntraced(function* (
         key: string,
         a: Entry | undefined,
@@ -203,16 +208,24 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
             result.entry.digest !== b.digest
           )
             return yield* failure("digest_mismatch");
-          yield* engine.transfer({
+          const written = yield* engine.transfer({
             ...session,
             action: "write",
             entry: b,
             content: result.content,
           });
+          if (markerKept(b, written.entry)) return yield* failure("version_conflict");
         } else if (a) {
           const result = yield* engine.transfer({ ...session, action: "read", entry: a });
-          if (result.action === "read")
-            yield* content({ ...session, action: "write", entry: a, content: result.content });
+          if (result.action === "read") {
+            const written = yield* content({
+              ...session,
+              action: "write",
+              entry: a,
+              content: result.content,
+            });
+            if (markerKept(a, written.entry)) return yield* failure("version_conflict");
+          }
         }
       });
       for (const key of transferOrder(ours, theirs)) {
