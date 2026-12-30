@@ -1,9 +1,7 @@
 name: VibeBoss Release
-run-name: VibeBoss ${{ github.ref_name }} draft 503500208
+run-name: VibeBoss ${{ github.ref_name }} draft ${{ inputs.release_id }}
 
 on:
-  push:
-    branches: [t3/github-desktop-release-builds]
   workflow_dispatch:
     inputs:
       release_id:
@@ -24,7 +22,7 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.repository == 'AKin-lvyifang/vibeboss' && github.event_name == 'push' && github.ref == 'refs/heads/t3/github-desktop-release-builds'
+    if: github.repository == 'AKin-lvyifang/vibeboss' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -42,11 +40,15 @@ jobs:
       - name: Confirm release versions
         id: version
         env:
-          RELEASE_ID: "503500208"
+          RELEASE_ID: ${{ inputs.release_id }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]]
-          version=0.1.115
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${GITHUB_REF_NAME#v}
+          for manifest in apps/{desktop,server,web}/package.json packages/contracts/package.json; do
+            test "$(jq -r .version "$manifest")" = "$version"
+          done
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   windows:
@@ -246,7 +248,7 @@ jobs:
       - name: Upload only missing assets
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: "503500208"
+          RELEASE_ID: ${{ inputs.release_id }}
         run: python3 .github/scripts/vibeboss-upload.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

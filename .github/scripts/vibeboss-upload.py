@@ -31,13 +31,13 @@ def request(path, *, method="GET", file=None):
 
 def main():
     release_id = os.environ["RELEASE_ID"]
-    tag = 'test-windows-direct-78a62b2a-59cf-42cb-bcc7-fdf30ebb456d'
+    tag = os.environ["GITHUB_REF_NAME"]
     commit = os.environ["GITHUB_SHA"]
     require(re.fullmatch(r"[1-9][0-9]*", release_id), "Invalid draft ID")
-    require(release_id == "503500208" and os.environ["GITHUB_REF"] == "refs/heads/t3/github-desktop-release-builds", "Unexpected trial")
+    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag), "Invalid release tag")
     endpoint = f"releases/{release_id}"
     root = Path("packages-to-upload")
-    version = "0.1.115"
+    version = tag[1:]
     win = f"VibeBoss-{version}-x64.exe"
     files = json.loads((root / "windows.json").read_text())
     require(set(files) == {win, win + ".blockmap", "latest.yml"}, "Wrong Windows outputs")
@@ -49,10 +49,9 @@ def main():
                 f"Artifact changed in transit: {name}")
 
     def draft():
-        ref = request("git/ref/heads/t3/github-desktop-release-builds")
+        ref = request(f"git/ref/tags/{tag}")
         require(ref["object"]["sha"] == commit, "Tag does not point at the workflow commit")
         release = request(endpoint)
-        require(release["name"] == '测试 · Windows 云端直传验收（不发布） fdf30ebb456d' and release["target_commitish"] == "t3/github-desktop-release-builds", "Wrong test draft")
         require(release["id"] == int(release_id) and release["tag_name"] == tag
                 and release["draft"] is True and release["prerelease"] is False,
                 "Expected this tag's existing draft")
