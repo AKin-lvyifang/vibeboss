@@ -3,7 +3,6 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   asksAfterPrompts,
   GITHUB_STAR_PROMPT_DISMISSED_KEY,
-  GITHUB_STAR_PROMPT_IDLE_MS,
   GITHUB_STAR_PROMPT_SENT_KEY,
   GITHUB_STAR_PROMPT_URL,
   githubStarPromptRepository,
@@ -35,6 +34,7 @@ import {
   subscribeClientSettings,
   subscribeClientSettingsHydration,
 } from "../hooks/useSettings";
+import { waitForIdle } from "../lib/waitForIdle";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
@@ -44,8 +44,6 @@ import { toastManager } from "./ui/toast";
 
 const SENT_KEY = GITHUB_STAR_PROMPT_SENT_KEY;
 const DISMISSED_KEY = GITHUB_STAR_PROMPT_DISMISSED_KEY;
-// User-driven actions (send, navigate, type, scroll) start with one of these; touch fires pointerdown.
-const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "focus"] as const;
 
 const starPromptServersAtom = Atom.make((get): ReadonlyArray<StarPromptServer> =>
   [...get(environmentCatalog.catalogValueAtom).entries.keys()].map((environmentId) => ({
@@ -223,26 +221,6 @@ function celebrate() {
       }),
     )
     .catch(() => undefined);
-}
-
-// Resolves after IDLE_MS without input while this window has focus.
-function waitForIdle() {
-  return new Promise<void>((resolve) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const restart = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        // Input inside another app or an embedded frame never reaches us; the next focus restarts.
-        if (!document.hasFocus() || document.activeElement?.matches("iframe, webview")) return;
-        for (const type of ACTIVITY_EVENTS) window.removeEventListener(type, restart, true);
-        resolve();
-      }, GITHUB_STAR_PROMPT_IDLE_MS);
-    };
-    for (const type of ACTIVITY_EVENTS) {
-      window.addEventListener(type, restart, { capture: true, passive: true });
-    }
-    restart();
-  });
 }
 
 // The server's GitHub account stands in for the user's; it may not be theirs on a shared server.

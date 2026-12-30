@@ -62,6 +62,7 @@ const INITIAL_DRAFTS: OnboardingDrafts = {
 
 /** Whether the quick-start comic is open, where it opened, and what it did on this computer. */
 interface OnboardingState {
+  readonly firstRunDecided: boolean;
   readonly open: boolean;
   readonly pendingAgentBinding: boolean;
   readonly startChapter: number;
@@ -89,6 +90,7 @@ interface OnboardingState {
 }
 
 export const useOnboardingStore = create<OnboardingState>(() => ({
+  firstRunDecided: false,
   open: false,
   pendingAgentBinding: false,
   startChapter: 0,

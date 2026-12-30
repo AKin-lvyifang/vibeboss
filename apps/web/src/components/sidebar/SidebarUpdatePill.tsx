@@ -158,6 +158,9 @@ const toastUpdateError: ReportLocalUpdateError = (title, description) => {
   toastManager.add(stackedThreadToast({ type: "error", title, description }));
 };
 
+// Desktop state doesn't distinguish background downloads from these caller-managed requests.
+export let manualUpdateDownloadCount = 0;
+
 export async function downloadLocalUpdate(
   bridge: DesktopBridge,
   {
@@ -166,6 +169,7 @@ export async function downloadLocalUpdate(
   }: { readonly notifyDownloaded: boolean; readonly reportError?: ReportLocalUpdateError },
 ): Promise<string | null> {
   try {
+    manualUpdateDownloadCount += 1;
     const result = await bridge.downloadUpdate();
     if (result.completed && notifyDownloaded) {
       showDesktopUpdateDownloadedToast(bridge, result.state, await getMessages());
