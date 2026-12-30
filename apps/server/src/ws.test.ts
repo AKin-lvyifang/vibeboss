@@ -2312,14 +2312,14 @@ it.effect("access changes made while the snapshot loads reach the client after i
   }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
 );
 
-it.effect("only a provider manager can add installed agents by refreshing the list", () =>
+it.effect("only a provider manager entering onboarding can bind local agents", () =>
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     const before = yield* settings.getSettings;
     const services = Layer.mergeAll(
       layerServerConfigRpcServices("refresh"),
       overrideService(ProviderInstallation.ProviderInstallation, {
-        discoverAgents: settings
+        bindOnboardingAgents: settings
           .addInstalledAgents([
             {
               id: "opencode",
@@ -2351,6 +2351,15 @@ it.effect("only a provider manager can add installed agents by refreshing the li
         id: RpcMessage.RequestId("refresh"),
         tag: WS_METHODS.serverRefreshProviders,
         payload: { refreshModels: true, reloadSecrets: true },
+        headers: Headers.empty,
+      });
+      assert.isTrue(yield* Queue.take(replies));
+      assert.deepEqual(yield* settings.getSettings, before);
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId("onboarding"),
+        tag: WS_METHODS.serverRefreshProviders,
+        payload: { bindOnboardingAgents: true },
         headers: Headers.empty,
       });
       assert.isTrue(yield* Queue.take(replies));

@@ -838,10 +838,7 @@ const layerServerRestart = Layer.effect(
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
-  ProviderHostPathWatcher.layer.pipe(
-    Layer.provide(layerDesktopTelemetryReceiver),
-    Layer.provide(ProviderInstallation.layer),
-  ),
+  ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   HostTimeZone.layer,
   layerThreadSettlementWorker,
@@ -908,7 +905,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
-  ProviderInstallation.layer,
+  ProviderInstallation.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   Layer.effectDiscard(

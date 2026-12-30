@@ -36,6 +36,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { findInstalledAgents } from "../vibeboss/AgentDiscovery.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
@@ -61,7 +62,7 @@ const isTerminal = (state: ProviderInstallState) =>
 export class ProviderInstallation extends Context.Service<
   ProviderInstallation,
   {
-    readonly discoverAgents: Effect.Effect<void>;
+    readonly bindOnboardingAgents: Effect.Effect<void>;
     readonly detectAcpPresets: Effect.Effect<ServerProviderUpdatedPayload>;
     readonly start: (
       input: ProviderSetupInput,
@@ -110,8 +111,10 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const platform = yield* HostProcess.Platform;
   const home = yield* HostProcess.HomeDirectory;
+  const { awaitShellPath } = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
   const findAgents = Effect.fn("ProviderInstallation.findAgents")(
     function* (onboarding: boolean) {
+      yield* awaitShellPath;
       const env = yield* presetHostEnvironment();
       const history = onboarding ? {} : (yield* settings.getSettings).vibebossAgentDiscovery;
       const desktopDeepSeek = catalog
@@ -125,7 +128,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(Path.Path, path),
   );
-  const discoverAgents = findAgents(false).pipe(
+  const bindOnboardingAgents = findAgents(false).pipe(
     Effect.flatMap(settings.addInstalledAgents),
     Effect.asVoid,
     Effect.catchCause((cause) => Effect.logWarning("Could not discover installed agents", cause)),
@@ -487,7 +490,14 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     return state;
   });
 
-  return { start, cancel, subscribe, remove, discoverAgents, detectAcpPresets: detectAcpPresets() };
+  return {
+    start,
+    cancel,
+    subscribe,
+    remove,
+    bindOnboardingAgents,
+    detectAcpPresets: detectAcpPresets(),
+  };
 });
 
 export const layer = Layer.effect(ProviderInstallation, make());

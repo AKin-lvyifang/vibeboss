@@ -2611,6 +2611,10 @@ export const layerServerConfigWsRpc = (options: {
         [WS_METHODS.serverRefreshProviders]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
+            if (input.bindOnboardingAgents === true) {
+              if (canManageProviders) yield* providerInstallation.bindOnboardingAgents;
+              return { providers: [] };
+            }
             if (input.acpPresetsOnly === true) return yield* providerInstallation.detectAcpPresets;
             if (input.modelCatalogOnly === true) {
               yield* providerRegistry.refreshModelCatalog;
@@ -2668,15 +2672,6 @@ export const layerServerConfigWsRpc = (options: {
                 : input.instanceId !== undefined
                   ? providerRegistry.refreshInstance(input.instanceId)
                   : providerRegistry.refresh();
-            if (
-              canManageProviders &&
-              input.refreshModels &&
-              input.reloadSecrets &&
-              !input.instanceId &&
-              !input.cwd
-            ) {
-              yield* providerInstallation.discoverAgents;
-            }
             if (input.refreshModels) {
               const instances = yield* providerInstances.listInstances;
               for (const instance of instances) {

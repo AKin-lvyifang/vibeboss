@@ -215,7 +215,7 @@ export function VibeBossOnboardingGate({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the session-wide quick start when the gate decides on the wizard from the home route
   useEffect(() => {
     if (decision === "wizard" && wizardOwnsRoute) {
-      openOnboarding();
+      openOnboarding({ firstRun: true });
       void completeOnboarding().catch(() => undefined);
     }
   }, [decision, wizardOwnsRoute]);

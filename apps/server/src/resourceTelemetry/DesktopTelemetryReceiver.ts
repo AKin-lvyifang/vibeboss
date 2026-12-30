@@ -26,6 +26,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -182,6 +183,7 @@ export class DesktopTelemetryReceiver extends Context.Service<
     >;
     /** Emits when a desktop shell environment changes this process's PATH; replays the last one. */
     readonly pathChanges: Stream.Stream<void>;
+    readonly awaitShellPath: Effect.Effect<void>;
     readonly health: Effect.Effect<DesktopTelemetryReceiverHealth>;
     readonly subscribeHealth: Effect.Effect<
       {
@@ -428,14 +430,21 @@ export const makeDesktopShellEnvironmentUpdates = Effect.fn(
     PubSub.sliding<void>({ capacity: 1, replay: 1 }),
     PubSub.shutdown,
   );
+  const ready = yield* Deferred.make<void>();
   const readPath = () => environment.PATH ?? environment.Path;
   // Untraced: applyShellEnvironment already carries this operation's span.
   const apply = Effect.fnUntraced(function* (message: DesktopShellEnvironmentSnapshot) {
     const before = readPath();
     yield* applyShellEnvironment(message);
+    if (message.discovered || message.profileKnown) yield* Deferred.succeed(ready, undefined);
     if (readPath() !== before) yield* PubSub.publish(pathChanges, undefined);
   });
-  return { apply, pathChanges: Stream.fromPubSub(pathChanges) };
+  // The desktop can send its cached PATH first. Its login shell gets up to 20 seconds.
+  const awaitShellPath =
+    environment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1"
+      ? Deferred.await(ready).pipe(Effect.timeoutOption("25 seconds"), Effect.asVoid)
+      : Effect.void;
+  return { apply, pathChanges: Stream.fromPubSub(pathChanges), awaitShellPath };
 });
 
 /** @public */
@@ -763,6 +772,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     latest: Ref.get(latest),
     changes: Stream.fromPubSub(changes),
     pathChanges: shellEnvironment.pathChanges,
+    awaitShellPath: shellEnvironment.awaitShellPath,
     subscribe: snapshotMutex.withPermits(1)(
       Effect.gen(function* () {
         const initial = yield* Ref.get(latest);
@@ -856,6 +866,7 @@ export const layerTest = (
       latest,
       changes,
       pathChanges: overrides.pathChanges ?? Stream.empty,
+      awaitShellPath: overrides.awaitShellPath ?? Effect.void,
       subscribe:
         overrides.subscribe ??
         latest.pipe(
