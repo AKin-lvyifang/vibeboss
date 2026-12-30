@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { SyncHistory, SyncIssue, SyncState } from "@t3tools/contracts/vibebossSync";
 import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
 import type { EnvironmentProject } from "./models.ts";
 import {
@@ -22,6 +23,87 @@ export interface MergedProjectFolder {
   readonly duplicate: boolean;
   readonly remote: boolean;
   readonly memberProjectRefs: readonly ScopedProjectRef[];
+}
+
+export interface PairedMemorySync {
+  readonly status: "synced" | "syncing" | "paused";
+  readonly pairId: string;
+  readonly issue: SyncIssue | null;
+}
+
+export function mergedMemorySync(
+  state: SyncState | null,
+  folders: readonly Pick<MergedProjectFolder, "memberProjectRefs">[],
+): PairedMemorySync | { readonly status: "off" } | null {
+  if (state === null) return null;
+  const off = { status: "off" } as const;
+  if (!state.enabled || folders.length < 2) return off;
+  const pair = state.pairs.find(
+    (candidate) =>
+      candidate.enabled &&
+      folders.every((folder) =>
+        folder.memberProjectRefs.some((ref) =>
+          candidate.projects.some(
+            (project) =>
+              project.environmentId === ref.environmentId && project.projectId === ref.projectId,
+          ),
+        ),
+      ),
+  );
+  if (!pair) return off;
+  const ids = new Set(
+    folders.flatMap((folder) => folder.memberProjectRefs.map((ref) => ref.environmentId)),
+  );
+  const devices = state.devices.filter(
+    (device) => ids.has(device.environmentId) && device.included,
+  );
+  if (devices.length !== ids.size) return off;
+  const links = state.links.filter((link) => ids.has(link.from) && ids.has(link.to));
+  const participants = [...devices, ...links];
+  const phases = participants.map((item) => item.phase);
+  if (phases.includes("disconnected") || phases.includes("off")) return off;
+
+  // The group can be paused solely because a third computer outside this row is offline.
+  const offline = devices.find((device) => !device.online);
+  const groupPaused =
+    state.phase === "paused" &&
+    state.devices.every((device) => !device.included || ids.has(device.environmentId));
+  const limit = state.issues.find((issue) => issue.reason === "device_limit");
+  if (offline || phases.includes("paused") || groupPaused || limit) {
+    const applies = (issue: SyncIssue) =>
+      "environmentId" in issue &&
+      ids.has(issue.environmentId) &&
+      issue.reason !== "member_unconfigured" &&
+      issue.reason !== "pitfall_limit" &&
+      issue.reason !== "rules_pending" &&
+      issue.reason !== "agent_missing" &&
+      !("skillId" in issue) &&
+      (issue.pairId === undefined || issue.pairId === pair.pairId);
+    const issue =
+      limit ??
+      participants.flatMap((item) => item.issues).find(applies) ??
+      state.issues.find(applies) ??
+      (offline
+        ? { reason: "waiting_online" as const, environmentId: offline.environmentId }
+        : null);
+    return { status: "paused", pairId: pair.pairId, issue };
+  }
+  const busy =
+    phases.some((phase) => phase !== "synced") ||
+    (state.phase !== "synced" && state.phase !== "paused");
+  return { status: busy ? "syncing" : "synced", pairId: pair.pairId, issue: null };
+}
+
+export function lastProjectSyncAt(entries: SyncHistory["entries"], pairId: string) {
+  return (
+    entries.find(
+      (entry) =>
+        entry.item?.kind === "projectMemory" &&
+        entry.item.pairId === pairId &&
+        entry.action !== "skipped" &&
+        entry.issue === undefined,
+    )?.at ?? null
+  );
 }
 
 export function mergedProjectFolders(

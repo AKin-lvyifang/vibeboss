@@ -1111,6 +1111,7 @@ function RightPanelTab(
     surface: RightPanelSurface;
     dragDisabled: boolean;
     active: boolean;
+    panelOpen: boolean;
     selected: boolean;
     tabListRef: RefObject<HTMLDivElement | null>;
     pending: boolean;
@@ -1133,7 +1134,7 @@ function RightPanelTab(
 ) {
   if (props.surface.kind !== "memory") return <RightPanelTabContent {...props} />;
   return (
-    <MemoryFolderTitle surface={props.surface}>
+    <MemoryFolderTitle surface={props.surface} visible={props.active && props.panelOpen}>
       {(folder) => <RightPanelTabContent {...props} memoryFolder={folder} />}
     </MemoryFolderTitle>
   );
@@ -1900,6 +1901,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       surface={surface}
                       dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
                       active={surface.id === props.activeSurfaceId}
+                      panelOpen={props.open !== false}
                       selected={selectedIds.includes(surface.id)}
                       tabListRef={tabListRef}
                       pending={props.pendingSurfaceIds.has(surface.id)}
