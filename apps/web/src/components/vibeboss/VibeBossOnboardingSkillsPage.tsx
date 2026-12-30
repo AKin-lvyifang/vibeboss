@@ -109,7 +109,7 @@ export function SkillsPage(props: ActionPageProps) {
     fdesign: gt`Fdesign series`,
     video: gt`Video series`,
     doc: "human-doc-writing",
-    lark: gt`Feishu skill pack (${{ count: items("lark").length || 12 }} skills)`,
+    lark: gt`Feishu skill pack (${{ count: items("lark").length || 11 }} skills)`,
   };
   const descriptions: Record<GroupKey, string> = {
     fdesign: gt`Our own interface design skills: finding a style, clickable prototypes, building the real interface, and reviewing it.`,
@@ -123,22 +123,24 @@ export function SkillsPage(props: ActionPageProps) {
       gt`Installing skills…`,
       async () => {
         setError(null);
+        let firstError: string | null = null;
         for (const kind of kinds) {
           const ids = chosen.flatMap((group) => missingIn(group, kind));
           if (ids.length === 0) continue;
           const result = await install({ environmentId, input: { ids, kind } });
-          if (result._tag !== "Success") {
+          if (result._tag !== "Success" && firstError === null) {
             const failure = squashAtomCommandFailure(result);
-            setError(
+            firstError =
               failure instanceof Error
                 ? (thrownErrorMessage(failure, m) ?? failure.message)
-                : gt`The skills did not install. Try again.`,
-            );
-            query.refresh();
-            return null;
+                : gt`The skills did not install. Try again.`;
           }
         }
         query.refresh();
+        if (firstError !== null) {
+          setError(firstError);
+          return null;
+        }
         return gt`Skills installed.`;
       },
       props.onDone,

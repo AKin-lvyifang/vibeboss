@@ -116,7 +116,7 @@ Click "Install recommended" on the Skills, MCP & Plugins page to install these i
 | Chinese writing | Writes and edits articles, docs, reviews and tutorials without the AI tone, and learns your own style |
 | UI design suite | 6 skills: finding a style, clickable demos, production UI, review and fixes, extracting a style       |
 | Video suite     | 5 skills: scripts, animation and editing, captions, translation, breaking down reference videos       |
-| Lark skills     | 12 skills, read from the Lark CLI on your machine and installed                                       |
+| Lark skills     | 11 skills, read from the Lark CLI on your machine and installed                                       |
 | Lark MCP        | Paste your own server URL and it's written into each agent's config                                   |
 
 Skills with the same name as ones you already have are never overwritten.

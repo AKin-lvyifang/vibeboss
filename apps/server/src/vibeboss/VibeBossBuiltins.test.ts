@@ -9,6 +9,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
+import { vi } from "vite-plus/test";
 import { listCapabilities } from "./VibeBossCapabilities.ts";
 
 import * as ServerConfig from "../config.ts";
@@ -97,6 +98,58 @@ it.effect(
       assert.strictEqual(stateOf(result.stale, "video-script", "claude"), "outdated");
       assert.notStrictEqual(bundleVersion(builtinSkillFiles["video-script"]), "old");
     }),
+);
+
+it.live("lists and installs the Lark pack before, during and after the meeting skill merge", () =>
+  Effect.gen(function* () {
+    const common = [
+      "lark-shared",
+      "lark-im",
+      "lark-doc",
+      "lark-calendar",
+      "lark-task",
+      "lark-wiki",
+      "lark-sheets",
+      "lark-base",
+      "lark-drive",
+      "lark-mail",
+    ];
+    const legacy = [...common, "lark-vc", "lark-minutes"];
+    const current = [...common, "lark-meeting"];
+    for (const [available, expected] of [
+      [legacy, legacy],
+      [[...legacy, "lark-meeting"], current],
+      [current, current],
+    ] as const) {
+      yield* inHome(
+        {
+          "lark-cli.cmd": '@node "%~dp0lark-cli" %*',
+          "lark-cli": `#!/usr/bin/env node
+if (!process.env.HOME?.includes("vb-builtin-home-")) process.exit(1);
+const [, , , action, path] = process.argv;
+const names = ${JSON.stringify([...available, "lark-approval"])};
+if (!path) console.log(JSON.stringify({ skills: names.map(name => ({ name, version: String(names.length) })) }));
+else if (action === "list") console.log(JSON.stringify({ entries: [{ path: path + "/SKILL.md", is_dir: false }] }));
+else console.log(path);
+`,
+        },
+        Effect.gen(function* () {
+          const home = process.env.HOME!;
+          vi.stubEnv("USERPROFILE", home);
+          vi.stubEnv("PATH", `${home}${NodePath.delimiter}${process.env.PATH}`);
+          NodeFS.chmodSync(NodePath.join(home, "lark-cli"), 0o755);
+          const before = yield* listBuiltins();
+          assert.isTrue(before.larkCli);
+          const ids = before.items
+            .filter((item) => item.needs === "lark-cli")
+            .map((item) => item.id);
+          assert.deepStrictEqual(ids, expected);
+          const after = yield* installBuiltin({ kind: "agy", ids });
+          for (const id of ids) assert.strictEqual(stateOf(after, id, "agy"), "installed");
+        }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs()))),
+      );
+    }
+  }),
 );
 
 it.effect("adds the Lark MCP server with the user's address and skips one already set up", () =>
