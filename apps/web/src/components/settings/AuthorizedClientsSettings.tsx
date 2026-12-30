@@ -33,7 +33,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@t3tools/shared/authScopeOptions";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, PlusIcon, QrCodeIcon } from "lucide-react";
 import { type ReactNode, memo, useId, useRef, useState } from "react";
 
@@ -142,6 +142,7 @@ type PairingLinkListRowProps = {
   endpointUrl: string | null | undefined;
   endpoints: ReadonlyArray<AdvertisedEndpoint>;
   defaultEndpointKey: string | null;
+  canEnableNetworkAccess: boolean;
   revokingPairingLinkId: string | null;
   onRevoke: (id: string) => void;
   canRevoke: boolean;
@@ -157,6 +158,7 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
   endpointUrl,
   endpoints,
   defaultEndpointKey,
+  canEnableNetworkAccess,
   revokingPairingLinkId,
   onRevoke,
   canRevoke,
@@ -295,10 +297,18 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
             </p>
           ) : shareablePairingUrl === null ? (
             <p className="text-2xs text-muted-foreground/70">
-              <T>
-                Copy the token and pair from another client using this backend&apos;s reachable
-                host.
-              </T>
+              {canEnableNetworkAccess ? (
+                <T>
+                  Network access is off, so this link has no QR code. To pair over your local
+                  network, turn on Network access in Sharing &amp; access. After <Var>VibeBoss</Var>{" "}
+                  restarts, create a new link.
+                </T>
+              ) : (
+                <T>
+                  Copy the token and pair from another client using this backend&apos;s reachable
+                  host.
+                </T>
+              )}
             </p>
           ) : null}
         </div>

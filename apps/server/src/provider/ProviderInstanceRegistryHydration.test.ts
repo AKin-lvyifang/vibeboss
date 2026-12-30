@@ -27,6 +27,24 @@ function settingsWith(overrides: Partial<ServerSettings>): ServerSettings {
 }
 
 describe("deriveProviderInstanceConfigMap", () => {
+  it("leaves native accounts absent until configured and preserves saved switches", () => {
+    const empty = deriveProviderInstanceConfigMap(DEFAULT_SERVER_SETTINGS);
+    expect(Object.keys(empty).sort()).toEqual(["antigravity", "claudeAgent", "codex"]);
+    const old = {
+      [ProviderInstanceId.make("pi_work")]: {
+        driver: ProviderDriverKind.make("pi"),
+        enabled: false,
+        config: { binaryPath: "/opt/pi" },
+      },
+      [ProviderInstanceId.make("old")]: {
+        driver: ProviderDriverKind.make("githubCopilot"),
+        enabled: true,
+      },
+    };
+    const merged = deriveProviderInstanceConfigMap(settingsWith({ providerInstances: old }));
+    expect(merged).toEqual({ ...empty, ...old });
+  });
+
   it("turns a machine-disabled instance on when a project enables it", () => {
     const settings = settingsWith({
       providerInstances: {

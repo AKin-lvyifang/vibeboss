@@ -79,6 +79,7 @@ export const MuseDriver: ProviderDriver<
     accentColor,
     environment,
     enabled,
+    usageAccess = Effect.succeed(false),
     config,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -116,7 +117,8 @@ export const MuseDriver: ProviderDriver<
     const latestUsage = yield* Ref.make<ProviderUsageLimitsReport | undefined>(undefined);
     const usagePermit = yield* Semaphore.make(1);
     const withLatestUsage = (provider: ServerProvider) =>
-      Ref.get(latestUsage).pipe(
+      usageAccess.pipe(
+        Effect.flatMap((allowed) => (allowed ? Ref.get(latestUsage) : Effect.undefined)),
         Effect.map((report): ServerProvider =>
           report
             ? {
@@ -223,6 +225,7 @@ export const MuseDriver: ProviderDriver<
           modelCatalog,
           ...(eventLoggers.native ? { nativeEventLogger: eventLoggers.native } : {}),
           continuationRequests,
+          usageAccess,
           onUsageLimits: (report) =>
             usagePermit.withPermits(1)(
               Effect.gen(function* () {

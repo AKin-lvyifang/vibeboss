@@ -14,6 +14,7 @@ import type {
   DesktopPreviewAnnotationVoiceConfig,
   DesktopPreviewScreenshotArtifact,
   PreviewAnnotationPayload,
+  PreviewAnnotationSubmissionResult,
 } from "@t3tools/contracts/ipc";
 import {
   FILL_PREVIEW_VIEWPORT,
@@ -110,7 +111,10 @@ import {
 } from "~/browser/previewRuntime";
 import { ServerBrowserSurface, type ServerBrowserHandle } from "~/browser/ServerBrowserSurface";
 import { cn } from "~/lib/utils";
-import { useBrowserSurfaceStore } from "~/browser/browserSurfaceStore";
+import {
+  acquireBrowserSurfaceActivity,
+  useBrowserSurfaceStore,
+} from "~/browser/browserSurfaceStore";
 import { usePreviewSession } from "./usePreviewSession";
 import { ZoomIndicator } from "./ZoomIndicator";
 import { AgentBrowserCursor } from "./AgentBrowserCursor";
@@ -216,14 +220,15 @@ export function PreviewView({
   const messages = useMessages();
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const [find, setFind] = useState<{ tabId: string; requestId: number } | null>(null);
-  const [pickActive, setPickActive] = useState(false);
   const canSendAnnotation =
     useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) &&
     Boolean(onSendAnnotation);
   const activeRecordingTabIds = useActiveBrowserRecordingTabIds();
-  const pickActiveRef = useRef<{ cancelled: boolean } | null>(null);
-  const [annotationVoice, setAnnotationVoice] =
-    useState<DesktopPreviewAnnotationVoiceConfig | null>(null);
+  const finishPickRef = useRef<(() => void) | null>(null);
+  const [annotationSession, setAnnotationSession] = useState<{
+    tabId: string;
+    voice: DesktopPreviewAnnotationVoiceConfig;
+  } | null>(null);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const previewState = useThreadPreviewState(threadRef);
   const recentHistoryEntries = useThreadRecentHistory(
@@ -251,6 +256,9 @@ export function PreviewView({
   const runtimeTabId = tabId
     ? previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId)
     : null;
+  const annotationVoice =
+    visible && annotationSession?.tabId === runtimeTabId ? annotationSession.voice : null;
+  const pickActive = annotationVoice !== null;
   if (find !== null && find.tabId !== runtimeTabId) setFind(null);
   const recordingRuntimeTabId =
     tabId && runtimeTabId
@@ -844,18 +852,14 @@ export function PreviewView({
 
   const handlePickElement = () => {
     if (!previewBridge || !runtimeTabId) return;
-    if (pickActiveRef.current) {
-      pickActiveRef.current.cancelled = true;
+    if (finishPickRef.current) {
+      finishPickRef.current();
       void previewBridge.cancelPickElement(runtimeTabId).catch(() => undefined);
       return;
     }
     // Capture app focus before main moves it into guest webContents.
     const previouslyFocused =
       typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
-    const pickRequest = { cancelled: false };
-    let submitted = false;
-    pickActiveRef.current = pickRequest;
-    setPickActive(true);
     // The guest learns only the dictation chords, never the whole keybinding config.
     const voice: DesktopPreviewAnnotationVoiceConfig = {
       sessionId: randomUUID(),
@@ -863,16 +867,12 @@ export function PreviewView({
         context: { previewFocus: true, previewOpen: true, editableFocus: true },
       }),
     };
-    setAnnotationVoice(voice);
+    setAnnotationSession({ tabId: runtimeTabId, voice });
     const finishPick = () => {
-      const isCurrentPick = pickActiveRef.current === pickRequest;
-      if (isCurrentPick) {
-        pickActiveRef.current = null;
-        setPickActive(false);
-        setAnnotationVoice(null);
-      }
+      if (finishPickRef.current !== finishPick) return;
+      finishPickRef.current = null;
+      setAnnotationSession(null);
       if (
-        (isCurrentPick || submitted) &&
         previouslyFocused &&
         previouslyFocused.isConnected &&
         typeof previouslyFocused.focus === "function"
@@ -882,26 +882,8 @@ export function PreviewView({
         } catch {}
       }
     };
-    const bridge = previewBridge;
-    void settlePromise(async () => {
-      await bridge.setAnnotationSendEnabled(
-        runtimeTabId,
-        Boolean(onSendAnnotation) &&
-          readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
-      );
-      if (pickRequest.cancelled) return;
-      // Main's WebContents.focus() cannot move the embedder's DOM focus into a guest, so key
-      // presses would stay in the app; only focusing the <webview> element hands them to the page.
-      focusPreviewWebview(runtimeTabId);
-      const result = await bridge.pickElement(runtimeTabId, voice);
-      if (!result || pickRequest.cancelled) return;
-      // The accepted pick must survive further clicks, tab changes, and unmount; stop cancellation here.
-      if (pickActiveRef.current === pickRequest) {
-        pickActiveRef.current = null;
-        setPickActive(false);
-        setAnnotationVoice(null);
-        submitted = true;
-      }
+    finishPickRef.current = finishPick;
+    const deliver = async (result: PreviewAnnotationSubmissionResult) => {
       const { annotation: picked, submission, screenshotFailed = false } = result;
       // Send annotations even if the optional crop fails or stalls; drop failed screenshots so prompts cannot
       // claim an attachment.
@@ -909,7 +891,7 @@ export function PreviewView({
       const cropDropped = screenshotFailed || capture.status === "failed";
       const annotation = capture.status === "failed" ? { ...picked, screenshot: null } : picked;
       if (capture.status === "captured") await readComposerImageBytes(capture.file);
-      addPreviewAnnotation(threadRef, annotation);
+      addPreviewAnnotation(threadRef, annotation, { focus: false });
       if (cropDropped) {
         toastManager.add(
           stackedThreadToast({
@@ -941,7 +923,31 @@ export function PreviewView({
       ) {
         onSendAnnotation?.(annotation, image);
       }
-    }).then(finishPick);
+    };
+    const bridge = previewBridge;
+    // A tab switch can hide the guest before its last submitted crop has finished painting.
+    const releaseSurface = acquireBrowserSurfaceActivity(runtimeTabId);
+    void settlePromise(async () => {
+      await bridge.setAnnotationSendEnabled(
+        runtimeTabId,
+        Boolean(onSendAnnotation) &&
+          readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
+      );
+      if (finishPickRef.current !== finishPick) return;
+      // Hand keys to the guest once. A click back into chat during a capture must keep focus.
+      focusPreviewWebview(runtimeTabId);
+      let deliveries = Promise.resolve();
+      while (finishPickRef.current === finishPick) {
+        const result = await bridge.pickElement(runtimeTabId, voice);
+        if (!result) return;
+        // Keep accepted crops in order across exit or tab changes without delaying the next pick.
+        deliveries = deliveries.then(() => deliver(result)).catch(() => undefined);
+        if (result.stopped) return;
+      }
+    }).then(() => {
+      releaseSurface();
+      finishPick();
+    });
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the preview bridge whether an element pick may send annotations
@@ -952,19 +958,18 @@ export function PreviewView({
       .catch(() => undefined);
   }, [canSendAnnotation, pickActive, runtimeTabId]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels an in-progress element pick on the preview bridge when the tab changes or on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the guest pick when its tab is hidden, replaced or unmounted
   useEffect(() => {
+    if (!visible) return;
     return () => {
-      if (!pickActiveRef.current) return;
-      pickActiveRef.current.cancelled = true;
-      pickActiveRef.current = null;
+      if (!finishPickRef.current) return;
+      finishPickRef.current = null;
       if (previewBridge && runtimeTabId) {
         void previewBridge.cancelPickElement(runtimeTabId).catch(() => undefined);
       }
-      setPickActive(false);
-      setAnnotationVoice(null);
+      setAnnotationSession(null);
     };
-  }, [runtimeTabId]);
+  }, [runtimeTabId, visible]);
 
   // Subscribe only while visible; ChatView always owns URL-aware toggle-panel handling.
   const view = useOwnerWindow();
@@ -1054,7 +1059,7 @@ export function PreviewView({
       data-thread-key={scopedThreadKey(threadRef)}
       data-preview-view
     >
-      {pickActive && runtimeTabId && annotationVoice ? (
+      {runtimeTabId && annotationVoice ? (
         <PreviewAnnotationSpeech
           key={annotationVoice.sessionId}
           threadRef={threadRef}
@@ -1078,7 +1083,7 @@ export function PreviewView({
         onSubmit={(next) => void handleSubmitUrl(next)}
         onOpenInBrowser={tabId ? handleOpenInBrowser : undefined}
         onCapture={previewBridge && tabId && !isServerTab ? handleCapture : undefined}
-        captureDisabled={!desktopOverlay || isUnreachable}
+        captureDisabled={recordingRuntimeTabId === null && (!desktopOverlay || isUnreachable)}
         recording={recordingRuntimeTabId !== null}
         onPictureInPicture={
           tabId && (isServerTab || previewBridge) ? handlePictureInPicture : undefined
@@ -1218,6 +1223,7 @@ export function PreviewView({
             configuredUrls={configuredUrls}
             recentEntries={recentHistoryEntries}
             onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
+            openDisabled={serverInputDisabled}
             onOpenUrl={(next) => void handleOpenServerUrl(next)}
           />
         ) : null}

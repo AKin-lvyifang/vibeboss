@@ -44,6 +44,7 @@
     "./server/snapshotProbe": "./src/server/snapshotProbe.ts",
     "./server/snapshotSettings": "./src/server/snapshotSettings.ts",
     "./server/subagentProjection": "./src/server/subagentProjection.ts",
+    "./server/requireSelectedModel": "./src/server/requireSelectedModel.ts",
     "./server/textGeneration": "./src/server/textGeneration.ts",
     "./server/textGenerationOperations": "./src/server/textGenerationOperations.ts",
     "./server/textGenerationPolicy": "./src/server/textGenerationPolicy.ts",

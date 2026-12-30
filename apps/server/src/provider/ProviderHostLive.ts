@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
 
 import { canReadThreadAttachment, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -39,7 +40,15 @@ export const layer = Layer.effect(
       onNone: () => Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
       onSome: (service) => service.current,
     });
+    const discoverySlots = yield* Semaphore.make(2);
     return ProviderHost.ProviderHost.of({
+      withBackgroundProbe: Effect.fn("ProviderHost.withBackgroundProbe")((id, probe) =>
+        serverSettings.getSettings.pipe(
+          Effect.map((settings) => Object.values(settings.vibebossAgentDiscovery).includes(id)),
+          Effect.orElseSucceed(() => true),
+          Effect.flatMap((automatic) => (automatic ? discoverySlots.withPermit(probe) : probe)),
+        ),
+      ),
       compatibility: Effect.fn("ProviderHost.compatibility")(function* (driver, version) {
         return ModelManifest.providerCompatibility(yield* currentManifest, driver, version);
       }),

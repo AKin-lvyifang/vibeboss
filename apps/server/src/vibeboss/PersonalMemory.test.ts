@@ -381,7 +381,7 @@ it("uses the full declaration budget when the two declarations are just over the
   assert.strictEqual(declarations, ("Codex: " + short + "\nClaude: " + long).slice(0, 24000));
 });
 
-it("reserves space for all four exclusion sources, including member settings and later agents", () => {
+it("reserves space for common rules and all other exclusion sources, including member settings and later agents", () => {
   const member = {
     id: "dispatch",
     name: "Dispatch",
@@ -393,6 +393,7 @@ it("reserves space for all four exclusion sources, including member settings and
   };
   const text = PersonalMemory.exclusions(
     {
+      commonRules: "Common rule." + "z".repeat(9000),
       leadRules: "Lead rule." + "x".repeat(10000),
       members: [member],
       perAgent: { first: "y".repeat(50000), second: "Second declaration." },
@@ -400,6 +401,7 @@ it("reserves space for all four exclusion sources, including member settings and
     [{ title: "Sample taste", avoid: "Avoid tiny type", want: "Larger labels" }],
   );
   for (const field of [
+    "Common rule.",
     "Lead rule.",
     ...Object.values(member),
     "Second declaration.",

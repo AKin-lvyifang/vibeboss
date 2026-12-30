@@ -15,6 +15,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 
 import { leaseEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
+import { requireSelectedModel } from "@t3tools/provider-core/server/requireSelectedModel";
 import * as VibeBossClaudeEgress from "../vibeboss/ClaudeEgress.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -117,7 +118,21 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
-    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+    const exhausted = exhaustedUsageWindow(selected, now, selection.model);
+    if (
+      (yield* requireSelectedModel) &&
+      (unusable ||
+        exhausted ||
+        !selected ||
+        !isProviderAvailable(selected) ||
+        selected.auth.status === "unauthenticated")
+    ) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: exhausted ? "所选模型额度已用完，请更换模型。" : "所选模型不可用，请更换模型。",
+      });
+    }
+    if (unusable || exhausted) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>

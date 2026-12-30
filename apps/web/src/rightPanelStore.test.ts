@@ -199,7 +199,7 @@ describe("rightPanelStore", () => {
     ).toEqual([expect.objectContaining({ target: ios })]);
   });
 
-  it.each(["one"])("keeps device tabs dismissed across reload after closing %s", (mode) => {
+  it("keeps device tabs dismissed across reload after closing one", () => {
     const store = useRightPanelStore.getState();
     const target = {
       hostId: "nucbox",
@@ -209,10 +209,8 @@ describe("rightPanelStore", () => {
     } as const;
     store.open(refA, "files");
     store.openDevice(refA, target);
-    if (mode === "one") store.closeSurface(refA, "device:nucbox:emulator-5580");
-    if (mode === "all") store.closeAllSurfaces(refA);
-    if (mode === "others") store.closeOtherSurfaces(refA, "files");
-    if (mode === "right") store.closeSurfacesToRight(refA, "files");
+    store.closeSurface(refA, "device:nucbox:emulator-5580");
+
     const persisted = JSON.parse(
       JSON.stringify({ byThreadKey: useRightPanelStore.getState().byThreadKey }),
     );
@@ -537,8 +535,20 @@ describe("rightPanelStore", () => {
       "memory:env-1:project-1",
       "memory:env-1:project-2",
     ]);
+    store.openMemory(
+      refA,
+      { environmentId: "env-2", projectId: "project-2", view: "log" },
+      "memory:env-1:project-2",
+    );
     await reloadRightPanelStore();
     expect(surfaces()[0]).toMatchObject({ view: "file:decisions.md" });
+    expect(surfaces().map((surface) => surface.id)).toEqual([
+      "memory:env-1:project-1",
+      "memory:env-2:project-2",
+    ]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).activeSurfaceId,
+    ).toBe("memory:env-2:project-2");
   });
 
   it("opens a side chat or subagent once per thread, and never the panel's own thread", () => {

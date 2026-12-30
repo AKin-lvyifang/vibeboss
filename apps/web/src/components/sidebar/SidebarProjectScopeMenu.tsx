@@ -28,6 +28,7 @@ import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { textDirection } from "~/textDirection";
 import { ProjectRowActions } from "../ProjectComboboxRow";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
+import { MergedProjectIcon } from "../vibeboss/MergedProjectFolders";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
 import { ADD_PROJECT_SCOPE_ITEM_VALUE, reduceSidebarProjectScopeMenuState } from "../Sidebar.logic";
@@ -187,7 +188,10 @@ export function SidebarProjectScopeMenu({
           const project = projectGroupByScopeKey.get(key);
           return (
             project !== undefined &&
-            baseFilter.contains(project.displayName.normalize("NFC"), normalizedQuery)
+            (baseFilter.contains(project.displayName.normalize("NFC"), normalizedQuery) ||
+              project.mergedFolders?.some((folder) =>
+                baseFilter.contains(folder.name.normalize("NFC"), normalizedQuery),
+              ))
           );
         });
 
@@ -325,14 +329,16 @@ export function SidebarProjectScopeMenu({
           </span>
         ) : scopedProjectGroups[0] ? (
           <span className="flex shrink-0">
-            <ProjectFavicon
-              project={scopedProjectGroups[0]}
-              fallbackProjects={groupIconFallbacks(
-                scopedProjectGroups[0].memberProjects,
-                scopedProjectGroups[0],
-              )}
-              className="size-4"
-            />
+            <MergedProjectIcon group={scopedProjectGroups[0]}>
+              <ProjectFavicon
+                project={scopedProjectGroups[0]}
+                fallbackProjects={groupIconFallbacks(
+                  scopedProjectGroups[0].memberProjects,
+                  scopedProjectGroups[0],
+                )}
+                className="size-4"
+              />
+            </MergedProjectIcon>
           </span>
         ) : (
           <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -460,12 +466,14 @@ export function SidebarProjectScopeMenu({
               >
                 <ProjectScopeRowIcon isSelected={isSelected}>
                   {project ? (
-                    <ProjectFavicon
-                      project={project}
-                      fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
-                      className="size-4 shrink-0"
-                      defer
-                    />
+                    <MergedProjectIcon group={project}>
+                      <ProjectFavicon
+                        project={project}
+                        fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
+                        className="size-4 shrink-0"
+                        defer
+                      />
+                    </MergedProjectIcon>
                   ) : (
                     <FolderIcon className="size-4 shrink-0" />
                   )}
@@ -475,6 +483,11 @@ export function SidebarProjectScopeMenu({
                   dir={project ? textDirection(label) : undefined}
                 >
                   {label}
+                  {project?.mergedFolders ? (
+                    <span className="block truncate text-muted-foreground text-2xs" dir="ltr">
+                      {project.mergedFolders.map((folder) => folder.name).join(" · ")}
+                    </span>
+                  ) : null}
                 </span>
                 {project && showProjectEnvironments ? (
                   <ProjectEnvironmentBadge

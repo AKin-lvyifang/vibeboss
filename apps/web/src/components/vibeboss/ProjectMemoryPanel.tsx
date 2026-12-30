@@ -244,12 +244,19 @@ function useMemoryEditor(props: {
         })
       : null,
   );
+  const gt = useGT();
   const write = useAtomCommand(vibeBossEnvironment.writeMemory);
+  const readFile = useAtomQueryRunner(vibeBossEnvironment.readMemory, { refresh: true });
   const saved = useSaved();
   const key = memoryDraftKey(target, path);
   const draft = useMemoryDrafts((drafts) => drafts[key]?.text ?? null);
   const setDraft = (next: string | null) =>
-    setMemoryDraft(key, next === null ? null : { text: next, file });
+    setMemoryDraft(
+      key,
+      next === null
+        ? null
+        : { text: next, file, version: useMemoryDrafts.getState()[key]?.version },
+    );
   const busy = useMemoryRequests((requests) => requests[key] ?? false);
   // A draft that was already open when the page came back must not take the focus.
   const [started, setStarted] = useState(false);
@@ -259,18 +266,47 @@ function useMemoryEditor(props: {
   const readError = <ReadError error={content.error} onRetry={content.refresh} />;
   const start = () => {
     setStarted(true);
-    setDraft(text);
+    if (text !== null) setMemoryDraft(key, { text, file, version: content.data?.version });
   };
   const save = async () => {
     if (draft === null) return;
     await requestOnMemoryFile(key, async () => {
+      const { environmentId, projectId } = target;
+      const version = useMemoryDrafts.getState()[key]?.version;
+      const startFrom = (next: string | undefined) => {
+        const kept = useMemoryDrafts.getState()[key];
+        if (kept !== undefined) setMemoryDraft(key, { ...kept, version: next });
+      };
+      const readVersion = async () => {
+        const latest = await readFile({ environmentId, input: { projectId, path } });
+        return latest._tag === "Success" ? latest.value.version : undefined;
+      };
       const result = await write({
-        environmentId: target.environmentId,
-        input: { projectId: target.projectId, path, content: draft },
+        environmentId,
+        input: {
+          projectId,
+          path,
+          content: draft,
+          ...(version === undefined ? {} : { expectedVersion: version }),
+          ...(version === undefined && file === null ? { createOnly: true } : {}),
+        },
       });
+      if (result._tag === "Failure" && version !== undefined) {
+        const latest = await readVersion();
+        if (latest !== undefined && latest !== version) {
+          startFrom(latest);
+          toastManager.add({
+            type: "warning",
+            title: gt`This was updated elsewhere. The latest is loaded; your edits are kept, save again.`,
+          });
+          content.refresh();
+          return;
+        }
+      }
       if (saved(result) === null) return;
       // Words typed while this was saving are still unsaved, so only the saved text goes.
       if (useMemoryDrafts.getState()[key]?.text === draft) setDraft(null);
+      else startFrom(await readVersion());
       content.refresh();
       props.onSaved();
     });
@@ -944,7 +980,7 @@ export function ProjectMemoryPanel(
       aria-current={category === view ? "page" : undefined}
       onClick={() => show(view)}
       className={cn(
-        "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent hover:text-foreground",
+        "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent hover:text-foreground @max-md/merged-memory:w-auto @max-md/merged-memory:shrink-0",
         category === view ? "bg-accent font-medium text-foreground" : "text-muted-foreground",
       )}
     >
@@ -1074,8 +1110,8 @@ export function ProjectMemoryPanel(
   }
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <nav className="flex w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-e p-2">
+    <div className="flex min-h-0 flex-1 @max-md/merged-memory:flex-col">
+      <nav className="flex w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-e p-2 @max-md/merged-memory:w-full @max-md/merged-memory:flex-row @max-md/merged-memory:flex-wrap @max-md/merged-memory:border-e-0 @max-md/merged-memory:border-b">
         {(["current", "decisions", "spec", "archive"] as const).map((kind) =>
           navItem(
             kind,
@@ -1084,10 +1120,10 @@ export function ProjectMemoryPanel(
             kind === "decisions" ? undefined : byKind(kind === "current" ? "task" : kind).length,
           ),
         )}
-        <span className="flex-1" />
+        <span className="flex-1 @max-md/merged-memory:hidden" />
         {navItem("log", gt`Update history`, HistoryIcon)}
       </nav>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {listError}
         {body}
       </div>

@@ -218,7 +218,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
       const live = result.success.descriptor;
       yield* updateEnvironment(generation, environment.environmentId, (current) => ({
         ...current,
-        // T3 Connect keeps the name from the last link; the host's signed answer has its current one.
+        // Remote Access keeps the name from the last link; the host's signed answer has its current one.
         environment: live === undefined ? environment : { ...environment, label: live.label },
         availability: result.success.status,
         status: Option.some(result.success),
@@ -308,11 +308,16 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
         return;
       }
       const accountId = yield* relayAccountId(clerkToken);
+      // This list decides which machines the client keeps, so it has to be the signed-in account's.
+      const identity = Option.getOrUndefined(yield* session.identity);
+      if (Option.isNone(accountId) || accountId.value !== identity?.accountId) {
+        return yield* new ConnectionBlockedError({
+          reason: "authentication",
+          ...translatableDetail(msg("The Remote Access session is unavailable.")),
+        });
+      }
       const previousAccountId = yield* Ref.get(activeAccountId);
-      if (
-        Option.isSome(previousAccountId) &&
-        (!Option.isSome(accountId) || previousAccountId.value !== accountId.value)
-      ) {
+      if (Option.isSome(previousAccountId) && previousAccountId.value !== accountId.value) {
         generation = yield* Ref.updateAndGet(accountGeneration, (current) => current + 1);
         yield* Ref.set(refreshGeneration, generation);
       }

@@ -304,6 +304,7 @@ interface RightPanelStoreState {
   openMemory: (
     ref: ScopedThreadRef,
     target: { environmentId: string; projectId: string; view?: string },
+    replaceId?: string,
   ) => void;
   setMemoryView: (ref: ScopedThreadRef, surfaceId: string, view: string) => void;
   /**
@@ -1380,10 +1381,24 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               : next;
           }),
         ),
-      openMemory: (ref, target) =>
+      openMemory: (ref, target, replaceId) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
             const surface = memorySurface(target);
+            if (
+              replaceId &&
+              replaceId !== surface.id &&
+              current.surfaces.some((entry) => entry.kind === "memory" && entry.id === replaceId)
+            ) {
+              return {
+                ...current,
+                isOpen: true,
+                activeSurfaceId: surface.id,
+                surfaces: current.surfaces
+                  .filter((entry) => entry.id !== surface.id)
+                  .map((entry) => (entry.id === replaceId ? surface : entry)),
+              };
+            }
             const next = upsertSurface(current, surface);
             return target.view === undefined
               ? next
@@ -1889,7 +1904,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         })),
       removeThread: (ref) => {
         const threadKey = scopedThreadKey(ref);
-        rightPanelStorage.forget(threadKey);
+        rightPanelStorage.claim(threadKey);
         set((state) => {
           if (
             !(threadKey in state.byThreadKey) &&

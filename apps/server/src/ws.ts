@@ -393,6 +393,8 @@ import * as VibeBossMemory from "./vibeboss/ProjectMemory.ts";
 import * as VibeBossMemoryTidy from "./vibeboss/ProjectMemoryTidy.ts";
 import { memoryModelAsk } from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as RuleWorkflow from "./vibeboss/RuleWorkflow.ts";
+import * as RuleOrganization from "./vibeboss/RuleOrganization.ts";
+import * as RuleGeneration from "./vibeboss/RuleGeneration.ts";
 import * as RulesGuide from "./vibeboss/RulesGuide.ts";
 import * as RulesVersions from "./vibeboss/RulesVersions.ts";
 import * as TasteLinks from "./vibeboss/TasteLinks.ts";
@@ -401,6 +403,7 @@ import * as TasteStore from "./vibeboss/TasteStore.ts";
 import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
+import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
 import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
 import * as KnowledgeConversations from "./vibeboss/knowledge/Conversations.ts";
@@ -475,7 +478,7 @@ const withLateConfigDiscovery = <E, R>(
   liveUpdates: Stream.Stream<ServerConfigStreamEvent, E, R>,
   launcher: EditorDiscovery,
   remoteOpenTargets: Pick<RemoteOpenTargets.RemoteOpenTargets["Service"], "resolveTargets">,
-  directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
+  directEndpoints: Stream.Stream<ReadonlyArray<ServerDirectEndpoint>>,
   environmentLabel: Effect.Effect<string>,
   scratchRoot: Effect.Effect<Option.Option<string>>,
   refusedUpdatesChanges: Stream.Stream<ReadonlyArray<ServerUpdateRefusal>>,
@@ -530,7 +533,7 @@ const withLateConfigDiscovery = <E, R>(
     Stream.map((targets) => ({ type: "remoteOpenTargetsResolved" as const, targets })),
   );
 
-  const lateDirectEndpoints = Stream.fromEffect(directEndpoints.resolve()).pipe(
+  const lateDirectEndpoints = directEndpoints.pipe(
     Stream.catchCause(() => Stream.empty),
     Stream.map((endpoints) => ({ type: "directEndpointsResolved" as const, endpoints })),
   );
@@ -2665,6 +2668,15 @@ export const layerServerConfigWsRpc = (options: {
                 : input.instanceId !== undefined
                   ? providerRegistry.refreshInstance(input.instanceId)
                   : providerRegistry.refresh();
+            if (
+              canManageProviders &&
+              input.refreshModels &&
+              input.reloadSecrets &&
+              !input.instanceId &&
+              !input.cwd
+            ) {
+              yield* providerInstallation.discoverAgents;
+            }
             if (input.refreshModels) {
               const instances = yield* providerInstances.listInstances;
               for (const instance of instances) {
@@ -2945,7 +2957,7 @@ export const layerServerConfigWsRpc = (options: {
                     externalLauncher.resolveSettledFileManagerRevealKind(),
                 },
                 { resolveTargets: () => remoteOpenTargets.resolveSettledTargets() },
-                { resolve: () => directDiscovery.settled },
+                directDiscovery.updates,
                 serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
                 managedFolders.settledScratchRoot,
                 // Only a server that stages updates in the background can refuse one.
@@ -3813,6 +3825,7 @@ const layerWsRpc = (
             Effect.provideService(Path.Path, vibeBossPath),
           );
         // VibeBoss: project memory lives in the project folder itself, not in a worktree.
+        const deviceSync = yield* VibeBossSync.Runtime;
         const memoryRoot = (projectId: ProjectId) =>
           projectService.getById(projectId).pipe(
             Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
@@ -3890,6 +3903,7 @@ const layerWsRpc = (
 
         const secretResolver = yield* SecretResolver.SecretResolver;
         const handlers = RemainingWsRpcGroup.of({
+          ...(deviceSync?.handlers ?? VibeBossSync.handlers),
           [WS_METHODS.vibebossTasteList]: (input) =>
             tasteResult(
               Effect.gen(function* () {
@@ -4133,34 +4147,45 @@ const layerWsRpc = (
             withVibeBossServices(VibeBossBuiltins.installBuiltin(input)),
           [WS_METHODS.vibebossResolveNativeTranscript]: (input) =>
             withVibeBossServices(VibeBoss.resolveNativeTranscript(input)),
-          // The rules check asks the model picked on the Rules page, else the text generation model.
-          [WS_METHODS.vibebossReviewRules]: (input) =>
+          [WS_METHODS.vibebossRulesOrganize]: (input) =>
             withVibeBossServices(
-              providerRegistry.getProviders.pipe(
-                Effect.flatMap((providers) =>
-                  VibeBoss.reviewRuleConfig(
-                    providers,
-                    input.useModel !== true
-                      ? "skip"
-                      : Option.isNone(vibeBossTextGeneration)
-                        ? null
-                        : (prompt, reviewModel) =>
-                            serverSettings.getSettings.pipe(
-                              Effect.flatMap((settings) =>
-                                vibeBossTextGeneration.value.generateTranscriptionPostProcessing({
-                                  cwd: config.stateDir,
-                                  prompt,
-                                  modelSelection: VibeBoss.reviewModelSelection(
-                                    reviewModel,
-                                    providers,
-                                    settings.textGenerationModelSelection,
-                                  ),
-                                }),
-                              ),
-                              Effect.map((result) => result.transcription),
-                              Effect.timeout("10 minutes"),
-                            ),
-                  ),
+              RuleOrganization.organize(
+                input,
+                providerRegistry.getProviders,
+                (prompt, state, providers) =>
+                  Effect.gen(function* () {
+                    if (Option.isNone(vibeBossTextGeneration))
+                      return yield* RulesVersions.error("文本生成服务不可用，请检查设置。");
+                    const settings = yield* serverSettings.getSettings.pipe(
+                      Effect.mapError(() => RulesVersions.error("读取模型设置失败。")),
+                    );
+                    const selection = yield* RuleGeneration.select(
+                      state.config.reviewModel,
+                      providers,
+                      settings,
+                    );
+                    return yield* RuleGeneration.generate(
+                      vibeBossTextGeneration.value,
+                      selection,
+                      config.stateDir,
+                      prompt,
+                    );
+                  }),
+              ),
+            ),
+          [WS_METHODS.vibebossRulesApplyOrganization]: (input) =>
+            withVibeBossServices(
+              RuleOrganization.applyOrganization(input, providerRegistry.getProviders),
+            ),
+          [WS_METHODS.vibebossRulesUndoOrganization]: (input) =>
+            withVibeBossServices(
+              RuleOrganization.undoOrganization(input, providerRegistry.getProviders),
+            ),
+          [WS_METHODS.vibebossRulesOverwriteFile]: (input) =>
+            withVibeBossServices(
+              RulesVersions.serialized(
+                providerRegistry.getProviders.pipe(
+                  Effect.flatMap((p) => VibeBoss.syncRules(p, input)),
                 ),
               ),
             ),
@@ -4228,9 +4253,11 @@ const layerWsRpc = (
             withMemoryRoot(input.projectId, (root) => VibeBossMemory.readFile(root, input.path)),
           [WS_METHODS.vibebossMemoryWrite]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
-              VibeBossMemory.writeFile(root, input, { author: "user", source: "" }).pipe(
-                Effect.andThen(memoryState(root)),
-              ),
+              VibeBossMemory.writeFile(root, input, {
+                author: "user",
+                source: "",
+                requireVersion: deviceSync?.syncsProject(input.projectId) ?? false,
+              }).pipe(Effect.andThen(memoryState(root))),
             ),
           [WS_METHODS.vibebossMemoryArchive]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
@@ -4673,28 +4700,26 @@ const layerWsRpc = (
           [WS_METHODS.workflowsAbout]: (input) =>
             workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsAnswer]: (input) =>
-            serverAuth.listClientSessions(currentSessionId).pipe(
-              Effect.map((sessions) =>
-                EnvironmentAuth.clientSessionLabel(
-                  sessions.find((session) => session.current)?.client,
+            workflows
+              .answer(
+                input.runId,
+                input.name,
+                {
+                  choice: input.choice,
+                  ...(input.reason === undefined ? {} : { reason: input.reason }),
+                },
+                serverAuth.listClientSessions(currentSessionId).pipe(
+                  Effect.map((sessions) =>
+                    EnvironmentAuth.clientSessionLabel(
+                      sessions.find((session) => session.current)?.client,
+                    ),
+                  ),
+                  Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
+                  // The label names it to others; the session tells its own client the answer is its own.
+                  Effect.map((label) => ({ label, sessionId: currentSessionId })),
                 ),
-              ),
-              Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
-              // The label names it to others; the session tells its own client the answer is its own.
-              Effect.map((label) => ({ label, sessionId: currentSessionId })),
-              Effect.flatMap((answeredBy) =>
-                workflows.answer(
-                  input.runId,
-                  input.name,
-                  {
-                    choice: input.choice,
-                    ...(input.reason === undefined ? {} : { reason: input.reason }),
-                  },
-                  answeredBy,
-                ),
-              ),
-              Effect.mapError(toWorkflowRequestError),
-            ),
+              )
+              .pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsResume]: (input) =>
             workflows.resume(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsCancel]: (input) =>
@@ -5970,6 +5995,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const syncRuntime = yield* VibeBossSync.Runtime;
     const planUsage = yield* VibeBossPlanUsage.make;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
@@ -6004,7 +6030,12 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
-              Layer.provide(Layer.succeed(VibeBossPlanUsage.VibeBossPlanUsage, planUsage)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(VibeBossSync.Runtime, syncRuntime),
+                  Layer.succeed(VibeBossPlanUsage.VibeBossPlanUsage, planUsage),
+                ),
+              ),
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
               Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),

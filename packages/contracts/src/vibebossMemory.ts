@@ -73,12 +73,16 @@ export const VibeBossMemoryFileInput = Schema.Struct({ projectId: ProjectId, pat
 export type VibeBossMemoryFileInput = typeof VibeBossMemoryFileInput.Type;
 
 export const VibeBossMemoryFileContent = Schema.Struct({
+  /** Absent on older servers. Keep this with the draft until it is saved. */
+  version: Schema.optionalKey(Schema.String),
   path: Schema.String,
   content: Schema.String,
 });
 export type VibeBossMemoryFileContent = typeof VibeBossMemoryFileContent.Type;
 
 export const VibeBossMemoryWriteInput = Schema.Struct({
+  /** The version returned when editing started. New files use createOnly. */
+  expectedVersion: Schema.optionalKey(Schema.String),
   createOnly: Schema.optionalKey(Schema.Boolean),
   projectId: ProjectId,
   path: Schema.String,

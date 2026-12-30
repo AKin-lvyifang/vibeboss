@@ -13,6 +13,7 @@ import {
   managedInstanceLocks,
   managedProviderEnableDenial,
   missingProviderProgram,
+  readProviderConfigText,
   signInKeyText,
   withGenericProviderEnvironment,
   withProviderAccentColor,
@@ -85,6 +86,7 @@ import {
   ProviderTitleIcon,
   ProviderUpdateButton,
 } from "./ProviderInstanceParts";
+import { VibeBossNativeLogin } from "./VibeBossKimiKey";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderSettingsForm } from "./ProviderSettingsForm";
 import type { ProviderMenuAction } from "./ProviderSetupSection";
@@ -197,6 +199,7 @@ export function ProviderInstanceDetail({
   projectOverride,
   secretSources,
   account,
+  codexCliSwitch,
   managedRuntime,
   acpProjects = NO_PROJECTS,
   hiddenModels,
@@ -229,6 +232,8 @@ export function ProviderInstanceDetail({
     /** Shown in place of the account while a key is used instead. */
     readonly keyRow: ReactNode;
   }) => ReactNode;
+  /** Moves Codex between its ChatGPT connection and the CLI's sign-in; null where neither applies. */
+  readonly codexCliSwitch: { readonly notice: ReactNode; readonly switchBack: ReactNode };
   /** Replaces the launch fields where VibeBoss manages the runtime itself. */
   readonly managedRuntime: ReactNode;
   readonly acpProjects?: typeof NO_PROJECTS | undefined;
@@ -446,10 +451,12 @@ export function ProviderInstanceDetail({
         {projectOverride ? (
           <p className="text-xs text-muted-foreground">
             <T>
-              The switch applies to this project. Everything below applies to the whole environment.
+              Turning it on or off applies to this project. Everything below applies to the whole
+              environment.
             </T>
           </p>
         ) : null}
+        {codexCliSwitch.notice}
 
         {projectOverride && accountRows && !resolveProviderInstanceEnabled(instance) ? (
           <Alert variant="info" role="note">
@@ -618,6 +625,20 @@ export function ProviderInstanceDetail({
         className="has-[>[data-slot=settings-group]:empty]:hidden"
       >
         {accountRows}
+        {!readOnly &&
+        provider?.installed &&
+        enabled &&
+        !keyVariable &&
+        provider.auth.status !== "authenticated" &&
+        !readProviderConfigText(instance.config, "serverUrl") ? (
+          <VibeBossNativeLogin
+            key={instanceId}
+            driver={instance.driver}
+            environmentId={environmentId}
+            instanceId={instanceId}
+          />
+        ) : null}
+        {codexCliSwitch.switchBack}
         {driverOption ? (
           <div {...inertWhenReadOnly} className={cn("empty:hidden", inertWhenReadOnly.className)}>
             <ProviderSettingsForm

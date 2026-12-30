@@ -106,6 +106,7 @@ import { replaceHiddenModel } from "@t3tools/shared/listedModels";
 import {
   getProviderOptionCurrentValue,
   selectableProviderOptionChoices,
+  serviceTierSpeed,
   withLegacyUltracodeEffort,
 } from "@t3tools/shared/model";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -132,6 +133,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
+import { namedMember, rosterCheck } from "../vibeboss/SyncMembers.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ContextHandoffService from "../orchestration-v2/ContextHandoffService.ts";
@@ -473,9 +475,77 @@ function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, reques
   }.`;
 }
 
+const STANDARD_SERVICE_TIER = { id: "serviceTier", value: "default" } as const;
+
+function defaultsToFastTier(descriptor: ProviderOptionDescriptor): boolean {
+  if (descriptor.id !== STANDARD_SERVICE_TIER.id || descriptor.type !== "select") return false;
+  const current = getProviderOptionCurrentValue(descriptor);
+  return (
+    serviceTierSpeed(descriptor.options.find(({ id }) => id === current)) !== null &&
+    descriptor.options.some(({ id }) => id === STANDARD_SERVICE_TIER.value)
+  );
+}
+
+/** The CLI and outside apps act for the user directly, so the user's configured tier applies there. */
+export const isAgentCaller = (scope: McpInvocationScope) =>
+  scope.thread !== undefined || scope.client?.linked === true;
+
+/** The id this catalog lists for a tier. Codex takes `fast` and `priority` for the same one. */
+function listedServiceTier(
+  descriptor: ProviderOptionDescriptor | undefined,
+  tier: ProviderOptionSelection["value"] | undefined,
+): string | undefined {
+  if (descriptor?.id !== STANDARD_SERVICE_TIER.id || descriptor.type !== "select") return undefined;
+  const listed =
+    descriptor.options.find(({ id }) => id === tier) ??
+    (tier === "fast" || tier === "priority"
+      ? descriptor.options.find((choice) => serviceTierSpeed(choice) === "fast")
+      : undefined);
+  return listed?.id;
+}
+
+/** Fast was a `fastMode` toggle before Codex listed service tiers; older saved selections still hold it. */
+function withLegacyFastMode(
+  options: ReadonlyArray<ProviderOptionSelection> | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): ReadonlyArray<ProviderOptionSelection> | undefined {
+  if (
+    !options?.some(({ id, value }) => id === "fastMode" && value === true) ||
+    options.some(({ id }) => id === STANDARD_SERVICE_TIER.id)
+  )
+    return options;
+  const fast = listedServiceTier(
+    descriptors?.find(({ id }) => id === STANDARD_SERVICE_TIER.id),
+    "fast",
+  );
+  return fast === undefined
+    ? options
+    : options.map((option) =>
+        option.id === "fastMode" ? { id: STANDARD_SERVICE_TIER.id, value: fast } : option,
+      );
+}
+
+/**
+ * Codex fills an unset tier from the user's `config.toml`, so delegated work that nobody asked to
+ * run Fast must name Standard. Slower configured tiers, such as Flex, still apply.
+ */
+function withoutUnrequestedFastTier(
+  options: ReadonlyArray<ProviderOptionSelection> | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): ReadonlyArray<ProviderOptionSelection> | undefined {
+  if (options?.some(({ id }) => id === STANDARD_SERVICE_TIER.id)) return options;
+  return descriptors?.some(defaultsToFastTier)
+    ? [...(options ?? []), STANDARD_SERVICE_TIER]
+    : options;
+}
+
 /** Option ids and allowed values are all a delegating agent needs; labels are UI copy. */
-function capabilityModelOption(descriptor: ProviderOptionDescriptor): OrchestratorMcpModelOption {
-  const defaultValue = getProviderOptionCurrentValue(descriptor);
+function capabilityModelOption(
+  descriptor: ProviderOptionDescriptor,
+  serviceTier: ProviderOptionSelection["value"] | undefined,
+): OrchestratorMcpModelOption {
+  const defaultValue =
+    listedServiceTier(descriptor, serviceTier) ?? getProviderOptionCurrentValue(descriptor);
   return {
     id: descriptor.id,
     values:
@@ -524,6 +594,24 @@ export const withWorkspaceModels = (
         )?.models;
         return models === undefined ? provider : { ...provider, models };
       });
+
+/** The selection for work an agent starts on a model it named or took from the project's default. */
+export function agentStartedSelection(
+  selection: ModelSelection,
+  providers: ReadonlyArray<ServerProvider>,
+  cwd: string | undefined,
+): ModelSelection {
+  const provider = withWorkspaceModels(providers, cwd).find(
+    ({ instanceId }) => instanceId === selection.instanceId,
+  );
+  const descriptors =
+    provider && advertisedModel(provider, selection.model)?.capabilities?.optionDescriptors;
+  const options = withoutUnrequestedFastTier(
+    withLegacyFastMode(selection.options, descriptors),
+    descriptors,
+  );
+  return options === undefined ? selection : { ...selection, options };
+}
 
 const withV = (version: string) => (version.startsWith("v") ? version : `v${version}`);
 
@@ -634,7 +722,10 @@ export function savedModelOptions(
   );
   const descriptors = advertisedModel(provider, model)?.capabilities?.optionDescriptors;
   return withoutAgentModePicks(
-    knownOptions(withLegacyUltracodeEffort(descriptors, saved?.options), descriptors),
+    knownOptions(
+      withLegacyFastMode(withLegacyUltracodeEffort(descriptors, saved?.options), descriptors),
+      descriptors,
+    ),
     descriptors ?? [],
   );
 }
@@ -1802,7 +1893,7 @@ function threadListRowsWithinBudget(
 }
 
 const make = Effect.gen(function* () {
-  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
   const observe = yield* HistoryReads.HistoryReads;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
@@ -2409,6 +2500,10 @@ const make = Effect.gen(function* () {
         selections.set(selection.id, selection);
       }
       options = [...selections.values()];
+    }
+    // A parent on this model without a saved tier runs on the configured one, and its child matches it.
+    if (!selectsModel(inheritedSelection, provider, model) || requestedOptions?.length === 0) {
+      options = withoutUnrequestedFastTier(options, descriptors);
     }
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
@@ -3062,8 +3157,17 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
-      const modelSelection =
-        parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      let modelSelection = parent?.thread.modelSelection;
+      if (modelSelection === undefined) {
+        modelSelection = yield* projectDefaultModelSelection(project);
+        if (isAgentCaller(scope)) {
+          modelSelection = agentStartedSelection(
+            modelSelection,
+            yield* providerRegistry.getProviders,
+            project.workspaceRoot,
+          );
+        }
+      }
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
@@ -3536,6 +3640,10 @@ const make = Effect.gen(function* () {
         cwd,
       );
       const inherited = parent?.thread.modelSelection;
+      const callerSettings = resolveProjectSettings(
+        settings,
+        parent?.thread.projectId ?? null,
+      ).settings;
       const searchTerms = foldSearchText(input.search ?? "")
         .split(/\s+/)
         .filter(Boolean);
@@ -3580,12 +3688,29 @@ const make = Effect.gen(function* () {
             displayName: provider.displayName ?? null,
             models: listed.map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
+              // The tier a child gets when its target names none, as resolveTarget picks it.
+              const childOptions =
+                inherited !== undefined && selectsModel(inherited, provider, model.slug)
+                  ? inherited.options
+                  : isAgentCaller(scope)
+                    ? withoutUnrequestedFastTier(
+                        savedModelOptions(callerSettings, provider, model.slug),
+                        options,
+                      )
+                    : undefined;
+              const serviceTier = childOptions?.find(
+                ({ id }) => id === STANDARD_SERVICE_TIER.id,
+              )?.value;
               return {
                 id: model.slug,
                 ...(model.name.toLowerCase() === model.slug.toLowerCase()
                   ? {}
                   : { label: model.name }),
-                ...(options.length === 0 ? {} : { options: options.map(capabilityModelOption) }),
+                ...(options.length === 0
+                  ? {}
+                  : {
+                      options: options.map((option) => capabilityModelOption(option, serviceTier)),
+                    }),
                 ...(isFavorite(model) ? { favorite: true as const } : {}),
               };
             }),
@@ -3613,6 +3738,13 @@ const make = Effect.gen(function* () {
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const title = firstLineTitle(input.title);
+      const name = namedMember(title);
+      const check = rosterCheck.get(stateDir);
+      if (name && check && (yield* check(name)))
+        return yield* failure(
+          "invalid_request",
+          "@" + name + " 尚未配置智能体，请在「分工 & 规则」中选择后再派活。",
+        );
       const environmentId =
         input.target === undefined
           ? undefined
@@ -3978,10 +4110,17 @@ const make = Effect.gen(function* () {
             ),
           );
         const stopped = yield* threadManagement
-          .getThreadRecords(childThreadId, ["runs", "messages"], { messageRoles: ["user"] })
+          .getThreadRecords(childThreadId, ["runs"], { runStatuses: ["queued"] })
+          .pipe(Effect.mapError(threadManagementFailure));
+        if (stopped.runs.length === 0) return;
+        const { messages } = yield* threadManagement
+          .getThreadRecords(childThreadId, ["messages"], {
+            messageIds: stopped.runs.map((run) => run.userMessageId),
+            messageRoles: ["user"],
+          })
           .pipe(Effect.mapError(threadManagementFailure));
         const parentMessageIds = new Set(
-          stopped.messages
+          messages
             .filter((message) => message.senderThreadId === scope.thread.threadId)
             .map((message) => message.id),
         );
@@ -4064,7 +4203,9 @@ const make = Effect.gen(function* () {
           status: cancelled ? "cancelled" : current.status,
         } satisfies OrchestratorMcpTaskCancelResult;
       }
-      const child = yield* loadThreadRecords(childThreadId, ["runs"]);
+      const child = yield* loadThreadRecords(childThreadId, ["runs"], {
+        runStatuses: [...ThreadManagementService.ACTIVE_RUN_STATUSES, "queued"],
+      });
       if (
         !current.hasPendingQuestion &&
         current.workState !== "waiting_for_children" &&

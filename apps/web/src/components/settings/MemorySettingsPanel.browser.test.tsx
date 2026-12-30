@@ -160,12 +160,17 @@ vi.mock(import("../../state/use-atom-command"), () => ({
         server.configVersion += 1;
         notify();
         return AsyncResult.success({
-          config: server.config,
-          configVersion: `v${server.configVersion}`,
-          files: [],
+          state: {
+            config: server.config,
+            configVersion: `v${server.configVersion}`,
+            files: [],
+            targets: [],
+          },
+          backups: [],
+          pendingFiles: [],
+          externalFiles: [],
         });
       }
-      if (command.label === "syncRules") return AsyncResult.success({ state: {}, backups: [] });
       if (command.label === "tasteUpdate") {
         const { id, fields } = request.input as { id: string; fields: Partial<TasteEntry> };
         server.tasteUpdates.push(request.input);
@@ -694,7 +699,7 @@ describe("Memory settings page fixes", () => {
     await userEvent.fill(page.getByRole("textbox", { name: "Personal memory" }), "# 另一台");
     await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
     await vi.waitFor(() =>
-      expect(writes().map((command) => command.label)).toEqual(["saveConfig", "syncRules"]),
+      expect(writes().map((command) => command.label)).toEqual(["saveConfig"]),
     );
     expect(writes().every((command) => command.environmentId === OTHER)).toBe(true);
     expect(server.commands.find((command) => command.label === "saveConfig")?.input).toEqual({
@@ -703,8 +708,8 @@ describe("Memory settings page fixes", () => {
     });
 
     await userEvent.click(page.getByRole("switch", { name: "Confirm memory changes" }));
-    await vi.waitFor(() => expect(writes()).toHaveLength(3));
-    expect(writes()[2]?.environmentId).toBe(OTHER);
+    await vi.waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1]?.environmentId).toBe(OTHER);
   });
 
   it("opening the overview saves nothing, not even a first personal memory model", async () => {

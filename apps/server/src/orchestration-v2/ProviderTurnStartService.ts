@@ -35,6 +35,7 @@ import {
 } from "@t3tools/provider-core/server/failure";
 import {
   attachmentTokenAllowance,
+  compactionSinceUsage,
   contextUsageForHandoff,
   DEFAULT_HANDOFF_TOKEN_CAP,
   estimateTextTokens,
@@ -49,6 +50,7 @@ import { canSuggestPrompt } from "@t3tools/provider-core/server/promptSuggestion
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
@@ -79,6 +81,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as KnowledgeTurn from "../vibeboss/knowledge/TurnRecall.ts";
 import * as VibeBossKnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
+import * as RuleDelivery from "../vibeboss/RuleDelivery.ts";
 import * as VibeBossProjectMemory from "../vibeboss/ProjectMemory.ts";
 import * as VibeBossProjectMemoryCompaction from "../vibeboss/ProjectMemoryCompaction.ts";
 import { compactionIds } from "../vibeboss/TasteContext.ts";
@@ -2054,6 +2057,12 @@ export const layer: Layer.Layer<
           ],
         });
         if (!settled.committed && !(yield* isCurrentAttemptInStatus("starting"))) return;
+        yield* withMemoryServices(
+          RuleDelivery.drop(
+            { threadId, instanceId: run.providerInstanceId, providerThreadId: providerThread.id },
+            droppedCutTurns.flatMap(({ turn }) => turn.runAttemptId ?? []),
+          ),
+        );
         const root = yield* memoryRoot;
         if (root)
           yield* withMemoryServices(
@@ -2386,16 +2395,57 @@ export const layer: Layer.Layer<
           (source) =>
             source.providerThreadId === providerThread.id && deliveredAttemptIds.has(source.id),
         );
-        // Without telemetry a handoff's budget includes every accepted native input.
-        const nativeContextEstimate = Effect.gen(function* () {
+        // Without telemetry a handoff's budget includes every native input accepted since /compact.
+        const nativeContextEstimate = Effect.fnUntraced(function* (
+          budgetProviderThread: OrchestrationV2ProviderThread,
+          compactedBy: OrchestrationV2Run | undefined,
+        ) {
           if (!sameNativeThread) return 0;
+          if (compactedBy !== undefined) {
+            // The projection always holds the last completed run, so it shows whether any ran since.
+            const ranSince = new Set(
+              projection.runs
+                .filter((source) => runRanAfter(source, compactedBy))
+                .map((source) => source.id),
+            );
+            if (
+              !acceptedAttempts.some(
+                (source) => source.runId !== run.id && ranSince.has(source.runId),
+              ) &&
+              !settledHandoffs.some((handoff) =>
+                ranSince.has(handoff.delivery?.runId ?? handoff.targetRunId),
+              )
+            )
+              return 0;
+          }
           const records = yield* fullTurnRecords;
           const delivered = new Set(
             records.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
           );
-          const accepted = records.attempts.filter(
-            (source) => source.providerThreadId === providerThread.id && delivered.has(source.id),
+          const compactedRunIds = new Set(
+            compactedBy === undefined
+              ? []
+              : records.runs
+                  .filter((source) => !runRanAfter(source, compactedBy))
+                  .map((source) => source.id),
           );
+          const accepted = records.attempts.filter(
+            (source) =>
+              source.providerThreadId === providerThread.id &&
+              delivered.has(source.id) &&
+              !compactedRunIds.has(source.runId),
+          );
+          const nativeHandoffItemIds =
+            compactedBy === undefined
+              ? deliveredItemIds
+              : new Set(
+                  settledHandoffs
+                    .filter(
+                      (handoff) =>
+                        !compactedRunIds.has(handoff.delivery?.runId ?? handoff.targetRunId),
+                    )
+                    .flatMap((handoff) => handoff.delivery?.itemIds ?? []),
+                );
           const nativeInputRunIds = new Set(
             accepted
               .filter(
@@ -2441,7 +2491,10 @@ export const layer: Layer.Layer<
                     !isCovered(item) &&
                     !legacyRecoveredRunIds.has(item.runId) &&
                     !rolledBackRunIds.has(item.runId)));
-              if (item.runId === run.id || (!acceptedNatively && !deliveredItemIds.has(item.id)))
+              if (
+                item.runId === run.id ||
+                (!acceptedNatively && !nativeHandoffItemIds.has(item.id))
+              )
                 return 0;
               const historical = historicalMessage(item);
               const nativeAttachments =
@@ -2458,10 +2511,6 @@ export const layer: Layer.Layer<
         const modelContextWindow =
           knownModelWindow ??
           (handoffUsage !== null || reuseTelemetry ? previousUsage?.maxTokens : undefined);
-        const budgetProviderThread = {
-          ...loadedProviderThread,
-          contextUsage: handoffUsage,
-        };
         const missedRuns = projection.runs.filter(
           (source) =>
             source.ordinal < run.ordinal &&
@@ -2481,6 +2530,15 @@ export const layer: Layer.Layer<
           missedRuns,
           missedRunIds,
           budget: Effect.gen(function* () {
+            // Adapters that report usage on the provider thread reset it there when they compact.
+            const compactedBy =
+              handoffUsage === null || measuredContext === undefined
+                ? undefined
+                : compactionSinceUsage(projection, providerThread.id, measuredContext.reportedAt);
+            const budgetProviderThread = {
+              ...loadedProviderThread,
+              contextUsage: compactedBy === undefined ? handoffUsage : null,
+            };
             return handoffBudget({
               tokenCap,
               modelContextWindow,
@@ -2489,7 +2547,7 @@ export const layer: Layer.Layer<
               providerThread: budgetProviderThread,
               nativeContextEstimate:
                 budgetProviderThread.contextUsage?.usedTokens === undefined
-                  ? yield* nativeContextEstimate
+                  ? yield* nativeContextEstimate(budgetProviderThread, compactedBy)
                   : 0,
             });
           }),
@@ -2649,6 +2707,11 @@ export const layer: Layer.Layer<
         const recovery = yield* recoveryHandoff;
         if (recovery === undefined) return { handoff: undefined, turnItem: undefined, events: [] };
         const { handoff, transferId, createdAt } = recovery;
+        // A session no prompt reached has nothing to recover; its stopped messages still go along.
+        const hadConversation =
+          providerThread.forkedFrom !== null ||
+          projection.thread.historyOrigin === "v1_import" ||
+          (yield* fullTurnRecords).providerTurns.some(deliveredHere);
         const previousRun = projection.runs.findLast(
           (candidate) =>
             candidate.providerThreadId === providerThread.id &&
@@ -2730,7 +2793,7 @@ export const layer: Layer.Layer<
             },
           },
         ];
-        return { handoff, turnItem: handoffTurnItem, events };
+        return { handoff, turnItem: hadConversation ? handoffTurnItem : undefined, events };
       });
       // A fresh session would orphan background work still running on the native thread.
       const hasPendingWork = (thread: OrchestrationV2ProviderThread) =>
@@ -3372,6 +3435,14 @@ export const layer: Layer.Layer<
             (hasFullSummary || isForkHistoryOfRewoundRun(handoff)) && !deliveredToTarget(handoff),
         );
       };
+      const ruleDelivery =
+        !slashCommand && Option.isSome(providerRegistry)
+          ? yield* RuleDelivery.forInstance(
+              run.providerInstanceId,
+              yield* providerRegistry.value.getProviders,
+              serverSettings,
+            )
+          : undefined;
       const carriesPendingContext =
         projectRoot !== undefined ||
         knowledgeNote !== "" ||
@@ -3720,6 +3791,28 @@ export const layer: Layer.Layer<
             attemptId: attempt.id,
             runId: run.id,
           };
+          const rules =
+            prompt && ruleDelivery
+              ? yield* withMemoryServices(
+                  RuleDelivery.prepare(
+                    ruleDelivery,
+                    {
+                      threadId,
+                      instanceId: run.providerInstanceId,
+                      providerThreadId: targetThread.id,
+                    },
+                    {
+                      ...memoryTarget,
+                      compactionId: yield* readCompaction.pipe(
+                        Effect.map((ids) => ids.completed),
+                        Effect.orElseSucceed(() => null),
+                      ),
+                    },
+                    resumeFellBack,
+                  ),
+                )
+              : undefined;
+          const ruleNote = rules?.note ?? "";
           // A Claude background notification continues inside the SDK without sending message.text.
           const projectMemory =
             prompt &&
@@ -3732,7 +3825,7 @@ export const layer: Layer.Layer<
                     maxBytes: TurnMemory.availableBytes(
                       yield* targetBudget.pipe(Effect.orElseSucceed(() => 0)),
                       delivery.injectedBytes ?? 0,
-                      [delivery.context, sideChatContext, knowledgeNote, guideNote],
+                      [delivery.context, sideChatContext, ruleNote, knowledgeNote, guideNote],
                     ),
                     recovered: resumeFellBack,
                     first: (providerThread.firstRunOrdinal ?? run.ordinal) === run.ordinal,
@@ -3757,7 +3850,14 @@ export const layer: Layer.Layer<
             ? TurnMemory.availableBytes(
                 yield* targetBudget.pipe(Effect.orElseSucceed(() => 0)),
                 delivery.injectedBytes ?? 0,
-                [delivery.context, sideChatContext, projectNote, knowledgeNote, guideNote],
+                [
+                  delivery.context,
+                  sideChatContext,
+                  ruleNote,
+                  projectNote,
+                  knowledgeNote,
+                  guideNote,
+                ],
               )
             : 0;
           // One UTF-16 code unit needs at most three UTF-8 bytes. Check the
@@ -3811,6 +3911,7 @@ export const layer: Layer.Layer<
             delivery.context,
             sideChatContext,
             turnContext,
+            ruleNote,
             prompt ? projectNote : "",
             prompt && (!finishKnowledge || finishKnowledge.current()) ? knowledgeNote : "",
             memory?.note ?? "",
@@ -3961,6 +4062,12 @@ export const layer: Layer.Layer<
               if (projectMemory?.note) {
                 yield* projectMemory.accepted;
                 droppedMemory = projectMemory.dropped;
+              }
+              if (rules && !ranBareCommand) {
+                yield* rules.accepted;
+                droppedMemory = droppedMemory
+                  ? Effect.andThen(droppedMemory, rules.dropped)
+                  : rules.dropped;
               }
               if (memory) {
                 yield* recordReceipts(
@@ -4141,6 +4248,7 @@ export const layer: Layer.Layer<
       // Either memory can be the sole reason for the wrapper. Keep native resumes intact.
       const deliverySession =
         carriesPendingContext ||
+        ruleDelivery !== undefined ||
         session.driver === CLAUDE_PROVIDER ||
         finishKnowledge !== null ||
         TasteRecall.enabled(vibeBossServerConfig.stateDir)

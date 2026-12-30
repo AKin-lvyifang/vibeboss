@@ -129,6 +129,7 @@ import { StorageCleanupSections } from "./StorageSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
+import { VibeBossContextUsageSetting } from "./VibeBossContextUsageSetting";
 import { VibeBossOnboardingSettingsSection } from "./VibeBossOnboardingSettings";
 import { VibeBossWebPushSettings } from "./VibeBossWebPushSettings";
 import {
@@ -603,6 +604,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(resizeImageAttachments !== DEFAULT_RESIZE_IMAGE_ATTACHMENTS
       ? [gt`Resize image attachments`]
       : []),
+    ...(settings.showContextUsage !== DEFAULT_UNIFIED_SETTINGS.showContextUsage
+      ? [gt`Show context usage`]
+      : []),
     ...(settings.followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior
       ? [gt`Follow-up behavior`]
       : []),
@@ -750,6 +754,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
       showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
+      showContextUsage: DEFAULT_UNIFIED_SETTINGS.showContextUsage,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
@@ -1455,6 +1460,7 @@ export function ChatSettingsPanel() {
             />
           }
         />
+        <VibeBossContextUsageSetting />
         <AdvancedSettings targetIds={[setting("skills-in-slash-menu").id]}>
           <SettingsRow
             {...setting("skills-in-slash-menu")}
@@ -2458,6 +2464,7 @@ export function ThreadsSettingsPanel() {
                   instanceEntries={textGenerationModelInstanceEntries}
                   modelOptionsByInstance={textGenerationModelOptionsByInstance}
                   triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  settingLabel={gt`Text generation model`}
                   {...(mixedTextGenerationModel ? { triggerLabel: gt`Mixed` } : {})}
                   getModelDisabledReason={textGenerationModelDisabledReason}
                   {...(environmentId

@@ -354,6 +354,7 @@ const SETTINGS_ROWS = [
       msg({ context: "verb, archives a project" })`Archive`,
       msg("Pin"),
       msg("Pinned projects come first in project pickers."),
+      msg("Remove project"),
       msg("name icon emoji image checkout remove delete"),
     ],
   },
@@ -860,6 +861,7 @@ const SETTINGS_ROWS = [
     id: "speech-translate-to-english",
     title: msg("Translate to English"),
     to: "/settings/voice",
+    searchTerms: [msg("Recognition")],
   },
   {
     id: "speech-dictionary",
@@ -897,13 +899,13 @@ const SETTINGS_ROWS = [
     id: "speech-silence-filtering",
     title: msg("Silence filtering"),
     to: "/settings/voice",
-    searchTerms: [msg("voice speech vad silero pauses noise")],
+    searchTerms: [msg("Recognition"), msg("voice speech vad silero pauses noise")],
   },
   {
     id: "remove-filler-words",
     title: msg("Remove filler words"),
     to: "/settings/voice",
-    searchTerms: [msg("voice speech transcription hesitation um uh cleanup")],
+    searchTerms: [msg("Recognition"), msg("voice speech transcription hesitation um uh cleanup")],
   },
   {
     id: "speech-post-processing",
@@ -937,6 +939,7 @@ const SETTINGS_ROWS = [
     title: msg("Transcription hardware and model unloading"),
     to: "/settings/voice",
     searchTerms: [
+      msg("Recognition"),
       msg("Unload model"),
       msg("Model memory"),
       msg("Unload now"),
@@ -948,6 +951,7 @@ const SETTINGS_ROWS = [
     title: msg("Streaming transcription"),
     to: "/settings/voice",
     searchTerms: [
+      msg("Recognition"),
       msg("speech voice stt advanced native live preview batch after stopping slow lag"),
     ],
   },
@@ -1157,6 +1161,12 @@ const SETTINGS_ROWS = [
     searchTerms: [
       msg("downscale scale 2000px original full resolution photo screenshot upload composer"),
     ],
+  },
+  {
+    id: "show-context-usage",
+    title: msg("Show context usage"),
+    to: "/settings/chat",
+    searchTerms: [msg("composer ring context window tokens compact")],
   },
   {
     id: "follow-up-behavior",
@@ -2069,6 +2079,7 @@ const SETTINGS_SUBSECTIONS = {
       "composer-rich-text",
       "send-shortcut",
       "resize-image-attachments",
+      "show-context-usage",
       "skills-in-slash-menu",
     ],
   },

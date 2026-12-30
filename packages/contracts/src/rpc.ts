@@ -37,7 +37,12 @@ import {
   VibeBossError,
   VibeBossNativeTranscriptInput,
   VibeBossNativeTranscriptResult,
-  VibeBossRuleReview,
+  OrganizeInput,
+  ApplyOrganizationInput,
+  UndoOrganizationInput,
+  OverwriteFileInput,
+  OrganizeResult,
+  ApplyOrganizationResult,
   VibeBossPersonalMemoryResolvePreviewInput,
   VibeBossPersonalMemoryRunInput,
   VibeBossPersonalMemoryState,
@@ -47,7 +52,7 @@ import {
   VibeBossApplyOnboardingTeamResult,
   VibeBossSaveConfigInput,
   VibeBossState,
-  VibeBossSyncResult,
+  RulesWriteResult,
 } from "./vibeboss.ts";
 import {
   VibeBossKnowledgeCloudCatalogInput,
@@ -153,6 +158,7 @@ import {
   ChatGptHandoffInput,
   ChatGptHandoffState,
 } from "./providerSetup.ts";
+import { SYNC_METHODS, syncRpcs } from "./vibebossSync.ts";
 import * as Proposal from "./vibebossMemoryProposal.ts";
 import * as Taste from "./vibebossTaste.ts";
 import { ClaudeEgressCheckResult } from "./vibebossClaudeEgress.ts";
@@ -660,6 +666,7 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  ...SYNC_METHODS,
   ...Proposal.MEMORY_PROPOSAL_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
@@ -721,7 +728,10 @@ export const WS_METHODS = {
   vibebossListBuiltins: "vibeboss.listBuiltins",
   vibebossInstallBuiltin: "vibeboss.installBuiltin",
   vibebossResolveNativeTranscript: "vibeboss.resolveNativeTranscript",
-  vibebossReviewRules: "vibeboss.reviewRules",
+  vibebossRulesOrganize: "vibeboss.rules.organize",
+  vibebossRulesApplyOrganization: "vibeboss.rules.applyOrganization",
+  vibebossRulesUndoOrganization: "vibeboss.rules.undoOrganization",
+  vibebossRulesOverwriteFile: "vibeboss.rules.overwriteFile",
   vibebossDemoSubscribe: "vibeboss.demo.subscribe",
   vibebossDemoVersions: "vibeboss.demo.versions",
   vibebossDemoArrange: "vibeboss.demo.arrange",
@@ -2383,7 +2393,7 @@ const WsVibeBossGetStateRpc = Rpc.make(WS_METHODS.vibebossGetState, {
 
 const WsVibeBossSaveConfigRpc = Rpc.make(WS_METHODS.vibebossSaveConfig, {
   payload: VibeBossSaveConfigInput,
-  success: VibeBossState,
+  success: RulesWriteResult,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
@@ -2400,7 +2410,7 @@ const WsVibeBossApplyOnboardingTeamRpc = Rpc.make(WS_METHODS.vibebossApplyOnboar
 
 const WsVibeBossSyncRulesRpc = Rpc.make(WS_METHODS.vibebossSyncRules, {
   payload: Schema.Struct({}),
-  success: VibeBossSyncResult,
+  success: RulesWriteResult,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
@@ -2434,10 +2444,27 @@ const WsVibeBossResolveNativeTranscriptRpc = Rpc.make(WS_METHODS.vibebossResolve
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
-const WsVibeBossReviewRulesRpc = Rpc.make(WS_METHODS.vibebossReviewRules, {
-  /** The fixed checks answer at once; asking the small model as well takes up to minutes. */
-  payload: Schema.Struct({ useModel: Schema.optional(Schema.Boolean) }),
-  success: VibeBossRuleReview,
+const WsVibeBossRulesOrganizeRpc = Rpc.make(WS_METHODS.vibebossRulesOrganize, {
+  payload: OrganizeInput,
+  success: OrganizeResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossRulesApplyOrganizationRpc = Rpc.make(WS_METHODS.vibebossRulesApplyOrganization, {
+  payload: ApplyOrganizationInput,
+  success: ApplyOrganizationResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossRulesUndoOrganizationRpc = Rpc.make(WS_METHODS.vibebossRulesUndoOrganization, {
+  payload: UndoOrganizationInput,
+  success: RulesWriteResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossRulesOverwriteFileRpc = Rpc.make(WS_METHODS.vibebossRulesOverwriteFile, {
+  payload: OverwriteFileInput,
+  success: RulesWriteResult,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
@@ -3791,6 +3818,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsReadResourceRpc,
   WsMcpAppsUpdateModelContextRpc,
   WsVibeBossTasteCreateRpc,
+  ...syncRpcs,
   WsVibeBossTasteListRpc,
   WsVibeBossTasteDetailRpc,
   WsVibeBossTasteSetRelationRpc,
@@ -3822,7 +3850,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossListBuiltinsRpc,
   WsVibeBossInstallBuiltinRpc,
   WsVibeBossResolveNativeTranscriptRpc,
-  WsVibeBossReviewRulesRpc,
+  WsVibeBossRulesOrganizeRpc,
+  WsVibeBossRulesApplyOrganizationRpc,
+  WsVibeBossRulesUndoOrganizationRpc,
+  WsVibeBossRulesOverwriteFileRpc,
   WsVibeBossDemoVersionsRpc,
   WsVibeBossDemoArrangeRpc,
   WsVibeBossDemoSubscribeRpc,

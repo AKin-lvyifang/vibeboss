@@ -9,7 +9,7 @@ import { primaryServerConfigAtom } from "../../state/server";
 
 export type OnboardingScreen = "book" | "offer" | "task";
 
-export type OnboardingSkillGroupKey = "fdesign" | "doc" | "prd" | "lark";
+export type OnboardingSkillGroupKey = "fdesign" | "video" | "doc" | "prd" | "lark";
 
 /** An agent the guide started installing; its progress shows until it finishes. */
 export interface OnboardingInstall {

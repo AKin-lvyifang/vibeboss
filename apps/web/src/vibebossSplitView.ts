@@ -42,14 +42,17 @@ export function useSplitThreadTab() {
   return useLocalStorage(THREAD_TAB_KEY, "all", SplitThreadTab);
 }
 
-/** How far back the All tab lists read threads. */
-export function useSplitTimeRange() {
-  return useLocalStorage(TIME_RANGE_KEY, "3d", SplitTimeRange);
-}
-
-/** The single column's time range. It starts on all time, so an update hides no thread. */
-export function useListTimeRange() {
-  return useLocalStorage(LIST_TIME_RANGE_KEY, "all", SplitTimeRange);
+/** Keep each layout's previous value and default until the user chooses a range. */
+export function useThreadTimeRange(split: boolean) {
+  const [splitRange, setSplitRange] = useLocalStorage(TIME_RANGE_KEY, "3d", SplitTimeRange);
+  const [listRange, setListRange] = useLocalStorage(LIST_TIME_RANGE_KEY, "all", SplitTimeRange);
+  return {
+    range: split ? splitRange : listRange,
+    setRange: (range: typeof SplitTimeRange.Type) => {
+      setSplitRange(range);
+      setListRange(range);
+    },
+  };
 }
 
 /**

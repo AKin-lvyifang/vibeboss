@@ -233,8 +233,7 @@ describe("provider projection", () => {
         "plus [Future: Future; ref=ctx_u] and [File: gone; ref=ctx_missing].",
       ].join("\n"),
     );
-    expect(envelope).toBeDefined();
-    expect(envelope!.endsWith("\n</t3_context>")).toBe(true);
+    expect(envelope?.endsWith("\n</t3_context>")).toBe(true);
     const ids = Array.from(envelope!.matchAll(/<context [^>]*id="([^"]+)"/g), (m) => m[1]);
     expect(ids).toEqual(["ctx_i", "ctx_t", "ctx_s", "ctx_u", "ctx_missing"]);
     expect(envelope).toContain('<context kind="file" id="ctx_missing" unavailable="true"/>');
@@ -384,8 +383,8 @@ describe("provider projection", () => {
     expect(projected).toContain('<context kind="environment" id="env_vps">');
     expect(projected).toContain("label: vps");
     expect(projected).toContain("environmentId: environment-vps");
-    expect(projected).not.toContain("t3_thread_handoff");
-    expect(projected).toContain("Link it if needed with t3_environment_link");
+    expect(projected).toContain("pass this environmentId to t3_thread_handoff");
+    expect(projected).toContain("link it if needed with t3_environment_link");
     expect(projected).not.toMatch(/https?:/);
   });
 

@@ -235,6 +235,56 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.live(
+    "retries a failed dsh download with the other registry and checks its Node requirement",
+    () =>
+      Effect.gen(function* () {
+        const mirrorStarted = yield* Deferred.make<void>();
+        const { fs, home, env, service, finished } = yield* makeHarness("exit 1").pipe(
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              const mirror = new URL(request.url).hostname === "registry.npmmirror.com";
+              const body = JSON.stringify({
+                name: "@deepseek-ai/dsh",
+                version: mirror ? "1.1.0" : "1.0.0",
+                engines: { node: mirror ? "^24.2.0 || >=26.1.0" : ">=20" },
+              });
+              const response = HttpClientResponse.fromWeb(request, new Response(body));
+              if (!mirror) return Deferred.await(mirrorStarted).pipe(Effect.as(response));
+              return Deferred.succeed(mirrorStarted, undefined).pipe(
+                Effect.flatMap((first) => (first ? Effect.never : Effect.succeed(response))),
+              );
+            }),
+          ),
+        );
+        yield* fs.writeFileString(home + "/tools/node", "#!/bin/sh\necho v22.0.0\n", {
+          mode: 0o755,
+        });
+        yield* fs.writeFileString(
+          home + "/tools/npm",
+          `#!/bin/sh
+if [ "$1" = config ]; then
+  echo registry=https://registry.npmjs.org/
+  echo @deepseek-ai:registry=undefined
+  exit 0
+fi
+echo "$*" >> "$HOME/attempts"
+exit 1
+`,
+          { mode: 0o755 },
+        );
+        const started = yield* service.start({ driver: "deepseek", env });
+        assert.deepInclude(yield* finished("deepseek", started.operationId), {
+          phase: "failed",
+          requiredNodeVersion: "^24.2.0 || >=26.1.0",
+        });
+        const attempts = yield* fs.readFileString(home + "/attempts");
+        assert.include(attempts, "--registry=https://registry.npmjs.org");
+        assert.notInclude(attempts, "npmmirror");
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.live("cancel stops the script and the processes it started", () =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

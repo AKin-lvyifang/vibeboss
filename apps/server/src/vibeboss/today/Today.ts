@@ -48,7 +48,7 @@ import {
   acknowledgeNews,
   applyTodoDrafts,
   cleanTimes,
-  doubaoProviderCommand,
+  doubaoProvider,
   extractSlot,
   followupCandidates,
   gapLabels,
@@ -445,13 +445,29 @@ export const setMeetingTier = Effect.fn("Today.setMeetingTier")(function* (
   return {};
 });
 
-export const doubaoAgent = Effect.gen(function* () {
+export const doubaoSelection = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
-  const command = yield* settings.getSettings.pipe(
-    Effect.map((current) => doubaoProviderCommand(current.providerInstances)),
-    Effect.orElseSucceed(() => undefined),
-  );
-  return { added: command !== undefined, binary: yield* LarkAgent.resolveBinary(command) };
+  const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => undefined));
+  const selected = current && doubaoProvider(current.providerInstances);
+  return {
+    command: selected?.command,
+    automatic: selected !== undefined && selected.id === current?.vibebossAgentDiscovery.doubao,
+  };
+});
+
+export const doubaoAgent = Effect.gen(function* () {
+  const { command, automatic } = yield* doubaoSelection;
+  return {
+    added: command !== undefined,
+    automatic,
+    binary: yield* LarkAgent.resolveBinary(command),
+  };
+});
+
+const extractSchedule = (store: Store, automatic: boolean) => ({
+  ...DEFAULT_EXTRACT_SCHEDULE,
+  enabled: !automatic && DEFAULT_EXTRACT_SCHEDULE.enabled,
+  ...store.extractSchedule,
 });
 
 export const getAttention = Effect.fn("Today.getAttention")(function* () {
@@ -571,7 +587,7 @@ const fullState = Effect.fn("Today.fullState")(function* (
     goalsUpdatedBy: store.goalsUpdatedBy,
     running,
     lastRun: store.lastRun,
-    schedule: { ...DEFAULT_EXTRACT_SCHEDULE, ...store.extractSchedule },
+    schedule: extractSchedule(store, (yield* doubaoSelection).automatic),
     agent: runtime?.agent ?? { added: false, installed: false, signedIn: false },
     reminders: runtime?.reminders ?? "unavailable",
   } satisfies VibeBossTodayState;
@@ -1093,12 +1109,12 @@ export const setExtractSchedule = Effect.fn("Today.setExtractSchedule")(function
  */
 export const extractDue = Effect.fn("Today.extractDue")(function* () {
   if (running !== null) return false;
-  const { added, binary } = yield* doubaoAgent;
+  const { added, binary, automatic } = yield* doubaoAgent;
   if (!added || !LarkAgent.installed(binary)) return false;
   const raw = yield* readText((yield* files).store);
   if (raw === null) return false;
   const store = yield* readStore();
-  const runAt = extractSlot(store.extractSchedule ?? DEFAULT_EXTRACT_SCHEDULE, new Date());
+  const runAt = extractSlot(extractSchedule(store, automatic), new Date());
   if (runAt === null) return false;
   const last = store.lastRun === null ? 0 : Date.parse(store.lastRun.at);
   if (last >= runAt.getTime()) return false;

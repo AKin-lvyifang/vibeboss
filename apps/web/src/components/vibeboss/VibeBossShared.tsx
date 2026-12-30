@@ -33,8 +33,14 @@ export function providerName(provider: ServerProvider): string {
 }
 
 /** Branded from settings like the provider settings and the sidebar, so all three match. */
-export function ProviderIcon({ provider }: { provider: ServerProvider }) {
-  const environmentId = usePrimaryEnvironmentId();
+export function ProviderIcon(props: {
+  provider: ServerProvider;
+  /** Whose settings brand it; this machine's when left out. */
+  environmentId?: EnvironmentId | null;
+}) {
+  const { provider } = props;
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = props.environmentId === undefined ? primary : props.environmentId;
   const configs = useAtomValue(environmentPresentations.serverConfigsAtom);
   const settings = environmentId === null ? undefined : configs.get(environmentId)?.settings;
   const derived = deriveProviderInstanceEntries([provider]);
@@ -84,7 +90,11 @@ export function ProviderSelect({
                 <span className="truncate">{providerName(selected)}</span>
               </span>
             ) : (
-              <span className="truncate text-warning">{gt`${{ agent: value }} is off`}</span>
+              <span className="truncate text-warning">
+                {value === ""
+                  ? gt({ context: "a team member without an agent" })`Not set up`
+                  : gt`${{ agent: value }} is off`}
+              </span>
             )
           }
         </SelectValue>

@@ -10,6 +10,7 @@ const SCALAR = [
   "lead",
   "members",
   "sharedRules",
+  "commonRules",
   "reviewModel",
   "memoryApi",
   "memoryAutoTidy",
@@ -43,6 +44,7 @@ function fieldsOf(edits: ConfigEdits): Array<readonly [string, unknown]> {
 }
 
 function fieldOf(config: VibeBossConfig, key: string): unknown {
+  if (key === "commonRules") return config.commonRules ?? "";
   return key.startsWith(AGENT) ? config.perAgent[key.slice(AGENT.length)] : config[key as Scalar];
 }
 
@@ -69,6 +71,28 @@ export function recordEdits(
     };
   }
   return { drafts: next, nextRev: rev };
+}
+
+/**
+ * Moves drafts whose field was changed elsewhere since they were started onto the value the server
+ * has now; null when there are none. The text stays, so saving again replaces that value knowingly.
+ */
+export function rebaseStale(
+  drafts: ConfigDrafts,
+  sent: ConfigDrafts,
+  server: VibeBossConfig,
+): ConfigDrafts | null {
+  const stale = Object.entries(sent).filter(([key, draft]) => {
+    const now = fieldOf(server, key);
+    return changed(draft) && !same(now, draft.base) && !same(now, draft.value);
+  });
+  if (stale.length === 0) return null;
+  return {
+    ...drafts,
+    ...Object.fromEntries(
+      stale.map(([key, draft]) => [key, { ...draft, base: fieldOf(server, key) }]),
+    ),
+  };
 }
 
 export const hasChanges = (drafts: ConfigDrafts) => Object.values(drafts).some(changed);
@@ -107,14 +131,18 @@ export function toPatch(sent: ConfigDrafts): Patch {
 
 /**
  * After a save went through: a draft untouched since is done; one edited since stays, now
- * measured against what was saved.
+ * measured against what the server kept of it.
  */
-export function settleSaved(drafts: ConfigDrafts, sent: ConfigDrafts): ConfigDrafts {
+export function settleSaved(
+  drafts: ConfigDrafts,
+  sent: ConfigDrafts,
+  saved: VibeBossConfig,
+): ConfigDrafts {
   const next: Record<string, FieldDraft> = {};
   for (const [key, draft] of Object.entries(drafts)) {
     const out = sent[key];
     if (out === undefined) next[key] = draft;
-    else if (out.rev !== draft.rev) next[key] = { ...draft, base: out.value };
+    else if (out.rev !== draft.rev) next[key] = { ...draft, base: fieldOf(saved, key) };
   }
   return next;
 }
@@ -132,7 +160,7 @@ export function pruneUnchanged(
   );
 }
 
-/** Fields of `next` that differ from `config`: what an applied suggestion changed. */
+/** Fields of `next` that differ from `config`: used to bring back discarded edits. */
 export function editsBetween(config: VibeBossConfig, next: VibeBossConfig): ConfigEdits {
   const edits: Record<string, unknown> = {};
   for (const key of SCALAR) if (!same(config[key], next[key])) edits[key] = next[key];

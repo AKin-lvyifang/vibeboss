@@ -30,6 +30,12 @@ import {
 } from "../ui/menu";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import {
+  MergedProjectIcon,
+  SplitFolderList,
+  SplitFolderTitle,
+  type SplitFolderScope,
+} from "../vibeboss/MergedProjectFolders";
 import { SidebarProjectMemoryButton } from "../vibeboss/SidebarProjectMemoryButton";
 import {
   moveSidebarRowToken,
@@ -193,6 +199,7 @@ export function SplitProjectList(props: {
   groups: ReadonlyArray<SidebarProjectSnapshot>;
   renderEnvironmentBadge: (group: SidebarProjectSnapshot) => ReactNode;
   selectedKey: string | null;
+  folderScope: SplitFolderScope | null;
   countsByProject: ReadonlyMap<string, SplitCounts>;
   onSelect: (group: SidebarProjectSnapshot) => void;
   onOpenMemory: (group: SidebarProjectSnapshot) => void;
@@ -204,7 +211,8 @@ export function SplitProjectList(props: {
           key={group.projectKey}
           group={group}
           environmentBadge={props.renderEnvironmentBadge(group)}
-          selected={props.selectedKey === group.projectKey}
+          selected={props.selectedKey === group.projectKey && !props.folderScope?.selected}
+          folderScope={props.selectedKey === group.projectKey ? props.folderScope : null}
           counts={props.countsByProject.get(group.projectKey) ?? NO_SPLIT_COUNTS}
           onSelect={props.onSelect}
           onOpenMemory={props.onOpenMemory}
@@ -218,47 +226,54 @@ function SplitProjectRow(props: {
   group: SidebarProjectSnapshot;
   environmentBadge: ReactNode;
   selected: boolean;
+  folderScope: SplitFolderScope | null;
   counts: SplitCounts;
   onSelect: (group: SidebarProjectSnapshot) => void;
   onOpenMemory: (group: SidebarProjectSnapshot) => void;
 }) {
   const { group } = props;
+  const memoryTarget = props.folderScope?.selected?.project ?? group;
   const rowId = `split-project:${group.projectKey}`;
   const [touched, setTouched] = useState(false);
   return (
-    <li
-      className="group/split-project relative list-none"
-      onPointerEnter={() => setTouched(true)}
-      onFocus={() => setTouched(true)}
-    >
-      <button
-        type="button"
-        data-sidebar-row={rowId}
-        aria-current={props.selected}
-        onClick={() => props.onSelect(group)}
-        className={cn(SPLIT_ROW_CLASS_NAME, splitRowStateClassName(props.selected))}
+    <li className="list-none">
+      <div
+        className="group/split-project relative"
+        onPointerEnter={() => setTouched(true)}
+        onFocus={() => setTouched(true)}
       >
-        <ProjectFavicon project={group} className="size-4 shrink-0" />
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 group-hover/split-project:pr-6 group-has-[[data-sidebar-action-for]:focus]/split-project:pr-6 pointer-coarse:pr-6">
-          <span className="min-w-0 truncate">{group.displayName}</span>
-          {props.environmentBadge}
+        <button
+          type="button"
+          data-sidebar-row={rowId}
+          aria-current={props.selected}
+          onClick={() => props.onSelect(group)}
+          className={cn(SPLIT_ROW_CLASS_NAME, splitRowStateClassName(props.selected))}
+        >
+          <MergedProjectIcon group={group}>
+            <ProjectFavicon project={group} className="size-4 shrink-0" />
+          </MergedProjectIcon>
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 group-hover/split-project:pr-6 group-has-[[data-sidebar-action-for]:focus]/split-project:pr-6 pointer-coarse:pr-6">
+            <span className="min-w-0 truncate">{group.displayName}</span>
+            {props.environmentBadge}
+          </span>
+          {/* The memory button takes this place on hover. */}
+          <SplitCountMarks
+            counts={props.counts}
+            className="group-focus-within/split-project:invisible group-hover/split-project:invisible pointer-coarse:invisible"
+          />
+        </button>
+        <span className="absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/split-project:opacity-100 pointer-coarse:opacity-100">
+          <SidebarProjectMemoryButton
+            environmentId={memoryTarget.environmentId}
+            projectId={memoryTarget.id}
+            projectName={group.displayName}
+            rowId={rowId}
+            active={touched}
+            onOpen={() => props.onOpenMemory(group)}
+          />
         </span>
-        {/* The memory button takes this place on hover. */}
-        <SplitCountMarks
-          counts={props.counts}
-          className="group-focus-within/split-project:invisible group-hover/split-project:invisible pointer-coarse:invisible"
-        />
-      </button>
-      <span className="absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/split-project:opacity-100 pointer-coarse:opacity-100">
-        <SidebarProjectMemoryButton
-          environmentId={group.environmentId}
-          projectId={group.id}
-          projectName={group.displayName}
-          rowId={rowId}
-          active={touched}
-          onOpen={() => props.onOpenMemory(group)}
-        />
-      </span>
+      </div>
+      {props.folderScope ? <SplitFolderList scope={props.folderScope} parent={rowId} /> : null}
     </li>
   );
 }
@@ -374,6 +389,7 @@ function ThreadTabs(props: {
 /** Top of the second column, level with the main header, with the tab row under it. */
 export function SplitColumnHeader(props: {
   project: SidebarProjectSnapshot | null;
+  folderScope: SplitFolderScope | null;
   environmentBadge: ReactNode;
   tab: SplitThreadTab;
   onTabChange: (tab: SplitThreadTab) => void;
@@ -387,16 +403,27 @@ export function SplitColumnHeader(props: {
   const gt = useGT();
   return (
     <>
-      <div className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
-        {props.project ? (
-          <ProjectFavicon project={props.project} className="size-4 shrink-0" />
-        ) : null}
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="min-w-0 truncate font-medium text-sm">
-            {props.project ? props.project.displayName : gt`Threads`}
-          </span>
-          {props.environmentBadge}
-        </span>
+      <div
+        className={cn(
+          "flex h-(--workspace-topbar-height) shrink-0 items-center border-b border-sidebar-border",
+          props.folderScope ? "gap-1 px-2" : "gap-2 px-3",
+        )}
+      >
+        {props.project && props.folderScope ? (
+          <SplitFolderTitle group={props.project} scope={props.folderScope} />
+        ) : (
+          <>
+            {props.project ? (
+              <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+            ) : null}
+            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span className="min-w-0 truncate font-medium text-sm">
+                {props.project ? props.project.displayName : gt`Threads`}
+              </span>
+              {props.environmentBadge}
+            </span>
+          </>
+        )}
         <ThreadRangeMenu tab={props.tab} range={props.range} onRangeChange={props.onRangeChange} />
         {props.project && props.tab === "all" ? (
           <IconAction label={gt`New section`} onClick={props.onAddSection}>
@@ -426,18 +453,25 @@ export function SplitColumnHeader(props: {
   );
 }
 
-/** Ends the All tab when the time filter hides older read threads. */
-export function SplitOlderThreadsRow(props: { count: number; onShow: () => void }) {
+/** Temporarily reveals older read threads without changing the time range. */
+export function SplitOlderThreadsRow(props: {
+  count: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const gt = useGT();
   return (
     <li className="list-none">
       <button
         type="button"
         data-sidebar-row="split:older"
-        onClick={props.onShow}
+        aria-expanded={props.expanded}
+        onClick={props.onToggle}
         className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-muted-foreground text-xs outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        {gt`Show ${{ count: props.count }} older threads`}
+        {props.expanded
+          ? gt`Collapse older threads`
+          : gt`Show ${{ count: props.count }} older threads`}
       </button>
     </li>
   );

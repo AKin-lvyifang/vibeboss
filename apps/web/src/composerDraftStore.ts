@@ -541,6 +541,7 @@ export interface ComposerContextAddOptions {
 
 export type ComposerContextInsertionHandler = (
   references: ReadonlyArray<ComposerContextReference>,
+  focus?: boolean,
 ) => boolean;
 const contextInsertionHandlers = new Map<string, ComposerContextInsertionHandler>();
 
@@ -842,7 +843,7 @@ interface ComposerDraftStoreState {
   addPreviewAnnotation: (
     threadRef: ComposerThreadTarget,
     annotation: PreviewAnnotationPayload,
-    options?: ComposerContextAddOptions,
+    options?: ComposerContextAddOptions & { focus?: boolean },
   ) => void;
   setPreviewAnnotations: (
     threadRef: ComposerThreadTarget,
@@ -4070,6 +4071,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                     ? ensureInlineContextReferences(
                         prompt,
                         [...accepted, ...replacements.values()].map(fileContextReference),
+                        options.addition?.later,
                       )
                     : prompt,
                   files: insertInAddedOrder(retained, accepted, options?.addition),
@@ -4396,7 +4398,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             !alreadyPresent &&
             options?.appendReference !== false &&
             options?.insertAtCaret !== false &&
-            (contextInsertionHandlers.get(threadKey)?.([reference]) ?? false);
+            (contextInsertionHandlers.get(threadKey)?.([reference], options?.focus) ?? false);
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const nextAnnotations = existing.previewAnnotations.filter(

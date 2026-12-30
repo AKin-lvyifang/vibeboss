@@ -168,9 +168,11 @@ const retireOlderRuleDrafts = Effect.fn("MemoryProposal.retireOlderRuleDrafts")(
 });
 const retrySync = Effect.fn("MemoryProposal.retrySync")(function* (record: Record) {
   const providers = yield* (yield* Providers.ProviderRegistry).getProviders;
-  if ((yield* Rules.syncRuleFiles(providers, true)).pendingFiles.length) return false;
+  const { pendingFiles, externalFiles } = yield* Rules.syncRuleFiles(providers, true);
+  if (pendingFiles.length) return false;
   for (const t of record.targets)
-    if (t.display.syncState === "pending") t.display = { ...t.display, syncState: "synced" };
+    if (t.display.syncState === "pending")
+      t.display = { ...t.display, syncState: "synced", externalFiles };
   record.card = {
     ...record.card,
     revision: record.card.revision + 1,

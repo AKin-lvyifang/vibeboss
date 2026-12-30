@@ -224,7 +224,6 @@ export function UsagePage() {
   const hiddenProviders = new Set<UsageProviderKind>(
     showingLimits ? [] : preferences.hiddenProviders,
   );
-  hiddenProviders.add("githubCopilot");
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
   const {

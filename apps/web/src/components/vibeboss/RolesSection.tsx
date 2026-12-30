@@ -3,6 +3,7 @@ import {
   type VibeBossConfig,
   type VibeBossMember,
 } from "@t3tools/contracts/vibeboss";
+import { isSyncMemberUnconfigured } from "@t3tools/contracts/vibebossSync";
 import { T, useGT } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -186,6 +187,7 @@ export function RolesSection({
                 <Cell field="model">
                   <ModelSelect
                     provider={providerOf(member)}
+                    disabled={isSyncMemberUnconfigured(member)}
                     value={member.model}
                     onChange={(model) => {
                       const next = memberModel(providerOf(member), model);

@@ -233,6 +233,7 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
+import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
@@ -837,7 +838,10 @@ const layerServerRestart = Layer.effect(
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
-  ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
+  ProviderHostPathWatcher.layer.pipe(
+    Layer.provide(layerDesktopTelemetryReceiver),
+    Layer.provide(ProviderInstallation.layer),
+  ),
   HeldHooksWaker.layer,
   HostTimeZone.layer,
   layerThreadSettlementWorker,
@@ -1105,6 +1109,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
+    VibeBossSync.http,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
@@ -1113,7 +1118,7 @@ const layerMakeRoutes = Layer.mergeAll(
     Ws.layer,
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
-  ),
+  ).pipe(Layer.provide(VibeBossSync.layer)),
   McpGatewayHttp.layer.pipe(
     Layer.provide(
       Layer.mergeAll(

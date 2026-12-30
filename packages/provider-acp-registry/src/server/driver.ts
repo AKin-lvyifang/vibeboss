@@ -517,7 +517,7 @@ export function buildCheckedAcpRegistrySnapshot(
       : {}),
     installed: readiness.installed,
     version:
-      input.settings.source === "local"
+      input.settings.source === "local" || input.settings.commandPath.trim() !== ""
         ? (input.probe?.probe.agentVersion ?? readiness.version)
         : readiness.version,
     // Failed discovery is a warning: an installed agent may still run real turns.
@@ -849,6 +849,8 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       );
     });
     // A local executable's version comes only from probing it, so readiness checks reuse the last report.
+    const localProgram =
+      effectiveConfig.source === "local" || effectiveConfig.commandPath.trim() !== "";
     const reportedLocalVersion = yield* Ref.make<string | null>(null);
     const checkProvider = checkAcpRegistryProviderReadiness(readinessInput).pipe(
       Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
@@ -974,7 +976,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         isAcpRegistryCacheValid(
           cached,
           inspectedVersion,
-          effectiveConfig.source === "local",
+          localProgram,
           now,
           inspectedLaunchIdentity,
         )
@@ -993,7 +995,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         : 0;
       const runtimeChanged =
         (cached !== null &&
-          (cached.provider.version !== inspectedVersion ||
+          ((!localProgram && cached.provider.version !== inspectedVersion) ||
             (inspectedLaunchIdentity !== undefined &&
               cached.launchIdentity !== inspectedLaunchIdentity))) ||
         (inspectedVersion !== null &&
@@ -1002,7 +1004,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       const remember = Effect.fn("AcpRegistryDriver.rememberEnrichment")(function* (
         enriched: ServerProvider,
       ) {
-        if (effectiveConfig.source === "local" && enriched.status === "ready") {
+        if (localProgram && enriched.status === "ready") {
           yield* Ref.set(reportedLocalVersion, enriched.version);
         }
         if (enriched.status === "ready") {
@@ -1069,6 +1071,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       checkProvider,
       enrichSnapshot: Effect.fn("enrichSnapshot")(function* ({
         snapshot,
+        startup,
         getSnapshot,
         publishSnapshot,
       }) {
@@ -1148,7 +1151,10 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               yield* publishSnapshot(yield* withLiveRuntimeState(provider));
             }),
           );
-        const enrichment = enrichProviderCached(targetSnapshot, publishEnriched);
+        // The live configuration subscriptions outlast the probe and must not hold its slot.
+        const probe = enrichProviderCached(targetSnapshot, publishEnriched);
+        const enrichment =
+          startup && host.withBackgroundProbe ? host.withBackgroundProbe(instanceId, probe) : probe;
         const publishEnrichment = (
           Option.isSome(runtimeCoordinator)
             ? runtimeCoordinator.value.runBackgroundProbe(

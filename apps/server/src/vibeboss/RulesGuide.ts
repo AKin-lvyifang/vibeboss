@@ -168,6 +168,12 @@ export const proposeRestore = Effect.fn("RulesGuide.proposeRestore")(function* (
     input.versionId,
   );
 }, Versions.serialized);
+const syncReceipt = Effect.fn("RulesGuide.syncReceipt")(function* (
+  providers: readonly ServerProvider[],
+) {
+  const { pendingFiles, externalFiles } = yield* Rules.syncRuleFiles(providers, true);
+  return { pendingFiles, externalFiles };
+});
 const apply = Effect.fn("RulesGuide.apply")(function* (
   cfg: VibeBossConfig,
   input: Pick<VibeBossConfig, "leadRules" | "members">,
@@ -180,8 +186,7 @@ const apply = Effect.fn("RulesGuide.apply")(function* (
     ruleSource: source,
     ...(draftId ? { revision: draftId } : {}),
   });
-  const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
-  return { version: Versions.version(next), pendingFiles };
+  return { version: Versions.version(next), ...(yield* syncReceipt(providers)) };
 });
 export const confirm = Effect.fn("RulesGuide.confirm")(function* (
   id: string,
@@ -216,7 +221,7 @@ export const confirm = Effect.fn("RulesGuide.confirm")(function* (
     current === target
       ? {
           version: target,
-          pendingFiles: (yield* Rules.syncRuleFiles(providers, true)).pendingFiles,
+          ...(yield* syncReceipt(providers)),
         }
       : yield* apply(
           cfg,
@@ -260,8 +265,7 @@ export const append = Effect.fn("RulesGuide.append")(function* (
     yield* Rules.persistConfig(next, {
       ruleSource: { kind: "append", threadId, append: { threadId, text } },
     });
-  const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
-  return { version: Versions.version(next), pendingFiles };
+  return { version: Versions.version(next), ...(yield* syncReceipt(providers)) };
 }, Versions.serialized);
 export const restore = Effect.fn("RulesGuide.restore")(function* (
   input: typeof RulesRestore.Type,
@@ -271,8 +275,7 @@ export const restore = Effect.fn("RulesGuide.restore")(function* (
   const receipt = Versions.restoreRevision(input.expectedVersion, input.versionId);
   if ((yield* Rules.readDraftRevisions).rules === receipt) {
     // Restoring the oldest retained backup can evict it before a partial sync is retried.
-    const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
-    return { version: Versions.version(cfg), pendingFiles };
+    return { version: Versions.version(cfg), ...(yield* syncReceipt(providers)) };
   }
   const item = yield* Versions.readSnapshot((yield* Rules.resolvePaths).dir, input.versionId);
   if (

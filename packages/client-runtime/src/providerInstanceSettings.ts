@@ -25,6 +25,7 @@ import {
   requiredScopesForServerSettingsPatch,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
+  textGeneratorForSelection,
   type ProjectSettingsOverrides,
   type ServerSettings,
   type ServerSettingsPatch,
@@ -319,13 +320,13 @@ export interface ProviderInstanceRow {
 
 /** Every instance Settings → Providers lists for an environment; `targetInstanceId` always shows. */
 export function deriveProviderInstanceRows(
-  settings: Pick<ServerSettings, "providerInstances">,
+  settings: Pick<ServerSettings, "providerInstances"> &
+    Partial<Pick<ServerSettings, "vibebossAgentDiscovery">>,
   serverProviders: ReadonlyArray<Pick<ServerProvider, "instanceId">>,
   targetInstanceId?: ProviderInstanceId,
 ): ReadonlyArray<ProviderInstanceRow> {
   const byDriver = new Map<ProviderDriverKind, ProviderInstanceRow[]>();
   for (const [id, instance] of Object.entries(settings.providerInstances ?? {})) {
-    if (instance.driver === "githubCopilot") continue;
     const list = byDriver.get(instance.driver) ?? [];
     list.push({
       instanceId: id as ProviderInstanceId,
@@ -337,6 +338,7 @@ export function deriveProviderInstanceRows(
   }
 
   const rows: ProviderInstanceRow[] = [];
+  const discovered = new Set(Object.values(settings.vibebossAgentDiscovery ?? {}));
   for (const definition of providerClients.definitions) {
     const driver = definition.driverKind;
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
@@ -360,7 +362,12 @@ export function deriveProviderInstanceRows(
         resolveProviderInstanceEnabled({ driver }) ||
         defaultInstanceId === targetInstanceId)
     ) {
-      rows.push({ instanceId: defaultInstanceId, explicitInstance, driver, isDefault: true });
+      rows.push({
+        instanceId: defaultInstanceId,
+        explicitInstance,
+        driver,
+        isDefault: !discovered.has(defaultInstanceId),
+      });
     }
     rows.push(
       ...(byDriver.get(driver) ?? []).filter((row) => row.instanceId !== defaultInstanceId),
@@ -512,7 +519,7 @@ type ProviderInstanceUpsert = Extract<ProviderInstanceMutation, { readonly opera
 
 /** The write that saves `next`. Turning off the text generation provider also resets that choice. */
 export function planProviderInstanceUpdate(input: {
-  readonly settings: Pick<ServerSettings, "textGenerationModelSelection">;
+  readonly settings: Pick<ServerSettings, "textGenerators" | "textGenerationModelSelection">;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly instanceId: ProviderInstanceId;
   readonly previous: ProviderInstanceConfig;
@@ -523,12 +530,13 @@ export function planProviderInstanceUpdate(input: {
   readonly providerInstanceMutation: ProviderInstanceUpsert;
 } {
   const { settings, providers, instanceId, previous, next } = input;
+  const selectedId = settings.textGenerationModelSelection.instanceId;
   const resetsTextGeneration =
     input.canWriteSettings &&
     next.enabled === false &&
     resolveProviderInstanceEnabled(previous) &&
-    resolveTextGenerationProvider(settings.textGenerationModelSelection.instanceId, providers)
-      ?.instanceId === instanceId;
+    textGeneratorForSelection(settings, selectedId) === undefined &&
+    resolveTextGenerationProvider(selectedId, providers)?.instanceId === instanceId;
   return {
     patch: resetsTextGeneration
       ? { textGenerationModelSelection: DEFAULT_SERVER_SETTINGS.textGenerationModelSelection }

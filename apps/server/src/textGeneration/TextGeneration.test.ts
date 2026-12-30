@@ -30,6 +30,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { requireSelectedModel } from "@t3tools/provider-core/server/requireSelectedModel";
 import * as TextGeneration from "./TextGeneration.ts";
 import * as TextGenerators from "./TextGenerators.ts";
 
@@ -215,6 +216,17 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ).pipe(Layer.provideMerge(settingsLayer)),
       ),
     );
+    if (primaryState === "exhausted" || primaryState === "disabled") {
+      const strict = yield* service
+        .generateTranscriptionPostProcessing({
+          cwd: "/tmp",
+          prompt: "private rules",
+          modelSelection: selection,
+        })
+        .pipe(Effect.provideService(requireSelectedModel, true), Effect.result);
+      expect(strict._tag).toBe("Failure");
+      expect(calls).toEqual([]);
+    }
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",

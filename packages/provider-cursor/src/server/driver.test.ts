@@ -135,7 +135,9 @@ it.layer(layerTest)("CursorDriver", (it) => {
             login.mockRestore();
           }),
         );
+        let allowUsage = false;
         const input = {
+          usageAccess: Effect.sync(() => allowUsage),
           instanceId: ProviderInstanceId.make("cursor-browser-persisted"),
           displayName: "Personal Cursor",
           enabled: true,
@@ -191,6 +193,12 @@ it.layer(layerTest)("CursorDriver", (it) => {
           setup: { canAuthenticate: true, canInstall: false },
         });
         expect(yield* skills).toEqual(["demo"]);
+        const quotaRequest = () =>
+          requests.some((request) => request.url.endsWith("/GetCurrentPeriodUsage"));
+        expect(quotaRequest()).toBe(false);
+        allowUsage = true;
+        expect((yield* instance.snapshot.refresh).auth.status).toBe("authenticated");
+        expect(quotaRequest()).toBe(true);
         const threadId = ThreadId.make("cursor-browser-thread");
         const modelSelection = { instanceId: input.instanceId, model: "auto" };
         const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({

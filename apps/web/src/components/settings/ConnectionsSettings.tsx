@@ -1,8 +1,10 @@
 import {
+  connectedPairingEndpoints,
   delegatableScopes,
   endpointDefaultPreferenceKey,
   environmentAccessLists,
   isTailscaleHttpsEndpoint,
+  resolveCurrentOriginPairingUrl,
   selectPairingEndpoint,
 } from "@t3tools/client-runtime/environment-access";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -34,7 +36,7 @@ import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
-import { Fragment, type ReactNode, useState } from "react";
+import { type ComponentProps, Fragment, type ReactNode, useState } from "react";
 import { SessionPermissions } from "./SessionPermissions";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -82,6 +84,8 @@ import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { RemoveT3ConnectEnvironmentDialog } from "../clerk/RemoveT3ConnectEnvironmentDialog";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { SyncPage } from "../vibeboss/sync/SyncPage";
+import { useSyncEnvironmentId } from "../vibeboss/sync/useSyncEnvironmentId";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import {
   ServerUpdateAction,
@@ -400,6 +404,7 @@ function ConnectionsSettingsContent({
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
   // Set by a read-only linked thread whose machine this client is about to pair with.
   const [addPrefill, setAddPrefill] = useAtom(addEnvironmentPrefillAtom);
+  const leaveSyncView = () => setPickedEnvironmentsView((view) => (view === "sync" ? null : view));
   const handleAddBackendDialogOpenChange = (open: boolean) => {
     setAddBackendDialogOpen(open);
     if (open) {
@@ -410,20 +415,30 @@ function ConnectionsSettingsContent({
     }
   };
   const openAddRoute = (target: EnvironmentPresentation) => {
+    leaveSyncView();
     setRouteTarget(target);
     setSavedBackendError(null);
     setAddBackendDialogOpen(true);
   };
   // A machine the map knows only through a link is paired as that machine, at its address.
   const openAddEnvironment = (target: AddEnvironmentPrefill) => {
+    leaveSyncView();
     setRouteTarget(null);
     setSavedBackendError(null);
     setAddPrefill(target);
   };
   // The map is the page's main view where there is room; the list is its equivalent everywhere.
   const roomForMap = useMediaQuery("md");
-  const [pickedEnvironmentsView, setPickedEnvironmentsView] = useState<"map" | "list" | null>(null);
-  const environmentsView = roomForMap ? (pickedEnvironmentsView ?? "map") : "list";
+  const syncEnvironmentId = useSyncEnvironmentId();
+  const [pickedEnvironmentsView, setPickedEnvironmentsView] = useState<
+    "map" | "list" | "sync" | null
+  >(null);
+  const environmentsView =
+    pickedEnvironmentsView === "sync" && syncEnvironmentId !== null
+      ? "sync"
+      : !roomForMap || pickedEnvironmentsView === "list"
+        ? "list"
+        : "map";
   const [removingSavedEnvironmentId, setRemovingSavedEnvironmentId] =
     useState<EnvironmentId | null>(null);
   const [isUpdatingDesktopServerExposure, setIsUpdatingDesktopServerExposure] = useState(false);
@@ -726,6 +741,25 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const defaultDesktopAdvertisedEndpointKey = defaultDesktopAdvertisedEndpoint
     ? endpointDefaultPreferenceKey(defaultDesktopAdvertisedEndpoint)
     : null;
+  // With Remote Access on, this machine's server listens on its network addresses even when the
+  // desktop's network access is off, so the desktop has none to offer while the server reports them.
+  const usesReportedAddresses =
+    isPrimaryAccess &&
+    visibleDesktopAdvertisedEndpoints.every((endpoint) => endpoint.status === "unavailable") &&
+    !desktopServerExposureState?.endpointUrl &&
+    resolveCurrentOriginPairingUrl("", window.location.href) === null;
+  const pairingEndpoints =
+    usesReportedAddresses && accessEnvironment
+      ? connectedPairingEndpoints(
+          {
+            entry: accessEnvironment.entry,
+            directEndpoints: accessEnvironment.serverConfig?.directEndpoints,
+            prepared: null,
+            connectHttpBaseUrl: undefined,
+          },
+          m,
+        )
+      : visibleDesktopAdvertisedEndpoints;
   const handleSetDefaultAdvertisedEndpoint = (endpoint: AdvertisedEndpoint) => {
     setDefaultAdvertisedEndpointKey(endpointDefaultPreferenceKey(endpoint));
   };
@@ -1139,7 +1173,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       credentials: createdPairingCredentials,
       servedByEnvironment: isPrimaryAccess,
       endpointUrl: desktopServerExposureState?.endpointUrl,
-      endpoints: visibleDesktopAdvertisedEndpoints,
+      endpoints: pairingEndpoints,
+      canEnableNetworkAccess:
+        desktopServerExposureState?.mode === "local-only" && remoteClientsDenial === undefined,
       defaultEndpointKey: defaultDesktopAdvertisedEndpointKey,
     },
   });
@@ -1643,6 +1679,81 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
 
   if (showsAccess) return primarySettings;
 
+  const viewSwitch =
+    roomForMap || syncEnvironmentId !== null ? (
+      <ToggleGroup
+        aria-label={gt`Show environments as`}
+        value={[environmentsView]}
+        onValueChange={(next) => {
+          const value = next[0];
+          if (value === "map" || value === "list" || value === "sync") {
+            setPickedEnvironmentsView(value);
+          }
+        }}
+      >
+        {roomForMap ? (
+          <Toggle value="map">
+            {gt({ context: "view switch: show machines as a diagram" })`Map`}
+          </Toggle>
+        ) : null}
+        <Toggle value="list">{gt({ context: "view switch: show items as a list" })`List`}</Toggle>
+        {syncEnvironmentId === null ? null : (
+          <Toggle value="sync">
+            {gt({ context: "view switch: show what machines keep in sync" })`Sync`}
+          </Toggle>
+        )}
+      </ToggleGroup>
+    ) : null;
+  const mapProps = {
+    footerId: searchableSetting("linked-environments").id,
+    onAddEnvironment: openAddEnvironment,
+    renderSavedEnvironment: (environment) =>
+      listedEnvironments.some((listed) => listed.environmentId === environment.environmentId) ? (
+        <SavedBackendListRow
+          key={environment.environmentId}
+          environment={environment}
+          initialRoutesOpen
+          removingEnvironmentId={removingSavedEnvironmentId}
+          onSetEnabled={handleSetSavedBackendEnabled}
+          onSetPinned={handleSetEnvironmentPinned}
+          onRemove={handleRemoveSavedBackend}
+          onAddRoute={openAddRoute}
+        />
+      ) : null,
+    renderConnectMachine: (environmentId) => (
+      <CloudRemoteEnvironmentRows
+        only={environmentId}
+        primaryEnvironmentId={primaryEnvironmentId}
+        savedEnvironments={savedEnvironments}
+      />
+    ),
+  } satisfies ComponentProps<typeof EnvironmentsMap>;
+  const removeDialog = hasCloudPublicConfig() ? (
+    <RemoveT3ConnectEnvironmentDialog
+      environmentLabel={pendingT3ConnectRemoval?.label ?? null}
+      environmentId={pendingT3ConnectRemoval?.environmentId ?? null}
+      onCancel={() => setPendingT3ConnectRemoval(null)}
+      onConfirm={() => {
+        if (!pendingT3ConnectRemoval) return;
+        setPendingT3ConnectRemoval(null);
+        void removeSavedBackend(pendingT3ConnectRemoval);
+      }}
+    />
+  ) : null;
+  if (environmentsView === "sync" && syncEnvironmentId !== null) {
+    return (
+      <SyncPage
+        key={syncEnvironmentId}
+        environmentId={syncEnvironmentId}
+        sectionProps={searchableSetting("remote-environments")}
+        viewSwitch={viewSwitch}
+        mapProps={mapProps}
+      >
+        {removeDialog}
+      </SyncPage>
+    );
+  }
+
   return (
     <SettingsPageContainer>
       {desktopBridge ? (
@@ -1653,25 +1764,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       <SettingsSection
         {...searchableSetting("remote-environments")}
         title={gt`Environments`}
-        titleAction={
-          roomForMap ? (
-            <ToggleGroup
-              aria-label={gt`Show environments as`}
-              value={[environmentsView]}
-              onValueChange={(next) => {
-                const value = next[0];
-                if (value === "map" || value === "list") setPickedEnvironmentsView(value);
-              }}
-            >
-              <Toggle value="map">
-                {gt({ context: "view switch: show machines as a diagram" })`Map`}
-              </Toggle>
-              <Toggle value="list">
-                {gt({ context: "view switch: show items as a list" })`List`}
-              </Toggle>
-            </ToggleGroup>
-          ) : null
-        }
+        titleAction={viewSwitch}
         headerAction={
           <div className="flex items-center gap-1">
             {savedServerUpdateTargets.length > 0 ? (
@@ -1692,33 +1785,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         }
       >
         {environmentsView === "map" ? (
-          <EnvironmentsMap
-            footerId={searchableSetting("linked-environments").id}
-            onAddEnvironment={openAddEnvironment}
-            renderSavedEnvironment={(environment) =>
-              listedEnvironments.some(
-                (listed) => listed.environmentId === environment.environmentId,
-              ) ? (
-                <SavedBackendListRow
-                  key={environment.environmentId}
-                  environment={environment}
-                  initialRoutesOpen
-                  removingEnvironmentId={removingSavedEnvironmentId}
-                  onSetEnabled={handleSetSavedBackendEnabled}
-                  onSetPinned={handleSetEnvironmentPinned}
-                  onRemove={handleRemoveSavedBackend}
-                  onAddRoute={openAddRoute}
-                />
-              ) : null
-            }
-            renderConnectMachine={(environmentId) => (
-              <CloudRemoteEnvironmentRows
-                only={environmentId}
-                primaryEnvironmentId={primaryEnvironmentId}
-                savedEnvironments={savedEnvironments}
-              />
-            )}
-          />
+          <EnvironmentsMap {...mapProps} />
         ) : (
           <>
             {listedEnvironments.map((environment, index) => {
@@ -1756,18 +1823,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           </>
         )}
       </SettingsSection>
-      {hasCloudPublicConfig() ? (
-        <RemoveT3ConnectEnvironmentDialog
-          environmentLabel={pendingT3ConnectRemoval?.label ?? null}
-          environmentId={pendingT3ConnectRemoval?.environmentId ?? null}
-          onCancel={() => setPendingT3ConnectRemoval(null)}
-          onConfirm={() => {
-            if (!pendingT3ConnectRemoval) return;
-            setPendingT3ConnectRemoval(null);
-            void removeSavedBackend(pendingT3ConnectRemoval);
-          }}
-        />
-      ) : null}
+      {removeDialog}
       {environmentsView === "list"
         ? peerLinkHosts.map((environment, index) => (
             <LinkedEnvironmentsSettings

@@ -57,12 +57,10 @@ export const PROVIDER_PRESENTATION = {
   },
 } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
 
-export const PROVIDER_ORDER = (Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[]).filter(
-  (kind): boolean => kind !== "githubCopilot",
+export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];
+const usageDrivers = UsageProviderKind.literals.map(
+  (kind) => PROVIDER_PRESENTATION[kind].driverKind,
 );
-const usageDrivers = UsageProviderKind.literals
-  .filter((kind) => kind !== "githubCopilot")
-  .map((kind) => PROVIDER_PRESENTATION[kind].driverKind);
 
 export function readsUsage(driver: ProviderDriverKind): boolean {
   return usageDrivers.includes(driver);

@@ -23,8 +23,7 @@ import {
   demoLayoutOf,
   demoPollInterval,
   hasUnseenDemoVersion,
-  isFreshDemoPanelOpenCall,
-  latestDemoPanelOpenCall,
+  observeDemoActivity,
   placeDemoVersion,
 } from "./vibebossDemos";
 
@@ -80,33 +79,54 @@ it("settles a slot whose member ended without a page", () => {
   expect(demoPollInterval([done, failed])).toBe(5000);
 });
 
-it("opens the panel only for a recent, finished demo_open call", () => {
-  const isTool = (name: string | null) => name === "mcp__t3-code__demo_open";
-  const now = 1_000_000;
-  const call = (id: string, toolName: string, status: string, completedAtMs: number | null) => ({
-    id,
-    toolName,
-    status,
-    completedAtMs,
+it("opens once per reserved draft and submission, ignoring progress and manual layout changes", () => {
+  const draft = (id: string, progress: number, waiting = false) => ({
+    slot: 1 as const,
+    versionId: null,
+    status: parseDemoStatus(
+      JSON.stringify({ agent: "codex", progress, waiting }),
+      `${id}:${progress}:${waiting}`,
+    )!,
   });
-  const latest = latestDemoPanelOpenCall(
-    [
-      call("a", "mcp__t3-code__demo_open", "completed", now - 5_000),
-      call("b", "Bash", "completed", now - 1_000),
-    ],
-    isTool,
-  );
-  expect(latest?.id).toBe("a");
-  expect(latest && isFreshDemoPanelOpenCall(latest, now)).toBe(true);
+  const empty = { libraryRevision: 0, slots: [] };
+  const baseline = observeDemoActivity(null, empty)!;
+  expect(baseline.open).toBe(false);
+  const reserved = observeDemoActivity(baseline.seen, {
+    ...empty,
+    slots: [draft("task:one", 0, true)],
+  })!;
+  expect(reserved.open).toBe(true);
   expect(
-    latestDemoPanelOpenCall([call("a", "mcp__t3-code__demo_open", "running", null)], isTool),
+    observeDemoActivity(reserved.seen, { ...empty, slots: [draft("task:one", 45)] }),
   ).toBeNull();
   expect(
-    isFreshDemoPanelOpenCall(
-      call("a", "mcp__t3-code__demo_open", "completed", now - 10 * 60_000),
-      now,
-    ),
-  ).toBe(false);
+    observeDemoActivity(reserved.seen, { ...empty, slots: [draft("task:two", 0)] })?.open,
+  ).toBe(true);
+
+  const version = { versionId: A, status: parseDemoStatus('{"agent":"codex","progress":100}', A)! };
+  const submitted = observeDemoActivity(reserved.seen, {
+    libraryRevision: 1,
+    slots: [{ ...version, slot: 1 }],
+  })!;
+  expect(submitted.open).toBe(true);
+  expect(
+    observeDemoActivity(submitted.seen, {
+      libraryRevision: 1,
+      layoutRevision: 2,
+      slots: [{ ...version, slot: 3 }],
+    }),
+  ).toBeNull();
+  expect(observeDemoActivity(submitted.seen, { libraryRevision: 1, slots: [] })).toBeNull();
+  expect(observeDemoActivity(submitted.seen, { libraryRevision: 2, slots: [] })?.open).toBe(true);
+});
+
+it("ignores incomplete snapshots and treats pre-existing and replaced libraries as history", () => {
+  const old = observeDemoActivity(null, { libraryRevision: 5, slots: [] })!;
+  expect(old.open).toBe(false);
+  expect(observeDemoActivity(old.seen, { slots: [] })).toBeNull();
+  const reset = observeDemoActivity(old.seen, { libraryRevision: 1, slots: [] })!;
+  expect(reset.open).toBe(false);
+  expect(observeDemoActivity(reset.seen, { libraryRevision: 2, slots: [] })?.open).toBe(true);
 });
 
 it("keeps a thread's demo folder name valid on Windows", () => {

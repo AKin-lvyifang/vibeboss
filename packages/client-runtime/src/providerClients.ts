@@ -1,4 +1,8 @@
-import { isProviderDriverKind, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import {
+  isProviderDriverKind,
+  ProviderDriverKind,
+  vibebossNativeAgents,
+} from "@t3tools/contracts/providerInstance";
 import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
@@ -43,13 +47,12 @@ export const xaiIcon: ProviderIcon = {
   ],
 };
 
-// VibeBoss shows Codex, Claude and Antigravity (plus custom ACP agents). The other clients
-// stay registered here so upstream merges remain cheap.
 const VIBEBOSS_DRIVER_KINDS: ReadonlySet<string> = new Set([
   "codex",
   "claudeAgent",
   "antigravity",
   "acpRegistry",
+  ...vibebossNativeAgents.keys(),
 ]);
 
 const ALL_PROVIDER_CLIENTS = [
@@ -86,7 +89,14 @@ const ALL_PROVIDER_CLIENTS = [
 ];
 
 export const providerClients = makeProviderClientRegistry(
-  ALL_PROVIDER_CLIENTS.filter((client) => VIBEBOSS_DRIVER_KINDS.has(client.driverKind)),
+  ALL_PROVIDER_CLIENTS.filter((client) => VIBEBOSS_DRIVER_KINDS.has(client.driverKind)).map(
+    (client) => {
+      const ids = vibebossNativeAgents.get(client.driverKind);
+      return ids
+        ? { ...client, featured: true, hasDefaultInstance: false, acpRegistryAgentIds: ids }
+        : client;
+    },
+  ),
 );
 
 export function getProviderClient(driver: string | null | undefined) {

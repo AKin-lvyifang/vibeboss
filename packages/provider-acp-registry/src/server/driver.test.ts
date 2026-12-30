@@ -339,19 +339,21 @@ describe("acpRegistrySnapshotReadiness", () => {
       ...identity,
       settings: decodeSettings({
         agentId: "test-agent",
+        commandPath: "/opt/bin/test-agent",
         customModels: [" custom-model ", "gpt-discovered"],
       }),
       checkedAt: "2026-08-13T10:00:00.000Z",
       inspection: {
         status: "ready",
         agentId: "test-agent",
-        version: "1.0.0",
+        version: null,
         distribution: "npx",
       },
       probe: {
         probe: {
           instanceId: identity.instanceId,
           ready: true,
+          agentVersion: "3.2.1",
           icon: null,
           authMethods: [],
           models: [{ id: "gpt-discovered", name: "GPT Discovered", description: null }],
@@ -365,6 +367,10 @@ describe("acpRegistrySnapshotReadiness", () => {
     });
 
     expect(snapshot.auth).toEqual({ status: "unknown", canLogout: false });
+    expect(snapshot.version).toBe("3.2.1");
+    expect(isAcpRegistryCacheValid({ provider: snapshot, expiresAt: 1000 }, null, true, 500)).toBe(
+      true,
+    );
     expect(snapshot.supportsTextGeneration).toBeUndefined();
     expect(
       snapshot.models.map(({ slug, name, isCustom, isDefault }) => ({

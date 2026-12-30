@@ -2463,7 +2463,10 @@ describe("PreviewManager", () => {
     const captureAnnotation = (
       cropRect: PreviewAnnotationRect | null,
       targets: Partial<Pick<PreviewAnnotationPayload, "elements" | "regions" | "strokes">> = {},
-      emptyImage?: "viewport" | "crop",
+      {
+        emptyImage,
+        exitAfterSubmit,
+      }: { emptyImage?: "viewport" | "crop"; exitAfterSubmit?: boolean } = {},
     ) =>
       withManager((manager) =>
         Effect.gen(function* () {
@@ -2485,8 +2488,11 @@ describe("PreviewManager", () => {
             toDataURL: () => (emptyImage === "viewport" ? "data:," : "data:image/png;base64,full"),
             crop,
           }));
+          const paint = Promise.withResolvers<void>();
+          const wc = makeTestStillImageWebContents(capturePage);
+          holdStillImagePaint(wc, paint.promise);
           fromId.mockReturnValue(
-            Object.assign(makeTestPreviewWebContents(capturePage), {
+            Object.assign(wc, {
               isFocused: () => true,
               once: vi.fn(),
               ipc: {
@@ -2523,13 +2529,29 @@ describe("PreviewManager", () => {
             2,
           );
 
+          if (exitAfterSubmit) yield* manager.cancelPickElement("tab_1");
+          yield* TestClock.adjust(0);
+          expect(crop).not.toHaveBeenCalled();
+          paint.resolve();
           const result = yield* Fiber.join(pick);
-          expect(capturePage).toHaveBeenCalledExactlyOnceWith();
           expect(result?.annotation.comment).toBe("Tighten this spacing");
           expect(result?.submission).toBe("attach");
           return { result, crop };
         }),
       );
+
+    effectIt.effect("keeps the submitted crop if the host exits before capture completes", () =>
+      Effect.gen(function* () {
+        const rect = { x: 20, y: 40, width: 160, height: 80 };
+        const { result } = yield* captureAnnotation(
+          rect,
+          { regions: [{ id: "region_1", rect }] },
+          { exitAfterSubmit: true },
+        );
+        expect(result?.stopped).toBe(true);
+        expect(result?.annotation.screenshot?.dataUrl).toBe("data:image/png;base64,cropped");
+      }),
+    );
 
     effectIt.effect("clips a partially visible selection to the captured viewport", () =>
       Effect.gen(function* () {

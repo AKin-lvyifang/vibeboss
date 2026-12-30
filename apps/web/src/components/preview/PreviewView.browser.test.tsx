@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   idleDesktopTab: false,
   idleDesktopOverlay: false,
   loading: false,
+  unreachableDesktopOverlay: false,
   nativeServerTab: false,
   streamedServerTab: false,
   serverEpoch: null as string | null,
@@ -114,7 +115,15 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
         hasWebContents: true,
         navStatus: mocks.idleDesktopOverlay
           ? { _tag: "Idle" }
-          : { _tag: "Success", url: "http://example.com/", title: "Example" },
+          : mocks.unreachableDesktopOverlay
+            ? {
+                _tag: "LoadFailed",
+                url: "http://example.com/",
+                title: "",
+                code: -2,
+                description: "ERR_FAILED",
+              }
+            : { _tag: "Success", url: "http://example.com/", title: "Example" },
         canGoBack: false,
         canGoForward: false,
         loading: mocks.loading,
@@ -251,6 +260,7 @@ function setup() {
   mocks.idleDesktopTab = false;
   mocks.idleDesktopOverlay = false;
   mocks.loading = false;
+  mocks.unreachableDesktopOverlay = false;
   mocks.nativeServerTab = false;
   mocks.streamedServerTab = false;
   mocks.serverEpoch = null;
@@ -266,6 +276,59 @@ function setup() {
 }
 
 describe("PreviewView", () => {
+  it("keeps picking while earlier screenshots load and delivers them in order after exit", async () => {
+    setup();
+    const bytes = Promise.withResolvers<ArrayBuffer>();
+    const cancelled = Promise.withResolvers<null>();
+    const send = vi.fn();
+    const annotations = ["one", "two", "three"].map((id) => ({
+      id,
+      comment: `crop ${id}`,
+      screenshot: { dataUrl: `data:image/png;base64,${btoa(id)}` },
+    }));
+    for (const annotation of annotations) {
+      mocks.pickElement.mockResolvedValueOnce({
+        annotation,
+        submission: annotation.id === "two" ? "send" : "attach",
+      });
+    }
+    mocks.pickElement.mockImplementationOnce(() => {
+      // Model focus moving to the guest, which Chromium lacks outside Electron.
+      document.querySelector<HTMLElement>("[data-preview-url-input]")?.focus();
+      return cancelled.promise;
+    });
+    await using _screen = await render(
+      <>
+        <textarea aria-label="Original draft" />
+        {view(send)}
+      </>,
+    );
+    using _read = vi.spyOn(File.prototype, "arrayBuffer").mockReturnValueOnce(bytes.promise);
+    const draft = page.getByRole("textbox", { name: "Original draft" });
+    await userEvent.click(draft);
+    await userEvent.click(page.getByRole("button", { name: "Annotate preview" }));
+    await vi.waitFor(() => expect(mocks.pickElement).toHaveBeenCalledTimes(4));
+    const cancel = page.getByRole("button", { name: "Cancel annotation" });
+    await expect.element(cancel).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(cancel);
+    expect(mocks.cancelPickElement).toHaveBeenCalledWith(TEST_RUNTIME_TAB_ID);
+    cancelled.resolve(null);
+    await expect.element(draft).toHaveFocus();
+    bytes.resolve(new TextEncoder().encode("one").buffer);
+    await vi.waitFor(() => expect(mocks.addImage).toHaveBeenCalledTimes(3));
+    expect(mocks.addPreviewAnnotation.mock.calls.map(([, annotation]) => annotation)).toEqual(
+      annotations,
+    );
+    expect(mocks.addImage.mock.calls.map(([, image]) => [image.id, image.previewUrl])).toEqual(
+      annotations.map(({ id, screenshot }) => [id, screenshot.dataUrl]),
+    );
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      annotations[1],
+      expect.objectContaining({ id: "two" }),
+    );
+    expect(mocks.pickElement).toHaveBeenCalledTimes(4);
+  });
+
   const savedCapture = (kind: "screenshot" | "recording", sizeBytes = 3) => {
     const artifact =
       kind === "screenshot"
@@ -333,5 +396,15 @@ describe("PreviewView", () => {
     await expect
       .element(page.getByRole("button", { name: "Float preview over chat" }))
       .toBeEnabled();
+  });
+
+  it("keeps Stop recording enabled when the recorded page fails", async () => {
+    setup();
+    mocks.unreachableDesktopOverlay = true;
+    mocks.recordingRuntimeTabId = TEST_RUNTIME_TAB_ID;
+    mocks.recordingTabIds = new Set([TEST_RUNTIME_TAB_ID]);
+    await using _screen = await render(view());
+
+    await expect.element(page.getByRole("button", { name: "Stop recording" })).toBeEnabled();
   });
 });

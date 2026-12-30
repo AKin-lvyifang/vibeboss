@@ -1,5 +1,6 @@
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type {
+  RuleTarget,
   VibeBossApplyOnboardingTeamInput,
   VibeBossApplyOnboardingTeamResult,
   VibeBossConfig,
@@ -8,14 +9,16 @@ import type {
   VibeBossOnboardingTeam,
 } from "@t3tools/contracts/vibeboss";
 import * as Effect from "effect/Effect";
+import * as Settings from "../serverSettings.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
+import * as RuleTargets from "./RuleTargets.ts";
 import * as Versions from "./RulesVersions.ts";
 import * as Rules from "./VibeBoss.ts";
 
 const priorities = ["claude", "codex", "agy", "hermes"];
 
-function roleFor(provider: ServerProvider): VibeBossOnboardingRole {
-  switch (Rules.ruleTargetFor(provider)) {
+function roleFor(provider: ServerProvider, target: string | undefined): VibeBossOnboardingRole {
+  switch (target) {
     case "codex":
       return "代码";
     case "agy":
@@ -38,8 +41,12 @@ const installedProviders = Effect.fn("OnboardingTeam.installedProviders")(functi
   for (const id of new Set(input.installedInstanceIds)) {
     yield* registry.refreshInstance(id);
   }
+  const settings = yield* (yield* Settings.ServerSettingsService).getSettings.pipe(
+    Effect.mapError(() => Versions.error("无法读取智能体配置")),
+  );
+  const automatic = new Set(Object.values(settings.vibebossAgentDiscovery));
   return (yield* registry.getProviders).filter(
-    (p) => p.enabled && p.installed && p.instanceId !== "devReplay",
+    (p) => p.enabled && p.installed && p.instanceId !== "devReplay" && !automatic.has(p.instanceId),
   );
 });
 
@@ -47,9 +54,12 @@ function recommend(
   providers: ReadonlyArray<ServerProvider>,
   config: VibeBossConfig,
   pending: boolean,
+  targets: readonly RuleTarget[],
 ): VibeBossOnboardingTeam {
+  const targetOf = (p: ServerProvider) =>
+    targets.find((target) => target.providerInstanceIds.includes(p.instanceId))?.id;
   const lead = priorities
-    .map((target) => providers.find((p) => Rules.ruleTargetFor(p) === target))
+    .map((target) => providers.find((p) => targetOf(p) === target))
     .find(Boolean);
   return {
     configVersion: Versions.configVersion(config),
@@ -57,8 +67,8 @@ function recommend(
     leadInstanceId: pending ? (lead?.instanceId ?? null) : config.lead.providerInstanceId || null,
     providers: providers.map((provider) => ({
       instanceId: provider.instanceId,
-      canLead: Rules.ruleTargetFor(provider) !== null,
-      role: roleFor(provider),
+      canLead: priorities.includes(targetOf(provider) ?? ""),
+      role: roleFor(provider, targetOf(provider)),
       model:
         provider.models.find((m) => m.isDefault)?.slug ??
         provider.models.find((m) => !m.isLegacy)?.slug ??
@@ -72,7 +82,12 @@ export const getOnboardingTeam = Effect.fn("OnboardingTeam.getOnboardingTeam")(f
 ) {
   const providers = yield* installedProviders(input);
   const { config, pending } = yield* Rules.readOnboardingConfig();
-  return recommend(providers, config, pending);
+  return recommend(
+    providers,
+    config,
+    pending,
+    yield* RuleTargets.enabledRuleTargets(providers, config.lead.providerInstanceId),
+  );
 });
 
 function result(
@@ -89,22 +104,23 @@ function result(
 }
 
 const sync = Effect.fn("OnboardingTeam.sync")(
-  function* (config: VibeBossConfig, providers: readonly ServerProvider[]) {
-    const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
-    if (pendingFiles.length > 0) {
-      return result(
-        config,
-        pendingFiles.length === Rules.enabledRuleTargets(providers).length
+  function* (_config: VibeBossConfig, providers: readonly ServerProvider[]) {
+    const {
+      pendingFiles,
+      externalFiles,
+      fileCount,
+      config: saved,
+    } = yield* Rules.syncRuleFiles(providers, true);
+    const status =
+      pendingFiles.length === 0
+        ? "success"
+        : pendingFiles.length === fileCount
           ? "syncFailed"
-          : "partial",
-        pendingFiles,
-      );
-    }
-    const { files } = yield* Rules.getState(providers);
-    const failed = files.filter((file) => !file.inSync).map((file) => file.path);
-    if (!files.some((file) => file.isLead && file.inSync))
-      return result(config, "syncFailed", failed);
-    return result(config, failed.length ? "partial" : "success", failed);
+          : "partial";
+    return {
+      ...result(saved, status, pendingFiles),
+      ...(externalFiles.length ? { externalFiles } : {}),
+    };
   },
   (effect, config) => Effect.orElseSucceed(effect, () => result(config, "syncFailed")),
 );
@@ -115,7 +131,12 @@ const apply = Effect.fn("OnboardingTeam.apply")(function* (
 ) {
   const { config, pending } = yield* Rules.readOnboardingConfig();
   if (Versions.configVersion(config) !== input.expectedVersion) return result(config, "conflict");
-  const team = recommend(providers, config, pending);
+  const team = recommend(
+    providers,
+    config,
+    pending,
+    yield* RuleTargets.enabledRuleTargets(providers, config.lead.providerInstanceId),
+  );
   if (input.mode === "retry") {
     if (!team.providers.some((p) => p.canLead && p.instanceId === config.lead.providerInstanceId))
       return result(config, "needsLead");
