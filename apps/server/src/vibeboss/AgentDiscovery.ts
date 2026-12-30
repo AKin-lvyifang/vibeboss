@@ -234,7 +234,7 @@ const agents: readonly Agent[] = [
   },
 ];
 
-function identity(instance: ProviderInstanceConfig) {
+export function installedAgentId(instance: ProviderInstanceConfig) {
   const config = Predicate.isReadonlyObject(instance.config) ? instance.config : {};
   if (instance.driver !== "acpRegistry") {
     return vibebossNativeAgents.get(instance.driver)?.[0];
@@ -264,7 +264,7 @@ export function mergeInstalledAgents(current: ServerSettings, found: readonly In
   const history = { ...current.vibebossAgentDiscovery };
   let changed = false;
   for (const instance of Object.values(providerInstances)) {
-    const id = identity(instance);
+    const id = installedAgentId(instance);
     if (!id || Object.hasOwn(history, id)) continue;
     history[id] = null;
     changed = true;
@@ -288,7 +288,7 @@ export function mergeInstalledAgents(current: ServerSettings, found: readonly In
 
 export function rememberRemovedAgent(current: ServerSettings, id: ProviderInstanceId) {
   const instance = current.providerInstances[id];
-  const key = instance && identity(instance);
+  const key = instance && installedAgentId(instance);
   const history = current.vibebossAgentDiscovery;
   const owned = Object.keys(history).find((agent) => history[agent] === id);
   const removed = owned ?? (key && !Object.hasOwn(history, key) ? key : undefined);
@@ -341,9 +341,11 @@ const verified = Effect.fn("AgentDiscovery.verified")(function* (
 });
 
 const acp = ProviderDriverKind.make("acpRegistry");
-function installed(agent: Agent, commandPath: string, platform: NodeJS.Platform): InstalledAgent {
+function installed(agent: Agent, commandPath: string, platform: NodeJS.Platform) {
   const id = agent.id;
-  const nativeDriver = [...vibebossNativeAgents].find(([, ids]) => ids.includes(id))?.[0];
+  const nativeDriver = native.some((item) => item.id === id)
+    ? id
+    : [...vibebossNativeAgents].find(([, ids]) => ids.includes(id))?.[0];
   const config = nativeDriver
     ? { binaryPath: commandPath }
     : isAcpCliPreset(id)
@@ -363,7 +365,7 @@ function installed(agent: Agent, commandPath: string, platform: NodeJS.Platform)
       displayName: agent.name,
       config,
     },
-  };
+  } satisfies InstalledAgent;
 }
 
 const native = [
@@ -376,7 +378,7 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
   environment: NodeJS.ProcessEnv,
   history: ServerSettings["vibebossAgentDiscovery"],
   desktopDeepSeek: Effect.Effect<boolean>,
-  onboarding = false,
+  readOnly: boolean,
 ) {
   const platform = yield* HostProcess.Platform;
   const path = yield* Path.Path;
@@ -403,7 +405,7 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
           environment.XDG_DATA_HOME || path.join(home, ".local/share"),
           "doubao_cli/app/current/doubao",
         );
-  const candidates: readonly Agent[] = onboarding ? [...presets, ...native] : agents;
+  const candidates: readonly Agent[] = readOnly ? [...agents, ...native] : agents;
   const matches = yield* Effect.forEach(
     candidates,
     Effect.fn("AgentDiscovery.find")(function* (agent: Agent) {
@@ -414,7 +416,7 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
       const dirs =
         id === "doubao"
           ? [path.dirname(expand(doubao)), ...common]
-          : [...common, ...extra, ...(onboarding ? nativeDirs : [])];
+          : [...common, ...extra, ...(readOnly ? nativeDirs : [])];
       const env = { ...environment, PATH: [...new Set(dirs)].join(delimiter) };
       if (win) setWindowsPath(env, env.PATH);
       for (const command of agent.commands) {
@@ -430,7 +432,7 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
           const standard =
             preset &&
             (expand(preset) === file || (preset === command && bins.includes(path.dirname(file))));
-          return installed(agent, standard ? preset : file, platform);
+          return installed(agent, !readOnly && standard ? preset : file, platform);
         }
       }
       if (id === "deepseek" && win && (yield* desktopDeepSeek))

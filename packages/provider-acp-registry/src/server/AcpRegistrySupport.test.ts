@@ -1649,6 +1649,49 @@ describe("AcpRegistrySupport", () => {
     });
   });
 
+  it.effect("answers from disk while the registry refresh runs, then honors a forced search", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fs.makeTempDirectoryScoped();
+      const agent = makeAgent({ npx: { package: "example-agent@1.2.3" } });
+      yield* fs.makeDirectory(cacheDir + "/acp-registry");
+      yield* fs.writeFileString(cacheDir + "/acp-registry/registry.json", makeRegistry(agent));
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let requests = 0;
+      const catalog = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: cacheDir + "/tools",
+        registryUrl,
+      }).pipe(
+        Effect.provide(
+          layerResolver((request) =>
+            Effect.gen(function* () {
+              requests += 1;
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(makeRegistry({ ...agent, version: requests + ".0.0" })),
+              );
+            }),
+          ),
+        ),
+      );
+      const search = (fresh = false) =>
+        catalog
+          .search({ query: "", fresh })
+          .pipe(Effect.map((result) => result.agents[0]?.version));
+      expect(yield* search()).toBe("1.2.3");
+      yield* Deferred.await(started);
+      expect(yield* search()).toBe("1.2.3");
+      yield* Deferred.succeed(release, undefined);
+      yield* catalog.refreshIndex({ maxAgeMs: 60_000 });
+      expect(yield* search()).toBe("1.0.0");
+      expect(yield* search(true)).toBe("2.0.0");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("refreshes stale disk indexes with max-age, offline backoff, and invalidation", () => {
     const v1 = makeAgent({ npx: { package: "example-agent@1.0.0" } });
     const v2 = {

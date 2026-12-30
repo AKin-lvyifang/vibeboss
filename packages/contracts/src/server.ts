@@ -1741,6 +1741,17 @@ export type ServerLifecycleStreamEvent = typeof ServerLifecycleStreamEvent.Type;
 
 export const ServerProviderUpdatedPayload = Schema.Struct({
   providers: ServerProviders,
+  installedAgents: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: TrimmedNonEmptyString,
+        name: TrimmedNonEmptyString,
+        driver: ProviderDriverKind,
+        config: Schema.Record(Schema.String, Schema.Unknown),
+        added: Schema.Boolean,
+      }),
+    ),
+  ),
   acpPresets: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({

@@ -594,6 +594,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [], agentInfo: { name: "fake", version: "1.5.9" } },
     });
   } else if (method === "session/new") {
+    if (process.argv[2] === "manual-login") {
+      if (!process.env.NO_BROWSER) process.exit(1);
+      process.stdout.write("\\x1b[2JPlease visit the following URL to authorize the application:\\n\\n");
+      return;
+    }
     const modelIds = JSON.parse(readFileSync(process.argv[2], "utf8"));
     send({
       id,
@@ -705,6 +710,42 @@ it.layer(driverLayer, { excludeTestServices: true })("AcpRegistryDriver", (it) =
         installed: false,
         message: "Checking ACP Registry agent readiness...",
       });
+    }),
+  );
+
+  it.effect("stops a Gemini login prompt before it reaches the ACP parser", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const script = path.join(directory, "agent.mjs");
+      yield* fs.writeFileString(script, fakeAgentSource);
+      const instance = yield* AcpRegistryDriver.create({
+        instanceId: identity.instanceId,
+        displayName: identity.displayName,
+        enabled: true,
+        environment: [],
+        config: decodeSettings({ agentId: "gemini" }),
+      }).pipe(
+        Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, {
+          ...catalogWithInspection({
+            status: "ready",
+            agentId: "gemini",
+            version: "0.35.3",
+            distribution: "npx",
+          }),
+          resolve: () =>
+            Effect.succeed({
+              distribution: "npx" as const,
+              spawn: { command: process.execPath, args: [script, "manual-login"], env: {} },
+            }),
+        }),
+      );
+      const checked = yield* instance.snapshot.streamChanges.pipe(
+        Stream.filter((snapshot) => snapshot.status === "warning"),
+        Stream.runHead,
+      );
+      expect(Option.getOrThrow(checked).auth.status).toBe("unauthenticated");
     }),
   );
 

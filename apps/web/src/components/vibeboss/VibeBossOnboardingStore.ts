@@ -1,3 +1,5 @@
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { VibeBossOnboardingRole } from "@t3tools/contracts/vibeboss";
@@ -5,7 +7,8 @@ import { create } from "zustand";
 
 import { ensureClientSettingsHydrated, persistClientSettingsUpdate } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { primaryServerConfigAtom } from "../../state/server";
+import { primaryServerConfigAtom, serverEnvironment } from "../../state/server";
+import { readEnvironmentScope } from "../../state/session";
 
 export type OnboardingScreen = "book" | "offer" | "task";
 
@@ -60,6 +63,7 @@ const INITIAL_DRAFTS: OnboardingDrafts = {
 /** Whether the quick-start comic is open, where it opened, and what it did on this computer. */
 interface OnboardingState {
   readonly open: boolean;
+  readonly pendingAgentBinding: boolean;
   readonly startChapter: number;
   readonly startScreen: OnboardingScreen;
   /** Whether the reader chose the advanced chapters, kept across a trip to Settings. */
@@ -86,6 +90,7 @@ interface OnboardingState {
 
 export const useOnboardingStore = create<OnboardingState>(() => ({
   open: false,
+  pendingAgentBinding: false,
   startChapter: 0,
   startScreen: "book",
   advanced: null,
@@ -104,10 +109,13 @@ export const useOnboardingStore = create<OnboardingState>(() => ({
 const primaryEnvironmentId = () =>
   appAtomRegistry.get(primaryServerConfigAtom)?.environment.environmentId ?? null;
 
-export function openOnboarding(options: { readonly chapter?: number } = {}) {
+export function openOnboarding(
+  options: { readonly chapter?: number; readonly firstRun?: boolean } = {},
+) {
   const environmentId = primaryEnvironmentId();
   useOnboardingStore.setState((state) => ({
     open: true,
+    pendingAgentBinding: options.firstRun === true,
     startChapter: options.chapter ?? 0,
     startScreen: "book",
     advanced: null,
@@ -123,6 +131,20 @@ export function openOnboarding(options: { readonly chapter?: number } = {}) {
     memoryGeneratorBaseline: null,
     drafts: INITIAL_DRAFTS,
   }));
+}
+
+// The gate marks the guide seen when it opens. Only that first run can bind agents.
+export function bindOnboardingAgents() {
+  const { pendingAgentBinding, environmentId } = useOnboardingStore.getState();
+  if (!pendingAgentBinding || !environmentId) return;
+  useOnboardingStore.setState({ pendingAgentBinding: false });
+  if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+  void runAtomCommand(
+    appAtomRegistry,
+    serverEnvironment.refreshProviders,
+    { environmentId, input: { bindOnboardingAgents: true } },
+    { reportFailure: false, reportDefect: false },
+  );
 }
 
 export function bindOnboardingEnvironment(environmentId: EnvironmentId) {

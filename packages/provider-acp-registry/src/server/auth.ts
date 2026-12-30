@@ -22,6 +22,7 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
+import { backgroundProbeOptions } from "./VibeBossGeminiProbe.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 
@@ -174,7 +175,9 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
       if (inspected.version !== null && knownMethods?.version === inspected.version)
         return knownMethods.methods;
       const resolved = yield* resolve;
-      const runtime = yield* makeRuntime(resolved.spawn);
+      const runtime = yield* makeRuntime(
+        backgroundProbeOptions(options.settings, resolved.spawn, options.environment).spawn,
+      );
       const initialized = yield* runtime
         .initialize()
         .pipe(

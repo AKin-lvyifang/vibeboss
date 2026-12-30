@@ -12,6 +12,7 @@ import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -21,7 +22,6 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -66,6 +66,7 @@ function instance(kind = driver, id = instanceId): ProviderInstance {
 
 const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function* (
   input: {
+    awaitShellPath?: Effect.Effect<void>;
     instance?: ProviderInstance;
     otherInstance?: ProviderInstance;
     vendorResult?: { id: string; state: ProviderInstallState };
@@ -100,6 +101,7 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
     NodeCrypto.layer,
   );
   const dependencies = Layer.mergeAll(
+    DesktopTelemetryReceiver.layerTest({ awaitShellPath: input.awaitShellPath ?? Effect.void }),
     ServerSettings.layerTest(input.settings),
     AcpRegistrySupport.layerFromHost.pipe(
       Layer.provide(TestProviderHost.layer()),
@@ -388,25 +390,27 @@ describe("provider installation routing", () => {
           "dsh",
         ])
           yield* program(bin + "/" + command);
-        const { router, settings } = yield* makeHarness();
-        const env = { HOME: home, PATH: bin };
-        const scan = router.discoverAgents.pipe(
+        const env = { HOME: home, PATH: "", T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
+        const updates = yield* DesktopTelemetryReceiver.makeDesktopShellEnvironmentUpdates(
+          env,
+          "darwin",
+        );
+        const { router, settings, calls } = yield* makeHarness({
+          awaitShellPath: updates.awaitShellPath,
+        });
+        const scan = router.bindOnboardingAgents.pipe(
           Effect.provideService(HostProcess.Environment, env),
         );
-        const startup = yield* Deferred.make<void>();
-        yield* Layer.build(
-          ProviderHostPathWatcher.layer.pipe(
-            Layer.provide(ProviderRegistryMock.layer()),
-            Layer.provide(DesktopTelemetryReceiver.layerTest({})),
-            Layer.provide(
-              Layer.succeed(ProviderInstallation.ProviderInstallation, {
-                ...router,
-                discoverAgents: scan.pipe(Effect.tap(() => Deferred.succeed(startup, undefined))),
-              }),
-            ),
-          ),
-        );
-        yield* Deferred.await(startup);
+        const binding = yield* scan.pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* updates.apply({
+          version: 1,
+          type: "shellEnvironment",
+          platform: "darwin",
+          discovered: true,
+          environment: { PATH: bin },
+        });
+        yield* Fiber.join(binding);
+        assert.deepEqual(calls, []);
         const first = yield* settings.getSettings;
         const entries = Object.values(first.providerInstances);
         assert.deepInclude(
@@ -423,6 +427,19 @@ describe("provider installation routing", () => {
           assert.notProperty(first.vibebossAgentDiscovery, id);
         const local = yield* router.detectAcpPresets.pipe(
           Effect.provideService(HostProcess.Environment, env),
+        );
+        assert.deepInclude(
+          local.installedAgents?.find(({ id }) => id === "gemini"),
+          {
+            driver: acp,
+            added: true,
+            config: {
+              source: "registry",
+              agentId: "gemini",
+              distribution: "auto",
+              commandPath: bin + "/gemini",
+            },
+          },
         );
         assert.includeDeepMembers(
           [...(local.acpPresets ?? [])],
@@ -487,19 +504,30 @@ describe("provider installation routing", () => {
         const result = yield* router.detectAcpPresets.pipe(
           Effect.provideService(HostProcess.Environment, { HOME: home, PATH: home }),
         );
-        assert.deepEqual(result, {
-          providers: [],
-          acpPresets: [
-            { id: "trae", installed: true },
-            { id: "workbuddy", installed: true },
-            { id: "deepseek", installed: true },
-            { id: "qoder-cn", installed: false },
-            { id: "doubao", installed: false },
-            { id: "claudeAgent", installed: false },
-            { id: "codex", installed: false },
-            { id: "antigravity", installed: false },
+        assert.deepEqual(
+          result.installedAgents?.map(({ id, config, added }) => [id, config.commandPath, added]),
+          [
+            ["trae", home + "/.local/bin/traecli", false],
+            ["workbuddy", home + "/codebuddy", false],
+            ["deepseek", home + "/dsh", false],
           ],
-        });
+        );
+        assert.deepEqual(
+          { providers: result.providers, acpPresets: result.acpPresets },
+          {
+            providers: [],
+            acpPresets: [
+              { id: "trae", installed: true },
+              { id: "workbuddy", installed: true },
+              { id: "deepseek", installed: true },
+              { id: "qoder-cn", installed: false },
+              { id: "doubao", installed: false },
+              { id: "claudeAgent", installed: false },
+              { id: "codex", installed: false },
+              { id: "antigravity", installed: false },
+            ],
+          },
+        );
         assert.isFalse(yield* fs.exists(home + "/ran"));
         assert.deepEqual(calls, []);
       }).pipe(

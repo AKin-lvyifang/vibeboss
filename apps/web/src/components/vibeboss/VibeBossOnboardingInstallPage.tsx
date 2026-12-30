@@ -79,7 +79,10 @@ async function installedOnDisk(environmentId: EnvironmentId, fresh: boolean) {
     fresh ? { reportFailure: true } : QUIET,
   );
   if (result._tag !== "Success") return null;
-  return new Set(result.value.acpPresets?.filter((item) => item.installed).map((item) => item.id));
+  return new Set([
+    ...(result.value.acpPresets?.filter((item) => item.installed).map((item) => item.id) ?? []),
+    ...(result.value.installedAgents?.map((item) => item.id) ?? []),
+  ]);
 }
 
 /** Chapter 1: pick agents and install them in the background; signing in waits for Settings. */
@@ -310,7 +313,7 @@ export function InstallAgentsPage(props: ActionPageProps) {
     for (const [key, id] of Object.entries(discovery)) {
       if (!id || ONBOARDING_AGENTS.some((agent) => agent.key === key)) continue;
       const provider = providers.find((item) => item.instanceId === id);
-      if (!provider?.installed) continue;
+      if (!provider || !(onDisk?.has(key) || provider.installed)) continue;
       rows.push(
         <div key={id} className="row">
           <AgentMark instanceId={id} providers={providers} instances={instances} />

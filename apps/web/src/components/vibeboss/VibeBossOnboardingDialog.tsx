@@ -32,6 +32,7 @@ import { useOnboardingChapters, type OnboardingChapter } from "./VibeBossOnboard
 import { OnboardingActionPage } from "./VibeBossOnboardingActions";
 import { useSkipOnboardingTeam } from "./VibeBossOnboardingTeam";
 import {
+  bindOnboardingAgents,
   closeOnboarding,
   leaveOnboardingForSettings,
   useOnboardingStore,
@@ -85,13 +86,15 @@ export function VibeBossOnboardingDialog({ startChapter }: { readonly startChapt
     skipTeam();
     closeOnboarding();
   };
-  const goToChapter = (chapter: number, backwards = false) =>
+  const goToChapter = (chapter: number, backwards = false) => {
+    if (chapter === 1) bindOnboardingAgents();
     show({
       chapter,
       screen: "book",
       backwards,
       ...(isAdvanced(chapter) ? { advanced: true } : {}),
     });
+  };
   // The first chapter's button turns the page; every other one opens the chapter's action page.
   const openAction = () => {
     if (state.chapter === 0) goToChapter(1);

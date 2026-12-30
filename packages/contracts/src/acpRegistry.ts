@@ -77,6 +77,7 @@ export const ACP_REGISTRY_MAX_AGENTS = 512;
 export const ACP_REGISTRY_SEARCH_QUERY_MAX_LENGTH = 120;
 
 export const AcpRegistrySearchInput = Schema.Struct({
+  fresh: Schema.optional(Schema.Boolean),
   query: TrimmedString.check(Schema.isMaxLength(ACP_REGISTRY_SEARCH_QUERY_MAX_LENGTH)),
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: ACP_REGISTRY_MAX_AGENTS })),

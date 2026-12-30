@@ -1964,9 +1964,8 @@ export function createServerEnvironmentAtoms<R, E>(
     searchAcpRegistry: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:acp-registry:search",
       tag: WS_METHODS.serverSearchAcpRegistry,
-      // Reopening Add provider reuses recent results. Submitting the same search asks the
-      // server again, which reuses a Registry index fetched in the last five minutes.
-      staleTimeMs: 5 * 60_000,
+      // Reopening reads the index the server refreshed behind the previous search.
+      staleTimeMs: 0,
     }),
     configProjection,
     welcome,
@@ -2042,6 +2041,7 @@ export function createServerEnvironmentAtoms<R, E>(
             input.refreshModels ?? false,
             input.modelCatalogOnly ?? false,
             input.acpPresetsOnly ?? false,
+            input.bindOnboardingAgents ?? false,
             input.limitsOnly ?? false,
             input.omitProviders ?? options.omitRefreshedProviders === true,
           ]),
