@@ -25,7 +25,7 @@
 
 > 前文已通过多次行动建立人物关系，结尾停在最后一个动作，不再解释其情感含义。读者能够自行完成情绪判断。这适合材料足够的纪实与随笔；操作指南和决策文档仍须交代必要结论。
 
-这种经验不应简化成“结尾必须短”或“不能总结”。偶然出现一次的标点、段长、句式也不升级为硬规则。必要时用一个换主题的原创小例子说明差别，并标明虚构示例；不要复刻样文独特句子、意象或经历。
+这种经验不应简化成“结尾必须短”或“不能总结”。偶然出现一次的标点、段长、句式也不升级为硬规则。格式照 [画像模板](portrait-template.md) 和 [画像示例](portrait-example.md)。必要时用一个换主题的原创小例子说明差别，并标明虚构示例；不要复刻样文独特句子、意象或经历。
 
 ## 保存与选择
 
@@ -35,7 +35,10 @@
 python3 scripts/portrait_store.py save --type essay --name warm-observation --profile /absolute/path/portrait.md
 python3 scripts/portrait_store.py list
 python3 scripts/portrait_store.py show --type essay --name warm-observation
+python3 scripts/portrait_store.py reset --type essay --name warm-observation
 ```
+
+- 画像存在 `user/portraits/<文体>/<名字>.md`；反例加 `--kind negative`，存在 `user/anti-patterns/<文体>/<名字>.md`。升级 Skill 时保留整个 `user/` 目录。
 
 - 同类型不同名称可以并存。保存到同一名称前自动备份，其他画像不受影响。
 - 省略 `--name` 保持旧接口，保存为该类型的默认画像；仅在已明确选择建立或替换默认画像时使用。旧有平台类型和默认画像继续可读。
