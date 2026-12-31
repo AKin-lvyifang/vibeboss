@@ -1,0 +1,27 @@
+/* Sizes from the approved design. The look and the motion stay those of the shared dialog. */
+.dialog {
+  display: contents;
+}
+.dialog > [data-slot="dialog-header"] {
+  gap: 20px;
+  padding: 28px 24px 30px;
+  text-align: start;
+}
+.dialog [data-slot="dialog-title"] {
+  line-height: 28px;
+}
+.dialog [data-slot="dialog-description"] {
+  color: var(--foreground);
+  line-height: 1.7;
+}
+.dialog > [data-slot="dialog-footer"] {
+  flex-direction: row;
+  justify-content: flex-end;
+  gap: 14px;
+  padding-block: 16px;
+}
+@media (max-width: 639.98px) {
+  [data-slot="dialog-popup"]:has(> .dialog) {
+    border-radius: 16px 16px 0 0;
+  }
+}

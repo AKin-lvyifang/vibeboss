@@ -1,0 +1,192 @@
+/* Beside the title. The title takes a second line before these get any narrower. */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-end: -14px;
+}
+
+div:has(> .actions) {
+  flex-shrink: 0;
+}
+
+.actions > button:not(:last-child) {
+  height: 24px;
+}
+
+@media (max-width: 639.98px) {
+  .actions {
+    margin-inline-end: -10px;
+  }
+}
+
+.table {
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 104px);
+  align-items: stretch;
+  padding: 0 12px 0 16px;
+}
+
+.head {
+  height: 44px;
+  align-items: center;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+}
+
+.head > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cell {
+  position: relative;
+  display: grid;
+  min-height: 48px;
+  place-items: center;
+}
+
+/* The way a task goes: from the first step's button to the last one's. */
+.cell::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--input);
+  content: "";
+}
+
+.head + .row .cell::before {
+  top: 50%;
+}
+
+.row:has(+ .foot) .cell::before {
+  bottom: 50%;
+}
+
+.gate {
+  position: relative;
+  min-width: 68px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  outline: none;
+  background: var(--card);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: center;
+  white-space: nowrap;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.1s;
+}
+
+.gate::before {
+  position: absolute;
+  inset: -9px -14px;
+  content: "";
+}
+
+.gate:hover:not(:disabled) {
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.gate:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.gate:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.gate:disabled {
+  cursor: not-allowed;
+}
+
+.gate[aria-pressed="true"] {
+  border-color: var(--input);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.gate[aria-pressed="true"]:not(:focus-visible) {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+}
+
+.gate[data-differs]::after {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+  content: "";
+}
+
+.foot {
+  height: 48px;
+  align-items: center;
+}
+
+.foot > span {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  text-align: center;
+}
+
+.foot b {
+  display: inline-block;
+  color: var(--foreground);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.drop {
+  animation: drop 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+}
+
+.locked {
+  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+}
+
+@media (max-width: 767px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) repeat(3, 72px);
+    padding: 0 6px 0 12px;
+  }
+
+  .gate {
+    min-width: 60px;
+    height: 32px;
+    padding: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drop {
+    animation: none;
+  }
+}
