@@ -23,6 +23,7 @@ export type Caller = {
   title: string;
   role: "super" | "lead" | "member";
   runId?: RunId;
+  lead?: Model.State["lead"];
 };
 type Binding = { card?: number | string | undefined; step?: string | undefined };
 type Assignment = {
@@ -228,7 +229,12 @@ function apply(
     finishedAt: stage === "done" ? (c.finishedAt ?? at) : null,
     unread: c.unread || !!ask || stage === "done",
     reworkCount: c.reworkCount + (i.qa?.verdict === "failed" ? 1 : 0),
-    reworking: qa?.verdict === "failed",
+    reworking:
+      stage === "done" || stage === "dropped"
+        ? false
+        : i.qa
+          ? i.qa.verdict !== "passed" && (i.qa.verdict === "failed" || !!c.reworking)
+          : !!c.reworking,
   };
 }
 
@@ -257,7 +263,9 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const c =
       input.card !== undefined
         ? cards.find((c) => matches(c, input.card!))
-        : (prior ?? (cards.length === 1 ? cards[0] : undefined));
+        : cards.length === 1
+          ? cards[0]
+          : undefined;
     if (!c && (input.card !== undefined || input.step || cards.length > 1))
       return yield* error(
         "needs_answer",
@@ -336,12 +344,23 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (prior) return yield* store.get(prior.id);
     const binding = yield* resolve(p, input, task.threadId);
     const c = binding.card ? yield* store.get(binding.card) : yield* automatic(p, task.role);
-    if (!c) return;
+    const role = {
+      name: task.name ?? task.role ?? "member",
+      taskId: task.taskId,
+      state: "running" as const,
+      ...(task.threadId ? { threadId: task.threadId } : {}),
+      ...(binding.step ? { stepId: binding.step } : {}),
+    };
+    if (!c) {
+      yield* store.defer(p.threadId, { role, environmentId: task.environmentId });
+      return;
+    }
     const id = c.id;
     return yield* store.change(
       { kind: "bind", input: { id, clientRequestId: "bind:" + task.taskId } },
       (s) => ({
         ...s,
+        lead: { ...s.lead, ...p.lead, running: true },
         meta: {
           ...s.meta,
           ...(p.runId ? { lastRun: p.runId } : {}),
@@ -349,16 +368,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
             ? { remote: { ...s.meta?.remote, [task.taskId]: task.environmentId } }
             : {}),
         },
-        roles: [
-          ...s.roles,
-          {
-            name: task.name ?? task.role ?? "member",
-            taskId: task.taskId,
-            state: "running",
-            ...(task.threadId ? { threadId: task.threadId } : {}),
-            ...(binding.step ? { stepId: binding.step } : {}),
-          },
-        ],
+        roles: [...s.roles, role],
       }),
     );
   });
@@ -377,13 +387,10 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const key = i.clientRequestId ?? (yield* uuid);
     const requestId = "open:" + p.threadId + ":" + key;
     const old = yield* store.receipt(requestId);
-    if (!old) {
+    if (!old && i.notSameAs === undefined) {
       const similar = rank(
         (yield* mine(p)).filter(
-          (c) =>
-            c.projectId === project?.id &&
-            !["done", "dropped"].includes(c.stage) &&
-            !i.notSameAs?.some((id) => matches(c, id)),
+          (c) => c.projectId === project?.id && !["done", "dropped"].includes(c.stage),
         ),
         i.title,
       ).slice(0, 4);
@@ -451,6 +458,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
 
   const update = Effect.fn("TaskCardTools.update")(function* (p: Caller, i: TaskCardUpdateInput) {
     if (p.role === "member") return yield* denied();
+    if (i.qa && io.refresh && p.role === "lead") yield* io.refresh(p.threadId);
     const owned = yield* mine(p);
     const id = i.card ?? (yield* resolve(p, {})).card;
     const c = id !== undefined ? owned.find((x) => matches(x, id)) : undefined;
@@ -602,6 +610,9 @@ export function make(store: Store, actions: Actions, io: Ports) {
         if (Model.isError(changed)) return changed;
         return {
           ...changed,
+          ...(p.role === "lead"
+            ? { lead: { ...changed.lead, ...p.lead, running: changed.stage === "active" } }
+            : {}),
           meta: { ...changed.meta, ...(p.runId && p.role === "lead" ? { lastRun: p.runId } : {}) },
           ...(changed.ask && versions.length
             ? { ask: { ...changed.ask, demoVersions: versions } }

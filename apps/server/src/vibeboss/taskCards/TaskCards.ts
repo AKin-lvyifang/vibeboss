@@ -194,7 +194,12 @@ export function connection(
       }),
     [M.vibebossTaskCardsComment]: (input) => external("comment", input),
     [M.vibebossTaskCardsRework]: (input) => external("rework", input),
-    [M.vibebossTaskCardsPullRequest]: (input) => external("pullRequest", input),
+    [M.vibebossTaskCardsPullRequest]: (input) =>
+      external("pullRequest", input, () =>
+        !access.canMerge && input.action !== "hold"
+          ? new TaskCardError({ code: "forbidden", detail: "需要代码仓库写入权限。" })
+          : undefined,
+      ),
     [M.vibebossTaskCardsActOnRecord]: (input) =>
       run(
         { kind: "record", cardId: null, requestId: input.clientRequestId, input },

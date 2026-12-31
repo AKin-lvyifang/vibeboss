@@ -134,6 +134,9 @@ it.effect(
       expect(timeline.map((r) => r.body.kind)).toEqual(["steps", "steps"]);
       expect(timeline[1]?.body).toMatchObject({ finished: [{ title: "Build", note: "done" }] });
       expect((yield* store.get("a")).steps[1]?.state).toBe("doing");
+      expect((yield* api.read(owner, { card: "a" })).cards[0]?.working).toMatchObject([
+        { lead: true, doing: "Check" },
+      ]);
     }).pipe(Effect.provide(db)),
 );
 it.effect(
@@ -247,6 +250,7 @@ it.effect(
       const { api, store } = yield* fixture;
       const runtime = {
         tools: api,
+        refresh: () => Effect.void,
         store,
         caller: (id: ThreadId) =>
           Effect.succeed({ ...me, threadId: id, role: id === lead ? "lead" : "super" }),
@@ -340,5 +344,158 @@ it.effect("routes a choice, withdraws a delivered sentence and moves it to anoth
     expect(timeline.at(-1)?.body).toMatchObject({ state: "withdrawn" });
     yield* act("t", "resend");
     expect(sent.at(-1)?.text).toBe("Do it");
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("only checks similar work on the first attempt even with six matching cards", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    for (let n = 0; n < 6; n++)
+      yield* store.create({ ...seed, id: "c" + n, title: "Common project " + n });
+    const input = {
+      title: "Common project x",
+      kind: seed.kind,
+      size: seed.size,
+      description: "Other work",
+      project: "Test",
+      confirmFirst: true,
+    };
+    expect((yield* api.open(me, input)).cards).toHaveLength(4);
+    expect((yield* api.open(me, { ...input, notSameAs: [] })).cards[0]?.number).toBe(7);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("keeps rework visible after a checkmark until the next QA passes", () =>
+  Effect.gen(function* () {
+    const { api, store, ops } = yield* fixture;
+    yield* store.create({ ...seed, id: "a", stage: "done", leadThreadId: lead });
+    yield* ops.card({
+      kind: "rework",
+      requestId: "r",
+      cardId: "a",
+      input: { text: "One more thing" },
+    });
+    const owner = { ...me, role: "lead" as const, threadId: lead };
+    yield* api.update(owner, {
+      steps: [{ title: "One more thing" }],
+      expectedRevision: (yield* store.get("a")).revision,
+      size: "small",
+    });
+    yield* api.update(owner, { finish: [{ step: "s1" }] });
+    expect((yield* store.get("a")).reworking).toBe(true);
+    yield* api.update(owner, { qa: { verdict: "passed" } });
+    expect((yield* store.get("a")).reworking).toBe(false);
+  }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "uses Chinese fixed answers, preserves the native decision and attributes replies to the sender",
+  () =>
+    Effect.gen(function* () {
+      const { store, ops, sent } = yield* fixture;
+      yield* store.create({ ...seed, id: "a", stage: "active", leadThreadId: lead });
+      yield* store.change({ kind: "ask", input: { id: "a" } }, (s, at) => ({
+        ...s,
+        ask: {
+          id: "q",
+          question: null,
+          gate: "approve",
+          options: [{ id: "approve", role: "primary" }],
+          askedAt: at,
+        },
+        meta: { runtime: { requestId: "q", threadId: lead } },
+      }));
+      yield* ops.card({
+        kind: "answer",
+        cardId: "a",
+        requestId: "reply",
+        input: { askId: "q", optionId: "approve" },
+      });
+      yield* ops.card({
+        kind: "comment",
+        cardId: "a",
+        requestId: "comment",
+        input: { text: "More" },
+      });
+      yield* ops.card({
+        kind: "rework",
+        cardId: "a",
+        requestId: "again",
+        input: { text: "Again" },
+      });
+      yield* ops.forward(yield* store.get("a"), "note", "Note");
+      expect(sent[0]).toMatchObject({ text: "批准", decision: "approve", user: true });
+      expect(sent.map((m) => !!m.user)).toEqual([true, true, true, false]);
+    }).pipe(Effect.provide(db)),
+);
+it.effect("delivers a new-task choice in Chinese with the original sentence", () =>
+  Effect.gen(function* () {
+    const { store, io, sent } = yield* fixture;
+    const actions = yield* Actions.make(store, {
+      ...io,
+      readRecord: () =>
+        Effect.succeed({
+          threadId: superId,
+          recordId: "r",
+          revision: 1,
+          body: { kind: "choose", cards: [], picked: null, allowNew: true, question: "订票" },
+        }),
+    });
+    yield* actions.record({
+      kind: "record",
+      cardId: null,
+      requestId: "1",
+      input: { threadId: superId, recordId: "r", action: { kind: "choose", card: null } },
+    });
+    expect(sent[0]?.text).toBe("这是一件新的事，请建卡：订票");
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "retains the delegation that triggered consent and only alerts the host once per user reply",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, io, sent } = yield* fixture;
+      yield* store.saveSettings({ kind: "directCards", directCards: "ask" });
+      const p = { ...me, role: "lead" as const, threadId: lead };
+      yield* api.attach(
+        p,
+        {},
+        { taskId: "started", role: "implementation", threadId: ThreadId.make("child") },
+      );
+      expect((yield* store.thread(lead)).choice).toBe("asking");
+      yield* store.choose(lead, { ...seed, stage: "active", id: "a" });
+      expect(yield* store.owner("started")).toMatchObject({ id: "a" });
+      const host = yield* Actions.make(store, { ...io, superThread: Effect.succeed(superId) });
+      const done = yield* store.change({ kind: "test", input: { id: "a" } }, (c) => ({
+        ...c,
+        stage: "done",
+        followed: true,
+      }));
+      yield* host.notify(done);
+      yield* host.notify(done);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.text).toBe("#1 done");
+    }).pipe(Effect.provide(db)),
+);
+it.effect("adoption answers one matching question and retry does not send twice", () =>
+  Effect.gen(function* () {
+    const { api, ops, store, sent } = yield* fixture;
+    yield* store.create({ ...seed, stage: "active", leadThreadId: lead, id: "a" });
+    yield* api.update(
+      { ...me, role: "lead", threadId: lead },
+      { ask: { gate: "pick", question: "Choose a design" } },
+    );
+    const input = {
+      threadId: lead,
+      taskCardId: "a",
+      adoption: { requestId: "req", versionId: "v1", slot: 2 },
+      message: "选第二稿",
+    };
+    yield* ops.adopt(input);
+    yield* ops.adopt(input);
+    expect((yield* store.get("a")).ask).toBeNull();
+    expect((yield* store.get("a")).picks).toMatchObject([
+      { versionId: "v1", question: "Choose a design" },
+    ]);
+    expect(sent).toHaveLength(1);
   }).pipe(Effect.provide(db)),
 );

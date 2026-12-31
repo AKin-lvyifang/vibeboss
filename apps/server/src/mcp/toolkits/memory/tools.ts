@@ -39,7 +39,7 @@ const ProjectMemoryReadTool = Tool.make("project_memory_read", {
 const ProjectMemoryWriteTool = Tool.make("project_memory_write", {
   ...shared,
   description:
-    "仅主控。path 为相对路径。新建用 content，局部修改用唯一 oldText 和 newText，覆盖用 content 和 project_memory_read 的 version 作为 expectedVersion。current.md 只记跨任务事项，最多 4000 字。tasks/<名称>.md 每次必传 state（进行中、等你定、等实测、暂停）和 summary（进度和下一步，80 字内）。spec/ 新建必传 intro（用途和阅读时机，60 字内），之后不改可不传。进度或介绍可单独更新，由程序写入标题下。decisions.md 只传 append 追加。其他文件限 64KB。",
+    "仅主控。path 为相对路径。新建用 content，局部修改用唯一 oldText 和 newText，覆盖用 content 和 project_memory_read 的 version 作为 expectedVersion。current.md 只记跨任务事项，最多 4000 字。tasks/<名称>.md 有任务卡时自动填进度，多张卡用 card 指定。无卡时传 state（进行中、等你定、等实测、暂停）和 summary（进度和下一步，80 字内）。spec/ 新建必传 intro（用途和阅读时机，60 字内），之后不改可不传。进度或介绍可单独更新，由程序写入标题下。decisions.md 只传 append 追加。其他文件限 64KB。",
   parameters: AgentWrite,
   success: Schema.Struct({ path: Schema.String, version: Schema.String }),
 })

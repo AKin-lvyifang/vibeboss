@@ -72,7 +72,10 @@ export const guard = Effect.fn("TaskCards.guard")(function* (
   const result = yield* run(params);
   if (!result || typeof result !== "object") return result;
   if (name === "pull_request_create" && "created" in result && result.created === true)
-    yield* runtime.tools.automatic(p).pipe(Effect.mapError(failure));
+    yield* runtime.tools.automatic(p).pipe(
+      Effect.tap(() => runtime.refresh(p.threadId).pipe(Effect.catchCause(Effect.logWarning))),
+      Effect.mapError(failure),
+    );
   if (send && input.threadId && "taskId" in result && typeof result.taskId === "string") {
     yield* runtime.tools
       .attach(p, input, {

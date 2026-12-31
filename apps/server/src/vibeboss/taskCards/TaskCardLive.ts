@@ -3,6 +3,7 @@ import {
   CommandId,
   MessageId,
   RuntimeRequestId,
+  type RunId,
   NodeId,
   ThreadId,
   TurnItemId,
@@ -18,6 +19,11 @@ import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import { ServerConfig } from "../../config.ts";
+import { mergeMarker } from "../AgentCliGuard.ts";
+import * as PubSub from "effect/PubSub";
+import * as Files from "./TaskCardFiles.ts";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
@@ -26,6 +32,9 @@ import {
   ThreadManagementService,
   latestActiveRun,
 } from "../../orchestration-v2/ThreadManagementService.ts";
+import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import { visibleThreadPullRequests } from "../../sourceControl/threadPullRequests.ts";
+import * as Merge from "./TaskCardMerge.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { RemoteDelegation } from "../../peer/RemoteDelegation.ts";
@@ -95,6 +104,7 @@ const make = Effect.gen(function* () {
       role,
       projectId: t.projectId,
       title: t.title,
+      lead: { providerInstanceId: t.providerInstanceId, running: !!t.activeRunId },
       ...(t.activeRunId ? { runId: t.activeRunId } : {}),
     };
   });
@@ -260,6 +270,7 @@ const make = Effect.gen(function* () {
     ids: readonly string[],
     interrupt: boolean,
     id: string,
+    runId?: RunId,
   ) {
     const threadId = c.leadThreadId;
     if (!threadId) return;
@@ -321,7 +332,7 @@ const make = Effect.gen(function* () {
       });
     }
     const run = latestActiveRun({ runs });
-    if (interrupt && run)
+    if (interrupt && run && (!runId || run.id === runId))
       yield* engine.dispatch({
         type: "run.interrupt",
         threadId,
@@ -331,13 +342,35 @@ const make = Effect.gen(function* () {
         commandId: CommandId.make(id + ":stop"),
       });
   }, Effect.mapError(failed));
+  const prs = yield* PullRequestService;
+  const refresh = Effect.fn("TaskCardLive.prRefresh")(function* (threadId: ThreadId) {
+    const t = yield* shell(threadId);
+    for (const link of visibleThreadPullRequests(t.pullRequests ?? [])) {
+      yield* merge.sync(
+        threadId,
+        {
+          host: link.host,
+          repository: link.repository,
+          number: link.number,
+          projectId: t.projectId,
+        },
+        link.snapshot?.state === "merged",
+      );
+    }
+  });
+  const files = yield* Files.make(store, environmentId);
   const io: Actions.Ports = {
+    recoverFile: files.deliver,
+    pr: (c, op) => merge.pr(c, op),
+    cancelMerge: (c) => merge.cancelMerge(c),
+    refresh,
     environmentId,
     prepare,
     send,
     origin,
     record,
     stop,
+    running: (threadId) => shell(threadId).pipe(Effect.map((t) => t.activeRunId ?? null)),
     superThread: host,
     projects: projects.listShells().pipe(Effect.mapError(failed)),
     versions: (threadId) =>
@@ -361,14 +394,120 @@ const make = Effect.gen(function* () {
       ),
   };
   const executor = yield* Actions.make(store, io);
+  const merge = Merge.make(store, {
+    inspect: (ref) =>
+      prs
+        .invalidate({ reference: ref })
+        .pipe(Effect.andThen(prs.detail(ref)), Effect.mapError(failed)),
+    implicit: (ref) => prs.mergeLandsStack(ref),
+    layers: (ref) =>
+      prs.stack(ref, { bypassCache: true, includeDetails: false }).pipe(
+        Effect.map((stack) => {
+          const end = stack?.layers.findIndex((l) => l.number === ref.number) ?? -1;
+          if (!stack || end < 0) return null;
+          return {
+            stackNumber: stack.number,
+            numbers: stack.layers
+              .slice(0, end + 1)
+              .filter((l) => l.state === "open")
+              .map((l) => l.number),
+          };
+        }),
+        Effect.mapError(failed),
+      ),
+    run: (input) =>
+      prs
+        .runAction(input)
+        .pipe(
+          Effect.mapError((e) =>
+            Actions.error(
+              /timed? ?out|timeout|network|disconnect|socket|超时|断开/iu.test(e.message)
+                ? "unreachable"
+                : "failed",
+              e.message,
+            ),
+          ),
+        ),
+    notify: executor.notify,
+    send,
+    settle: (threadId, pullRequests, settleThread) =>
+      engine
+        .dispatch({
+          type: "thread.pull-request.merge-settlement",
+          commandId: CommandId.make(
+            "card-settlement:" + threadId + ":" + DateTime.toEpochMillis(DateTime.nowUnsafe()),
+          ),
+          threadId,
+          pullRequests,
+          settleThread,
+        })
+        .pipe(Effect.asVoid, Effect.mapError(failed)),
+  });
   const tools = Tools.make(store, executor, io);
 
+  const fs = yield* FileSystem.FileSystem;
+  const { stateDir } = yield* ServerConfig;
+  const guardDir = stateDir + "/vibeboss/agent-cli-guard/cards";
+  const guard = Effect.fn("TaskCardLive.guard")(function* (id: ThreadId, remote = false) {
+    const path = mergeMarker(stateDir, id);
+    const choice = remote ? "carded" : (yield* store.thread(id)).choice;
+    const active =
+      remote ||
+      choice === "asking" ||
+      (choice === "carded" &&
+        (yield* store.list(id)).some((c) => c.stage === "active" || c.stage === "waiting"));
+    if (active && !(yield* fs.exists(path))) {
+      yield* fs.makeDirectory(guardDir, { recursive: true });
+      yield* fs.writeFileString(path, "");
+    } else if (!active) yield* fs.remove(path, { force: true });
+  }, Effect.catchCause(Effect.logWarning));
   const observe = Effect.fn("TaskCardLive.observe")(function* (event: OrchestrationV2DomainEvent) {
+    if (event.type === "thread.created" && event.payload.delegatedFrom?.taskCard !== undefined)
+      yield* guard(event.threadId, true);
+    if (
+      event.type === "thread.pull-request-link-updated" ||
+      event.type === "thread.pull-request-synced"
+    ) {
+      if (!(yield* store.thread(event.threadId)).cardIds.length) return;
+      const t = yield* shell(event.threadId);
+      const links =
+        event.type === "thread.pull-request-link-updated"
+          ? [event.payload]
+          : (event.payload.pullRequests ?? []);
+      for (const link of visibleThreadPullRequests(links))
+        yield* merge.sync(
+          event.threadId,
+          {
+            host: link.host,
+            repository: link.repository,
+            number: link.number,
+            projectId: t.projectId,
+          },
+          link.snapshot?.state === "merged",
+        );
+      return;
+    }
+    if (
+      event.type === "run.updated" &&
+      ["completed", "failed", "interrupted", "cancelled", "waiting"].includes(event.payload.status)
+    ) {
+      for (const c of yield* store.list(event.threadId)) {
+        if (
+          c.leadThreadId === event.threadId &&
+          c.lead?.running &&
+          (!c.meta?.lastRun || c.meta.lastRun === event.payload.id)
+        )
+          yield* store.change({ kind: "role", input: { id: c.id } }, (s) => ({
+            ...s,
+            lead: { ...s.lead, running: false },
+          }));
+      }
+      return;
+    }
     if (event.type === "subagent.updated") {
       const task = event.payload;
       if (task.origin !== "app_owned") return;
       const owner = yield* store.owner(task.id);
-      if (!owner) return;
       const state =
         task.status === "completed"
           ? "done"
@@ -377,6 +516,7 @@ const make = Effect.gen(function* () {
             : task.status === "cancelled" || task.status === "interrupted"
               ? "stopped"
               : "running";
+      if (!owner) return yield* store.endDeferred(event.threadId, task.id, state);
       const c = yield* store.get(owner.id);
       if (c.roles.some((r) => r.taskId === task.id && r.state !== state))
         yield* store.change({ kind: "role", input: { id: c.id } }, (s) => ({
@@ -462,7 +602,24 @@ const make = Effect.gen(function* () {
       Effect.catchCause(Effect.logWarning),
       Effect.forkScoped,
     );
-  return { store, agent, executor, caller, tools };
+  const updates = yield* PubSub.subscribe(store.changes);
+  yield* Stream.fromSubscription(updates).pipe(
+    Stream.runForEach((event) =>
+      Effect.gen(function* () {
+        if (event.threadId) yield* guard(event.threadId);
+        for (const id of event.ids ?? []) {
+          const current = yield* store.get(id, true);
+          if (current.leadThreadId) yield* guard(current.leadThreadId);
+          for (const role of current.roles)
+            if (role.threadId && !current.meta?.remote?.[role.taskId ?? ""])
+              yield* guard(role.threadId);
+          if (current.meta?.taskFile) yield* files.refresh(id);
+        }
+      }).pipe(Effect.catchCause(Effect.logWarning)),
+    ),
+    Effect.forkScoped,
+  );
+  return { store, agent, executor, caller, tools, merge, refresh, files };
 });
 export type Service = Effect.Success<typeof make>;
 export const layer = Layer.effect(Runtime, make);

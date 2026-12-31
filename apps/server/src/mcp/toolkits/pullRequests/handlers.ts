@@ -53,6 +53,7 @@ import {
   type ResolvedTarget,
 } from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
+import { Runtime as CardRuntime } from "../../../vibeboss/taskCards/TaskCardRuntime.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import { reviewPositionsInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
 import {
@@ -507,6 +508,7 @@ const make = Effect.gen(function* () {
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
   const watches = yield* PullRequestWatchService.PullRequestWatchService;
   const pullRequests = yield* PullRequestService.PullRequestService;
+  const cards = Option.getOrUndefined(yield* Effect.serviceOption(CardRuntime));
   const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
   const git = yield* GitManager.GitManager;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
@@ -1802,6 +1804,7 @@ const make = Effect.gen(function* () {
         let layers: ReadonlyArray<{ readonly number: number }> = stack?.expectedStackHeads ?? [
           target,
         ];
+        let unreadable = false;
         if (landsStack) {
           // Without a choice, a failed read must not refuse the merge.
           const implicit = yield* pullRequests
@@ -1809,7 +1812,10 @@ const make = Effect.gen(function* () {
             .pipe(
               Effect.catch((error) =>
                 input.settleThread === undefined
-                  ? Effect.succeed(null)
+                  ? Effect.sync(() => {
+                      unreadable = true;
+                      return null;
+                    })
                   : Effect.fail(forgeFailure(error)),
               ),
             );
@@ -1820,6 +1826,35 @@ const make = Effect.gen(function* () {
               target,
             ];
           }
+        }
+        if (cards) {
+          if (thread.delegatedFrom?.taskCard !== undefined)
+            return yield* new PullRequestForgeError({
+              detail: "请交回派工电脑，由任务卡所属主控发起合并。",
+            });
+          const handled = yield* cards.merge
+            .before(thread.id, {
+              projectId: ref.projectId,
+              host: target.host,
+              repository: target.repository,
+              number: target.number,
+              expectedHeadSha: input.expectedHeadSha,
+              unreadable,
+              ...(layers.length > 1
+                ? { numbers: layers.map((l) => l.number), implicit: landsStack }
+                : {}),
+              ...(stack ? { stackNumber: stack.stackNumber } : {}),
+              ...(input.method ? { mergeMethod: input.method } : {}),
+              ...(input.settleThread !== undefined ? { settleThread: input.settleThread } : {}),
+              auto: input.auto === true,
+            })
+            .pipe(Effect.mapError((e) => new PullRequestForgeError({ detail: e.detail })));
+          if (handled)
+            return {
+              ...identityOf(target),
+              state: "open" as const,
+              next: "已提交，请等平台同步合并状态。",
+            };
         }
         const summary = yield* pullRequests
           .runAction({
