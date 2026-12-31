@@ -21,11 +21,10 @@ const codec = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
 const decode = Schema.decodeUnknownOption(codec);
 const encode = Schema.encodeSync(codec);
 const stringify = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const result = Schema.decodeUnknownOption(
+const fields = Schema.Record(Schema.String, Schema.Unknown);
+const decodeReply = Schema.decodeUnknownOption(
   Schema.fromJsonString(
-    Schema.Struct({
-      result: Schema.Record(Schema.String, Schema.Unknown),
-    }),
+    Schema.Union([Schema.Struct({ result: fields }), Schema.Struct({ error: fields })]),
   ),
 );
 const failure = (reason: ServicePluginError["reason"]) => new ServicePluginError({ reason });
@@ -43,6 +42,55 @@ const hello = {
   },
 };
 const list = { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} };
+
+// These services allow anonymous discovery. Check the supplied key once before replacing it.
+type KeyQuery = { name: string; arguments: Record<string, number> };
+const keyQueries = new Map<string, KeyQuery>([
+  ["vibeboss.yuque", { name: "yuque_get_user", arguments: {} }],
+  ["vibeboss.minimax-hailuo", { name: "list_voices", arguments: {} }],
+  ["vibeboss.gitee", { name: "get_user_info", arguments: {} }],
+  ["vibeboss.volcengine-ark", { name: "list_tasks", arguments: { page_num: 1, page_size: 1 } }],
+]);
+const call = (params: KeyQuery) => ({ jsonrpc: "2.0", id: 3, method: "tools/call", params });
+const arkAuthError = Schema.is(
+  Schema.Struct({
+    error: Schema.Struct({
+      code: Schema.Literal("AuthenticationError"),
+      http_status: Schema.Literal(401),
+    }),
+  }),
+);
+const checkQuery = Effect.fnUntraced(function* (
+  query: KeyQuery,
+  { result, error }: { result?: typeof fields.Type; error?: typeof fields.Type },
+) {
+  if (error) {
+    if (
+      query.name === "get_user_info" &&
+      typeof error.message === "string" &&
+      error.message.includes("401 Unauthorized: Access token does not exist")
+    )
+      return yield* invalid();
+    return yield* unavailable();
+  }
+  if (query.name === "list_tasks" && arkAuthError(result?.structuredContent))
+    return yield* invalid();
+  if (!result || !Array.isArray(result.content)) return yield* unavailable();
+  const text = result.content[0]?.text;
+  if (typeof text === "string") {
+    if (
+      query.name === "yuque_get_user" &&
+      text.startsWith("Tool execution failed: bad X-Auth-Token")
+    )
+      return yield* invalid();
+    // MiniMax returns ordinary text even when the query fails.
+    if (query.name === "list_voices" && text.startsWith("Failed to list voices:"))
+      return yield* text.startsWith("Failed to list voices: API Error: login fail:")
+        ? invalid()
+        : unavailable();
+  }
+  if (result.isError) return yield* unavailable();
+});
 
 export const redactSecrets = (secrets: readonly string[]) => {
   const variants = new Set(
@@ -89,20 +137,25 @@ function material(plugin: ServiceListing, values: Values) {
 type Material = NonNullable<ReturnType<typeof material>>;
 
 const verifyHttp = Effect.fn("ServiceKeys.verifyHttp")(
-  function* (key: Material) {
+  function* (key: Material, query: KeyQuery | undefined) {
     if (!key.url) return yield* invalid();
     const client = HttpClient.withScope(yield* HttpClient.HttpClient);
-    const post = Effect.fnUntraced(function* (body: unknown, session?: string) {
+    const post = Effect.fnUntraced(function* (body: unknown, headers?: Record<string, string>) {
       const req = Request.post(key.url!).pipe(
         Request.setHeaders({
           accept: "application/json, text/event-stream",
-          ...(session ? { "mcp-session-id": session } : {}),
+          ...headers,
         }),
         Request.bodyText(stringify(body), "application/json"),
         Request.setHeaders(key.headers),
       );
       const response = yield* client.execute(req).pipe(Effect.mapError(unavailable));
       if (response.status === 401 || response.status === 403) return yield* invalid();
+      if (
+        response.status === 400 &&
+        (yield* response.text.pipe(Effect.mapError(unavailable))).trim() === "invalid key"
+      )
+        return yield* invalid();
       if (response.status < 200 || response.status >= 300) return yield* unavailable();
       return response;
     });
@@ -112,24 +165,30 @@ const verifyHttp = Effect.fn("ServiceKeys.verifyHttp")(
             Stream.decodeText(),
             Stream.splitLines,
             Stream.filter(
-              (line) => line.startsWith("data:") && Option.isSome(result(line.slice(5))),
+              (line) => line.startsWith("data:") && Option.isSome(decodeReply(line.slice(5))),
             ),
             Stream.runHead,
             Effect.map((s) => Option.getOrUndefined(s)?.slice(5)),
             Effect.mapError(unavailable),
           )
         : yield* response.text.pipe(Effect.mapError(unavailable));
-      const parsed = raw && Option.getOrUndefined(result(raw));
-      if (!parsed) return yield* invalid();
-      return parsed.result;
+      const parsed = raw && Option.getOrUndefined(decodeReply(raw));
+      if (!parsed) return yield* query ? unavailable() : invalid();
+      return parsed;
     });
     const opened = yield* post(hello);
     const session = opened.headers["mcp-session-id"];
     const handshake = yield* reply(opened);
-    if (!handshake.protocolVersion) return yield* invalid();
-    yield* post({ jsonrpc: "2.0", method: "notifications/initialized" }, session);
-    const tools = yield* reply(yield* post(list, session));
-    if (!Array.isArray(tools.tools)) return yield* invalid();
+    const version = "result" in handshake && handshake.result.protocolVersion;
+    if (typeof version !== "string" || !version) return yield* invalid();
+    const headers = {
+      "mcp-protocol-version": version,
+      ...(session ? { "mcp-session-id": session } : {}),
+    };
+    yield* post({ jsonrpc: "2.0", method: "notifications/initialized" }, headers);
+    const tools = yield* reply(yield* post(list, headers));
+    if (!("result" in tools) || !Array.isArray(tools.result.tools)) return yield* invalid();
+    if (query) yield* checkQuery(query, yield* reply(yield* post(call(query), headers)));
   },
   Effect.scoped,
   Effect.provide(FetchHttpClient.layer),
@@ -198,26 +257,30 @@ export const makeKeys = Effect.gen(function* () {
   const verifyCommand = Effect.fn("ServiceKeys.verifyCommand")(function* (
     item: Installation,
     key: Material,
+    query: KeyQuery | undefined,
   ) {
     const child = yield* launch(item, key, () => {});
-    yield* Effect.tryPromise({
+    const checked = yield* Effect.tryPromise({
       try: async (signal) => {
         await child.initialize(hello);
         const response = await child.ask(list, signal);
         if (!Array.isArray(response.result?.tools)) throw new Error("Unavailable tools");
+        return query ? child.ask(call(query), signal) : undefined;
       },
-      catch: invalid,
+      catch: query ? unavailable : invalid,
     }).pipe(
       Effect.ensuring(Effect.sync(child.close)),
       Effect.timeoutOrElse({ duration: "30 seconds", orElse: () => Effect.fail(unavailable()) }),
     );
+    if (query && checked) yield* checkQuery(query, checked);
   });
   const save = Effect.fn("ServiceKeys.save")(function* (item: Installation, values: Values) {
     if (!secrets) return yield* unavailable();
     const key = material(item.plugin, values);
     if (!key) return yield* invalid();
-    if (item.plugin.connection.type === "stdio") yield* verifyCommand(item, key);
-    else yield* verifyHttp(key);
+    const query = keyQueries.get(item.plugin.id);
+    if (item.plugin.connection.type === "stdio") yield* verifyCommand(item, key, query);
+    else yield* verifyHttp(key, query);
     yield* secrets
       .set(nameOf(item.plugin), new TextEncoder().encode(encode(values)))
       .pipe(Effect.mapError(unavailable));

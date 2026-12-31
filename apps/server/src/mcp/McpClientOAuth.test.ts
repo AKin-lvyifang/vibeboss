@@ -33,6 +33,7 @@ const oauthServer = (
     readonly issuer?: string;
     readonly basicOnly?: boolean;
     readonly method?: string;
+    readonly registration?: { token_endpoint_auth_method: string; client_secret?: string };
     readonly cimd?: boolean | "both";
     readonly resourceScopes?: readonly string[];
     readonly challengeHeader?: string;
@@ -131,13 +132,16 @@ const oauthServer = (
                   return json(400, {});
                 return json(201, {
                   client_id: "registered",
-                  ...(options.method && options.method !== "none"
-                    ? { client_secret: "issued-secret" }
-                    : {}),
+                  ...(options.registration ??
+                    (options.method && options.method !== "none"
+                      ? { client_secret: "issued-secret" }
+                      : {})),
                 });
               }
               if (path === "/token") {
                 const form = new URLSearchParams(body);
+                if (form.get("grant_type") === "authorization_code" && !form.get("code_verifier"))
+                  return json(400, { error: "invalid_request" });
                 grants.push(form.get("grant_type") ?? "");
                 tokenRequests.push({
                   grant: form.get("grant_type") ?? "",
@@ -788,6 +792,49 @@ it.effect("uses one callback for automatic and pasted sign-in and frees every li
       (yield* Effect.flip(client.start(server, { callbackPort: Number(new URL(mock.url).port) })))
         .portBusy,
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { token_endpoint_auth_method: "none" },
+  { token_endpoint_auth_method: "none", client_secret: "unused" },
+])(
+  "honors a public registration for exchange and refresh despite advertised secret auth (%#)",
+  (registration) =>
+    Effect.gen(function* () {
+      const mock = yield* oauthServer({ method: "client_secret_post", registration });
+      const client = yield* McpClientOAuth.McpClientOAuth;
+      const server: ResolvedMcpServer = {
+        name: "gitlab",
+        transport: { type: "http", url: mock.url, headers: [] },
+      };
+      const { authorizationUrl } = yield* client.start(server);
+      const params = new URL(authorizationUrl).searchParams;
+      assert.equal(params.get("code_challenge_method"), "S256");
+      assert.isNotEmpty(params.get("code_challenge"));
+      yield* client.complete(server, approve(authorizationUrl).href);
+      assert.equal(yield* client.accessToken(server), "second");
+      assert.deepStrictEqual(mock.tokenRequests, [
+        { grant: "authorization_code", basic: false, secretInBody: false },
+        { grant: "refresh_token", basic: false, secretInBody: false },
+      ]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("requires a secret when registration changes a public request to Basic", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer({
+      method: "none",
+      registration: { token_endpoint_auth_method: "client_secret_basic" },
+    });
+    const client = yield* McpClientOAuth.McpClientOAuth;
+    const error = yield* Effect.flip(
+      client.start({
+        name: "logs",
+        transport: { type: "http", url: mock.url, headers: [] },
+      }),
+    );
+    assert.include(error.detail, "didn't register");
   }).pipe(Effect.provide(layer)),
 );
 
