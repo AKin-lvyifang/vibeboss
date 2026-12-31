@@ -219,7 +219,7 @@ const makeHandler = Effect.gen(function* () {
     // Header names are case-insensitive; the configured Authorization must not outlive the token.
     const configured = Object.fromEntries(
       Object.entries(mcpServerVariableRecord(upstream.transport.headers)).filter(
-        ([header]) => header.toLowerCase() !== "authorization",
+        ([header]) => !!upstream.service || header.toLowerCase() !== "authorization",
       ),
     );
     // Scoped to this request, so an agent that hangs up cancels the upstream call too.
@@ -229,10 +229,10 @@ const makeHandler = Effect.gen(function* () {
       key?: { url: string | undefined; headers: Record<string, string> },
     ) => {
       let outgoing = HttpClientRequest.make(method)(key?.url ?? upstream.transport.url).pipe(
-        HttpClientRequest.setHeaders({ ...configured, ...forwarded }),
-        HttpClientRequest.setHeaders(key?.headers ?? {}),
+        HttpClientRequest.setHeaders(
+          upstream.service ? forwarded : { ...configured, ...forwarded },
+        ),
       );
-      if (token !== undefined) outgoing = HttpClientRequest.bearerToken(outgoing, token);
       if (body !== undefined) {
         outgoing = HttpClientRequest.bodyUint8Array(
           outgoing,
@@ -240,6 +240,10 @@ const makeHandler = Effect.gen(function* () {
           request.headers["content-type"] ?? "application/json",
         );
       }
+      // Apply signed headers after the request body, which can also set Content-Type.
+      if (upstream.service)
+        outgoing = HttpClientRequest.setHeaders(outgoing, key?.headers ?? configured);
+      if (token !== undefined) outgoing = HttpClientRequest.bearerToken(outgoing, token);
       return http.execute(outgoing).pipe(
         // A redirect would carry the token to an address nobody configured.
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),

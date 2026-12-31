@@ -3,7 +3,8 @@ import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { PluginError } from "@t3tools/contracts/vibebossPlugins";
 import {
   ServicePluginError,
-  ServiceListing,
+  ServiceCatalogEntry,
+  type ServiceListing,
   type ServiceInstalled,
 } from "@t3tools/contracts/vibebossServicePlugins";
 import type { CommunityPolicySnapshot } from "@t3tools/contracts/vibebossCommunity";
@@ -22,7 +23,7 @@ import { makeLogin } from "./ServiceLogin.ts";
 import { routeKey } from "./ServiceRoutes.ts";
 
 const record = Schema.Struct({
-  plugin: ServiceListing,
+  plugin: ServiceCatalogEntry,
   serverName: McpServerName,
   enabled: Schema.Boolean,
   credentialVersion: Schema.String,
@@ -42,6 +43,24 @@ const target = ({ id, version, digest }: ServiceListing) => ({
 const changed = () => new PluginError({ reason: "changed" });
 const authFailure = () => new ServicePluginError({ reason: "failed" });
 const failed = () => new PluginError({ reason: "write_failed" });
+
+// Copy only at the API boundary. Installation, consent and routing always retain the signed rules.
+function forClient(
+  plugin: ServiceListing,
+  detailId?: string,
+  operations?: ServiceInstalled["operations"],
+): ServiceListing {
+  const { read, write, always } = plugin.actions;
+  const actionCounts = operations
+    ? { read: 0, write: 0, always: 0 }
+    : { read: read.length, write: write.length, always: always.length };
+  if (operations) for (const { level } of operations) actionCounts[level]++;
+  return {
+    ...plugin,
+    actionCounts,
+    actions: plugin.id === detailId ? plugin.actions : { read: [], write: [], always: [] },
+  };
+}
 
 export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>(store: {
   refresh: () => Effect.Effect<Catalog, PluginError, R>;
@@ -157,6 +176,7 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
 
   const snapshot = Effect.fn("ServicePlugins.snapshot")(function* (
     listed?: ReadonlySet<string>,
+    detailId?: string,
   ): Effect.fn.Return<ServiceInstalled[], PluginError> {
     yield* load;
     const rules = policy && items.size ? yield* policy.snapshot() : undefined;
@@ -188,8 +208,17 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
         const delisted =
           (listed && !listed.has(plugin.id)) ||
           (rules && Policy.restriction(rules, target(plugin))?.action === "delist");
+        const full = plugin.id === detailId;
+        const approvals = gateway?.servicePlugins.approvals;
+        const operations =
+          full || approvals?.details.has(serverName)
+            ? (approvals?.operations(plugin, serverName) ??
+              (["always", "write", "read"] as const).flatMap((level) =>
+                plugin.actions[level].map((name) => ({ name, level })),
+              ))
+            : undefined;
         return {
-          plugin,
+          plugin: forClient(plugin, detailId, operations),
           enabled,
           serverName,
           status,
@@ -197,20 +226,19 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
           ...(missingProgram ? { missingProgram } : {}),
           ...(blockedReason ? { blockedReason } : {}),
           ...(delisted ? { delisted: true } : {}),
-          operations:
-            gateway?.servicePlugins.approvals.operations(plugin, serverName) ??
-            (["always", "write", "read"] as const).flatMap((level) =>
-              plugin.actions[level].map((name) => ({ name, level })),
-            ),
+          operations: full ? (operations ?? []) : [],
         };
       }),
     );
   });
-  const list = Effect.fn("ServicePlugins.list")(function* (catalog: Catalog | undefined) {
+  const list = Effect.fn("ServicePlugins.list")(function* (
+    catalog: Catalog | undefined,
+    detailId?: string,
+  ) {
     const rules = policy ? yield* policy.snapshot() : undefined;
-    return (catalog?.services ?? []).filter(
-      (entry) => !rules || !Policy.restriction(rules, target(entry)),
-    );
+    return (catalog?.services ?? [])
+      .filter((entry) => !rules || !Policy.restriction(rules, target(entry)))
+      .map((plugin) => forClient(plugin, detailId));
   });
   const check = Effect.fn("ServicePlugins.check")(function* (
     plugin: ServiceListing,

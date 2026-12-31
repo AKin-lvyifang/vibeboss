@@ -1,4 +1,7 @@
-import { ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
+import {
+  ServiceCatalogEntry,
+  type ServiceListing,
+} from "@t3tools/contracts/vibebossServicePlugins";
 import { ForwardCompatibleArray } from "@t3tools/contracts/baseSchemas";
 import { serviceDigest } from "@t3tools/shared/VibeBossServicePluginCatalog";
 import { manifestProblem } from "@t3tools/shared/VibeBossPluginManifest";
@@ -21,7 +24,7 @@ import { openZipArchive } from "../../zipArchive.ts";
 const isPluginError = Schema.is(PluginError);
 const catalogSchema = Schema.Struct({
   plugins: Schema.Array(PluginListing),
-  services: Schema.optionalKey(ForwardCompatibleArray(ServiceListing)),
+  services: Schema.optionalKey(ForwardCompatibleArray(ServiceCatalogEntry)),
 });
 export type Catalog = typeof catalogSchema.Type;
 
@@ -202,7 +205,7 @@ export const makePackages = Effect.gen(function* () {
       for (const service of result.services ?? []) {
         if (taken.has(service.id) || (yield* serviceDigest(service)) !== service.digest) continue;
         taken.add(service.id);
-        services.push(service);
+        services.push(service.icon ? { ...service, icon: image(service.icon) } : service);
       }
     }
     if (!extra) return { plugins, services };

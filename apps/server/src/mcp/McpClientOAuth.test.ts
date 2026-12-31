@@ -33,7 +33,10 @@ const oauthServer = (
     readonly issuer?: string;
     readonly basicOnly?: boolean;
     readonly method?: string;
-    readonly cimd?: boolean;
+    readonly cimd?: boolean | "both";
+    readonly resourceScopes?: readonly string[];
+    readonly challengeHeader?: string;
+    readonly serverScopes?: readonly string[];
     readonly resource?: string;
     readonly tokenError?: string;
     /** Where the metadata lives: the usual well-knowns, only under an issuer's path (OpenID
@@ -70,17 +73,24 @@ const oauthServer = (
                 response.end(JSON.stringify(value));
               };
               const path = (request.url ?? "").split("?")[0] ?? "";
+              if (path !== "/mcp" && request.headers["x-simulation"]) return json(400, {});
               const issuer =
                 options.issuer ?? (discovery === "oidc-appended" ? `${base}/tenant` : base);
               const resourceDocument = {
                 resource: options.resource ?? `${base}/mcp`,
                 authorization_servers: [options.authorizationServer ?? issuer],
+                scopes_supported: options.resourceScopes,
               };
               if (path.startsWith("/.well-known/oauth-protected-resource")) {
                 return discovery === "challenge" ? json(404, {}) : json(200, resourceDocument);
               }
               if (discovery === "challenge" && path === "/prm") return json(200, resourceDocument);
               if (discovery === "challenge" && path === "/mcp" && request.method === "GET") {
+                if (
+                  options.challengeHeader &&
+                  request.headers["x-simulation"] !== options.challengeHeader
+                )
+                  return json(403, {});
                 response.writeHead(401, {
                   "www-authenticate": `Bearer resource_metadata="${base}/prm"`,
                 });
@@ -99,8 +109,10 @@ const oauthServer = (
                   issuer,
                   authorization_endpoint: `${base}/authorize`,
                   token_endpoint: `${options.tokenEndpointBase ?? base}/token`,
-                  ...(options.cimd
-                    ? { client_id_metadata_document_supported: true }
+                  scopes_supported: options.serverScopes,
+                  ...(options.cimd ? { client_id_metadata_document_supported: true } : {}),
+                  ...(options.cimd === true
+                    ? {}
                     : { registration_endpoint: `${options.tokenEndpointBase ?? base}/register` }),
                   ...(options.method
                     ? { token_endpoint_auth_methods_supported: [options.method] }
@@ -502,6 +514,25 @@ it.effect("keeps one grant per server address, even when two share a name", () =
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect(
+  "sends public headers only to the MCP endpoint when discovering its sign-in challenge",
+  () =>
+    Effect.gen(function* () {
+      const mock = yield* oauthServer({
+        discovery: "challenge",
+        challengeHeader: "fixed",
+        resourceScopes: ["docs"],
+      });
+      const oauth = yield* McpClientOAuth.McpClientOAuth;
+      const server: ResolvedMcpServer = {
+        name: "challenge",
+        transport: { type: "http", url: mock.url, headers: [] },
+      };
+      const login = yield* oauth.start(server, { resourceHeaders: { "X-Simulation": "fixed" } });
+      assert.equal(new URL(login.authorizationUrl).searchParams.get("scope"), "docs");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect("finds metadata under an issuer's path and in a sign-in challenge", () =>
   Effect.gen(function* () {
     for (const discovery of ["oidc-appended", "challenge"] as const) {
@@ -660,4 +691,38 @@ it.effect("uses the registered method, the declared resource and CIMD without re
       ]);
     }
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "prefers client id, then CIMD, then registration and requests only shared scopes plus offline access",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* McpClientOAuth.McpClientOAuth;
+      const mock = yield* oauthServer({
+        cimd: "both",
+        resourceScopes: ["read", "write", "extra"],
+        serverScopes: ["read", "offline_access", "other"],
+      });
+      const http = { type: "http" as const, url: mock.url, headers: [] };
+      const server = { name: "client", transport: http };
+      const params = new URL((yield* client.start(server)).authorizationUrl).searchParams;
+      assert.equal(params.get("client_id"), "https://vibeboss.io/oauth/client-metadata.json");
+      assert.equal(params.get("scope"), "read offline_access");
+      const configured = { ...server, transport: { ...http, oauth: { clientId: "configured" } } };
+      const explicit = new URL(
+        (yield* client.start(configured, { scopes: ["other", "offline_access"] })).authorizationUrl,
+      );
+      assert.equal(explicit.searchParams.get("client_id"), "configured");
+      assert.equal(explicit.searchParams.get("scope"), "other offline_access");
+      const noCimd = yield* oauthServer({
+        resourceScopes: ["read", "write"],
+        serverScopes: ["write", "admin"],
+      });
+      const fallback = new URL(
+        (yield* client.start({ ...server, transport: { ...http, url: noCimd.url } }))
+          .authorizationUrl,
+      );
+      assert.equal(fallback.searchParams.get("client_id"), "registered");
+      assert.equal(fallback.searchParams.get("scope"), "write");
+    }).pipe(Effect.provide(layer)),
 );

@@ -60,7 +60,14 @@ export class ServiceRoutes {
       transport: {
         type: "http",
         url: plugin.connection.type === "http" ? plugin.connection.url : "stdio:" + name,
-        headers: [],
+        headers:
+          plugin.connection.type === "http"
+            ? Object.entries(plugin.connection.headers ?? {}).map(([name, value]) => ({
+                name,
+                value,
+                sensitive: false,
+              }))
+            : [],
       },
       service: {
         id: plugin.id,

@@ -1441,9 +1441,13 @@ it.live(
         summary: name,
         example: name,
         about: name,
-        icon: "deepwiki",
+        icon: "a".repeat(64) + ".webp",
         category: "know",
-        connection: { type: "http", url: upstream.base + "/mcp" },
+        connection: {
+          type: "http",
+          url: upstream.base + "/mcp",
+          headers: { "X-Tavily-Access-Mode": "keyless", "Mcp-Simulation": "signed" },
+        },
         auth: { type: "none" },
         actions: { read: ["read_wiki_structure"], write: ["edit"], always: ["pay"] },
       };
@@ -1461,6 +1465,24 @@ it.live(
         return { id: service.id, digest };
       });
       const selection = yield* catalog(manifest);
+      const reordered = {
+        ...manifest,
+        connection: {
+          type: "http" as const,
+          url: upstream.base + "/mcp",
+          headers: { "Mcp-Simulation": "signed", "X-Tavily-Access-Mode": "keyless" },
+        },
+      };
+      assert.equal(yield* serviceDigest(reordered), selection.digest);
+      const summarized = { ...reordered, actionCounts: { read: 999, write: 0, always: 0 } };
+      assert.equal(yield* serviceDigest(summarized), selection.digest);
+      assert.notEqual(
+        yield* serviceDigest({
+          ...manifest,
+          connection: { type: "http", url: upstream.base + "/mcp" },
+        }),
+        selection.digest,
+      );
       const client = { key: "client", native: false, readFiles: false };
       const manual = {
         enabled: true,
@@ -1496,6 +1518,27 @@ it.live(
         assert.isDefined(item);
         assert.equal(item.serverName, "vibeboss-deepwiki-3");
         assert.equal(item.status, "no-login");
+        const empty = { read: [], write: [], always: [] };
+        const icon = upstream.base + "/" + manifest.icon;
+        assert.equal(item.plugin.icon, icon);
+        assert.equal(list.services[0]?.icon, icon);
+        assert.deepEqual(item.plugin.actions, empty);
+        assert.deepEqual(item.operations, []);
+        assert.deepEqual(list.services[0]?.actions, empty);
+        assert.deepEqual(item.plugin.actionCounts, { read: 1, write: 1, always: 1 });
+        const subscription = Option.getOrThrow(yield* store.subscribe.pipe(Stream.runHead));
+        assert.deepEqual(subscription.installedServices?.[0]?.plugin.actions, empty);
+        assert.deepEqual(subscription.installedServices?.[0]?.operations, []);
+        const detail = yield* store.list({ serviceId: selection.id });
+        assert.deepEqual(detail.services[0]?.actions, manifest.actions);
+        assert.equal(detail.services[0]?.icon, icon);
+        assert.deepEqual(detail.installedServices?.[0]?.plugin.actions, manifest.actions);
+        assert.lengthOf(detail.installedServices?.[0]?.operations ?? [], 3);
+        assert.deepEqual(
+          (yield* store.list({ serviceId: "vibeboss.other" })).installedServices?.[0]?.plugin
+            .actions,
+          empty,
+        );
         const locked = yield* makeStore.pipe(
           Effect.provide(
             ServerSettings.layerTest(configured, {
@@ -1540,7 +1583,12 @@ it.live(
             },
           },
         ]);
-        const request = (body: string) => call(handler, path, { bearer: "session-a", body });
+        const request = (body: string) =>
+          call(handler, path, {
+            bearer: "session-a",
+            body,
+            headers: { "mcp-simulation": "agent", "x-tavily-access-mode": "agent" },
+          });
         const init = yield* request(rpc("initialize"));
         assert.equal(init.status, 200);
         assert.include(yield* Effect.promise(() => init.text()), "protocolVersion");
@@ -1639,13 +1687,17 @@ it.live(
           ],
         });
         const approvals = gateway.servicePlugins.approvals;
-        assert.equal(serviceLevel(item.plugin, "pay", { readOnlyHint: true }), "always");
-        assert.equal(serviceLevel(item.plugin, "edit", { readOnlyHint: true }), "write");
-        assert.equal(serviceLevel(item.plugin, "query", { readOnlyHint: true }), "read");
-        assert.equal(serviceLevel(item.plugin, "add", { destructiveHint: false }), "write");
-        assert.equal(serviceLevel(item.plugin, "unknown"), "always");
+        const full = approvals.plugins.get(item.serverName);
+        assert.isDefined(full);
+        assert.deepEqual(full.actions, manifest.actions);
+        assert.deepEqual(item.plugin.actions, empty);
+        assert.equal(serviceLevel(full, "pay", { readOnlyHint: true }), "always");
+        assert.equal(serviceLevel(full, "edit", { readOnlyHint: true }), "write");
+        assert.equal(serviceLevel(full, "query", { readOnlyHint: true }), "read");
+        assert.equal(serviceLevel(full, "add", { destructiveHint: false }), "write");
+        assert.equal(serviceLevel(full, "unknown"), "always");
         assert.equal(
-          serviceLevel(item.plugin, "read_wiki_structure", { destructiveHint: true }),
+          serviceLevel(full, "read_wiki_structure", { destructiveHint: true }),
           "always",
         );
         let i = 10;
@@ -1843,7 +1895,13 @@ it.live(
         assert.isFalse(yield* paused.decision("accept"));
         assert.equal(count(), 4);
         const update = yield* catalog({ ...manifest, version: "2.0.0" });
-        const { consentRef } = yield* store.servicePlugins.prepare(client, update);
+        const {
+          consentRef,
+          current: previousPlugin,
+          target,
+        } = yield* store.servicePlugins.prepare(client, update);
+        assert.deepEqual(previousPlugin.actions, manifest.actions);
+        assert.deepEqual(target.actions, manifest.actions);
         const wrong = yield* Effect.flip(
           store.servicePlugins.install({ ...client, key: "other" }, { ...update, consentRef }),
         );
@@ -1855,6 +1913,13 @@ it.live(
         assert.deepEqual((yield* store.snapshot()).installedServices, []);
         assert.equal((yield* request(rpc("initialize"))).status, 404);
         assert.equal(upstream.hits.length, 7);
+        assert.isTrue(
+          upstream.hits.every(
+            (hit) =>
+              hit.headers["x-tavily-access-mode"] === "keyless" &&
+              hit.headers["mcp-simulation"] === "signed",
+          ),
+        );
         assert.deepEqual((yield* (yield* makeStore).snapshot()).installedServices, []);
         yield* eventSink.write({
           events: [
@@ -1989,8 +2054,12 @@ it.live(
         const fixture = NodeURL.fileURLToPath(
           new URL("../../../../scripts/vibeboss/plugins/mock-stdio.mjs", import.meta.url),
         );
+        assert.isTrue(
+          upstream.hits.every((hit) => hit.headers["x-tavily-access-mode"] === "keyless"),
+        );
+        const { icon: _icon, ...noIcon } = manifest;
         const localManifest: ServiceManifest = {
-          ...manifest,
+          ...noIcon,
           actions: { read: ["lookup"], write: ["edit"], always: ["pay"] },
           connection: { type: "stdio", command: "npx", args: [fixture, "local-test@1.2.3"] },
           auth: {
@@ -2014,6 +2083,8 @@ it.live(
         yield* servicesApi.install(native, local);
         const localKey = { ...local, values: { token: markers[2]! } };
         const missing = yield* servicesApi.saveKey(native, localKey);
+        assert.isFalse("icon" in missing.plugin);
+        assert.isFalse("icon" in (yield* store.list({ serviceId: local.id })).services[0]!);
         assert.equal(missing.status, "missing-program");
         assert.equal(missing.missingProgram, "npx");
         programAvailable = true;

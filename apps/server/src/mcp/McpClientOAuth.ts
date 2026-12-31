@@ -31,8 +31,8 @@ export class McpClientOAuthError extends Schema.TaggedError<McpClientOAuthError>
   {
     server: Schema.String,
     detail: Schema.String,
-    /** VibeBoss refused where the server sends its sign-in; no other client may sign it in either. */
     portBusy: Schema.optional(Schema.Boolean),
+    /** VibeBoss refused where the server sends its sign-in; no other client may sign it in either. */
     untrusted: Schema.optional(Schema.Boolean),
     /** The authorization server refused the grant or client; retrying won't help. */
     rejected: Schema.optional(Schema.Boolean),
@@ -65,7 +65,7 @@ const decodeStored = Schema.decodeUnknownOption(StoredToken);
 const encodeStored = Schema.encodeEffect(StoredToken);
 const JsonObject = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
 const decodeJsonObject = Schema.decodeUnknownOption(JsonObject);
-const encodeRegistration = Schema.encodeEffect(
+const encodeJsonObject = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
@@ -75,6 +75,7 @@ interface Discovery {
   readonly tokenEndpoint: string;
   readonly registrationEndpoint: string | undefined;
   readonly scopes: ReadonlyArray<string>;
+  readonly offlineAccess: boolean;
   readonly basicAuthOnly: boolean;
   readonly cimd: boolean;
   readonly registrationMethod: "none" | "client_secret_basic" | "client_secret_post" | undefined;
@@ -82,6 +83,7 @@ interface Discovery {
 
 interface LoginOptions {
   readonly callbackPort?: number;
+  readonly resourceHeaders?: Readonly<Record<string, string>>;
   readonly resource?: string;
   readonly scopes?: readonly string[];
   readonly onAutomatic?: Effect.Effect<void>;
@@ -239,6 +241,8 @@ function discoveryFrom(
   const tokenEndpoint = endpoint(authServer?.token_endpoint);
   if (authorizationEndpoint === undefined || tokenEndpoint === undefined) return null;
   const scopes = protectedResource?.scopes_supported;
+  const supported = authServer?.scopes_supported;
+  const allowed = Array.isArray(supported) ? new Set<unknown>(supported) : undefined;
   const methods = authServer?.token_endpoint_auth_methods_supported;
   return {
     issuer,
@@ -257,8 +261,11 @@ function discoveryFrom(
             ? "client_secret_basic"
             : undefined,
     scopes: Array.isArray(scopes)
-      ? scopes.filter((scope): scope is string => typeof scope === "string")
+      ? scopes.filter(
+          (scope): scope is string => typeof scope === "string" && (!allowed || allowed.has(scope)),
+        )
       : [],
+    offlineAccess: allowed?.has("offline_access") === true,
     // RFC 8414 §2: without the list, the server takes `client_secret_basic`.
     basicAuthOnly:
       methods === undefined ||
@@ -374,8 +381,9 @@ const make = Effect.gen(function* () {
    * A server may name its resource metadata only in the challenge to an unauthenticated request
    * (MCP authorization, RFC 9728 §5.1). Only an address on the server's own origin is followed.
    */
-  const challengedMetadata = (resource: URL) =>
-    http.execute(HttpClientRequest.get(resource.toString())).pipe(
+  // Only the MCP resource receives its fixed headers, never the OAuth server.
+  const challengedMetadata = (resource: URL, headers: LoginOptions["resourceHeaders"]) =>
+    http.execute(HttpClientRequest.get(resource.toString(), { headers: headers ?? {} })).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
@@ -400,8 +408,12 @@ const make = Effect.gen(function* () {
   const discover = Effect.fn("McpClientOAuth.discover")(function* (
     url: string,
     allowedResource?: string,
+    headers?: LoginOptions["resourceHeaders"],
   ) {
-    const cacheKey = allowedResource === undefined ? url : url + "\u0000" + allowedResource;
+    const cacheKey =
+      allowedResource === undefined && !headers
+        ? url
+        : yield* encodeJsonObject({ url, allowedResource, headers }).pipe(Effect.orDie);
     const now = yield* Clock.currentTimeMillis;
     const cached = discovered.get(cacheKey);
     if (cached !== undefined && now - cached.at < DISCOVERY_TTL_MS) return cached.value;
@@ -411,7 +423,7 @@ const make = Effect.gen(function* () {
     const protectedResource =
       (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource${resourcePath}`)) ??
       (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource`)) ??
-      (yield* challengedMetadata(resource));
+      (yield* challengedMetadata(resource, headers));
     // A resource document naming another resource describes some other server (RFC 9728 §3.3).
     const named = stringOf(protectedResource?.resource);
     if (named !== undefined && !sameIdentifier(named, allowedResource ?? url)) {
@@ -525,7 +537,7 @@ const make = Effect.gen(function* () {
     method: Discovery["registrationMethod"],
   ) {
     if (!method) return yield* fail(server, "Unsupported registration method.");
-    const body = yield* encodeRegistration({
+    const body = yield* encodeJsonObject({
       client_name: "VibeBoss",
       redirect_uris: [redirectUri],
       grant_types: ["authorization_code", "refresh_token"],
@@ -567,7 +579,7 @@ const make = Effect.gen(function* () {
     if (url === undefined) {
       return yield* fail(server, `${server.name} runs locally; it has no sign-in.`);
     }
-    const discovery = yield* discover(url, options.resource);
+    const discovery = yield* discover(url, options.resource, options.resourceHeaders);
     if (discovery === null) {
       return yield* fail(server, `${server.name} doesn't offer an OAuth sign-in.`);
     }
@@ -597,6 +609,11 @@ const make = Effect.gen(function* () {
       if (registered !== undefined) {
         if (!configuredIssuerAllowed(server, discovery.issuer)) return yield* refuseTrust(server);
         client = { clientId: registered, issuedClientSecret: undefined };
+      } else if (discovery.cimd) {
+        client = {
+          clientId: "https://vibeboss.io/oauth/client-metadata.json",
+          issuedClientSecret: undefined,
+        };
       } else if (discovery.registrationEndpoint !== undefined) {
         client = yield* register(
           server,
@@ -604,11 +621,6 @@ const make = Effect.gen(function* () {
           redirectUri,
           discovery.registrationMethod,
         );
-      } else if (discovery.cimd) {
-        client = {
-          clientId: "https://vibeboss.io/oauth/client-metadata.json",
-          issuedClientSecret: undefined,
-        };
       } else {
         return yield* fail(
           server,
@@ -628,8 +640,9 @@ const make = Effect.gen(function* () {
       params.set("code_challenge", challenge);
       params.set("code_challenge_method", "S256");
       params.set("resource", options.resource ?? url);
-      const scopes = options.scopes ?? discovery.scopes;
-      if (scopes.length > 0) params.set("scope", scopes.join(" "));
+      const scopes = new Set(options.scopes ?? discovery.scopes);
+      if (discovery.offlineAccess) scopes.add("offline_access");
+      if (scopes.size) params.set("scope", Array.from(scopes).join(" "));
       // Google issues a refresh token only when asked for offline access.
       if (authorization.hostname.endsWith("google.com")) {
         params.set("access_type", "offline");

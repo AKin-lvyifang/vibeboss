@@ -88,6 +88,9 @@ export const makeLogin = Effect.fnUntraced(function* (store: {
     const auth = yield* oauth
       .start(server, {
         ...item.plugin.auth,
+        ...(item.plugin.connection.type === "http" && item.plugin.connection.headers
+          ? { resourceHeaders: item.plugin.connection.headers }
+          : {}),
         finished: Effect.fn("ServiceLogin.finished")(function* (
           state: Exclude<Result["state"], "pending">,
         ) {

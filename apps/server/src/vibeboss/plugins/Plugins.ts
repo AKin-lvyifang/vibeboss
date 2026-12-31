@@ -346,7 +346,7 @@ export const connection = Effect.fn("Plugins.connection")(function* (
       engine ? engine.store.servicePlugins.saveKey(client, input) : authUnavailable(),
     [M.vibebossServiceRemoveKey]: (input: Selection) =>
       engine ? engine.store.servicePlugins.removeKey(client, input) : authUnavailable(),
-    [M.vibebossPluginsList]: (i: { refresh?: boolean }) =>
+    [M.vibebossPluginsList]: (i: { refresh?: boolean; serviceId?: string }) =>
       engine ? engine.store.list(i) : refuse(),
     [M.vibebossPluginsSubscribe]: () =>
       engine ? engine.store.subscribe : Stream.fromEffect(refuse()),

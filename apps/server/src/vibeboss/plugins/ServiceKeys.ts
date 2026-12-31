@@ -62,7 +62,8 @@ export const redactSecrets = (secrets: readonly string[]) => {
 };
 function material(plugin: ServiceListing, values: Values) {
   const url = plugin.connection.type === "http" ? new URL(plugin.connection.url) : undefined;
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> =
+    plugin.connection.type === "http" ? { ...plugin.connection.headers } : {};
   const env: Record<string, string> = {};
   const fields =
     plugin.auth.type === "github"
@@ -95,10 +96,10 @@ const verifyHttp = Effect.fn("ServiceKeys.verifyHttp")(
       const req = Request.post(key.url!).pipe(
         Request.setHeaders({
           accept: "application/json, text/event-stream",
-          ...key.headers,
           ...(session ? { "mcp-session-id": session } : {}),
         }),
         Request.bodyText(stringify(body), "application/json"),
+        Request.setHeaders(key.headers),
       );
       const response = yield* client.execute(req).pipe(Effect.mapError(unavailable));
       if (response.status === 401 || response.status === 403) return yield* invalid();

@@ -162,10 +162,9 @@ export const makeStore = Effect.gen(function* () {
     new Set([...catalog.plugins, ...(catalog.services ?? [])].map((p) => p.id));
   let listedIds: Set<string> | undefined;
   let appliedRevision = 0;
-  const localSnapshot = Effect.fn("PluginStore.localSnapshot")(function* (): Effect.fn.Return<
-    PluginSnapshot,
-    PluginError
-  > {
+  const localSnapshot = Effect.fn("PluginStore.localSnapshot")(function* (
+    serviceId?: string,
+  ): Effect.fn.Return<PluginSnapshot, PluginError> {
     const data = yield* snapshot();
     if (
       !data.installedServices?.length &&
@@ -179,7 +178,7 @@ export const makeStore = Effect.gen(function* () {
     }
     return {
       ...data,
-      installedServices: yield* servicePlugins.snapshot(listedIds),
+      installedServices: yield* servicePlugins.snapshot(listedIds, serviceId),
       installed: data.installed.map((entry) => {
         const { id, label } = entry.plugin;
         const delisted =
@@ -260,7 +259,10 @@ export const makeStore = Effect.gen(function* () {
       Effect.forkScoped,
     );
   }
-  const list = Effect.fn("PluginStore.list")(function* (input: { readonly refresh?: boolean }) {
+  const list = Effect.fn("PluginStore.list")(function* (input: {
+    readonly refresh?: boolean;
+    readonly serviceId?: string;
+  }) {
     const last = yield* cached();
     const online =
       !last || input.refresh ? yield* refresh().pipe(Effect.orElseSucceed(() => undefined)) : last;
@@ -269,9 +271,9 @@ export const makeStore = Effect.gen(function* () {
       lookup(plugin).pipe(Effect.map((rule) => rule === null)),
     );
     return {
-      ...(yield* localSnapshot()),
+      ...(yield* localSnapshot(input.serviceId)),
       plugins,
-      services: yield* servicePlugins.list(catalog),
+      services: yield* servicePlugins.list(catalog, input.serviceId),
       offline: !online,
     };
   });

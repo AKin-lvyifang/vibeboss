@@ -9,6 +9,7 @@ export const serviceDigest = Effect.fn("ServicePluginCatalog.digest")(function* 
   service: ServiceManifest,
 ) {
   const { connection, auth } = service;
+  if (service.icon !== undefined && !/^[a-f0-9]{64}\.webp$/u.test(service.icon)) return undefined;
   if (connection.type === "http") {
     const url = URL.parse(connection.url);
     if (
