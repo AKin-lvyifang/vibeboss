@@ -524,6 +524,10 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  /** Instead of the usual words in an empty composer. */
+  placeholder?: string | undefined;
+  /** The Super Agent has its own model, and nothing else to choose. */
+  superAgent?: { readonly controls: React.ReactNode } | undefined;
   /** Shown as a side chat or workflow thread in another thread's panel. */
   embedded: boolean;
   /** Runs on each edit of the message, but not of an answer to a question. */
@@ -1495,6 +1499,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // so collapsing would leave the surface empty and squashed beneath it.
   const isComposerCollapsedMobile =
     isMobileViewport &&
+    props.superAgent === undefined &&
     keys.length === 0 &&
     !forceExpandedOnMobile &&
     !isComposerFocused &&
@@ -3340,7 +3345,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isComposerApprovalState &&
     !activePendingProgress &&
     !projectSelectionRequired &&
-    !showProviderUnavailable
+    !showProviderUnavailable &&
+    props.placeholder === undefined
       ? promptSuggestion
       : null;
   const offeredPromptSuggestion = offer?.text ?? null;
@@ -3462,15 +3468,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerControlsCollapsed = isComposerCollapsedMobile;
   // The collapsed mobile web composer keeps a second controls row inside the card.
   const showInlineRestingControls = isComposerCollapsedMobile;
-  const contextRing = settings.showContextUsage ? (
-    <VibeBossContextRing
-      key={`context-${composerDraftTargetKey}`}
-      anchor={composerSurfaceRef}
-      usage={props.contextWindow}
-      compactDisabled={compactDisabled}
-      onCompact={onCompactContext}
-    />
-  ) : null;
+  const contextRing =
+    settings.showContextUsage && props.superAgent === undefined ? (
+      <VibeBossContextRing
+        key={`context-${composerDraftTargetKey}`}
+        anchor={composerSurfaceRef}
+        usage={props.contextWindow}
+        compactDisabled={compactDisabled}
+        onCompact={onCompactContext}
+      />
+    ) : null;
   const composerControlsHidden = showInlineRestingControls && !restingControlsVisible;
   // Popovers and menus stack above app modals, so one left open would cover Settings or Usage.
   const composerMenusClosed = composerControlsHidden || hiddenThread || speechInput.freezesEditor;
@@ -3505,7 +3512,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
-  const composerControls = (
+  const composerControls = props.superAgent?.controls ?? (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
         environmentId={environmentId}
@@ -5502,7 +5509,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : (offeredPromptSuggestion ??
+                                props.placeholder ??
+                                m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     offerId={offer?.runId ?? null}
                     placeholderSuffix={
@@ -5597,6 +5606,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 className={cn(
                   "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
                   pendingUserInputs.length > 0 && "pt-2",
+                  props.superAgent !== undefined && "px-3 pt-1 pb-3",
                   showMobilePendingAnswerActions &&
                     keys.length === 0 &&
                     speechInput.state.phase === "idle" &&
@@ -5666,7 +5676,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                   >
-                    {speechControls}
+                    {props.superAgent === undefined && speechControls}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}
                       open={speechInput.setup.open}
