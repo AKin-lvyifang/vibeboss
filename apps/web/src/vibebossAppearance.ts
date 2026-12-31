@@ -117,11 +117,15 @@ export const DEFAULT_HUD_IMAGE_URL = "/vibeboss-hud-figure.webp";
 /** The face of the default figure. An uploaded image starts from a centered square instead. */
 export const DEFAULT_HUD_AVATAR_CROP: HudAvatarCrop = { centerX: 0.5, centerY: 0.275, size: 0.84 };
 export const UPLOADED_HUD_AVATAR_CROP: HudAvatarCrop = { centerX: 0.5, centerY: 0.5, size: 1 };
-export const HUD_AVATAR_CROP_MIN_SIZE = 0.2;
+export function avatarCropBounds(aspect: number) {
+  const max = Math.min(1, aspect);
+  return { min: Math.min(0.2, max), max };
+}
 
 /** Keeps the square inside an image whose height is `aspect` times its width. */
 export function clampHudAvatarCrop(crop: HudAvatarCrop, aspect: number): HudAvatarCrop {
-  const size = Math.max(HUD_AVATAR_CROP_MIN_SIZE, Math.min(crop.size, 1, aspect));
+  const { min, max } = avatarCropBounds(aspect);
+  const size = Math.max(min, Math.min(crop.size, max));
   const halfX = size / 2;
   const halfY = size / (2 * aspect);
   return {
