@@ -296,7 +296,6 @@ export function SkillRow({
   score,
   art,
   number = 0,
-  max = 0,
 }: {
   skill: Pick<MarketSkill, "name" | "summary" | "updatedAt"> & {
     label: MarketSkill["label"] | "trial";
@@ -310,7 +309,6 @@ export function SkillRow({
   kind?: "all" | "starter" | "recent" | "hot" | Rank;
   count?: number | undefined;
   number?: number;
-  max?: number;
 }) {
   const gt = useGT();
   const name = text(skill.name);
@@ -359,11 +357,6 @@ export function SkillRow({
             {title}
             {summary}
           </div>
-          {kind === "total" && count !== undefined && max > 0 ? (
-            <div className={css.bar} aria-hidden>
-              <span style={{ width: `${(100 * count) / max}%` }} />
-            </div>
-          ) : null}
           {kind === "recent" ? (
             <div className={css.between}>
               {downloads}
@@ -465,7 +458,6 @@ export function SkillCatalog({
       action={renderAction(skill)}
       score={stats["skill:" + skill.id]?.score}
       count={metrics(skill.id)?.[kind === "hot" || kind === "week" ? "week" : "total"]}
-      max={metrics(catalog.most[0]?.id ?? "")?.total ?? 0}
     />
   );
   const standings = (skills: readonly MarketSkill[], key: Rank, offset: number) => (

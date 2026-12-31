@@ -307,7 +307,6 @@ export function PluginCatalog({
           art={<Artwork plugin={plugin} />}
           score={metric(plugin)?.score}
           count={metric(plugin)?.[period]}
-          max={total[0] ? (metric(total[0])?.total ?? 0) : 0}
         />
       ))}
     </Standings>

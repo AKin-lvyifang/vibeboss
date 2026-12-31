@@ -425,19 +425,19 @@
   max-width: 100%;
   width: fit-content;
 }
+.standings {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) var(--stat-width, 72px) minmax(80px, auto);
+  column-gap: 12px;
+}
 .columnHead,
 .standing {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) minmax(90px, 165px) var(--stat-width, 72px) minmax(
-      64px,
-      auto
-    );
+  grid-column: 1/-1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 12px;
+  row-gap: 12px;
   padding: 11px 16px;
-}
-.standings[data-period="week"] :is(.columnHead, .standing) {
-  grid-template-columns: 52px minmax(0, 1fr) 0 var(--stat-width, 72px) minmax(64px, auto);
 }
 .columnHead {
   background: var(--muted);
@@ -451,7 +451,11 @@
 }
 .columnHead > span:last-child,
 .standing .metric {
-  grid-column: 4;
+  grid-column: 3;
+}
+.columnHead .reviewHead > span:last-child {
+  margin-left: auto;
+  white-space: nowrap;
 }
 .standing .metric {
   color: var(--foreground);
@@ -491,28 +495,6 @@
 }
 .standings[data-period="week"] .standing:nth-child(-n + 4) .ordinal {
   color: var(--info-foreground);
-}
-.bar {
-  height: 6px;
-  border-radius: 4px;
-  background: var(--accent);
-  overflow: hidden;
-}
-.bar span {
-  display: block;
-  height: 100%;
-  background: var(--primary);
-  border-radius: inherit;
-  opacity: 0.55;
-}
-.standing[data-rank="1"] .bar span {
-  opacity: 1;
-}
-.standing[data-rank="2"] .bar span {
-  opacity: 0.81;
-}
-.standing[data-rank="3"] .bar span {
-  opacity: 0.7;
 }
 .empty {
   align-items: center;
@@ -676,11 +658,6 @@
     gap: 6px 16px;
   }
 }
-@container work (max-width:910px) {
-  .standings[data-period="total"] :is(.standing, .columnHead) {
-    grid-template-columns: 44px minmax(0, 1fr) minmax(60px, 100px) 72px minmax(64px, auto);
-  }
-}
 @container work (max-width:860px) {
   .search {
     order: 3;
@@ -816,7 +793,10 @@
   .columnHead {
     display: none;
   }
-  .standings[data-period] .standing {
+  .standings {
+    display: block;
+  }
+  .standings .standing {
     grid-template-columns: 40px minmax(65px, auto) minmax(0, 1fr) minmax(64px, auto);
     grid-template-rows: auto auto auto;
     gap: 5px 8px;
@@ -851,10 +831,6 @@
   }
   .standing .action {
     grid-column: 4;
-    grid-row: 3;
-  }
-  .standing .bar {
-    grid-column: 3;
     grid-row: 3;
   }
   .paging:has(.sort) .pager {
