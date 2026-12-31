@@ -39,7 +39,7 @@ export function SuperAgentModelSelects({
     return (
       <SettingSelect<string>
         {...size}
-        label={gt`Agent`}
+        label={gt`Super Agent provider`}
         value={selection?.instanceId ?? ""}
         display={currentDriver(config)?.label ?? gt`Not chosen yet`}
         disabled={config.saving || drivers.length === 0}
@@ -62,7 +62,7 @@ export function SuperAgentModelSelects({
   return field === "model" ? (
     <SettingSelect
       {...size}
-      label={gt`Model`}
+      label={gt`Super Agent model`}
       value={choices.model}
       display={choices.modelLabel || gt`Not chosen yet`}
       disabled={config.saving || selection === null || choices.models.length === 0}
@@ -75,7 +75,7 @@ export function SuperAgentModelSelects({
   ) : (
     <SettingSelect
       {...size}
-      label={gt({ context: "reasoning effort level of a model" })`Effort`}
+      label={gt({ context: "reasoning effort level of a model" })`Super Agent effort`}
       value={choices.level}
       display={choices.level || gt`Default`}
       disabled={config.saving || selection === null || choices.levels.length === 0}

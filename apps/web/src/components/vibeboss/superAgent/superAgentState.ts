@@ -43,7 +43,7 @@ const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 const isSuperAgentError = Schema.is(SuperAgentError);
 
 /** Task cards that wait for the user, over every connected computer. */
-const waitingCountAtom = Atom.make((get) => {
+export const superAgentWaitingCountAtom = Atom.make((get) => {
   const machines = [...get(environmentCatalog.catalogValueAtom).entries]
     .filter(([, entry]) => entry.enabled)
     .map(([environmentId]) => ({
@@ -57,7 +57,7 @@ const waitingCountAtom = Atom.make((get) => {
   return mergeTaskCards(machines).filter(({ card }) => taskCardNeedsUser(card)).length;
 }).pipe(Atom.withLabel("web-super-agent-waiting-count"));
 
-export const useSuperAgentWaitingCount = () => useAtomValue(waitingCountAtom);
+export const useSuperAgentWaitingCount = () => useAtomValue(superAgentWaitingCountAtom);
 
 const statesAtom = environmentAtomList("web-super-agent-states", (environmentId) =>
   atoms.state({ environmentId, input: {} }),

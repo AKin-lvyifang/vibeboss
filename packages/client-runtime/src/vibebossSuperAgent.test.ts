@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
   autoStartHours,
   chooseSuperAgentHost,
+  createSuperAgentReach,
   findSuperAgentHost,
   patchTaskCardSettings,
   superAgentTakeover,
@@ -134,7 +135,7 @@ describe("findSuperAgentHost", () => {
     expect(host.listeners.size).toBe(0);
   });
 
-  it("stops at once when the user switches without waiting", async () => {
+  it("stops at once when the conversation is closed", async () => {
     const host = connection();
     const stop = new AbortController();
     const result = findSuperAgentHost({ ...host, retry: () => {}, signal: stop.signal });
@@ -142,6 +143,33 @@ describe("findSuperAgentHost", () => {
     stop.abort();
     expect(await result).toBe("stopped");
     expect(host.listeners.size).toBe(0);
+  });
+});
+
+describe("createSuperAgentReach", () => {
+  const setup = (outcome: "found" | "lost" | "stopped") => {
+    const find = vi.fn(async () => outcome);
+    const takeOver = vi.fn(async () => office);
+    return { find, takeOver, input: { host: home, find, takeOver } };
+  };
+
+  it("takes over once when the button and a message ask together", async () => {
+    const { find, takeOver, input } = setup("lost");
+    const { reach } = createSuperAgentReach();
+    const both = Promise.all([reach(input), reach(input)]);
+    expect(takeOver).not.toHaveBeenCalled();
+    expect(await both).toEqual([office, office]);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(takeOver).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["found", home],
+    ["stopped", null],
+  ] as const)("leaves the host alone when the search ends as %s", async (outcome, expected) => {
+    const { takeOver, input } = setup(outcome);
+    expect(await createSuperAgentReach().reach(input)).toBe(expected);
+    expect(takeOver).not.toHaveBeenCalled();
   });
 });
 

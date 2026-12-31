@@ -227,6 +227,7 @@ export function RolesSection({
                 </Cell>
                 <Cell field="model">
                   <ModelSelect
+                    name={member.name}
                     provider={providerOf(member)}
                     disabled={isSyncMemberUnconfigured(member)}
                     value={member.model}
@@ -256,6 +257,7 @@ export function RolesSection({
                 </Cell>
                 <Cell field="effort">
                   <MemberLevelSelect
+                    name={member.name}
                     model={memberModel(providerOf(member), member.model)}
                     effort={member.effort}
                     speed={member.speed}

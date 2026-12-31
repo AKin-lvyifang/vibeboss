@@ -15,7 +15,6 @@ import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { PHONE_MARGINS, SavingMark, SettingLine, SettingLink, SettingSelect } from "./parts";
 import { SuperAgentDriverIcon, SuperAgentModelSelects } from "./SuperAgentModelSelects";
-import { useGlobalMemoryCount } from "./useGlobalMemoryCount";
 import { type SuperAgentConfig, useSuperAgentConfig } from "./useSuperAgentConfig";
 
 const FROM_HOURS = [21, 22, 23] as const;
@@ -29,17 +28,15 @@ export type SuperAgentSettingsPage = "taskCards" | "access" | "memory";
 export function SuperAgentSettings() {
   const navigate = useNavigate();
   const config = useSuperAgentConfig();
-  const memoryCount = useGlobalMemoryCount();
   return (
     <SettingsPageContainer className={PHONE_MARGINS}>
       <SuperAgentSettingsView
         config={config}
-        memoryCount={memoryCount}
         onOpen={(page) => {
           if (page === "taskCards") void navigate({ to: "/settings/task-cards" });
           else if (page === "access") {
             void navigate({ to: "/settings/access", hash: "super-agent-host" });
-          } else void navigate({ to: "/settings/memory" });
+          } else void navigate({ to: "/super-agent", search: { page: "profile" } });
         }}
       />
     </SettingsPageContainer>
@@ -48,12 +45,9 @@ export function SuperAgentSettings() {
 
 export function SuperAgentSettingsView({
   config,
-  memoryCount,
   onOpen,
 }: {
   readonly config: SuperAgentConfig;
-  /** Null while it is not known. */
-  readonly memoryCount: number | null;
   readonly onOpen: (page: SuperAgentSettingsPage) => void;
 }) {
   const gt = useGT();
@@ -193,13 +187,7 @@ export function SuperAgentSettingsView({
           id="super-agent-memory"
           icon={<BrainIcon aria-hidden className="size-4" />}
           title={gt`Manage global memory`}
-          detail={
-            memoryCount === null
-              ? null
-              : memoryCount === 1
-                ? gt({ context: "sentences kept in memory" })`1 entry`
-                : gt({ context: "sentences kept in memory" })`${{ count: memoryCount }} entries`
-          }
+          detail={null}
           onOpen={() => onOpen("memory")}
         />
       </SettingsSection>

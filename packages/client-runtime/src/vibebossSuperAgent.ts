@@ -97,6 +97,36 @@ export async function findSuperAgentHost(input: {
   return signal.aborted ? "stopped" : input.isOnline() ? "found" : "lost";
 }
 
+/**
+ * Finds the computer to talk to while the host is away. Whoever asks meanwhile shares the same
+ * search, so the host is taken over at most once.
+ */
+export function createSuperAgentReach() {
+  let running: { stop: AbortController; result: Promise<EnvironmentId | null> } | null = null;
+  return {
+    reach(input: {
+      readonly host: EnvironmentId;
+      readonly find: (signal: AbortSignal) => ReturnType<typeof findSuperAgentHost>;
+      /** Resolves to the new host, or to null when it did not move. */
+      readonly takeOver: () => Promise<EnvironmentId | null>;
+    }): Promise<EnvironmentId | null> {
+      if (running) return running.result;
+      const stop = new AbortController();
+      const look = async () => {
+        const outcome = await input.find(stop.signal);
+        if (outcome === "found") return input.host;
+        return outcome === "lost" ? input.takeOver() : null;
+      };
+      const result = look().finally(() => {
+        running = null;
+      });
+      running = { stop, result };
+      return result;
+    },
+    stop: () => running?.stop.abort(),
+  };
+}
+
 /** Whether a step asks first. Null when tasks of that size have no such step. */
 export function taskCardGate(
   settings: TaskCardSettings,

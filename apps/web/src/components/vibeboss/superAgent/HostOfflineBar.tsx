@@ -1,3 +1,4 @@
+import { createSuperAgentReach } from "@t3tools/client-runtime/vibeboss-super-agent";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 import { LoaderCircleIcon, UnplugIcon } from "lucide-react";
@@ -17,6 +18,7 @@ export interface HostOfflineBarProps {
   /** The computer that carries on. Null when no other is connected. */
   readonly next: string | null;
   readonly finding: boolean;
+  /** Looks for the host twice, then moves on. */
   readonly onSwitch: () => void;
 }
 
@@ -34,7 +36,7 @@ export function HostOfflineBar({ host, next, finding, onSwitch }: HostOfflineBar
             ? gt`${{ host }} is offline, and no other computer is connected`
             : gt`${{ host }} is offline. Just send a message and ${{ next }} carries on`}
       </span>
-      {next === null ? null : (
+      {finding || next === null ? null : (
         <Button size="sm" variant="outline" onClick={onSwitch}>
           {gt`Switch now`}
         </Button>
@@ -51,9 +53,9 @@ export function useSuperAgentTakeover(notify: (text: string, forMs: number) => v
   const gt = useGT();
   const { computers, host, takeover } = useSuperAgentComputers();
   const find = useFindSuperAgentHost();
-  const { claim, claiming } = useClaimSuperAgentHost();
+  const { claim } = useClaimSuperAgentHost();
   const [finding, setFinding] = useState(false);
-  const search = useRef<AbortController | null>(null);
+  const [search] = useState(createSuperAgentReach);
 
   const moveOn = async (): Promise<EnvironmentId | null> => {
     if (host === null || takeover?.to == null) return null;
@@ -65,12 +67,12 @@ export function useSuperAgentTakeover(notify: (text: string, forMs: number) => v
   const reachHost = async (): Promise<EnvironmentId | null> => {
     if (host === null) return null;
     if (takeover === null) return host.environmentId;
-    const stop = new AbortController();
-    search.current = stop;
     setFinding(true);
-    const outcome = await find(takeover.from.environmentId, stop.signal);
-    const reached = outcome === "found" ? host.environmentId : await moveOn();
-    search.current = null;
+    const reached = await search.reach({
+      host: host.environmentId,
+      find: (signal) => find(takeover.from.environmentId, signal),
+      takeOver: moveOn,
+    });
     setFinding(false);
     return reached;
   };
@@ -96,7 +98,7 @@ export function useSuperAgentTakeover(notify: (text: string, forMs: number) => v
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the user about a connection that came back, which no handler sees
   useEffect(followHost);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a search must not take over for a conversation that was closed
-  useEffect(() => () => search.current?.abort(), []);
+  useEffect(() => search.stop, [search]);
 
   return {
     reachHost,
@@ -108,11 +110,7 @@ export function useSuperAgentTakeover(notify: (text: string, forMs: number) => v
             host: takeover.from.label,
             next: takeover.to?.label ?? null,
             finding,
-            onSwitch: () => {
-              // A message that waits for the search goes out through the same switch.
-              if (search.current) search.current.abort();
-              else if (claiming === null) void moveOn();
-            },
+            onSwitch: () => void reachHost(),
           } satisfies HostOfflineBarProps),
   };
 }
