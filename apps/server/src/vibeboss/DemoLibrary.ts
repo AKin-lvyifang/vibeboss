@@ -1,6 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- unique IDs and same-directory atomic file replacement.
 import {
   DemoLayout,
+  DemoExtraLayout,
+  DemoExternalSlots,
+  DemoSlot,
+  VIBEBOSS_DEMO_ALL_SLOTS,
   DemoVersionId,
   VIBEBOSS_DEMO_SLOTS,
   VibeBossDemoFileStatus,
@@ -60,7 +64,7 @@ export const statusChanges = (folder: string) =>
     }),
   );
 
-const Slot = Schema.Literals(VIBEBOSS_DEMO_SLOTS);
+const Slot = DemoSlot;
 const Draft = Schema.Struct({
   id: Schema.String,
   authorId: Schema.String,
@@ -84,6 +88,9 @@ const PanelState = Schema.Struct({
   layoutRevision: Schema.Int,
   libraryRevision: Schema.Int,
   slots: DemoLayout,
+  extraSlots: DemoExtraLayout.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  externalSlots: DemoExternalSlots.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  metadataRevision: Schema.optionalKey(Schema.Int),
   drafts: Schema.Array(Draft),
   progress: Schema.Array(Progress),
 });
@@ -101,11 +108,32 @@ const encodePanel = Schema.encodeEffect(Schema.fromJsonString(PanelState));
 const encodeMeta = Schema.encodeEffect(Schema.fromJsonString(Meta));
 const validId = Schema.is(DemoVersionId);
 const validLayout = Schema.is(DemoLayout);
+const validExtra = Schema.is(DemoExtraLayout);
+const validExternal = Schema.is(DemoExternalSlots);
+export const positions = (state: State) => [...state.slots, ...state.extraSlots];
+export const firstFree = (state: State) => {
+  const ids = positions(state);
+  return (
+    VIBEBOSS_DEMO_ALL_SLOTS.find(
+      (slot) =>
+        !ids[slot - 1] &&
+        !state.externalSlots.some((r) => r.slot === slot) &&
+        !state.progress.some((step) => step.slot === slot),
+    ) ?? null
+  );
+};
+const split = (ids: ReadonlyArray<string | null>) => ({
+  slots: [ids[0]!, ids[1]!, ids[2]!] as const,
+  extraSlots: ids.slice(3),
+});
 const empty: State = {
   migrated: true,
   layoutRevision: 0,
   libraryRevision: 0,
   slots: [null, null, null],
+  extraSlots: [],
+  externalSlots: [],
+  metadataRevision: 0,
   drafts: [],
   progress: [],
 };
@@ -120,7 +148,7 @@ export const save = Effect.fn("DemoLibrary.save")(function* (p: Panel, state: St
   );
 }, Effect.mapError(fileError));
 
-const readMeta = Effect.fn("DemoLibrary.readMeta")(function* (p: Panel, id: string) {
+export const readMeta = Effect.fn("DemoLibrary.readMeta")(function* (p: Panel, id: string) {
   const dir = p.path.join(p.folder, "versions", id);
   if (!validId(id) || !(yield* directoryExists(p, dir)))
     return yield* refuse("Unknown demo version.");
@@ -139,25 +167,60 @@ export const versions = Effect.fn("DemoLibrary.versions")(function* (p: Panel) {
   return items.sort((a, b) => b.order - a.order);
 }, Effect.mapError(fileError));
 
+export const updateMeta = Effect.fn("DemoLibrary.updateMeta")(function* (p: Panel, meta: Meta) {
+  const file = p.path.join(p.folder, "versions", meta.id, "meta.json");
+  const temp = file + "." + NodeCrypto.randomUUID() + ".tmp";
+  yield* p.fs.writeFileString(temp, (yield* encodeMeta(meta)) + "\n", { flag: "wx" }).pipe(
+    Effect.andThen(p.fs.rename(temp, file)),
+    Effect.onError(() => p.fs.remove(temp, { force: true }).pipe(Effect.ignore)),
+  );
+}, Effect.mapError(fileError));
+
+// Pre-library imports may have an agent name but no author thread.
+const authorKey = (v: Pick<Meta, "agent" | "authorId">) =>
+  v.authorId === null ? "agent:" + v.agent : "thread:" + v.authorId;
+const nextNumber = (items: readonly Meta[]) =>
+  items.reduce((n, v) => Math.max(n, v.draftNumber ?? 0), 0) + 1;
+const numberLegacyDrafts = Effect.fn("DemoLibrary.numberLegacyDrafts")(function* (p: Panel) {
+  const items = yield* versions(p);
+  const numbers = new Map<string, number>();
+  for (const v of items) if (v.draftNumber) numbers.set(authorKey(v), v.draftNumber);
+  let next = nextNumber(items);
+  for (const v of items.reverse()) {
+    if (v.draftNumber) continue;
+    const draftNumber = numbers.get(authorKey(v)) ?? next++;
+    numbers.set(authorKey(v), draftNumber);
+    yield* updateMeta(p, { ...v, draftNumber });
+  }
+});
+
 const archive = Effect.fn("DemoLibrary.archive")(
   function* (
     p: Panel,
     source: Parameters<typeof stageSubmission>[1],
     author: Pick<Meta, "agent" | "authorId" | "taskId" | "migratedFrom">,
-    previous: Meta | undefined,
+    items: readonly Meta[],
     order: number,
-    legacy?: { title: string | null; submittedAt?: string | undefined },
+    options?: {
+      title?: string | null;
+      submittedAt?: string | undefined;
+      mobile?: boolean | undefined;
+    },
   ) {
     const { directory, html } = yield* stageSubmission(p, source);
+    const previous = items.find((v) => authorKey(v) === authorKey(author));
     const id = NodeCrypto.randomUUID();
     const version: Meta = {
       ...author,
       id,
       order,
       agentKind: demoAgentKind(author.agent),
-      title: legacy?.title ?? pageTitle(html),
-      submittedAt: legacy?.submittedAt ?? DateTime.formatIso(yield* DateTime.now),
-      seq: (previous?.seq ?? 0) + 1,
+      title: options?.title ?? pageTitle(html),
+      submittedAt: options?.submittedAt ?? DateTime.formatIso(yield* DateTime.now),
+      seq: (author.authorId === null ? 0 : (previous?.seq ?? 0)) + 1,
+      draftNumber: previous?.draftNumber ?? nextNumber(items),
+      mobile: options?.mobile ?? previous?.mobile ?? false,
+      thumbnail: "pending",
     };
     yield* p.fs.writeFileString(
       p.path.join(directory, "meta.json"),
@@ -200,7 +263,7 @@ const legacy = Effect.fn("DemoLibrary.legacy")(function* (p: Panel, base: string
 export const legacySnapshot = Effect.fn("DemoLibrary.legacySnapshot")(
   function* (p: Panel, previous: VibeBossDemoSnapshot) {
     if (yield* p.fs.exists(p.path.join(p.folder, "panel.json"))) return previous;
-    const slots: SlotStatus[] = [];
+    const slots: Array<VibeBossDemoSnapshot["slots"][number]> = [];
     for (const slot of VIBEBOSS_DEMO_SLOTS) {
       const status = yield* legacy(p, p.folder, slot).pipe(
         Effect.map((item) => item?.status),
@@ -238,7 +301,7 @@ const migrate = Effect.fn("DemoLibrary.migrate")(function* (p: Panel, history: s
             p,
             { legacyDirectory: dir },
             { authorId, agent: status.agent, migratedFrom, ...(taskId ? { taskId } : {}) },
-            authorId ? items.find((v) => v.authorId === authorId) : undefined,
+            items,
             items.length + 1,
             { title: status.title, submittedAt: item.submittedAt },
           );
@@ -286,8 +349,13 @@ export const load = Effect.fn("DemoLibrary.load")(function* (p: Panel) {
     if (!(yield* directoryExists(p, dir))) return yield* refuse("Missing demo library.");
     // A crash between publishing a directory and replacing panel.json leaves one complete version.
     const count = (yield* fs.readDirectory(dir)).filter(validId).length;
-    if (count > state.libraryRevision) {
-      const recovered = { ...state, libraryRevision: count };
+    if (count > state.libraryRevision || state.metadataRevision === undefined) {
+      if (state.metadataRevision === undefined) yield* numberLegacyDrafts(p);
+      const recovered = {
+        ...state,
+        libraryRevision: Math.max(count, state.libraryRevision),
+        metadataRevision: state.metadataRevision ?? 0,
+      };
       yield* save(p, recovered);
       return recovered;
     }
@@ -300,16 +368,21 @@ export const load = Effect.fn("DemoLibrary.load")(function* (p: Panel) {
 }, Effect.mapError(fileError));
 
 export const snapshot = Effect.fn("DemoLibrary.snapshot")(function* (p: Panel, state: State) {
-  const slots: SlotStatus[] = [];
-  for (const slot of VIBEBOSS_DEMO_SLOTS) {
-    const id = state.slots[slot - 1];
+  const statuses: SlotStatus[] = [];
+  const ids = positions(state);
+  for (const slot of VIBEBOSS_DEMO_ALL_SLOTS.slice(0, ids.length)) {
+    const id = ids[slot - 1];
     if (id) {
       const v = yield* readMeta(p, id);
-      slots.push({
+      statuses.push({
         slot,
         versionId: id,
         authorId: v.authorId,
         seq: v.seq,
+        ...(v.draftNumber ? { draftNumber: v.draftNumber } : {}),
+        ...(v.mobile !== undefined ? { mobile: v.mobile } : {}),
+        ...(v.thumbnail ? { thumbnail: v.thumbnail } : {}),
+        ...(v.taskCardId ? { taskCardId: v.taskCardId } : {}),
         status: {
           agent: v.agent,
           agentKind: v.agentKind,
@@ -325,7 +398,7 @@ export const snapshot = Effect.fn("DemoLibrary.snapshot")(function* (p: Panel, s
     const step = state.progress.find((s) => s.slot === slot);
     const draft = step && state.drafts.find((d) => d.id === step.draftId);
     if (step && draft)
-      slots.push({
+      statuses.push({
         slot,
         versionId: null,
         authorId: draft.authorId,
@@ -341,7 +414,13 @@ export const snapshot = Effect.fn("DemoLibrary.snapshot")(function* (p: Panel, s
       });
   }
   return {
-    slots,
+    slots: statuses.filter((s): s is VibeBossDemoSnapshot["slots"][number] => s.slot <= 3),
+    extraSlots: statuses.filter(
+      (s): s is NonNullable<VibeBossDemoSnapshot["extraSlots"]>[number] => s.slot > 3,
+    ),
+    slotCount: ids.length,
+    externalSlots: state.externalSlots,
+    metadataRevision: state.metadataRevision ?? 0,
     layoutRevision: state.layoutRevision,
     libraryRevision: state.libraryRevision,
     versionCount: state.libraryRevision,
@@ -353,15 +432,44 @@ export const arrange = Effect.fn("DemoLibrary.arrange")(
     const state = yield* load(p);
     if (state.layoutRevision !== input.expectedLayoutRevision)
       return { status: "conflict" as const, snapshot: yield* snapshot(p, state) };
-    const { slots } = input;
-    const ids = slots.filter((id) => id !== null);
-    if (p.threadId !== input.threadId || !validLayout(slots) || new Set(ids).size !== ids.length)
+    const { slots, removedSlot } = input;
+    // Old clients edit only the visible three. Picking a hidden version moves it forward.
+    const extraSlots =
+      input.extraSlots ?? state.extraSlots.map((id) => (slots.includes(id) ? null : id));
+    const externalSlots =
+      input.externalSlots ?? state.externalSlots.filter((r) => !slots[r.slot - 1]);
+    const ids = [...slots, ...extraSlots];
+    const local = ids.filter((id) => id !== null);
+    const external = new Set(externalSlots.map((r) => r.slot));
+    const refs = new Set(
+      externalSlots.map((r) => JSON.stringify([r.environmentId, r.threadId, r.versionId])),
+    );
+    if (
+      p.threadId !== input.threadId ||
+      !validLayout(slots) ||
+      !validExtra(extraSlots) ||
+      !validExternal(externalSlots) ||
+      new Set(local).size !== local.length ||
+      refs.size !== externalSlots.length ||
+      external.size !== externalSlots.length ||
+      externalSlots.some((r) => ids[r.slot - 1] !== null)
+    )
       return yield* refuse("Invalid demo layout.");
+    const progress: Array<typeof Progress.Type> = [];
+    for (const step of state.progress) {
+      if (step.slot === removedSlot) continue;
+      const shift =
+        removedSlot && step.slot > removedSlot && ids.length < 3 + state.extraSlots.length;
+      const slot = VIBEBOSS_DEMO_ALL_SLOTS[step.slot - (shift ? 2 : 1)];
+      if (slot && ids[slot - 1] === null && !external.has(slot)) progress.push({ ...step, slot });
+    }
     const next = {
       ...state,
       slots,
+      extraSlots,
+      externalSlots,
+      progress,
       layoutRevision: state.layoutRevision + 1,
-      progress: state.progress.filter((step) => !slots[step.slot - 1]),
     };
     // Resolve every ID from this thread before publishing any change.
     const result = yield* snapshot(p, next);
@@ -378,6 +486,7 @@ export const submit = Effect.fn("DemoLibrary.submit")(function* (
   draft: Draft,
   cwd: string,
   automatic = false,
+  mobile?: boolean,
 ) {
   const items = yield* versions(p);
   if (automatic && draft.taskId && items.some((item) => item.taskId === draft.taskId)) return null;
@@ -390,24 +499,22 @@ export const submit = Effect.fn("DemoLibrary.submit")(function* (
     p,
     source,
     { authorId, agent, ...(taskId ? { taskId } : {}) },
-    previous,
+    items,
     state.libraryRevision + 1,
+    { mobile },
   );
-  const prior = previous ? state.slots.indexOf(previous.id) : -1;
+  const ids = positions(state);
+  const prior = previous ? ids.indexOf(previous.id) : -1;
   const own = state.progress.find((step) => step.draftId === draft.id);
-  // Prefer this draft's own progress slot so other members still writing keep theirs.
-  const index =
-    prior >= 0
-      ? prior
-      : own && state.slots[own.slot - 1] === null
-        ? own.slot - 1
-        : state.slots.indexOf(null);
-  const slot = VIBEBOSS_DEMO_SLOTS[index] ?? null;
-  const slots: [...DemoLayout] = [...state.slots];
-  if (slot) slots[slot - 1] = version.id;
+  // An older draft resubmitted after a reset can replace the new round’s progress as before.
+  const slot =
+    VIBEBOSS_DEMO_ALL_SLOTS[prior] ??
+    own?.slot ??
+    firstFree(previous ? { ...state, progress: [] } : state);
+  if (slot) ids[slot - 1] = version.id;
   yield* save(p, {
     ...state,
-    slots,
+    ...split(ids),
     libraryRevision: version.order,
     layoutRevision: state.layoutRevision + (slot ? 1 : 0),
     drafts: draft.legacySlot ? state.drafts.filter((d) => d.id !== draft.id) : state.drafts,

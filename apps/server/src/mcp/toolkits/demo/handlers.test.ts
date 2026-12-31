@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -349,7 +350,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { asLead, assign, fs, path, panel, db } = yield* designRound;
-      for (const id of ["one", "two", "three"]) {
+      for (const id of Array.from({ length: 10 }, (_, i) => String(i))) {
         const member = yield* assign(id, codex);
         yield* fs.writeFileString((yield* open(member)).page, id);
         yield* submit(member);
@@ -377,7 +378,7 @@ it.effect(
       expect(yield* Library.load(panel)).toMatchObject({
         slots: before.slots,
         layoutRevision: before.layoutRevision,
-        libraryRevision: 5,
+        libraryRevision: 12,
       });
       expect((yield* Slots.binding(db, another.id))?.state).toBe("submitted");
       const latest = yield* submit(another);
@@ -391,9 +392,9 @@ it.effect(
       yield* settle(db, task, "completed", another.cwd);
       expect(yield* Library.load(panel)).toMatchObject({
         slots: [null, null, null],
-        libraryRevision: 6,
+        libraryRevision: 13,
       });
-      expect(yield* Library.versions(panel)).toHaveLength(6);
+      expect(yield* Library.versions(panel)).toHaveLength(13);
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
 
@@ -449,7 +450,7 @@ it.effect(
         | typeof vibebossDemoArrange;
       const group = WsRpcGroup.omit(
         ...[...WsRpcGroup.requests.keys()].filter(
-          (tag): tag is Exclude<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES, DemoMethod> =>
+          (tag): tag is Exclude<RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"], DemoMethod> =>
             tag !== vibebossDemoSubscribe &&
             tag !== vibebossDemoVersions &&
             tag !== vibebossDemoArrange,

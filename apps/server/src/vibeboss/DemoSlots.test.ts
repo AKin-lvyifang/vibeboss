@@ -1,7 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { CommandId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { demoVersionPagePath, type VibeBossDemoSnapshot } from "@t3tools/contracts/vibebossDemo";
+import { CommandId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  demoVersionPagePath,
+  VibeBossDemoSnapshot,
+  VibeBossDemoArrangeInput,
+  sameDemoSnapshot,
+} from "@t3tools/contracts/vibebossDemo";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Deferred from "effect/Deferred";
@@ -12,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -131,15 +137,15 @@ it.effect("allocates draft hints concurrently and clears only a failed task's pr
       [reserve("a"), reserve("b"), reserve("c")] as const,
       { concurrency: 3 },
     );
-    expect([first.slot, second.slot, third.slot].sort()).toEqual([0, 2, 3]);
+    expect([first.slot, second.slot, third.slot].sort()).toEqual([2, 3, 4]);
     expect(yield* reserve("a")).toEqual(first);
     const task = [first, second, third].find((b) => b.slot === 2)!;
     yield* settle(db, task, "waiting", child);
-    expect((yield* Library.load(panel)).progress).toHaveLength(3);
+    expect((yield* Library.load(panel)).progress).toHaveLength(4);
     yield* settle(db, task, "cancelled", child);
     expect((yield* Slots.binding(db, task.child_id))?.state).toBe("failed");
     const remaining = (yield* Library.load(panel)).progress;
-    expect(remaining).toHaveLength(2);
+    expect(remaining).toHaveLength(3);
     expect(remaining.some((s) => s.draftId === task.task_id)).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
@@ -353,27 +359,34 @@ it.effect("streams a library-only submission and rejects duplicate and foreign I
     expect(yield* Queue.take(snapshots)).toMatchObject({ slots: [], versionCount: 0 });
     expect(yield* fs.exists(panel.folder)).toBe(false);
     const ids: string[] = [];
-    for (const id of ["one", "two", "three", "four"]) {
+    for (const id of Array.from({ length: 11 }, (_, i) => String(i + 1))) {
       const task = yield* reserve(id);
-      if (id !== "four") {
+      if (id !== "11") {
+        expect(task.slot).toBe(Number(id));
         const progress = yield* Queue.take(snapshots);
-        expect(progress.slots.at(-1)).toMatchObject({ versionId: null, status: { progress: 0 } });
+        expect([...progress.slots, ...(progress.extraSlots ?? [])].at(-1)).toMatchObject({
+          versionId: null,
+          status: { progress: 0 },
+        });
       }
       const page = path.join(child, outputFile(task.task_id));
       yield* fs.makeDirectory(path.dirname(page), { recursive: true });
       yield* fs.writeFileString(page, "<title>" + id + "</title>");
       yield* settle(db, task, "completed", child);
       const next = yield* Queue.take(snapshots);
-      if (id !== "four") ids.push(next.slots.at(-1)!.versionId!);
+      if (id !== "11") ids.push([...next.slots, ...(next.extraSlots ?? [])].at(-1)!.versionId!);
       else {
-        expect(next).toMatchObject({ versionCount: 4, libraryRevision: 4, layoutRevision: 3 });
-        expect(next.slots.map((s) => s.versionId)).toEqual(ids);
+        expect(next).toMatchObject({ versionCount: 11, libraryRevision: 11, slotCount: 10 });
+        expect([...next.slots, ...(next.extraSlots ?? [])].map((s) => s.versionId)).toEqual(ids);
       }
     }
     const versions = yield* Library.versions(panel);
-    expect(versions.map((v) => v.title)).toEqual(["four", "three", "two", "one"]);
+    expect(versions.map((v) => v.title)).toEqual(
+      Array.from({ length: 11 }, (_, i) => String(11 - i)),
+    );
     const id = versions[0]!.id;
-    const request = { threadId: parent, expectedLayoutRevision: 3 };
+    const revision = (yield* Library.load(panel)).layoutRevision;
+    const request = { threadId: parent, expectedLayoutRevision: revision };
     yield* Effect.flip(Library.arrange(panel, { ...request, slots: [id, id, null] }));
     yield* Effect.flip(
       Library.arrange(panel, {
@@ -384,11 +397,15 @@ it.effect("streams a library-only submission and rejects duplicate and foreign I
     const result = yield* Library.arrange(panel, { ...request, slots: [id, null, ids[0]!] });
     expect(result.status).toBe("applied");
     expect(yield* Queue.take(snapshots)).toEqual(result.snapshot);
-    expect(result.snapshot).toMatchObject({ libraryRevision: 4, layoutRevision: 4 });
+    expect(result.snapshot).toMatchObject({
+      libraryRevision: 11,
+      layoutRevision: revision + 1,
+      slotCount: 10,
+    });
     yield* Fiber.interrupt(watcher);
     yield* Library.arrange(panel, {
       ...request,
-      expectedLayoutRevision: 4,
+      expectedLayoutRevision: revision + 1,
       slots: [ids[0]!, ids[1]!, ids[2]!],
     });
     yield* TestClock.adjust("15 seconds");
@@ -510,5 +527,163 @@ it.effect.skipIf(!symlinksSupported)(
       yield* fs.symlink(unrelated, link);
       yield* Effect.flip(Slots.open(panel, lead, {}));
       expect(yield* fs.readDirectory(unrelated)).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it("round-trips extended layouts while keeping old three-slot payloads readable", () => {
+  const threadId = ThreadId.make("panel");
+  const old = { threadId, slots: [null, null, null], expectedLayoutRevision: 0 };
+  const decode = Schema.decodeUnknownSync(VibeBossDemoArrangeInput);
+  expect(decode(old)).toEqual(old);
+  const extended = {
+    ...old,
+    extraSlots: Array(7).fill(null),
+    externalSlots: [
+      {
+        slot: 10,
+        environmentId: "other",
+        threadId: "source",
+        versionId: "6d2564bf-5aee-4dcf-95bb-0a3685666910",
+      },
+    ],
+  };
+  expect(decode(extended)).toEqual(extended);
+  expect(() => decode({ ...old, extraSlots: Array(8).fill(null) })).toThrow();
+  const snapshot = Schema.decodeUnknownSync(VibeBossDemoSnapshot);
+  expect(snapshot({ slots: [] })).toEqual({ slots: [] });
+  const ten = snapshot({ slots: [], slotCount: 10, extraSlots: [], metadataRevision: 1 });
+  expect(ten.slotCount).toBe(10);
+  expect(sameDemoSnapshot(ten, { ...ten, metadataRevision: 2 })).toBe(false);
+  expect(() => snapshot({ slots: [], slotCount: 11 })).toThrow();
+});
+
+it.effect(
+  "upgrades three slots, swaps across the boundary, compacts after removal and resets all ten",
+  () =>
+    Effect.gen(function* () {
+      const { panel, task, fs, path, child } = yield* submittedDraft;
+      const panelFile = path.join(panel.folder, "panel.json");
+      const { slots, drafts, progress, libraryRevision, layoutRevision } =
+        yield* Library.load(panel);
+      yield* fs.writeFileString(
+        panelFile,
+        JSON.stringify({
+          migrated: true,
+          slots,
+          drafts,
+          progress,
+          libraryRevision,
+          layoutRevision,
+        }),
+      );
+      const original = slots[0]!;
+      const metaFile = path.join(panel.folder, "versions", original, "meta.json");
+      const {
+        draftNumber: _number,
+        thumbnail: _thumb,
+        ...meta
+      } = yield* Library.readMeta(panel, original);
+      yield* fs.writeFileString(metaFile, JSON.stringify(meta));
+      const read = Effect.gen(function* () {
+        return yield* Library.snapshot(panel, yield* Library.load(panel));
+      });
+      expect(yield* read).toMatchObject({
+        slotCount: 3,
+        slots: [{ slot: 1, versionId: original, draftNumber: 1 }],
+      });
+      const lead = { id: panel.threadId, child: false, reservation: null, cwd: panel.root };
+      const draft = yield* Slots.open(panel, lead, {});
+      yield* fs.writeFileString(draft.page, "<title>Second</title>");
+      const second = yield* Slots.submit(
+        panel,
+        lead,
+        { draftId: draft.draftId, mobile: true },
+        () => Effect.die("unexpected"),
+      );
+      const external = {
+        slot: 9 as const,
+        threadId: ThreadId.make("foreign"),
+        environmentId: EnvironmentId.make("other"),
+        versionId: "6d2564bf-5aee-4dcf-95bb-0a3685666910",
+      };
+      const swap = {
+        threadId: panel.threadId,
+        expectedLayoutRevision: (yield* read).layoutRevision!,
+        slots: [second.versionId, null, null] as const,
+        extraSlots: [null, null, null, null, null, null, original],
+        externalSlots: [external],
+      };
+      expect((yield* Library.arrange(panel, swap)).status).toBe("applied");
+      const ten = yield* read;
+      expect(ten).toMatchObject({
+        slotCount: 10,
+        slots: [{ slot: 1, draftNumber: 2, mobile: true }],
+        extraSlots: [{ slot: 10, versionId: original }],
+        externalSlots: [external],
+      });
+      expect(yield* Library.arrange(panel, swap)).toEqual({ status: "conflict", snapshot: ten });
+      yield* Effect.flip(
+        Library.arrange(panel, {
+          ...swap,
+          expectedLayoutRevision: ten.layoutRevision!,
+          externalSlots: [{ ...external, slot: 10 }],
+        }),
+      );
+      const newer = yield* submit(panel, task, child);
+      expect(newer).toMatchObject({ slot: 10, seq: 2 });
+      const nine = yield* Library.arrange(panel, {
+        ...swap,
+        expectedLayoutRevision: (yield* read).layoutRevision!,
+        removedSlot: 2,
+        extraSlots: [null, null, null, null, null, newer.versionId],
+        externalSlots: [{ ...external, slot: 8 }],
+      });
+      expect(nine.snapshot).toMatchObject({
+        slotCount: 9,
+        extraSlots: [{ slot: 9, seq: 2, draftNumber: 1 }],
+        externalSlots: [{ slot: 8 }],
+      });
+      expect((yield* Library.versions(panel)).map((v) => v.draftNumber)).toEqual([1, 2, 1]);
+      yield* Slots.open(panel, lead, { newRound: true });
+      expect(yield* read).toMatchObject({
+        slotCount: 3,
+        extraSlots: [],
+        externalSlots: [],
+        versionCount: 3,
+      });
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "moves progress with a shrinking layout and fills the next free slot without covering external versions",
+  () =>
+    Effect.gen(function* () {
+      const { panel, lead, reserve, child, fs, path } = yield* design;
+      const external = {
+        slot: 1 as const,
+        environmentId: EnvironmentId.make("another"),
+        threadId: ThreadId.make("source"),
+        versionId: "6d2564bf-5aee-4dcf-95bb-0a3685666910",
+      };
+      const layout = {
+        threadId: lead.id,
+        slots: [null, null, null] as const,
+        externalSlots: [external],
+      };
+      yield* Library.arrange(panel, { ...layout, expectedLayoutRevision: 0, extraSlots: [null] });
+      yield* Slots.open(panel, lead, {});
+      const waiting = yield* reserve("waiting");
+      expect(waiting.slot).toBe(3);
+      const shrunk = yield* Library.arrange(panel, {
+        ...layout,
+        expectedLayoutRevision: (yield* Library.load(panel)).layoutRevision,
+        removedSlot: 2,
+        extraSlots: [],
+      });
+      expect(shrunk.snapshot.slots).toMatchObject([{ slot: 2, authorId: waiting.child_id }]);
+      const file = path.join(child, outputFile(waiting.task_id));
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      yield* fs.writeFileString(file, "<title>done</title>");
+      expect((yield* submit(panel, waiting, child)).slot).toBe(2);
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
