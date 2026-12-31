@@ -5,6 +5,8 @@ import {
   demoVersionPagePath,
   VIBEBOSS_DEMO_ALL_SLOTS,
   type DemoAdoption,
+  type DemoAnnotation,
+  type DemoNoteTarget,
   type VibeBossDemoAdoptInput,
   type VibeBossDemoAnnotateInput,
   type VibeBossDemoVersion,
@@ -13,6 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import {
   parseThreadSegmentFromAttachmentId,
+  PENDING_ATTACHMENT_THREAD_SEGMENT,
   toSafeThreadAttachmentSegment,
 } from "../attachmentStore.ts";
 import * as Library from "./DemoLibrary.ts";
@@ -30,6 +33,46 @@ type Send = (
   attachments: readonly ChatImageAttachment[],
 ) => Effect.Effect<void, VibeBossError>;
 const label = (version: VibeBossDemoVersion) => `第 ${version.draftNumber} 稿 v${version.seq}`;
+
+const NOUNS: Record<string, string> = {
+  a: "这个链接",
+  button: "这个按钮",
+  canvas: "这张图",
+  img: "这张图",
+  input: "这个输入框",
+  li: "这一行",
+  select: "这个选择框",
+  td: "这一格",
+  textarea: "这个输入框",
+  th: "这一格",
+  tr: "这一行",
+  video: "这个视频",
+};
+for (const level of [1, 2, 3, 4, 5, 6]) NOUNS[`h${level}`] = "这个标题";
+
+const scrolled = (name: string, scroll: DemoNoteTarget["scroll"] | undefined) =>
+  scroll === undefined
+    ? []
+    : [
+        ...(scroll.y > 0 ? [`${name}已下滚 ${Math.round(scroll.y)}px`] : []),
+        ...(scroll.x > 0 ? [`${name}已右滚 ${Math.round(scroll.x)}px`] : []),
+      ];
+
+/** The element first, since a percentage alone does not survive another screen size. */
+const describe = ({ x, y, text, target }: DemoAnnotation["points"][number]) => {
+  if (!target) return `位置 ${x}%, ${y}%：${text}`;
+  const name = target.text.replace(/\s+/g, " ");
+  const moved = [...scrolled("页面", target.scroll), ...scrolled("所在区域", target.areaScroll)];
+  return [
+    name && `「${name}」`,
+    NOUNS[target.tag] ?? "这一处",
+    `（${target.selector}），位置 ${x}%, ${y}%`,
+    moved.length > 0 && `（${moved.join("，")}）`,
+    `：${text}`,
+  ]
+    .filter(Boolean)
+    .join("");
+};
 
 export const record = Effect.fn("DemoFeedback.record")(
   function* (
@@ -56,13 +99,15 @@ export const record = Effect.fn("DemoFeedback.record")(
     const next = { ...state, metadataRevision: (state.metadataRevision ?? 0) + 1 };
     if ("points" in input) {
       const { points, screenshot } = input;
+      // A new upload belongs to no thread until it is sent, which files it under this one.
+      const owner = screenshot && parseThreadSegmentFromAttachmentId(screenshot.id);
       if (
         screenshot &&
-        parseThreadSegmentFromAttachmentId(screenshot.id) !==
-          toSafeThreadAttachmentSegment(threadId)
+        owner !== PENDING_ATTACHMENT_THREAD_SEGMENT &&
+        owner !== toSafeThreadAttachmentSegment(threadId)
       )
         return yield* new VibeBossError({ detail: "请将标注截图上传到做这一稿的会话。" });
-      const notes = points.map(({ x, y, text }, i) => `${i + 1}. (${x}%, ${y}%) ${text}`);
+      const notes = points.map((point, i) => `${i + 1}. ${describe(point)}`);
       yield* send(["Demo 标注", source, ...notes].join("\n"), screenshot ? [screenshot] : []);
       next.annotations = [
         ...state.annotations,

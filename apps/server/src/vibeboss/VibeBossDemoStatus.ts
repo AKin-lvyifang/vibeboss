@@ -15,8 +15,11 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "../config.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
 import * as Project from "../project/ProjectService.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as Feedback from "./DemoFeedback.ts";
 import * as Library from "./DemoLibrary.ts";
 import { panelAt, type Panel } from "./DemoSlots.ts";
@@ -48,6 +51,13 @@ export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")
   const db = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* Project.ProjectService;
+  const sendToThread = yield* ThreadMessageIntake.makeAttachmentSender;
+  const sending = yield* Effect.context<
+    | DocumentText.DocumentText
+    | FileSystem.FileSystem
+    | ServerConfig.ServerConfig
+    | ThreadManagement.ThreadManagementService
+  >();
   // Even a subscription can import old versions. Never use a client-supplied cwd for migration.
   const resolve = Effect.fn("VibeBossDemoStatus.resolve")(function* (threadId: ThreadId) {
     const thread = yield* threads.getThreadShell(threadId);
@@ -69,28 +79,28 @@ export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")
         panel,
         input,
         (text, attachments) =>
-          threads
-            .sendToThread({
-              projectId: panel.projectId,
-              threadId: panel.threadId,
-              commandId: CommandId.make(id),
-              messageId: MessageId.make(id),
-              text,
-              attachments,
-              mode: "queue",
-              createdBy: "user",
-              creationSource: "server",
-            })
-            .pipe(
-              Effect.asVoid,
-              Effect.mapError(
-                (cause) =>
-                  new VibeBossError({
-                    detail: "无法发送给做这一稿的会话，请检查会话是否可用。",
-                    cause,
-                  }),
-              ),
+          sendToThread({
+            projectId: panel.projectId,
+            threadId: panel.threadId,
+            commandId: CommandId.make(id),
+            messageId: MessageId.make(id),
+            text,
+            attachments,
+            mode: "queue",
+            createdBy: "user",
+            creationSource: "server",
+            retryable: false,
+          }).pipe(
+            Effect.provideContext(sending),
+            Effect.asVoid,
+            Effect.mapError(
+              (cause) =>
+                new VibeBossError({
+                  detail: "无法发送给做这一稿的会话，请检查会话是否可用。",
+                  cause,
+                }),
             ),
+          ),
         adoptTaskCard,
       );
     },

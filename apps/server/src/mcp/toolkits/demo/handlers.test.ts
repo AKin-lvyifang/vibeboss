@@ -33,11 +33,16 @@ import * as Stream from "effect/Stream";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Deferred from "effect/Deferred";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import { createAttachmentId } from "../../../attachmentStore.ts";
+import {
+  createAttachmentId,
+  createPendingAttachmentId,
+  parseThreadSegmentFromAttachmentId,
+} from "../../../attachmentStore.ts";
 import * as RpcAuthorization from "../../../auth/RpcAuthorization.ts";
 import * as Config from "../../../config.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DemoDelegation from "../../../vibeboss/DemoDelegation.ts";
 import * as Library from "../../../vibeboss/DemoLibrary.ts";
@@ -115,7 +120,8 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, famil
       sendToThread: (input) =>
         Effect.sync(() => {
           sent.push(input);
-          return { delivery: "queued" } as ThreadManagement.ThreadManagementSendResult;
+          const message = { attachments: input.attachments };
+          return { delivery: "queued", message } as ThreadManagement.ThreadManagementSendResult;
         }),
       getThreadShell: (threadId) =>
         Effect.succeed(
@@ -135,6 +141,7 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, famil
         provider(codex, "codex", "Codex"),
       ]),
     }),
+    Layer.mock(DocumentText.DocumentText)({ ensure: () => Effect.undefined }),
     NodeServices.layer,
   );
   return DemoToolkit.pipe(
@@ -152,6 +159,7 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, famil
       toolkit,
       sent,
       rpc: DemoStatus.make.pipe(Effect.provide(dependencies)),
+      config: Config.ServerConfig.pipe(Effect.provide(dependencies)),
     })),
   );
 };
@@ -890,8 +898,11 @@ it.effect(
         expect(asLead.sent[0]!.text).toContain(text);
       expect(asLead.sent[1]!.text).toContain("改为采用");
       expect(asLead.sent[2]!.attachments).toEqual([screenshot]);
-      for (const text of ["第 2 格", "23.5%", "91%", "靠左", "放大"])
-        expect(asLead.sent[2]!.text).toContain(text);
+      expect(asLead.sent[2]!.text).toContain("第 2 格");
+      expect(asLead.sent[2]!.text.split("\n").slice(-2)).toEqual([
+        "1. 位置 23.5%, 91%：靠左",
+        "2. 位置 0%, 100%：放大",
+      ]);
       const missing = yield* Effect.flip(
         rpc.adopt({ ...chosen, threadId: ThreadId.make("unknown") }),
       );
@@ -905,5 +916,50 @@ it.effect(
       );
       expect((yield* Library.load(panel)).annotations).toHaveLength(1);
       expect(asLead.sent).toHaveLength(3);
+
+      const target = {
+        tag: "li",
+        text: "Fdesign-demo",
+        selector: "li:nth-of-type(1)",
+        offset: { x: 0.5, y: 0.5 },
+        scroll: { x: 0, y: 0 },
+      };
+      const pointed = [
+        { x: 30, y: 22, text: "字再大一点", target },
+        {
+          x: 60,
+          y: 80,
+          text: "换一张",
+          target: {
+            ...target,
+            tag: "div",
+            text: "",
+            selector: "#list > div",
+            scroll: { x: 0, y: 640.4 },
+            areaScroll: { x: 0, y: 32 },
+          },
+        },
+      ];
+      // A fresh upload belongs to no thread; sending files it under the draft's.
+      const upload = createPendingAttachmentId();
+      const { attachmentsDir } = yield* asLead.config;
+      yield* fs.writeFile(`${attachmentsDir}/${upload}.png`, new Uint8Array(37));
+      const noted = yield* rpc.annotate({
+        ...annotation,
+        requestId: "pointed",
+        points: pointed,
+        screenshot: { ...screenshot, id: upload },
+      });
+      expect(noted.annotations?.at(-1)?.points).toEqual(pointed);
+      const message = asLead.sent.at(-1)!;
+      expect(message.text.split("\n").slice(-2)).toEqual([
+        "1. 「Fdesign-demo」这一行（li:nth-of-type(1)），位置 30%, 22%：字再大一点",
+        "2. 这一处（#list > div），位置 60%, 80%（页面已下滚 640px，所在区域已下滚 32px）：换一张",
+      ]);
+      const [filed] = message.attachments;
+      expect(parseThreadSegmentFromAttachmentId(filed!.id)).toBe(
+        parseThreadSegmentFromAttachmentId(screenshot.id),
+      );
+      expect(yield* fs.exists(`${attachmentsDir}/${filed!.id}.png`)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );

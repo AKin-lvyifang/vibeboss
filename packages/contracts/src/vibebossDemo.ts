@@ -140,6 +140,24 @@ export const DemoAdoption = Schema.Struct({
 });
 export type DemoAdoption = typeof DemoAdoption.Type;
 const percent = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }));
+const coordinate = Schema.Finite;
+const DemoScroll = Schema.Struct({ x: coordinate, y: coordinate });
+/** The element a note is about, as the page itself described it. */
+export const DemoNoteTarget = Schema.Struct({
+  tag: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  /** What it says on screen; empty for a picture or a bare box. */
+  text: TrimmedString.check(Schema.isMaxLength(80)),
+  selector: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+  /** Where in the element the note points, from 0 to 1. */
+  offset: Schema.Struct({
+    x: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+    y: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  }),
+  /** How far the page was scrolled, and the scrolling area the element is in, if any. */
+  scroll: DemoScroll,
+  areaScroll: Schema.optionalKey(DemoScroll),
+});
+export type DemoNoteTarget = typeof DemoNoteTarget.Type;
 const annotation = {
   ...request,
   slot: DemoSlot,
@@ -148,6 +166,7 @@ const annotation = {
       x: percent,
       y: percent,
       text: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
+      target: Schema.optionalKey(DemoNoteTarget),
     }),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
 };
