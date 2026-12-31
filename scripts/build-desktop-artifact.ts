@@ -3308,6 +3308,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.npmRebuild = false;
     buildConfig.nsis = {
       differentialPackage: true,
+      // VibeBoss: let people pick the install folder. Updates stay silent and reuse the saved one.
+      oneClick: false,
+      allowToChangeInstallationDirectory: true,
       include: "apps/desktop/resources/installer.nsh",
     };
     const winConfig: Record<string, unknown> = {

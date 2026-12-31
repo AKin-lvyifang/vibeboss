@@ -52,3 +52,24 @@
     ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" ""
   ${EndIf}
 !macroend
+
+# VibeBoss: always install for the current user, so the installer asks only for the folder.
+!macro customInstallMode
+  StrCpy $isForceCurrentInstall "1"
+!macroend
+
+# VibeBoss: updating and uninstalling delete everything in the install folder. If the chosen folder
+# already holds other files, install into a subfolder of it instead.
+!macro customPageAfterChangeDir
+  Page custom vibebossProtectChosenDir
+
+  Function vibebossProtectChosenDir
+    ${IfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      ${DirState} "$INSTDIR" $0
+      ${If} $0 == 1
+        StrCpy $INSTDIR "$INSTDIR\${APP_FILENAME}"
+      ${EndIf}
+    ${EndIf}
+    Abort
+  FunctionEnd
+!macroend

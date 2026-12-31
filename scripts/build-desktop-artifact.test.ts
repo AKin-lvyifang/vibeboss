@@ -387,6 +387,23 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
+  it.effect("VibeBoss: the Windows installer lets people choose the install folder", () =>
+    Effect.gen(function* () {
+      const win = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "0.1.14",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      const nsis = win.nsis as Record<string, unknown>;
+      assert.equal(nsis.oneClick, false);
+      assert.equal(nsis.allowToChangeInstallationDirectory, true);
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
   it.effect("VibeBoss: ad hoc signed mac builds ship without an update feed", () => {
     vi.stubEnv("VIBEBOSS_MAC_SIGN_IDENTITY", "-");
     return Effect.gen(function* () {
