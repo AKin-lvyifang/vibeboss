@@ -1,3 +1,7 @@
+// Browsers share cookies across all ports on 127.0.0.1. Allow room for a full
+// cookie jar (~180 cookies at 4 KiB each) on temporary callback listeners.
+export const oauthCallbackOptions = { maxHeaderSize: 1024 * 1024 } as const;
+
 /**
  * The address an OAuth sign-in sent the browser back to, as the user pasted it,
  * if it answers this sign-in: the redirect's own address, its one state, and

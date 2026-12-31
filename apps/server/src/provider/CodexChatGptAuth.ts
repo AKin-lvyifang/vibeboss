@@ -7,6 +7,7 @@ import {
   type ChatGptTransferredProfile,
 } from "@t3tools/contracts/providerSetup";
 import { codexCallbackUrl } from "@t3tools/shared/codexAuthHandoff";
+import { oauthCallbackOptions } from "@t3tools/shared/oauthCallback";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
@@ -616,7 +617,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
             try: () =>
               new Promise<NodeHttp.Server>((resolve, reject) => {
                 const callbackBase = "http://127.0.0.1/auth/callback";
-                const server = NodeHttp.createServer((request, response) => {
+                const server = NodeHttp.createServer(oauthCallbackOptions, (request, response) => {
                   const url = URL.parse(request.url ?? "/", callbackBase);
                   if (request.method !== "GET" || url?.pathname !== "/auth/callback") {
                     response.writeHead(404).end();

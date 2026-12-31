@@ -723,6 +723,24 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("completes browser sign-in with a 24 KiB loopback Cookie header", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer();
+    const client = yield* McpClientOAuth.McpClientOAuth;
+    const server: ResolvedMcpServer = {
+      name: "logs",
+      transport: { type: "http", url: mock.url, headers: [] },
+    };
+    const { authorizationUrl } = yield* client.start(server);
+    const cookie = Array.from({ length: 32 }, (_, i) => `session_${i}=${"x".repeat(756)}`).join(
+      "; ",
+    );
+    const response = yield* HttpClient.get(approve(authorizationUrl), { headers: { cookie } });
+    assert.strictEqual(response.status, 200);
+    assert.strictEqual(yield* client.status(server), "signedIn");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("uses one callback for automatic and pasted sign-in and frees every listener", () =>
   Effect.gen(function* () {
     const mock = yield* oauthServer();
