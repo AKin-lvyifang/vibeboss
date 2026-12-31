@@ -152,7 +152,6 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
           workspaceStrategy: { type: "root" },
           createdBy: "user",
           creationSource: "server",
-          reuseExistingThread: true,
         });
       }, Effect.mapError(Profile.failed)),
     },
