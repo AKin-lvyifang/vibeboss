@@ -269,8 +269,17 @@ export const TaskCardSummary = Schema.Struct({
    * clients then word it from `working`, `activity`, `waiting` and `pullRequest`.
    */
   statusLine: Schema.NullOr(Line),
-  /** Members at work right now. Empty while the lead itself works or sets things up. */
-  working: Schema.Array(Schema.Struct({ name: Schema.String, doing: Schema.optionalKey(Line) })),
+  /**
+   * Who is at work right now. The lead counts once it does a step itself or members run beside it,
+   * so empty means it is still setting things up. Clients word the lead's name.
+   */
+  working: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      lead: Schema.optionalKey(Schema.Literal(true)),
+      doing: Schema.optionalKey(Line),
+    }),
+  ),
   /** Started by the automatic start and nobody has taken a step yet. */
   autoStarted: Schema.optionalKey(Schema.Boolean),
   reworkCount: NonNegativeInt,
@@ -285,6 +294,8 @@ export const TaskCardSummary = Schema.Struct({
   /** Phases count as one. Dropped steps do not count. */
   stepsDone: NonNegativeInt,
   stepsTotal: NonNegativeInt,
+  /** One per counted step, in order. asking is the step the user has to answer. */
+  stepMarks: Schema.Array(Schema.Literals(["todo", "doing", "asking", "failed", "done"])),
   pullRequest: Schema.NullOr(TaskCardPullRequest),
   pullRequestCount: NonNegativeInt,
   leadThreadId: Schema.NullOr(ThreadId),
@@ -310,6 +321,8 @@ export const TaskCardReport = Schema.Struct({
   verified: Text,
   deviations: Schema.optionalKey(Text),
   risks: Schema.optionalKey(Text),
+  /** What the user still has to decide. */
+  openQuestions: Schema.optionalKey(Text),
   projectState: Schema.optionalKey(Text),
 });
 export type TaskCardReport = typeof TaskCardReport.Type;
@@ -348,7 +361,10 @@ export const TaskCard = Schema.Struct({
   ...TaskCardSummary.fields,
   description: Text,
   steps: Schema.Array(TaskCardStep),
-  /** Cards without steps: the gates they will meet and whether each one asks. */
+  /**
+   * Cards without steps: the gates they will meet and whether each one asks. Unless the opener said
+   * otherwise: merge for code, plan before it when large, none for documents and research.
+   */
   gates: Schema.Array(
     Schema.Struct({ gate: TaskCardGate, ask: Schema.Boolean, pinned: Schema.Boolean }),
   ),
@@ -811,10 +827,13 @@ export const taskCardRpcs = [
   }),
   Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsRemoveIdea, {
     payload: Schema.Struct(Change),
-    success: Empty,
-    error: Failure,
+    ...card,
   }),
-  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsRestoreIdea, { payload: Ref, ...card }),
+  /** `expectedRevision` is the one the removal returned, so it only takes back that removal. */
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsRestoreIdea, {
+    payload: Schema.Struct(Change),
+    ...card,
+  }),
   /** Takes back the user's last move or rework while `undoableUntil` has not passed. */
   Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsUndo, { payload: Schema.Struct(Change), ...card }),
   Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsActOnRecord, {
@@ -857,6 +876,8 @@ export const TaskCardOpenInput = Schema.Struct({
   findings: Schema.optionalKey(Schema.Array(Line).check(Schema.isMaxLength(10))),
   /** Raised when the request is not clear enough to send without a look. */
   confirmFirst: Schema.optionalKey(Schema.Boolean),
+  /** Steps this task will come to, such as pick for new screens or ship for a website. */
+  gates: Schema.optionalKey(Schema.Array(TaskCardStepGate)),
   /** What the user already agreed to beforehand. */
   allow: Schema.optionalKey(Schema.Array(Allow)),
   /** The similar cards from the last reply were looked at and this is another task. */
