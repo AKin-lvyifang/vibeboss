@@ -105,7 +105,7 @@ function useTasksOpenAtFirst(threadRef: ScopedThreadRef) {
     if (offeredFor === key) return;
     writeLocalStorageValue(PANEL_OFFERED_KEY, key, null, OfferedFor);
     const store = useRightPanelStore.getState();
-    if (store.byThreadKey[key] === undefined) store.open(ref, "super-workstation");
+    if (store.byThreadKey[key] === undefined) store.open(ref, "super-workstation", true);
   }, [environmentId, threadId, view]);
 }
 
