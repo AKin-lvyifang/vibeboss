@@ -62,6 +62,77 @@ it.effect("keeps known notices in order and constructs image URLs from the local
   }),
 );
 
+it.effect("keeps English-only and legacy notices around a notice with no copy", () =>
+  Effect.gen(function* () {
+    const { zh, ...base } = notice;
+    const english = {
+      ...base,
+      size: "l",
+      en: { title: "Maintenance", button: "Details" },
+      action: { type: "url", url: "https://example.org" },
+      imageEn: "a".repeat(64),
+    } as const;
+    const legacy = {
+      ...base,
+      id: "76523d95-d20b-4447-85c5-4ef859fbf429",
+      size: "l",
+      zh,
+      image: "b".repeat(64),
+    } as const;
+    const images = local + "/api/vb/notices/images/";
+    const result = yield* fetchNotices(development, local, async () =>
+      Response.json({
+        serverTimeAt,
+        notices: [
+          { ...english, imageEnUrl: "https://example.org/unused" },
+          { ...base, id: "895461ed-cb61-4f33-9d1d-f464962274fe" },
+          legacy,
+        ],
+      }),
+    );
+    assert.isTrue(result.ok);
+    assert.deepStrictEqual(result.notices, [
+      { ...english, imageEnUrl: images + english.imageEn },
+      { ...legacy, imageUrl: images + legacy.image },
+    ]);
+  }),
+);
+
+it.effect("validates images, buttons and body text against the supplied languages", () =>
+  Effect.gen(function* () {
+    const { zh, ...base } = notice;
+    const en = { title: "Maintenance" };
+    const image = "c".repeat(64);
+    const imageEn = "d".repeat(64);
+    const both = { ...notice, size: "l", en, image, imageEn } as const;
+    const action = { type: "update" };
+    const result = yield* fetchNotices(development, local, async () =>
+      Response.json({
+        serverTimeAt,
+        notices: [
+          { ...base, size: "l", en },
+          { ...base, size: "l", en, image, imageEn },
+          { ...base, size: "l", zh, en, imageEn },
+          { ...notice, size: "l", image, imageEn },
+          { ...both, imageEn: "../invalid" },
+          { ...base, size: "m", en, imageEn },
+          { ...base, en, imageEn },
+          { ...base, size: "m", en, action },
+          { ...base, size: "m", en: { ...en, button: "View" } },
+          { ...both, zh: { ...zh, button: "查看" }, action },
+          { ...both, zh: { ...zh, body: "维护期间暂停服务" } },
+          both,
+        ],
+      }),
+    );
+    assert.isTrue(result.ok);
+    const images = local + "/api/vb/notices/images/";
+    assert.deepStrictEqual(result.notices, [
+      { ...both, imageUrl: images + image, imageEnUrl: images + imageEn },
+    ]);
+  }),
+);
+
 it.effect(
   "packaged builds ignore overrides, omit credentials and distinguish a valid empty list",
   () =>

@@ -15349,6 +15349,8 @@
   "0e0e4ff7bcb6f72f": "Barras",
   "9c8ca94450893b87": "Líneas",
   "38e50fa157328d58": "No se pudo cargar el complemento.",
+  "a1a740ea2916ca81": "No se pudo volver a conectar con el complemento.",
+  "7ad243c39892ab63": "Conexión perdida. El guardado se reanudará al volver a conectarte.",
   "080696aa4e362866": "Detalles del complemento",
   "16e993ce6db5bdc0": "Complemento no disponible",
   "ec862d197fafa23c": "Credits",

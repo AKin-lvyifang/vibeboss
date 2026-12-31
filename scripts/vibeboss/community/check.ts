@@ -229,8 +229,57 @@ const licenseType = (text: string) => {
     return "Apache-2.0";
   return "";
 };
-export const artwork = Effect.fn("Community.artwork")(function* (files: Files, required: boolean) {
+
+// Sharp can report only the first frame of an APNG. Its acTL chunk precedes IDAT.
+function animatedPng(data: Uint8Array) {
+  const png = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  for (let offset = 8; offset + 12 <= png.length; offset += 12 + png.readUInt32BE(offset)) {
+    const type = png.toString("ascii", offset + 4, offset + 8);
+    if (type === "acTL") return true;
+    if (type === "IDAT") break;
+  }
+  return false;
+}
+
+export const encodeArtwork = Effect.fn("Community.encodeArtwork")(function* (
+  path: string,
+  data: Uint8Array,
+  kind: "market" | "serviceIcon",
+) {
+  const bytes = yield* Effect.tryPromise({
+    try: async () => {
+      const image = sharp(data, { limitInputPixels: 16_000_000, failOn: "warning" });
+      const info = await image.metadata();
+      if (
+        !["png", "jpeg", "webp"].includes(info.format) ||
+        info.width > 1920 ||
+        (info.pages ?? 1) > 1 ||
+        (path.endsWith(".png") && info.format !== "png") ||
+        (kind === "serviceIcon" &&
+          (info.width !== info.height ||
+            info.width < 256 ||
+            info.width > 1024 ||
+            animatedPng(data)))
+      )
+        return null;
+      return image.webp({ quality: 85 }).toBuffer();
+    },
+    catch: () => reject("image", path, "图片无法解码，请重新导出。"),
+  });
+  if (!bytes)
+    return yield* reject(
+      "image",
+      path,
+      kind === "serviceIcon"
+        ? "请使用边长 256 至 1024 像素的正方形静态 PNG 图标。"
+        : "请使用宽度不超过 1920 像素的静态图片。",
+    );
   const hash = yield* Digest.Digest;
+  const key = (yield* hash.digestHex(Digest.sha256, bytes)) + ".webp";
+  return { key, bytes };
+});
+
+export const artwork = Effect.fn("Community.artwork")(function* (files: Files, required: boolean) {
   const read = (name: string) =>
     Buffer.from(files.get(name) ?? [])
       .toString("utf8")
@@ -246,23 +295,7 @@ export const artwork = Effect.fn("Community.artwork")(function* (files: Files, r
     if (path.startsWith("market/screenshots/") && !mediaPath.test(path))
       return yield* reject("image", path, "只支持 PNG、JPEG 或 WebP。");
     if (!mediaPath.test(path)) continue;
-    const bytes = yield* Effect.tryPromise({
-      try: async () => {
-        const image = sharp(data, { limitInputPixels: 16_000_000, failOn: "warning" });
-        const info = await image.metadata();
-        if (
-          !["png", "jpeg", "webp"].includes(info.format) ||
-          info.width > 1920 ||
-          (info.pages ?? 1) > 1 ||
-          (path.endsWith(".png") && info.format !== "png")
-        )
-          return null;
-        return image.webp({ quality: 85 }).toBuffer();
-      },
-      catch: () => reject("image", path, "图片无法解码，请重新导出。"),
-    });
-    if (!bytes) return yield* reject("image", path, "请使用宽度不超过 1920 像素的静态图片。");
-    const key = (yield* hash.digestHex(Digest.sha256, bytes)) + ".webp";
+    const { key, bytes } = yield* encodeArtwork(path, data, "market");
     assets.set(key, bytes);
     images.set(path, key);
   }
