@@ -445,12 +445,13 @@ export const taskPlanFile = ({ ask }: TaskCardSummary): string | null => {
   return plan?.gate === "plan" ? (plan.file ?? null) : null;
 };
 
-/** Designs to choose from are answers of their own when the lead wrote none. */
+/** Only a version ID adopts a Demo. A lead's free-form options have no link to the drafts. */
 function askOptions(ask: TaskCardAsk): ReadonlyArray<AskOption> {
   const versions = ask.gate === "pick" ? (ask.demoVersions ?? []) : [];
-  if (versions.length > 0 && !ask.options.some(({ role }) => role !== "view")) {
+  if (versions.length > 0) {
+    const views = ask.options.filter(({ role }) => role === "view");
     return [
-      ...(ask.options.length > 0 ? ask.options : [{ id: "viewDrafts", role: "view" } as const]),
+      ...(views.length > 0 ? views : [{ id: "viewDrafts", role: "view" } as const]),
       ...versions.map(({ versionId }) => ({ id: versionId, role: "secondary" }) as const),
     ];
   }
