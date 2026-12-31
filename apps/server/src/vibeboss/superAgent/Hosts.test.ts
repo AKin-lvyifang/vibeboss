@@ -119,6 +119,7 @@ const machine = Effect.fn("Hosts.machine")(function* (
     available: true,
     loseCommit: false,
     loseCard: false,
+    failNotice: false,
     fallback: "",
     probeAt: 0,
     pairs: [] as import("../SyncModel.ts").Pair[],
@@ -216,6 +217,7 @@ const machine = Effect.fn("Hosts.machine")(function* (
         text: "校对说明",
         attachments: [],
       };
+      const extraSources: Source[] = [];
       const io: Actions.Ports = {
         environmentId: descriptor.environmentId,
         prepare: (_c, id) =>
@@ -225,11 +227,17 @@ const machine = Effect.fn("Hosts.machine")(function* (
               starts.push(id);
             }),
           }),
-        origin: () => Effect.sync(() => ({ messages: [source] })),
+        origin: () => Effect.sync(() => ({ messages: [source, ...extraSources] })),
         send: (m) =>
           Effect.sync(() => {
             sent.push(m);
-          }),
+          }).pipe(
+            Effect.andThen(() =>
+              net.failNotice && m.threadId === threadId
+                ? Effect.fail(Actions.error("unreachable", "notice unavailable"))
+                : Effect.void,
+            ),
+          ),
         record: (r) =>
           Effect.sync(() => {
             records.push(r);
@@ -263,8 +271,11 @@ const machine = Effect.fn("Hosts.machine")(function* (
         host,
         peer,
         sent,
+        io,
+        executor,
         starts,
         source,
+        extraSources,
         records,
         state: cards.agent.state,
         claim: cards.agent.handlers[M.vibebossSuperAgentClaimHost],
@@ -1118,6 +1129,10 @@ it.live("S5b 3: a quoted answer reaches the lead once even after the question cl
       yield* ask(b, c.id);
       yield* b.peer.exchange(a.id);
       expect(a.sent.at(-1)?.text).toContain("确认");
+      expect(Actions.messageDelivery(a.sent.at(-1)!, true)).toMatchObject({
+        createdBy: "system",
+        mode: "queue",
+      });
       const reply = {
         kind: "update",
         input: {
@@ -1172,6 +1187,8 @@ it.live("S5b 5: only verified speech is forwarded, with its source and one deliv
       const c = yield* assign(a, b);
       a.source.text = "把说明改成中文";
       a.source.messageId = MessageId.make("correction");
+      a.source.createdAt = "2027-01-01T00:31:45.123Z";
+      a.source.runId = RunId.make("correction-run");
       const cmd = {
         kind: "update",
         input: { environmentId: b.id, card: c.id, tell: a.source.text, clientRequestId: "edit" },
@@ -1182,6 +1199,8 @@ it.live("S5b 5: only verified speech is forwarded, with its source and one deliv
       expect((yield* b.cards.store.get(c.id)).meta?.sources?.at(-1)).toMatchObject({
         environmentId: a.id,
         messageId: "correction",
+        runId: "correction-run",
+        createdAt: a.source.createdAt,
       });
       expect(
         (yield* Effect.flip(
@@ -1306,11 +1325,32 @@ it.live(
           })!;
         yield* fs.writeFile(path(a, image), png);
         a.source.attachments = [image];
-        yield* assign(a, b);
+        const c = yield* assign(a, b);
         const received = b.sent[0]?.attachments?.[0];
         expect(received?.name).toBe("map.png");
         expect(received?.id).not.toBe(image.id);
         expect(Buffer.from(yield* fs.readFile(path(b, received!)))).toEqual(png);
+        const runId = RunId.make("correction-png");
+        a.source.runId = runId;
+        a.source.attachments = [];
+        a.source.text = "请改用这张图";
+        a.source.messageId = MessageId.make("text-correction");
+        a.extraSources.push({
+          ...a.source,
+          text: "",
+          messageId: MessageId.make("just-an-image"),
+          attachments: [image],
+        });
+        yield* a.peer.tasks.run(inbox, {
+          kind: "update",
+          input: { environmentId: b.id, card: c.id, tell: a.source.text },
+        });
+        expect(
+          (yield* b.cards.store.get(c.id)).meta?.sources?.slice(-2).map((m) => m.messageId),
+        ).toEqual(["text-correction", "just-an-image"]);
+        expect(Buffer.from(yield* fs.readFile(path(b, b.sent.at(-1)!.attachments![0]!)))).toEqual(
+          png,
+        );
       }),
     ),
 );
@@ -1367,6 +1407,168 @@ it.live("S5b 7: an acknowledged question is not delivered again on the next host
       yield* done(b, c.id);
       yield* b.peer.exchange(a.id);
       expect(b.sent.map((m) => m.text)).toEqual([expect.stringContaining("已完成")]);
+    }),
+  ),
+);
+
+it.live("S5b 3: failed system notices are logged once and never become failed lead messages", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* work(b, "Test");
+      a.net.failNotice = true;
+      yield* ask(b, c.id);
+      yield* a.peer.exchange(b.id);
+      yield* b.peer.exchange(a.id);
+      expect(a.sent).toHaveLength(1);
+      expect((yield* a.cards.store.recover()).deliveries).toEqual([]);
+      expect((yield* b.cards.store.get(c.id)).undelivered).toBeUndefined();
+    }),
+  ),
+);
+it.live("S5b 4: a complete new grant must postdate the remote revocation", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* assign(a, b);
+      const input = { environmentId: b.id, card: c.id };
+      const allow = (quote: string) =>
+        a.peer.tasks.run(inbox, {
+          kind: "update",
+          input: { ...input, allow: [{ gate: "merge", quote, standing: true }] },
+        });
+      a.source.text = "不要合并";
+      a.source.messageId = MessageId.make("negative");
+      expect((yield* Effect.flip(allow("合并"))).detail).toContain("不要合并");
+      a.source.text = "做完就合并";
+      a.source.messageId = MessageId.make("first");
+      a.source.createdAt = "2000-01-01T00:00:00.000Z";
+      yield* allow(a.source.text);
+      yield* a.peer.tasks.run(inbox, { kind: "update", input: { ...input, revoke: ["merge"] } });
+      expect((yield* Effect.flip(allow(a.source.text))).detail).toContain("用户后来改过主意");
+      a.source.messageId = MessageId.make("recent");
+      a.source.createdAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { seconds: 1 }));
+      yield* allow(a.source.text);
+      expect((yield* b.cards.store.get(c.id)).grants.at(-1)?.source).toMatchObject({
+        environmentId: a.id,
+        messageId: "recent",
+      });
+    }),
+  ),
+);
+it.live("S5b 5: only explicit rework reopens a completed remote task", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* assign(a, b);
+      yield* done(b, c.id);
+      a.source.text = "收到，谢谢";
+      a.source.messageId = MessageId.make("acknowledged");
+      const input = { environmentId: b.id, card: c.id };
+      yield* a.peer.tasks.run(inbox, { kind: "update", input: { ...input, tell: a.source.text } });
+      expect((yield* b.cards.store.get(c.id)).stage).toBe("done");
+      a.source.text = "重做中文版本";
+      a.source.messageId = MessageId.make("again");
+      yield* a.peer.tasks.run(inbox, {
+        kind: "update",
+        input: { ...input, tell: a.source.text, rework: true },
+      });
+      expect(yield* b.cards.store.get(c.id)).toMatchObject({ stage: "active", reworkCount: 1 });
+    }),
+  ),
+);
+it.live("S5b 2: choosing a remote card keeps the original message ids on the host", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* assign(a, b);
+      a.source.text = "要改这里";
+      a.source.messageId = MessageId.make("which-card");
+      yield* a.peer.tasks.run(inbox, {
+        kind: "read",
+        input: { environmentId: b.id, cards: [c.id], show: "choose", tell: a.source.text },
+      });
+      expect(a.records.at(-1)?.body).toMatchObject({
+        kind: "choose",
+        cards: [{ id: c.id, environmentId: b.id }],
+        messageIds: ["which-card"],
+        tell: a.source.text,
+      });
+    }),
+  ),
+);
+
+it.live("S5b 3: adopting a newer revision of a remote draft preserves the original decision", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* assign(a, b);
+      const lead = (yield* b.cards.store.get(c.id)).leadThreadId!;
+      const draft = { versionId: "v1", label: "第 1 稿", draftNumber: 1, threadId: lead };
+      yield* b.cards.store.change({ kind: "test", input: { id: c.id } }, (s, at) => ({
+        ...s,
+        ask: {
+          id: "drafts",
+          gate: "pick",
+          question: "哪一稿",
+          options: [],
+          demoVersions: [draft],
+          askedAt: at,
+        },
+      }));
+      b.io.versions = () => Effect.succeed([{ ...draft, versionId: "v2" }]);
+      b.io.adopt = (i, selection) =>
+        b.executor
+          .adopt({
+            taskCardId: c.id,
+            threadId: lead,
+            adoption: { requestId: i.requestId, versionId: i.versionId, slot: 1 },
+            message: "采用第 1 稿",
+            ...selection,
+          })
+          .pipe(Effect.mapError((e) => Actions.error("failed", e.message)));
+      a.source.messageId = MessageId.make("selected");
+      a.source.createdAt = DateTime.formatIso(yield* DateTime.now);
+      a.source.text = "要第一稿";
+      const cmd = {
+        kind: "update",
+        input: {
+          environmentId: b.id,
+          card: c.id,
+          clientRequestId: "pick",
+          answer: { askId: "drafts", versionId: "v1", text: "采用第一稿", quote: a.source.text },
+        },
+      } as const;
+      yield* a.peer.tasks.run(inbox, cmd);
+      yield* a.peer.tasks.run(inbox, cmd);
+      const changed = yield* b.cards.store.get(c.id);
+      expect(changed.picks.map((p) => p.versionId)).toEqual(["v2"]);
+      expect(changed.meta?.sources?.at(-1)).toMatchObject({
+        environmentId: a.id,
+        messageId: "selected",
+        createdAt: a.source.createdAt,
+      });
+      expect(changed.ask).toBeNull();
+    }),
+  ),
+);
+it.live("S5b 10: read-only and expired links refuse work with distinct reasons", () =>
+  forPair(
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      yield* a.open();
+      const pairing = yield* b.auth.issuePairingCredential({
+        access: "read-only",
+        purpose: "peer-link",
+      });
+      yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "read-only" });
+      expect((yield* Effect.flip(assign(a, b))).detail).toContain("完全访问");
+      yield* pair(a, b);
+      const sql = Context.get(a.ctx, SqlClient.SqlClient);
+      yield* sql`UPDATE peer_environment_links SET expires_at='2000-01-01T00:00:00.000Z'`;
+      expect((yield* Effect.flip(assign(a, b))).detail).toContain("过期");
+      expect(yield* b.cards.store.list(undefined)).toHaveLength(0);
     }),
   ),
 );

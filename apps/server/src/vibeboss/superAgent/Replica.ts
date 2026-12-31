@@ -133,10 +133,10 @@ export const messages = Effect.fn("SuperAgent.messages")(function* (
 });
 export const make = Effect.fn("SuperAgent.replica")(function* (
   host: Local,
-  io: import("../taskCards/TaskCardActions.ts").Ports | undefined,
+  executor: import("../taskCards/TaskCardActions.ts").Actions | undefined,
   pairs: () => readonly import("../SyncModel.ts").Pair[],
 ) {
-  const notices = yield* Notices.make(host, io);
+  const notices = yield* Notices.make(host, executor);
   const sql = yield* SqlClient.SqlClient;
   const { environmentId: self } = host.local;
   const folder = yield* Memory.folderOf(host.root);
@@ -245,7 +245,9 @@ export const make = Effect.fn("SuperAgent.replica")(function* (
     (effect) =>
       effect.pipe(
         Effect.tap((incoming) =>
-          incoming?.notices ? notices.deliver(incoming).pipe(Effect.ignore) : Effect.void,
+          incoming?.notices
+            ? notices.deliver(incoming).pipe(Effect.catch(Effect.logWarning))
+            : Effect.void,
         ),
         Effect.asVoid,
       ),

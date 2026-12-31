@@ -220,6 +220,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
   const recordCard = (c: Model.State) => ref(c, io.environmentId);
   const show = (threadId: ThreadId, recordId: string, body: TaskCardRecord["body"], cardId = "") =>
     publish({ threadId, recordId, body, revision: 1 }, cardId);
+  const queueNotice = (cardId: string, message: Message) =>
+    store.queue(cardId, { id: message.id, target: "notice", body: { ...message, system: true } });
   const notify = Effect.fn("TaskCardActions.notify")(function* (c: Model.State) {
     const { status } = Model.toCard(c);
     if (
@@ -253,10 +255,9 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const message: Message = {
       id,
       threadId,
-      system: true,
       text: "任务有变化：#" + c.number + " " + label,
     };
-    yield* store.queue(c.id, { id, target: "notice", body: message });
+    yield* queueNotice(c.id, message);
     yield* store.complete(id, true);
     yield* delivery(id);
   }, Effect.catch(Effect.logWarning));
@@ -1064,6 +1065,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     dispatch,
     forward,
     notify,
+    notice: (cardId: string, message: Message) =>
+      queueNotice(cardId, message).pipe(Effect.andThen(delivery(message.id))),
     show,
     recordCard,
     adopt,

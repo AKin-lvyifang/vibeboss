@@ -92,6 +92,23 @@ export function peerSources(
   }
   return [...selected];
 }
+export const readRecordBody = Effect.fn("TaskCardTools.readRecordBody")(function* (
+  i: TaskCardReadInput,
+  refs: readonly ReturnType<Actions["recordCard"]>[],
+  io: Ports,
+  threadId: ThreadId,
+) {
+  if (i.show !== "choose") return { kind: i.show ?? "cards", cards: refs } as const;
+  return {
+    kind: i.show,
+    cards: refs,
+    ...(i.tell ? { tell: i.tell } : {}),
+    messageIds: (yield* io.origin(threadId)).messages.map((m) => m.messageId),
+    question: i.tell?.slice(0, 300) ?? i.query ?? "?",
+    allowNew: true,
+    picked: null,
+  } as const;
+});
 function rank(cards: readonly Model.State[], query?: string) {
   if (!query) return cards;
   const words = new Set(tokenize(query).split(" ").filter(Boolean));
@@ -859,18 +876,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (ids.length && !cards.length) return yield* denied();
     if (i.show && cards.length) {
       const refs = cards.map(actions.recordCard);
-      const body =
-        i.show === "choose"
-          ? {
-              kind: i.show,
-              cards: refs,
-              ...(i.tell ? { tell: i.tell } : {}),
-              messageIds: (yield* io.origin(p.threadId)).messages.map((m) => m.messageId),
-              question: i.tell?.slice(0, 300) ?? i.query ?? "?",
-              allowNew: true,
-              picked: null,
-            }
-          : { kind: i.show, cards: refs };
+      const body = yield* readRecordBody(i, refs, io, p.threadId);
       yield* actions.show(p.threadId, yield* uuid, body, cards[0]!.id);
     }
     return { cards: cards.map(details) };

@@ -1,4 +1,9 @@
-import { EnvironmentId, PositiveInt, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  PositiveInt,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts/baseSchemas";
 import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
 import {
@@ -52,6 +57,7 @@ export const Request = Schema.Union([
     sources: Schema.Array(
       Schema.Struct({
         ...TaskCardUserMessageRef.fields,
+        createdAt: Schema.optionalKey(IsoDateTime),
         text: Schema.String,
         attachments: Schema.Array(ChatAttachment),
       }),
@@ -321,9 +327,9 @@ export const make = Effect.fn("PeerCards.make")(function* (
         const current = (yield* tools.io.origin(threadId)).messages;
         const quoted = Tools.peerSources(current, command.input);
         if (!Array.isArray(quoted)) return yield* quoted;
-        messages = command.kind === "open" ? current : quoted;
-        if (command.kind === "update" && !command.input.tell)
-          messages = messages.map((m) => ({ ...m, attachments: [] }));
+        // The text and a related image can be separate messages in the same turn.
+        messages =
+          command.kind === "open" || command.input.tell || command.input.answer ? current : quoted;
       }
       const attachments = messages.flatMap((m) => m.attachments);
       if (attachments.length && !upload)
@@ -373,7 +379,11 @@ export const make = Effect.fn("PeerCards.make")(function* (
     }));
     if (refs.length) {
       if (command.kind === "open" || (command.kind === "read" && command.input.show)) {
-        yield* tools.executor.show(threadId, "peer:" + key, { kind: "cards", cards: refs });
+        const body =
+          command.kind === "read"
+            ? yield* Tools.readRecordBody(command.input, refs, tools.io, threadId)
+            : { kind: "cards" as const, cards: refs };
+        yield* tools.executor.show(threadId, "peer:" + key, body);
       } else if (command.kind === "update" && command.input.tell) {
         yield* tools.executor.show(threadId, key, {
           kind: "forward",

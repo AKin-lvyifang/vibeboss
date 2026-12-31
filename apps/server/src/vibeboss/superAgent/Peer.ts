@@ -103,7 +103,7 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
   const sql = yield* SqlClient.SqlClient;
   const client = yield* PeerHttpClient;
   const bind = bindPeerSession(sql);
-  const store = yield* Replica.make(host, runtime?.io, pairs);
+  const store = yield* Replica.make(host, runtime?.executor, pairs);
   const self = host.local.environmentId;
   const linkDate = Effect.fn("SuperAgent.linkDate")(function* (id: EnvironmentId) {
     const link = yield* links.get(id);
@@ -357,7 +357,7 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
   });
   const notifyLinked = Effect.gen(function* () {
     if (!(yield* copies()).some((c) => c.notices !== undefined)) return false;
-    yield* store.deliver(undefined).pipe(Effect.ignore);
+    yield* store.deliver(undefined).pipe(Effect.catch(Effect.logWarning));
     return true;
   }).pipe(Effect.orElseSucceed(() => false));
   host.agent.attach({ refresh, tasks, cards, claim: moves.claim, elect, notifyLinked });

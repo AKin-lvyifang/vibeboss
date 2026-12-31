@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
-import type { Ports } from "../taskCards/TaskCardActions.ts";
+import type { Actions } from "../taskCards/TaskCardActions.ts";
 import * as Model from "../taskCards/TaskCardModel.ts";
 import { json, now } from "../SyncStore.ts";
 import { threadId } from "./Identity.ts";
@@ -32,7 +32,10 @@ export const Notices = Schema.Array(
 type Notice = (typeof Notices.Type)[number];
 const key = (owner: EnvironmentId, id: string) => "peerNotice:" + json([owner, id]);
 
-export const make = Effect.fn("SuperAgent.cardNotices")(function* (host: Local, io?: Ports) {
+export const make = Effect.fn("SuperAgent.cardNotices")(function* (
+  host: Local,
+  executor?: Actions,
+) {
   const self = host.local.environmentId;
   const sql = yield* SqlClient.SqlClient;
   const serial = (yield* Semaphore.make(1)).withPermits(1);
@@ -73,7 +76,7 @@ export const make = Effect.fn("SuperAgent.cardNotices")(function* (host: Local, 
           notices?: typeof Notices.Type;
         },
   ) {
-    if (!io) return;
+    if (!executor) return;
     const current = yield* host.agent.state;
     if (
       current.host?.environmentId !== self ||
@@ -89,7 +92,7 @@ export const make = Effect.fn("SuperAgent.cardNotices")(function* (host: Local, 
       const seen = new Map((yield* receipts(owner)).map((r) => [r.id, r.revision]));
       for (const row of items) {
         if ((seen.get(row.id) ?? 0) >= row.revision) continue;
-        yield* io.send({
+        yield* executor.notice(owner === self ? row.id : "", {
           id: key(owner, row.id) + ":" + row.revision,
           threadId,
           text:
