@@ -388,6 +388,9 @@ import * as VibeBossKnowledgeText from "./vibeboss/KnowledgeText.ts";
 import * as OnboardingTeam from "./vibeboss/OnboardingTeam.ts";
 import * as VibeBossPersonalMemory from "./vibeboss/PersonalMemory.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
+import * as CommunityPolicy from "./vibeboss/CommunityPolicy.ts";
+import { CommunityUnavailable } from "@t3tools/contracts/vibebossCommunity";
+import * as SkillMarket from "./vibeboss/SkillMarket.ts";
 import * as VibeBossPlanUsage from "./vibeboss/PlanUsage.ts";
 import * as VibeBossMemory from "./vibeboss/ProjectMemory.ts";
 import * as VibeBossMemoryTidy from "./vibeboss/ProjectMemoryTidy.ts";
@@ -403,6 +406,7 @@ import * as TasteStore from "./vibeboss/TasteStore.ts";
 import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
+import * as VibeBossPlugins from "./vibeboss/plugins/Plugins.ts";
 import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
 import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
@@ -3802,6 +3806,9 @@ const layerWsRpc = (
         });
 
         const demo = yield* VibeBossDemoStatus.make;
+        const community = yield* CommunityPolicy.Runtime;
+        const unavailable = Effect.fail(new CommunityUnavailable({}));
+        const market = yield* SkillMarket.SkillMarket;
         const planUsage = yield* VibeBossPlanUsage.VibeBossPlanUsage;
         const vibeBossFileSystem = yield* FileSystem.FileSystem;
         const vibeBossPath = yield* Path.Path;
@@ -3857,6 +3864,7 @@ const layerWsRpc = (
         const capabilityAccess = VibeBossCapabilities.capabilityAccess(
           serverSettings,
           providerRegistry,
+          market.delistedSkills,
         );
         const tasteResult = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           effect.pipe(
@@ -3904,6 +3912,7 @@ const layerWsRpc = (
         const secretResolver = yield* SecretResolver.SecretResolver;
         const handlers = RemainingWsRpcGroup.of({
           ...(deviceSync?.handlers ?? VibeBossSync.handlers),
+          ...(yield* VibeBossPlugins.connection(currentSession.scopes)),
           [WS_METHODS.vibebossTasteList]: (input) =>
             tasteResult(
               Effect.gen(function* () {
@@ -4193,6 +4202,16 @@ const layerWsRpc = (
           [WS_METHODS.vibebossDemoVersions]: demo.versions,
           [WS_METHODS.vibebossDemoArrange]: demo.arrange,
           [WS_METHODS.vibebossBailianUsageGet]: (input) => planUsage.getBailian(input),
+          [WS_METHODS.vibebossCommunityStats]: () => community?.stats ?? unavailable,
+          [WS_METHODS.vibebossCommunityReviews]: (input) =>
+            community?.reviews(input) ?? unavailable,
+          [WS_METHODS.vibebossCommunityPolicy]: (input) =>
+            community?.snapshot(input.refresh ?? true) ?? unavailable,
+          [WS_METHODS.vibebossMarketList]: (input) => market.list(input),
+          [WS_METHODS.vibebossMarketRead]: (input) => market.read(input),
+          [WS_METHODS.vibebossMarketInstall]: (input) => market.install(input),
+          [WS_METHODS.vibebossMarketRemove]: (input) => market.remove(input),
+          [WS_METHODS.vibebossMarketUndoRemove]: (input) => market.undoRemove(input),
           [WS_METHODS.vibebossPlanUsageGet]: (input) => planUsage.getSnapshot(input),
           [WS_METHODS.vibebossKnowledgeGetState]: (input) =>
             withVibeBossServices(
@@ -5995,7 +6014,10 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const pluginRuntime = yield* VibeBossPlugins.Runtime;
     const syncRuntime = yield* VibeBossSync.Runtime;
+    const community = yield* CommunityPolicy.Runtime;
+    const market = yield* SkillMarket.make;
     const planUsage = yield* VibeBossPlanUsage.make;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
@@ -6031,7 +6053,10 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
+                  Layer.succeed(VibeBossPlugins.Runtime, pluginRuntime),
+                  Layer.succeed(CommunityPolicy.Runtime, community),
+                  Layer.succeed(SkillMarket.SkillMarket, market),
                   Layer.succeed(VibeBossSync.Runtime, syncRuntime),
                   Layer.succeed(VibeBossPlanUsage.VibeBossPlanUsage, planUsage),
                 ),

@@ -1189,3 +1189,39 @@ it.effect("admits desktop preview requests and rejects sessions missing either p
     expect(reads).toBe(1);
   }),
 );
+
+it.effect("denies market file changes to a read-only connection before dispatch", () =>
+  Effect.gen(function* () {
+    const tested = [
+      WS_METHODS.vibebossMarketInstall,
+      WS_METHODS.vibebossMarketRemove,
+      WS_METHODS.vibebossMarketUndoRemove,
+    ] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const denied = () => Effect.die("read-only client reached a write handler");
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(tested[0], denied),
+          group.toLayerHandler(tested[1], denied),
+          group.toLayerHandler(tested[2], denied),
+          RpcAuthorization.layer([AuthOrchestrationReadScope]),
+        ),
+      ),
+    );
+    for (const tag of tested)
+      expect(
+        yield* Effect.flip(
+          client[tag]({ id: "example", kinds: ["claude"], at: "2026-12-30T10:00:00.000Z" }),
+        ),
+      ).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthSettingsWriteScope,
+      });
+  }).pipe(Effect.scoped),
+);

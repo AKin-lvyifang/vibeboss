@@ -438,7 +438,7 @@ function OfferPage({
           <T>Keep going with advanced features</T>
         </DialogPrimitive.Title>
         <div className="summary">
-          <OfferRow icon={<BlocksIcon />} title={<T>Install built-in skills</T>}>
+          <OfferRow icon={<BlocksIcon />} title={<T>Install skills</T>}>
             <T>Interface design, document writing, PRDs and Feishu teamwork</T>
           </OfferRow>
           <OfferRow

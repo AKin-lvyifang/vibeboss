@@ -3,7 +3,7 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, RunId, ThreadId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -34,6 +34,7 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "memory",
+  "plugin",
   "demo",
   "memory-proposal",
   "workflow-run",
@@ -116,6 +117,7 @@ export type RightPanelSurface =
       url?: string;
     }
   /** A project's memory; `view` is the category or `file:<path>` the tab last showed. */
+  | PluginSurface
   | MemorySurface
   /**
    * A thread of the panel's environment shown beside it: a side chat or a subagent. Which one is
@@ -132,6 +134,14 @@ export type RightPanelSurface =
       runId: string;
       title: string;
     };
+
+export type PluginSurface = {
+  id: `plugin:${string}`;
+  kind: "plugin";
+  pluginId: string;
+  title: string;
+  source?: { threadId: ThreadId; itemId: TurnItemId; mode: "bars" | "lines" };
+};
 
 export type MemorySurface = {
   id: `memory:${string}`;
@@ -251,6 +261,7 @@ interface RightPanelStoreState {
       | "thread"
       | "linked-thread"
       | "memory"
+      | "plugin"
       | "workflow-run"
     >,
   ) => void;
@@ -301,6 +312,12 @@ interface RightPanelStoreState {
   ) => void;
   openIssue: (ref: ScopedThreadRef, target: IssueSurfaceTarget) => void;
   /** Opens a project's memory; a given `view` replaces the one the tab last showed. */
+  openPlugin: (
+    ref: ScopedThreadRef,
+    pluginId: string,
+    title: string,
+    source?: PluginSurface["source"],
+  ) => void;
   openMemory: (
     ref: ScopedThreadRef,
     target: { environmentId: string; projectId: string; view?: string },
@@ -395,6 +412,7 @@ const singletonSurface = (
     | "thread"
     | "linked-thread"
     | "memory"
+    | "plugin"
     | "workflow-run"
   >,
 ): RightPanelSurface => {
@@ -976,6 +994,20 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                         }),
                       ];
                     }
+                    if (surface.kind === "plugin") {
+                      const { pluginId, title, source } = surface;
+                      if (
+                        typeof pluginId !== "string" ||
+                        surface.id !== `plugin:${pluginId}` ||
+                        typeof title !== "string" ||
+                        (source !== undefined &&
+                          (typeof source?.itemId !== "string" ||
+                            typeof source.threadId !== "string" ||
+                            (source.mode !== "bars" && source.mode !== "lines")))
+                      )
+                        return [];
+                      return [surface];
+                    }
                     if (surface.kind === "memory") {
                       if (
                         typeof surface.environmentId !== "string" ||
@@ -1379,6 +1411,24 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                   ),
                 }
               : next;
+          }),
+        ),
+      openPlugin: (ref, pluginId, title, source) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface: PluginSurface = {
+              id: `plugin:${pluginId}`,
+              kind: "plugin",
+              pluginId,
+              title,
+              ...(source ? { source } : {}),
+            };
+            const next = upsertSurface(current, surface);
+            if (!source) return next;
+            return {
+              ...next,
+              surfaces: next.surfaces.map((entry) => (entry.id === surface.id ? surface : entry)),
+            };
           }),
         ),
       openMemory: (ref, target, replaceId) =>

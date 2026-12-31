@@ -150,7 +150,10 @@ export function VibeBossPage({
         actions ? (
           <div
             inert={overlayOpen}
-            className="flex h-11 shrink-0 items-center justify-end gap-2 border-b px-5"
+            className={cn(
+              "flex shrink-0 items-center justify-end gap-2 border-b px-5",
+              wrapActions ? "min-h-11" : "h-11",
+            )}
           >
             {actions}
           </div>

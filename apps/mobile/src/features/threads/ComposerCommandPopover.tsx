@@ -119,6 +119,7 @@ function PopoverSurface(props: { readonly children: React.ReactNode; readonly st
 }
 
 const SKILL_SOURCE_SYMBOL_BY_KIND: Record<ProviderSkillSourceKind, AppSymbolName> = {
+  builtin: "square.grid.2x2",
   app: "square.grid.2x2",
   repo: "folder",
   project: "folder",

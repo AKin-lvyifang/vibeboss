@@ -350,6 +350,7 @@ import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import { claudeAgentCliGuard } from "../../vibeboss/AgentCliGuard.ts";
 import * as VibeBossClaudeEgress from "../../vibeboss/ClaudeEgress.ts";
 import { VIBEBOSS_CLAUDE_IN_CHROME_AUTO } from "../../vibeboss/ClaudeInChrome.ts";
+import { availableGuides } from "../../vibeboss/SkillMarketGuides.ts";
 import { recordMcpToolCounts } from "../../vibeboss/VibeBossCapabilities.ts";
 
 export {
@@ -3489,6 +3490,7 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_theme_read",
   "mcp__t3-code__knowledge_search",
   "mcp__t3-code__knowledge_read",
+  ...availableGuides.map((id) => "mcp__t3-code__" + id.replaceAll("-", "_")),
   "mcp__t3-code__project_memory_read",
   "mcp__t3-code__demo_open",
   "mcp__t3-code__demo_progress",

@@ -52,7 +52,18 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import * as Plugins from "../vibeboss/plugins/Plugins.ts";
+import { ensurePluginSchema } from "../vibeboss/plugins/PluginStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as SQLite from "@t3tools/shared/nodeSqliteClient";
+import {
+  issuePluginPanel,
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -2113,6 +2124,117 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           expect(freshSecond[index]!.expiresAt).toBe(freshFirst[index]!.expiresAt + 5_000);
         }
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "streams authorized plugin panels without serving them as HTML and rechecks access",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const shared = yield* Layer.build(
+            Plugins.layer.pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  layerTest,
+                  Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
+                  FetchHttpClient.layer,
+                  SQLite.layer({ filename: ":memory:" }),
+                  Layer.succeed(
+                    ThreadManagement.ThreadManagementService,
+                    yield* ThreadManagement.ThreadManagementService,
+                  ),
+                  RuntimeLayer.layerProjectService.pipe(
+                    Layer.provide(ProjectEnrichmentService.layer),
+                    Layer.provide(SqlitePersistence.layerMemory),
+                    Layer.provide(ServerSettings.layerTest()),
+                    Layer.provide(layerTest),
+                  ),
+                ),
+              ),
+            ),
+          );
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+          yield* Effect.gen(function* () {
+            yield* ensurePluginSchema;
+            const engine = (yield* Plugins.Runtime)!;
+            const client = { key: "fixture", native: false, readFiles: false };
+            const name = { zh: "画布", en: "Canvas" };
+            const plugin = {
+              id: "trial.canvas",
+              format: 1,
+              api: 1,
+              name,
+              summary: name,
+              example: name,
+              detail: name,
+              version: "1.0.0",
+              category: "canvas",
+              runtime: "quickjs",
+              places: ["side"],
+              permissions: [],
+              tools: [],
+              digest: "a".repeat(64),
+              bytes: 300000,
+              author: "Local",
+              label: "trial",
+              license: "Local",
+              updatedAt: "2026-12-31",
+              source: "local",
+              screenshots: [],
+            } as const;
+            const html = "<script>document.title='not a web page'</script>" + " ".repeat(300000);
+            yield* engine.store.tryLocal(
+              plugin,
+              {
+                "plugin.json": JSON.stringify(plugin),
+                "panel.html": html,
+                "SKILL.md": "guide",
+                "tools.js": "function run(){}",
+              },
+              false,
+            );
+            const open = engine.open(client, { id: plugin.id, surface: "side" });
+            const view = yield* open;
+            const url = view.panelAsset!.relativeUrl;
+            expect(view.html).not.toContain("document.title");
+            const get = (path: string) =>
+              Effect.promise(() => handler(new Request("http://localhost" + path)));
+            const response = yield* get(url);
+            expect(response.status).toBe(200);
+            expect(response.headers.get("content-type")).not.toContain("text/html");
+            expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+            expect(response.headers.get("content-disposition")).toContain("attachment");
+            expect(yield* Effect.promise(() => response.text())).toBe(html);
+            expect((yield* get(url.replace("/panel.bin", "x/panel.bin"))).status).toBe(404);
+            expect((yield* get(url.replace("/panel.bin", "/other.bin"))).status).toBe(404);
+            for (const other of [
+              { ...plugin, id: "trial.other" },
+              { ...plugin, version: "1.0.1" },
+              { ...plugin, digest: "b".repeat(64) },
+            ]) {
+              const wrong = yield* issuePluginPanel(other, view.panelAsset!.digest);
+              expect((yield* get(wrong.relativeUrl)).status).toBe(404);
+            }
+            yield* TestClock.adjust("3 minutes");
+            expect((yield* get(url)).status).toBe(404);
+            const fresh = (yield* open).panelAsset!.relativeUrl;
+            yield* engine.store.setEnabled(client, {
+              id: plugin.id,
+              digest: plugin.digest,
+              enabled: false,
+            });
+            expect((yield* get(fresh)).status).toBe(404);
+            expect((yield* Effect.flip(open)).reason).toBe("blocked");
+            yield* engine.store.remove(plugin);
+            expect((yield* get(fresh)).status).toBe(404);
+          }).pipe(Effect.provide(shared));
+        }),
+      ),
   );
 
   it.effect("serves byte-backed assets with weak ETag, HEAD metadata, and 304 Not Modified", () =>

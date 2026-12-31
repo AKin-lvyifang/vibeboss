@@ -53,7 +53,24 @@ export interface SourceControlSignIn {
   ) => Effect.Effect<SourceControlAppAccess["status"]>;
 }
 
+export interface CommunityRelease {
+  readonly login: string;
+  readonly ownerId: number;
+  readonly repository: string;
+  readonly kind: "plugin" | "skill";
+  readonly version: string;
+  readonly repoId?: number;
+  readonly files: ReadonlyMap<string, Uint8Array>;
+  readonly remove: boolean;
+}
+export interface CommunityPublisher {
+  readonly viewer: Effect.Effect<{ login: string; id: number }, string>;
+  readonly publish: (
+    input: CommunityRelease,
+  ) => Effect.Effect<{ repoId: number; commit: string }, string>;
+}
 export interface SourceControlDriverInstance {
+  readonly communityPublisher?: CommunityPublisher;
   readonly sourceControl: SourceControlProvider.SourceControlProvider["Service"];
   readonly discovery: SourceControlProviderDiscoverySpec;
   /** Null for a host whose pull requests this build cannot read. */

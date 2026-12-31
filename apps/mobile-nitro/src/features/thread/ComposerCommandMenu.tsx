@@ -660,6 +660,7 @@ function usePullRequestSearch(input: {
 }
 
 const SKILL_SOURCE_SYMBOL: Record<ProviderSkillSourceKind, string> = {
+  builtin: "square.grid.2x2",
   app: "square.grid.2x2",
   repo: "folder",
   project: "folder",

@@ -467,10 +467,29 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "thread-search",
   ),
   knowledge_read: tool(["Read", "Reading", "Read", "a knowledge file"], "thread-search"),
+  vibeboss_community_publish: tool(
+    ["Publish", "Publishing", "Published", "to the community"],
+    "project-update",
+  ),
+  vibeboss_community_result: tool(
+    ["Read", "Reading", "Read", "community check results"],
+    "project-read",
+  ),
+  vibeboss_plugin_try: tool(["Try", "Trying", "Tried", "a local plugin"], "project-update"),
+  vibeboss_plugins: tool(["List", "Listing", "Listed", "plugins"], "project-read"),
+  vibeboss_plugin_call: tool(["Run", "Running", "Ran", "a plugin"], "project-update"),
   demo_open: tool(["Open", "Opening", "Opened", "a Demo slot"], "project-read"),
   demo_progress: tool(["Report", "Reporting", "Reported", "Demo progress"], "project-read"),
   demo_submit: tool(["Submit", "Submitting", "Submitted", "a Demo"], "project-read"),
   memory_propose: tool(["Propose", "Proposing", "Proposed", "a memory change"], "project-memory"),
+  vibeboss_create_skill: tool(
+    ["Read", "Reading", "Read", "the skill creation guide"],
+    "project-read",
+  ),
+  vibeboss_create_plugin: tool(
+    ["Read", "Reading", "Read", "the plugin creation guide"],
+    "project-read",
+  ),
   project_memory_read: tool(["Read", "Reading", "Read", "project memory"], "project-memory-read"),
   project_memory_write: tool(["Update", "Updating", "Updated", "project memory"], "project-memory"),
   personal_memory_update: tool(

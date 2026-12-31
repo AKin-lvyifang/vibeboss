@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/contracts",
-  "version": "0.1.116",
+  "version": "0.1.117",
   "private": true,
   "files": [
     "dist"
@@ -98,6 +98,9 @@
     "./vibebossHistory": "./src/vibebossHistory.ts",
     "./vibebossHud": "./src/vibebossHud.ts",
     "./vibebossKnowledge": "./src/vibebossKnowledge.ts",
+    "./vibebossCommunity": "./src/vibebossCommunity.ts",
+    "./vibebossPlugins": "./src/vibebossPlugins.ts",
+    "./vibebossMarket": "./src/vibebossMarket.ts",
     "./vibebossMemory": "./src/vibebossMemory.ts",
     "./vibebossMemoryProposal": "./src/vibebossMemoryProposal.ts",
     "./vibebossMemoryProposal.examples": "./src/vibebossMemoryProposal.examples.ts",

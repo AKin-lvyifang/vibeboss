@@ -27,12 +27,14 @@ import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { matchesPullRequestQuery } from "@t3tools/shared/pullRequestComposerTrigger";
 import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
+import { usePluginCommands } from "../vibeboss/plugins/usePluginCommands";
 import { VIBEBOSS_WRAPPED } from "~/vibeboss";
 
 import {
   dedupeSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
+  resolveProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
@@ -127,6 +129,7 @@ export function useComposerMenuItems({
   const messages = useMessages();
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
+  const pluginCommands = usePluginCommands(environmentId, composerTrigger);
   const composerTriggerKind = composerTrigger?.kind ?? null;
   const pathTriggerQuery =
     composerTrigger?.kind === "path" ? composerSearchQuery(composerTrigger) : "";
@@ -394,7 +397,13 @@ export function useComposerMenuItems({
         [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
         slashCommandAtPromptStart,
       );
-      return dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
+      const regular = dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
+      if (!pluginCommands.length) return regular;
+      const first = regular.findIndex((item) =>
+        query ? item.type === "skill" : item.type !== "slash-command",
+      );
+      const at = first === -1 ? regular.length : first;
+      return [...regular.slice(0, at), ...pluginCommands, ...regular.slice(at)];
     }
     if (composerTrigger.kind === "skill") {
       return searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
@@ -406,7 +415,11 @@ export function useComposerMenuItems({
         description:
           skill.shortDescription ??
           skill.description ??
-          (skill.scope ? gt`${{ scope: skill.scope }} skill` : gt`Run provider skill`),
+          (resolveProviderSkillSourceKind(skill) === "builtin"
+            ? ""
+            : skill.scope
+              ? gt`${{ scope: skill.scope }} skill`
+              : gt`Run provider skill`),
       }));
     }
     if (

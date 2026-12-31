@@ -1,4 +1,5 @@
 import { currentEgress } from "@t3tools/shared/VibeBossEgress";
+import { projectionEvent as pluginCardEvent } from "../vibeboss/plugins/PluginCard.ts";
 import { projectionEvent as memoryProposalEvent } from "../vibeboss/VibeBossProposalProjection.ts";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
@@ -1028,6 +1029,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.completion-delivery.dispose":
     case "thread.created.record":
       return command.parentThreadId;
+    case "vibeboss.pluginCard.record":
     case "memory_proposal.record":
     case "secret_request.record":
     case "link_request.record":
@@ -20647,6 +20649,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "handoff_request.record":
         yield* dispatchHandoffRequestRecord(command, events);
         break;
+      case "vibeboss.pluginCard.record": {
+        const event = yield* pluginCardEvent(projectionStore, command).pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause,
+              }),
+          ),
+        );
+        if (event) yield* emit(events, command)(event);
+        break;
+      }
       case "memory_proposal.record": {
         const event = yield* memoryProposalEvent(projectionStore, command).pipe(
           Effect.mapError(

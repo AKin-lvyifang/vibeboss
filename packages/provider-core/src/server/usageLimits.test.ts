@@ -65,17 +65,19 @@ describe("applyUsageLimitsUpdate", () => {
     ).toEqual(["opencode/b"]);
   });
 
-  it("upserts by id and keeps the reset a percent-only update omits", () => {
+  it("keeps the reset time and credit balance through a percent-only update", () => {
+    const previous = { ...published, creditBalance: 1234.5 };
     const next = applyUsageLimitsUpdate({
-      previous: published,
+      previous,
       checkedAt: "2026-09-03T12:00:05.000Z",
       update: {
         windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 55 }],
       },
     });
-    expect(next).not.toBe(published);
+    expect(next).not.toBe(previous);
     expect(next).toEqual({
       checkedAt: "2026-09-03T12:00:05.000Z",
+      creditBalance: 1234.5,
       windows: [{ ...session, usedPercent: 55 }, weekly],
     });
   });

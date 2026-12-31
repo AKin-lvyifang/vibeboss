@@ -510,6 +510,7 @@ import {
   draftAnnotationCountsBySurface,
   useDelayedEditingSurfaceIds,
 } from "./vibeboss/activeFileEdits";
+import { usePluginActions } from "./vibeboss/plugins/PluginActions";
 import { DemoPanelAutoOpen } from "./vibeboss/DemoPanelAutoOpen";
 import { DemoVersionsButton } from "./vibeboss/DemoVersionsButton";
 import { countDraftFileAnnotations } from "./vibeboss/filePreviewAnnotation";
@@ -1417,6 +1418,11 @@ export default function ChatView(props: ChatViewProps) {
       ? scopeProjectRef(activeThreadEnvironmentId, activeThreadProjectId)
       : null;
   const activeProject = useProject(activeProjectRef);
+  const pluginActions = usePluginActions(
+    activeProject && !embedded ? activeThreadRef : null,
+    rightPanelState.surfaces,
+    !poppedOut && !embedded,
+  );
   const canMoveWorkspace = useAtomValue(canMoveThreadWorkspaceAtom(environmentId));
   const workspacePath = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
   const missingPath = missingWorkspacePath(serverRuntime?.lastError);
@@ -4368,6 +4374,7 @@ export default function ChatView(props: ChatViewProps) {
               onOpenOrigin={openOriginStable}
               originThreadEnvironmentId={originRef?.environmentId}
               originThreadId={originRef?.threadId}
+              pluginActions={rightPanelOpen ? undefined : pluginActions}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
@@ -5135,6 +5142,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
+          pluginActions={pluginActions}
           onAddDemo={addDemoSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}

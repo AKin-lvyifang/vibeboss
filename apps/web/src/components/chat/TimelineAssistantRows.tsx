@@ -9,7 +9,7 @@ import { MessageId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { T, useGT, useMessages } from "gt-react";
 import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
-import { use, useState } from "react";
+import { lazy, Suspense, use, useState } from "react";
 import {
   captureAssistantMessageOpening,
   type AssistantCitationSourceAnchor,
@@ -493,9 +493,29 @@ export function HtmlRenderTimelineRow({
   );
 }
 
+const PluginCard = lazy(() => import("../vibeboss/plugins/PluginCard"));
+
 export function McpAppTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mcp-app" }> }) {
   const ctx = use(TimelineRowCtx);
   const { awaitingUser } = use(TimelineRowActivityCtx);
+  const app = row.mcpApp;
+  if (app.server === "vibeboss_plugins" && app.tool === "render") {
+    const id = /^ui:\/\/vibeboss-plugins\/([^/]+)\//u.exec(app.resourceUri)?.[1];
+    return id ? (
+      <Suspense fallback={null}>
+        <PluginCard
+          key={app.attachmentId}
+          id={id}
+          environmentId={ctx.activeThreadEnvironmentId}
+          threadId={row.sourceThreadId}
+          itemId={row.itemId}
+          revision={row.revision}
+          conversation={ctx.threadRef}
+          onFullscreenChange={(fullscreen) => ctx.onAppFullscreenChange(row.id, fullscreen)}
+        />
+      </Suspense>
+    ) : null;
+  }
 
   return (
     <div className="min-w-0 px-1">

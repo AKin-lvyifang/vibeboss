@@ -114,6 +114,7 @@ import * as ModelManifest from "./ModelManifest.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
+import { readGuide } from "../vibeboss/SkillMarketGuides.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
 
 const layerOfflineHttpClient = Layer.succeed(
@@ -404,7 +405,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
   );
 });
 
-it.effect("default sessions can work on linked machines and propose a move", () =>
+it.effect("default sessions can read built-in creation guides and work on linked machines", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const session: McpInvocationContext.McpThreadInvocationScope = {
@@ -440,13 +441,14 @@ it.effect("default sessions can work on linked machines and propose a move", () 
         Layer.build,
       );
       const client = yield* HttpClient.HttpClient;
-      const rpc = (method: string) =>
+      const rpc = (method: string, name?: string) =>
         client
           .post("/mcp", {
             headers: {
               authorization: "Bearer agent",
               accept: "application/json, text/event-stream",
               "mcp-method": method,
+              ...(name ? { "mcp-name": name } : {}),
               "mcp-protocol-version": "2026-07-28",
             },
             body: HttpBody.jsonUnsafe({
@@ -454,6 +456,7 @@ it.effect("default sessions can work on linked machines and propose a move", () 
               id: 1,
               method,
               params: {
+                ...(name ? { name, arguments: {} } : {}),
                 _meta: {
                   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
                   "io.modelcontextprotocol/clientCapabilities": {},
@@ -465,6 +468,19 @@ it.effect("default sessions can work on linked machines and propose a move", () 
           .pipe(Effect.flatMap((response) => response.json));
       const listed = (yield* rpc("tools/list")) as { result: { tools: { name: string }[] } };
       const names = listed.result.tools.map((tool) => tool.name);
+      expect(names).toContain("vibeboss_create_skill");
+      expect(names).toContain("vibeboss_create_plugin");
+      expect(names).toContain("vibeboss_plugin_try");
+      expect(names).toContain("vibeboss_community_publish");
+      expect(names).toContain("vibeboss_community_result");
+      const pluginGuide = yield* rpc("tools/call", "vibeboss_create_plugin");
+      expect(pluginGuide).toMatchObject({
+        result: { structuredContent: { text: expect.stringContaining("api.storage.set(") } },
+      });
+      const guide = yield* rpc("tools/call", "vibeboss_create_skill");
+      expect(guide).toMatchObject({
+        result: { structuredContent: { text: readGuide("vibeboss-create-skill") } },
+      });
       expect(names).toEqual(
         expect.arrayContaining([
           "t3_environment_links",

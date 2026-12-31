@@ -3,6 +3,8 @@ import {
   VibeBossError,
   type VibeBossAgentKind,
   type VibeBossCapabilities,
+  VibeBossDelistedSkill,
+  type MarketDelistedSkill,
   type VibeBossCapability,
   type VibeBossCapabilitySection,
   type VibeBossListCapabilitiesInput,
@@ -20,6 +22,7 @@ import * as Schema from "effect/Schema";
 import type { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import type { ServerSettingsService } from "../serverSettings.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import { availableGuides } from "./SkillMarketGuides.ts";
 import { agentHomes, resolvePaths } from "./VibeBoss.ts";
 import { makeInstanceCapabilities } from "./VibeBossInstanceCapabilities.ts";
 
@@ -221,7 +224,7 @@ export const listDirNames = Effect.fn("VibeBossCapabilities.listDirNames")(funct
   return dirs;
 });
 
-export const cachedDirectoryNames = Cache.make({ lookup: listDirNames, capacity: Infinity }).pipe(
+const cachedDirectoryNames = Cache.make({ lookup: listDirNames, capacity: Infinity }).pipe(
   Effect.map((cache) => (dir: string) => Cache.get(cache, dir)),
 );
 
@@ -240,7 +243,7 @@ const listSkills = Effect.fn("VibeBossCapabilities.listSkills")(function* (
     for (const name of yield* directoryNames(dir)) {
       if (skills.some((skill) => skill.name === name)) continue;
       const text = yield* readText(path.join(dir, name, "SKILL.md"));
-      skills.push({ name, text: Option.getOrNull(text) });
+      if (Option.isSome(text)) skills.push({ name, text: text.value });
     }
   }
   return skills;
@@ -313,21 +316,28 @@ export const homes = Effect.gen(function* () {
   const paths = yield* resolvePaths;
   const path = yield* Path.Path;
   const gemini = path.join(home, ".gemini");
+  const skillDirs = {
+    claude: [path.join(claude, "skills")],
+    codex: [path.join(home, ".agents", "skills"), path.join(codex, "skills")],
+    agy: [
+      path.join(gemini, "antigravity-cli", "skills"),
+      path.join(gemini, "skills"),
+      path.join(gemini, "config", "skills"),
+    ],
+  } satisfies Record<VibeBossAgentKind, ReadonlyArray<string>>;
+  if (paths.previewOnly) {
+    for (const kind of KINDS) {
+      skillDirs[kind] = skillDirs[kind].map((_, i) =>
+        path.join(paths.dir, "preview", kind, i ? "skills-" + i : "skills"),
+      );
+    }
+  }
   return {
     home,
     claude,
     codex,
     gemini,
-    /** Folders each agent reads skills from; VibeBoss installs into the first. */
-    skillDirs: {
-      claude: [path.join(claude, "skills")],
-      codex: [path.join(home, ".agents", "skills"), path.join(codex, "skills")],
-      agy: [
-        path.join(gemini, "antigravity-cli", "skills"),
-        path.join(gemini, "skills"),
-        path.join(gemini, "config", "skills"),
-      ],
-    } satisfies Record<VibeBossAgentKind, ReadonlyArray<string>>,
+    skillDirs,
     claudeJson: path.join(home, ".claude.json"),
     claudeSettings: path.join(claude, "settings.json"),
     claudePlugins: path.join(claude, "plugins", "installed_plugins.json"),
@@ -515,11 +525,24 @@ export const listCapabilities = Effect.fn("VibeBossCapabilities.list")(function*
   const h = yield* homes;
   const counts = yield* readJson(h.mcpTools);
   const directoryNames = yield* cachedDirectoryNames;
-  return mergeEntries([
+  const result = mergeEntries([
     ...(yield* claudeEntries(h, counts, directoryNames)),
     ...(yield* codexEntries(h, counts, directoryNames)),
     ...(yield* agyEntries(h, directoryNames)),
   ]);
+  return {
+    ...result,
+    skills: [
+      ...availableGuides.map((name) => ({
+        name,
+        builtin: true,
+        kinds: [],
+        differs: false,
+        installs: [],
+      })),
+      ...result.skills,
+    ],
+  };
 });
 
 export const writeWithBackup = Effect.fn("VibeBossCapabilities.writeWithBackup")(function* (
@@ -639,6 +662,7 @@ const adaptersBySettings = new WeakMap<
 export function capabilityAccess(
   settings: CapabilitySettings,
   registry: Pick<ProviderRegistry["Service"], "getProviders">,
+  delistedSkills: Effect.Effect<readonly MarketDelistedSkill[]> = Effect.succeed([]),
 ) {
   let instances = adaptersBySettings.get(settings);
   if (!instances) {
@@ -651,7 +675,18 @@ export function capabilityAccess(
   const adapters = instances;
   return {
     list: (input: VibeBossListCapabilitiesInput) =>
-      input.instanceId === undefined ? listCapabilities() : adapters.list(input.instanceId),
+      input.instanceId === undefined
+        ? Effect.gen(function* () {
+            const result = yield* listCapabilities();
+            const delisted = yield* delistedSkills;
+            const native = delisted.filter(Schema.is(VibeBossDelistedSkill));
+            return {
+              ...result,
+              ...(native.length ? { delistedSkills: native } : {}),
+              ...(input.targetVersion === 2 ? { marketDelistedSkills: delisted } : {}),
+            };
+          })
+        : adapters.list(input.instanceId),
     set: (input: VibeBossSetCapabilityInput) =>
       input.instanceId === undefined ? setCapability(input) : adapters.set(input),
   };

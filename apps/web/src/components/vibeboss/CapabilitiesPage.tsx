@@ -1,4 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import type { McpServerConfig } from "@t3tools/contracts/agentTools";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -14,6 +15,7 @@ import {
   EllipsisIcon,
   KeyRoundIcon,
   LayersIcon,
+  MessageSquareCodeIcon,
   MinusIcon,
   PencilIcon,
   PlusIcon,
@@ -25,9 +27,10 @@ import { useContext, useState } from "react";
 import { cn } from "~/lib/utils";
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
-import { primaryServerConfigAtom, serverEnvironment } from "../../state/server";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
+import { SingleEnvironmentMenu } from "../settings/SettingsScopeSentence";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -51,7 +54,6 @@ import {
   pageItems,
   promoteSources,
   receivesUnified,
-  recommendedMissing,
   secretsChanged,
   SECTIONS,
   setCapabilityInput,
@@ -63,10 +65,13 @@ import {
   type PageItem,
   type UnifiedServers,
 } from "./CapabilitiesPage.logic";
+import { useMarketAgents } from "./community/useMarketAgents";
+import { usePluginSnapshot } from "./plugins/usePlugins";
+import { InstalledPlugins, DelistedSkillAction } from "./InstalledCommunityItems";
 import { LarkMcpDialog } from "./LarkMcpDialog";
 import { McpFailureBadge, McpFailureNotice } from "./McpFailureMarks";
 import { UnifiedMcpPanel, type UnifiedPanelMode, type UnifiedSubmit } from "./UnifiedMcpPanel";
-import { ProviderIcon, providerName, useVibeBossState, VibeBossPage } from "./VibeBossShared";
+import { ProviderIcon, providerName, useVibeBossStateFor, VibeBossPage } from "./VibeBossShared";
 
 type Filter = "all" | "shared" | "own" | "differs";
 
@@ -111,6 +116,7 @@ const formatShare = (value: number, window: number) => `${((value / window) * 10
 
 /** Selected agent in front; the rest tuck behind it and fan out on hover. */
 function AgentStack(props: {
+  environmentId: EnvironmentId | null;
   agents: ReadonlyArray<PageAgent>;
   selected: string;
   roles: (agent: PageAgent) => string;
@@ -146,7 +152,7 @@ function AgentStack(props: {
               />
             }
           >
-            <ProviderIcon provider={agent.provider} />
+            <ProviderIcon environmentId={props.environmentId} provider={agent.provider} />
           </SharedTooltipTrigger>
         );
       })}
@@ -170,7 +176,7 @@ function useInstanceCapabilities(
           instanceId,
           atom: vibeBossEnvironment.capabilities({
             environmentId,
-            input: { instanceId: instanceId as ProviderInstanceId },
+            input: { instanceId: instanceId as ProviderInstanceId, targetVersion: 2 },
           }),
         }));
   const combined = Atom.make((get) => queries.map((query) => get(query.atom)));
@@ -188,7 +194,11 @@ function useInstanceCapabilities(
   };
 }
 
-function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> }) {
+function InstallIcons(props: {
+  environmentId: EnvironmentId | null;
+  item: PageItem;
+  agents: ReadonlyArray<PageAgent>;
+}) {
   const gt = useGT();
   const installs = props.agents.flatMap((agent) => {
     const install = installOf(props.item, agent.key);
@@ -218,19 +228,28 @@ function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> 
             />
           }
         >
-          <ProviderIcon provider={agent.provider} />
+          <ProviderIcon environmentId={props.environmentId} provider={agent.provider} />
         </SharedTooltipTrigger>
       ))}
     </span>
   );
 }
 
-export function CapabilitiesPage() {
+export function CapabilitiesPage({
+  environmentId,
+  initialSection = "skills",
+}: {
+  environmentId: EnvironmentId | null;
+  initialSection?: VibeBossCapabilitySection | undefined;
+}) {
+  const navigate = useNavigate();
   const gt = useGT();
   const m = useMessages();
-  const { environmentId, data: vibeboss } = useVibeBossState();
+  const { data: vibeboss } = useVibeBossStateFor(environmentId);
   const { data, error, refresh } = useEnvironmentQuery(
-    environmentId === null ? null : vibeBossEnvironment.capabilities({ environmentId, input: {} }),
+    environmentId === null
+      ? null
+      : vibeBossEnvironment.capabilities({ environmentId, input: { targetVersion: 2 } }),
   );
   const setCapability = useAtomCommand(vibeBossEnvironment.setCapability);
   const setCapabilityQuietly = useAtomCommand(vibeBossEnvironment.setCapability, {
@@ -243,7 +262,18 @@ export function CapabilitiesPage() {
   const installBuiltin = useAtomCommand(vibeBossEnvironment.installBuiltin);
   const [installing, setInstalling] = useState(false);
   const [larkMcpOpen, setLarkMcpOpen] = useState(false);
-  const serverConfig = useAtomValue(primaryServerConfigAtom);
+  const configAtom = serverEnvironment.configValueAtom(environmentId);
+  const market = useMarketAgents(environmentId);
+  const serverConfig = market.config;
+  const mayListPlugins = useAtomValue(
+    vibeBossEnvironment.plugins.list.permissionAtom(environmentId),
+  );
+  const installed = usePluginSnapshot(
+    serverConfig?.environment.capabilities.vibebossPlugins === 1 && mayListPlugins
+      ? environmentId
+      : null,
+  );
+  const plugins = installed.data?.installed ?? [];
   const mcpFailureEntries = useAtomValue(mcpFailuresByEnvironmentAtom);
   const registry = useContext(RegistryContext);
   const agents = serverConfig
@@ -263,7 +293,7 @@ export function CapabilitiesPage() {
     agents.find((agent) => agent.key === picked) ??
     agents.find((agent) => agent.key === leadKey) ??
     agents[0];
-  const [section, setSection] = useState<VibeBossCapabilitySection>("skills");
+  const [section, setSection] = useState<VibeBossCapabilitySection>(initialSection);
   const [filter, setFilter] = useState<Filter>("all");
   const [byUsage, setByUsage] = useState(false);
   const [showTop, setShowTop] = useState(false);
@@ -336,7 +366,6 @@ export function CapabilitiesPage() {
   };
 
   const builtinById = (id: string) => builtins?.items.find((builtin) => builtin.id === id);
-  const recommended = recommendedMissing(builtins ?? null, kind);
 
   const installButton = (builtin: VibeBossBuiltin, update = false) => {
     const blocked = builtin.needs === "lark-cli" && builtins?.larkCli !== true;
@@ -408,7 +437,7 @@ export function CapabilitiesPage() {
    */
   const writeUnified = async (name: string, config: McpServerConfig | null) => {
     if (config?.enabled === true) {
-      const latest = registry.get(primaryServerConfigAtom)?.settings.mcpServers ?? {};
+      const latest = registry.get(configAtom)?.settings.mcpServers ?? {};
       const current = Object.hasOwn(latest, name) ? latest[name] : undefined;
       const missing = missingValues(config, current);
       if (missing.length > 0) {
@@ -855,7 +884,7 @@ export function CapabilitiesPage() {
                     />
                   }
                 >
-                  <ProviderIcon provider={agent.provider} />
+                  <ProviderIcon environmentId={environmentId} provider={agent.provider} />
                 </SharedTooltipTrigger>
               );
             })}
@@ -910,8 +939,18 @@ export function CapabilitiesPage() {
   };
 
   const usage = selected ? agentUsage(items, selected.key, unifiedUsage) : null;
+  const guides = data?.skills.filter((skill) => skill.builtin) ?? [];
+  const showGuides = section === "skills" && filter === "all";
   const extraBuiltins =
     filter === "all" ? missingBuiltins(builtins ?? null, items[section], section, kind) : [];
+  const showPlugins = section === "plugins" && filter === "all" && plugins.length > 0;
+  const removedSkills = data?.marketDelistedSkills ?? data?.delistedSkills ?? [];
+  const hiddenSkills = removedSkills.filter(
+    (skill) =>
+      !agents.some((a) => a.kind === skill.kind) ||
+      !skill.folders.some((folder) => items.skills.some((item) => item.name === folder)),
+  );
+  const showHidden = showGuides && hiddenSkills.length > 0;
   const list = items[section]
     .filter((item) => matches(item, filter))
     .toSorted((left, right) =>
@@ -993,6 +1032,7 @@ export function CapabilitiesPage() {
   return (
     <VibeBossPage
       title={gt`Skills, MCP & plugins`}
+      wrapActions
       asideOverWide
       aside={
         panel ? (
@@ -1008,9 +1048,48 @@ export function CapabilitiesPage() {
         ) : null
       }
       actions={
-        selected ? (
-          <AgentStack agents={agents} selected={selected.key} roles={roles} onSelect={setPicked} />
-        ) : null
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 py-1.5">
+          {environmentId ? (
+            <SingleEnvironmentMenu
+              environmentId={environmentId}
+              onChange={(next) =>
+                void navigate({
+                  to: "/settings/capabilities",
+                  search: { environmentId: next, tab: section },
+                })
+              }
+            />
+          ) : null}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!environmentId}
+            onClick={() =>
+              environmentId &&
+              void navigate({
+                to: "/community",
+                search: {
+                  environmentId,
+                  ...(section === "plugins" ? { tab: "plugins" as const } : {}),
+                },
+              })
+            }
+          >
+            <MessageSquareCodeIcon />
+            {gt`Developer community`}
+          </Button>
+          {selected ? (
+            <div className="scrollbar-none ml-auto min-w-0 overflow-x-auto">
+              <AgentStack
+                environmentId={environmentId}
+                agents={agents}
+                selected={selected.key}
+                roles={roles}
+                onSelect={setPicked}
+              />
+            </div>
+          ) : null}
+        </div>
       }
     >
       {pageError ? <p className="text-destructive text-sm">{pageError}</p> : null}
@@ -1108,7 +1187,10 @@ export function CapabilitiesPage() {
             <ToggleGroupItem key={key} value={key}>
               {sectionLabel(key)}
               <span className="text-muted-foreground">
-                {key === "mcpServers" ? mcpCount : items[key].length}
+                {key === "mcpServers"
+                  ? mcpCount
+                  : items[key].length +
+                    (key === "skills" ? guides.length + hiddenSkills.length : plugins.length)}
               </span>
             </ToggleGroupItem>
           ))}
@@ -1127,16 +1209,6 @@ export function CapabilitiesPage() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {recommended.length > 0 ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={installing}
-            onClick={() => void install(recommended)}
-          >
-            {gt`Install recommended (${{ count: recommended.length }})`}
-          </Button>
-        ) : null}
         <button
           type="button"
           aria-pressed={byUsage}
@@ -1178,23 +1250,43 @@ export function CapabilitiesPage() {
           )}
         </section>
       ) : null}
+      {showPlugins && environmentId ? (
+        <InstalledPlugins environmentId={environmentId} items={plugins} />
+      ) : null}
       <section
         className={cn(
           "overflow-hidden rounded-xl border",
           section === "mcpServers" && "@container/mcp",
+          section === "skills" && "@container/skills",
         )}
       >
-        {section === "mcpServers" ? (
+        {section === "mcpServers" || showPlugins ? (
           <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
             <BotIcon className="size-4 text-muted-foreground" />
             <h2 className="font-medium text-sm">
               <T>Installed by each agent</T>
             </h2>
             <span className="text-muted-foreground text-xs tabular-nums">
-              {items.mcpServers.length}
+              {items[section].length}
             </span>
           </div>
         ) : null}
+        {showGuides
+          ? guides.map(({ name }) => (
+              <div key={name} className={capabilityRowClass}>
+                <span className="min-w-0 truncate text-sm">
+                  {name === "vibeboss-create-skill"
+                    ? gt`Create skill`
+                    : name === "vibeboss-create-plugin"
+                      ? gt`Create plugin`
+                      : name}
+                </span>
+                <Badge variant="outline">
+                  <T>Built-in</T>
+                </Badge>
+              </div>
+            ))
+          : null}
         {extraBuiltins.map((builtin) => (
           <div key={builtin.id} className="flex items-center gap-3 border-b px-4 py-2.5">
             <span className="min-w-0 truncate text-sm">{builtin.id}</span>
@@ -1207,7 +1299,29 @@ export function CapabilitiesPage() {
             {installButton(builtin)}
           </div>
         ))}
-        {list.length === 0 && extraBuiltins.length === 0 ? (
+        {showHidden && environmentId
+          ? hiddenSkills.map((skill) => (
+              <div
+                key={skill.kind + ":" + skill.id}
+                className="flex items-center gap-2 border-b px-4 py-2.5 last:border-b-0"
+              >
+                <span className="min-w-0 flex-1 text-sm wrap-anywhere">
+                  {skill.id} · {market.names([skill.kind])}
+                </span>
+                <span className="shrink-0 text-muted-foreground text-xs">{gt`Delisted`}</span>
+                <DelistedSkillAction
+                  skill={skill}
+                  environmentId={environmentId}
+                  agents={market.names([skill.kind])}
+                  refresh={() => market.refreshAgents([skill.kind], serverConfig?.cwd)}
+                />
+              </div>
+            ))
+          : null}
+        {list.length === 0 &&
+        extraBuiltins.length === 0 &&
+        !showHidden &&
+        !(showGuides && guides.length) ? (
           <p className="px-4 py-6 text-center text-muted-foreground text-sm">
             <T>Nothing here</T>
           </p>
@@ -1215,12 +1329,26 @@ export function CapabilitiesPage() {
           list.map((item) => {
             const install = selected ? installOf(item, selected.key) : undefined;
             const itemId = install && "id" in install.target ? install.target.id : null;
+            const removed =
+              section === "skills" &&
+              removedSkills.find(
+                (skill) => skill.kind === kind && skill.folders.includes(item.name),
+              );
             const nameClass = cn(
               "min-w-0 flex-1 truncate text-sm",
+              section === "skills" &&
+                "@max-xl/skills:whitespace-normal @max-xl/skills:wrap-anywhere",
               install?.enabled === false && "text-muted-foreground",
             );
             return (
-              <div key={item.key} className={capabilityRowClass}>
+              <div
+                key={item.key}
+                className={cn(
+                  capabilityRowClass,
+                  section === "skills" &&
+                    "@max-xl/skills:flex-wrap @max-xl/skills:gap-x-2 @max-xl/skills:gap-y-1 @max-xl/skills:px-3",
+                )}
+              >
                 {/* Two servers of one name come from different plugins; the id tells them apart. */}
                 {itemId && itemId !== item.name ? (
                   <SharedTooltipTrigger label={itemId} render={<span className={nameClass} />}>
@@ -1229,7 +1357,16 @@ export function CapabilitiesPage() {
                 ) : (
                   <span className={nameClass}>{item.name}</span>
                 )}
-                <div className={mcpDetailsClass}>
+                <div
+                  className={cn(
+                    mcpDetailsClass,
+                    section === "skills" &&
+                      "@max-xl/skills:order-last @max-xl/skills:flex @max-xl/skills:w-full @max-xl/skills:flex-wrap @max-xl/skills:items-center @max-xl/skills:gap-2 @max-xl/skills:[&>:last-child]:ml-auto @max-xl/skills:[&>:last-child]:w-auto",
+                  )}
+                >
+                  {removed ? (
+                    <span className="shrink-0 text-muted-foreground text-xs">{gt`Delisted`}</span>
+                  ) : null}
                   {item.differs ? (
                     <Badge variant="warning">
                       <T>Versions differ</T>
@@ -1243,10 +1380,18 @@ export function CapabilitiesPage() {
                       failures={mcpFailures.agent.get(item.name)}
                     />
                   ) : null}
-                  <InstallIcons item={item} agents={agents} />
+                  <InstallIcons environmentId={environmentId} item={item} agents={agents} />
                   {tokensFor(item)}
                 </div>
                 {switchFor(section, item)}
+                {removed && environmentId ? (
+                  <DelistedSkillAction
+                    skill={removed}
+                    environmentId={environmentId}
+                    agents={market.names([removed.kind])}
+                    refresh={() => market.refreshAgents([removed.kind], serverConfig?.cwd)}
+                  />
+                ) : null}
                 {section === "mcpServers" ? promoteMenu(item) : null}
               </div>
             );

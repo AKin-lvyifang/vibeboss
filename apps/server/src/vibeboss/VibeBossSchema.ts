@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { ensurePluginSchema } from "./plugins/PluginStore.ts";
 import { ensureSyncSchema } from "./SyncSchema.ts";
 import ensureTasteLinks from "./TasteLinksSchema.ts";
 import ensureTasteDesignAttempts from "./TasteDesignAttemptsSchema.ts";
@@ -68,7 +69,8 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         'vibeboss_taste_state',
         'vibeboss_memory_proposals','vibeboss_memory_actions','vibeboss_memory_outbox',
         'vibeboss_taste_settlements',
-        'vibeboss_sync_group','vibeboss_sync_items','vibeboss_sync_log'
+        'vibeboss_sync_group','vibeboss_sync_items','vibeboss_sync_log',
+        'vibeboss_plugins','vibeboss_plugin_files','vibeboss_plugin_data','vibeboss_plugin_catalog'
       )) AS tableCount,
       EXISTS (SELECT 1 FROM pragma_table_info('vibeboss_taste_runs') WHERE name = 'delivery_id')
         AS hasDeliveryId,
@@ -77,7 +79,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         AS hasSceneChecked
   `;
   if (
-    schema?.tableCount !== 16 ||
+    schema?.tableCount !== 20 ||
     schema.hasDeliveryId !== 1 ||
     schema.hasSelectionMeta !== 1 ||
     schema.hasSceneChecked !== 1
@@ -135,6 +137,7 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
       }
 
       yield* ensureSyncSchema(sql);
+      yield* ensurePluginSchema;
       yield* KnowledgeFiles164.ensure;
       yield* KnowledgePoints165.ensure;
       yield* KnowledgeChunks166.ensure;

@@ -15,7 +15,7 @@ import windowsIconUrl from "../../../../../assets/prod/black-windows.ico";
 import { readFileAsDataUrl } from "../../lib/imageCompression";
 import {
   clampHudAvatarCrop,
-  HUD_AVATAR_CROP_MIN_SIZE,
+  avatarCropBounds,
   SPLASH_IMAGE_MAX_BYTES,
   UPLOADED_HUD_AVATAR_CROP,
 } from "../../vibebossAppearance";
@@ -136,9 +136,8 @@ function CropEditor({
   const gt = useGT();
   const { source, crop } = draft;
   const preview = renderAppIcon(source, crop, platform, PREVIEW_RENDER_SIZE);
-  const minSize = HUD_AVATAR_CROP_MIN_SIZE * 100;
-  const maxSize = Math.round(Math.min(1, source.aspect) * 100);
-  const size = Math.round(crop.size * 100);
+  const { min: minSize, max: maxSize } = avatarCropBounds(source.aspect);
+  const size = crop.size;
   const ratio = maxSize > minSize ? (size - minSize) / (maxSize - minSize) : 1;
   const sliderStyle = {
     "--settings-slider-progress": `${ratio * 100}%`,
@@ -167,18 +166,19 @@ function CropEditor({
           {gt`Selection size`}
           <input
             className="settings-slider min-w-0"
-            disabled={applying}
+            disabled={applying || maxSize === minSize}
             max={maxSize}
             min={minSize}
             onChange={(event) =>
               onChange(
                 clampHudAvatarCrop(
-                  { ...crop, size: Number(event.currentTarget.value) / 100 },
+                  { ...crop, size: Number(event.currentTarget.value) },
                   source.aspect,
                 ),
               )
             }
             style={sliderStyle}
+            step="any"
             type="range"
             value={size}
           />

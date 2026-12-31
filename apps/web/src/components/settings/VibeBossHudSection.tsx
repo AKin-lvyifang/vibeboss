@@ -6,7 +6,7 @@ import {
   clampHudAvatarCrop,
   DEFAULT_HUD_AVATAR_CROP,
   DEFAULT_HUD_IMAGE_URL,
-  HUD_AVATAR_CROP_MIN_SIZE,
+  avatarCropBounds,
   type HudAvatarCrop,
   type HudAvatarShape,
   UPLOADED_HUD_AVATAR_CROP,
@@ -144,6 +144,7 @@ export function VibeBossHudSection() {
     storedCrop ?? (splashImage === null ? DEFAULT_HUD_AVATAR_CROP : UPLOADED_HUD_AVATAR_CROP),
     aspect,
   );
+  const bounds = avatarCropBounds(aspect);
   const shapeLabels: Record<HudAvatarShape, string> = {
     square: gt`Square`,
     circle: gt`Circle`,
@@ -221,18 +222,20 @@ export function VibeBossHudSection() {
               <input
                 aria-label={gt`Avatar size`}
                 className="settings-slider min-w-0"
-                max={Math.round(Math.min(1, aspect) * 100)}
-                min={HUD_AVATAR_CROP_MIN_SIZE * 100}
+                disabled={bounds.min === bounds.max}
+                max={bounds.max}
+                min={bounds.min}
+                step="any"
                 onChange={(event) =>
                   setStoredCrop(
                     clampHudAvatarCrop(
-                      { ...crop, size: Number(event.currentTarget.value) / 100 },
+                      { ...crop, size: Number(event.currentTarget.value) },
                       aspect,
                     ),
                   )
                 }
                 type="range"
-                value={Math.round(crop.size * 100)}
+                value={crop.size}
               />
             </div>
           </div>

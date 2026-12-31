@@ -114,6 +114,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   issues: Schema.optionalKey(Schema.Boolean),
   /** Side chats: hidden `lineage.sideChat` forks. Older servers ignore the fork flag. */
   sideChats: Schema.optionalKey(Schema.Boolean),
+  vibebossPlugins: Schema.optionalKey(Schema.Literal(1)),
+  vibebossBuiltinSkills: Schema.optionalKey(Schema.Array(Schema.String)),
+  vibebossCommunity: Schema.optionalKey(Schema.Boolean),
+  vibebossSkillMarket: Schema.optionalKey(Schema.Boolean),
   vibebossDemoStatus: Schema.optionalKey(Schema.Boolean),
   vibebossDemoVersions: Schema.optionalKey(Schema.Boolean),
   vcsBranchStatus: Schema.optionalKey(Schema.Boolean),

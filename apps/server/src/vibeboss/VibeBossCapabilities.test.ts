@@ -13,6 +13,7 @@ import {
   estimateTextTokens,
 } from "@t3tools/contracts/vibeboss";
 import * as Deferred from "effect/Deferred";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -189,6 +190,7 @@ const withHome = <A, E>(
     Effect.provide(
       Layer.mergeAll(
         NodeServices.layer,
+        ConfigProvider.layer(ConfigProvider.fromUnknown({})),
         ServerConfig.layerTest(process.cwd(), { prefix: "vb-cap-state-" }).pipe(
           Layer.provide(NodeServices.layer),
         ),
@@ -224,8 +226,8 @@ it.effect("turns items off and on in each agent's own config files", () =>
       }),
     );
     const read = (file: string) => NodeFS.readFileSync(NodePath.join(home, file), "utf8");
-    assert.strictEqual(result.base.skills[0]?.installs[0]?.tokens, 8);
-    assert.isFalse(result.off.skills[0]?.installs[0]?.enabled);
+    assert.strictEqual(result.base.skills.find((s) => s.name === "pdf")?.installs[0]?.tokens, 8);
+    assert.isFalse(result.off.skills.find((s) => s.name === "pdf")?.installs[0]?.enabled);
     assert.isFalse(
       result.off.mcpServers.find((item) => item.name === "figma")?.installs[0]?.enabled,
     );
@@ -356,10 +358,28 @@ it.effect("serves the old empty request while a slow instance is waiting and tim
       const legacy = capabilityAccess(
         { getSettings: Effect.die("unexpected settings lookup") },
         { getProviders: Effect.die("unexpected provider lookup") },
+        Effect.succeed([
+          { id: "writing", kind: "codex", folders: ["writing"] },
+          { id: "writing", kind: "hermes", folders: ["writing"] },
+        ]),
       );
       const data = yield* legacy.list(yield* decodeListInput({}));
+      assert.deepStrictEqual(
+        data.delistedSkills?.map((item) => item.kind),
+        ["codex"],
+      );
+      assert.isUndefined(data.marketDelistedSkills);
+      const extended = yield* legacy.list({ targetVersion: 2 });
+      assert.deepStrictEqual(
+        extended.delistedSkills?.map((item) => item.kind),
+        ["codex"],
+      );
+      assert.deepStrictEqual(
+        extended.marketDelistedSkills?.map((item) => item.kind),
+        ["codex", "hermes"],
+      );
       assert.isTrue(data.skills.length > 0);
-      for (const rows of Object.values(data)) {
+      for (const rows of [data.skills, data.mcpServers, data.plugins]) {
         for (const item of rows) {
           for (const install of item.installs) assert.isTrue(isNativeInstall(install));
         }

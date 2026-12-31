@@ -1,3 +1,4 @@
+import { type CommunityCommand, CommunityReply } from "@t3tools/contracts/vibebossCommunity";
 import { Hostname } from "@t3tools/shared/HostProcess";
 import { localTunnelMac, tunnelProofPath } from "@t3tools/shared/VibeBossTunnelProof";
 import * as Clock from "effect/Clock";
@@ -13,6 +14,9 @@ import * as Schema from "effect/Schema";
 import { retryAfterSeconds } from "./FreeTunnelClient.ts";
 
 const origin = "https://vibeboss.io";
+const communityOrigin = "https://api.echoink.cn/api/vb/community/";
+const decodeCommunity = HttpClientResponse.schemaBodyJson(CommunityReply);
+const offline: CommunityReply = { type: "error", reason: "offline" };
 const clientId = "vibeboss-desktop";
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const identity = Schema.Struct({
@@ -134,6 +138,62 @@ export const makeClient = Effect.fnUntraced(function* (platform: string) {
       ),
     );
   return {
+    community: Effect.fn("Account.community")(
+      function* (session: string, command: CommunityCommand) {
+        const path =
+          command.type === "mine"
+            ? "mine"
+            : command.type === "remove"
+              ? "review/remove"
+              : command.type === "review"
+                ? "review"
+                : "reports";
+        const url = communityOrigin + path;
+        let request;
+        if (command.type === "mine") {
+          const query = new URLSearchParams({
+            item: command.item,
+            reviewIds: command.reviewIds.join(","),
+          });
+          request = HttpClientRequest.get(url + "?" + query.toString());
+        } else {
+          const { type: _, ...data } = command;
+          request = HttpClientRequest.bodyText(
+            HttpClientRequest.post(url),
+            yield* encode(data),
+            "application/json",
+          );
+        }
+        const response = yield* http.execute(
+          HttpClientRequest.setHeader(request, "authorization", "Bearer " + session),
+        );
+        if (response.status === 200) {
+          const reply = yield* decodeCommunity(response);
+          return reply.type === command.type ? reply : offline;
+        }
+        const reason =
+          response.status === 401
+            ? "login"
+            : response.status === 403
+              ? "forbidden"
+              : response.status === 404
+                ? "not_found"
+                : response.status === 409
+                  ? "conflict"
+                  : response.status === 429
+                    ? "rate_limit"
+                    : response.status === 400
+                      ? "invalid"
+                      : "offline";
+        return {
+          type: "error",
+          reason,
+          ...(response.status === 429 ? { retryAfter: yield* retryAfterSeconds(response) } : {}),
+        } satisfies CommunityReply;
+      },
+      bounded,
+      Effect.orElseSucceed(() => offline),
+    ),
     attach: (url: string, key?: string) => {
       local = url;
       secret = key ?? "";

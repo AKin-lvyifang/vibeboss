@@ -233,6 +233,8 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
+import * as VibeBossPlugins from "./vibeboss/plugins/Plugins.ts";
+import * as CommunityPolicy from "./vibeboss/CommunityPolicy.ts";
 import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
@@ -1151,7 +1153,10 @@ const layerMakeRoutes = Layer.mergeAll(
   ProviderAutoUpdate.layer,
 ).pipe(
   Layer.provide(
-    PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
+    Layer.merge(
+      VibeBossPlugins.layer,
+      PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
+    ),
   ),
   // delegate_task to a linked environment, from /mcp and the follower above, and what
   // t3_thread_launch owes its caller when the launch ends.
@@ -1162,7 +1167,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-  Layer.provide(PeerLinkRequests.layer),
+  Layer.provide(Layer.merge(CommunityPolicy.layer, PeerLinkRequests.layer)),
   // Moving a thread to a linked environment, from Settings, menus and agents,
   // and applying one moved here (t3_thread_import).
   Layer.provide(

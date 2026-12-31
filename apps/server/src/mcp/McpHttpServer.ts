@@ -113,8 +113,11 @@ import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as KnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
 import { KnowledgeToolkit } from "./toolkits/knowledge/tools.ts";
 import * as KnowledgeHandlers from "./toolkits/knowledge/handlers.ts";
+import * as PluginTools from "./toolkits/vibebossPlugins/tools.ts";
 import { DemoToolkit } from "./toolkits/demo/tools.ts";
 import * as DemoHandlers from "./toolkits/demo/handlers.ts";
+import * as Guides from "./toolkits/skillMarket/guides.ts";
+import { readGuide } from "../vibeboss/SkillMarketGuides.ts";
 import { ProjectMemoryToolkit } from "./toolkits/memory/tools.ts";
 import * as ProjectMemoryHandlers from "./toolkits/memory/handlers.ts";
 import { TasteToolkit } from "./toolkits/taste/tools.ts";
@@ -1977,8 +1980,13 @@ export const layerTools = Layer.mergeAll(
   layerEnvironmentToolkit,
   layerThemeToolkit,
   layerKnowledgeToolkit,
+  servedToolkitRegistration(PluginTools.pluginToolkit, PluginTools.handlers),
   layerDemoToolkit,
   layerProjectMemoryToolkit,
+  servedToolkitRegistration(Guides.skill, Guides.skillLayer),
+  ...(readGuide("vibeboss-create-plugin")
+    ? [servedToolkitRegistration(Guides.plugin, Guides.pluginLayer)]
+    : []),
   toolkitRegistration(TasteToolkit, TasteHandlers.layer),
   layerPersonalMemoryToolkit,
   layerTodayToolkit,

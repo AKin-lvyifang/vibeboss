@@ -71,6 +71,8 @@ import {
 import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
+import { PluginPanelItems, type PluginAction } from "./vibeboss/plugins/PluginActions";
+import { PluginIcon } from "./vibeboss/plugins/PluginNavigation";
 import { MemoryFolderTitle } from "./vibeboss/MergedProjectMemory";
 import { isPreviewFileSurface, type RightPanelSurface } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
@@ -188,6 +190,7 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** VibeBoss Demo panel; absent where it is not offered. */
   onAddDemo?: (() => void) | undefined;
+  pluginActions?: readonly PluginAction[] | undefined;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -388,6 +391,7 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** VibeBoss Demo panel; absent where it is not offered. */
   onAddDemo?: (() => void) | undefined;
+  pluginActions?: readonly PluginAction[] | undefined;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -685,6 +689,7 @@ function RightPanelEmptyState(props: {
               />
             ),
           )}
+          <PluginPanelItems actions={props.pluginActions} launcher />
         </div>
       </div>
     </div>
@@ -700,6 +705,8 @@ function surfaceTitle(
   switch (surface.kind) {
     case "diff":
       return resolve(msg("Diff"));
+    case "plugin":
+      return surface.title;
     case "demo":
       return resolve(msg`Demo`);
     case "memory-proposal":
@@ -804,6 +811,8 @@ function SurfaceIcon({
       return <FileDiff className="size-3 shrink-0" />;
     case "files":
       return <Files className="size-3 shrink-0" />;
+    case "plugin":
+      return <PluginIcon plugin={{ id: surface.pluginId }} className="size-3 shrink-0" />;
     case "demo":
       return <LayoutGrid className="size-3 shrink-0" />;
     case "memory-proposal":
@@ -1569,7 +1578,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         ]
       : []),
   ] as const;
-  const canAddSurface = addSurfaceActions.some((action) => action.available);
+  const canAddSurface =
+    !!props.pluginActions?.length || addSurfaceActions.some((action) => action.available);
 
   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
 
@@ -2047,6 +2057,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                         </SurfaceMenuItem>
                       );
                     })}
+                    <PluginPanelItems actions={props.pluginActions} />
                   </MenuPopup>
                 </Menu>
               ) : null}
@@ -2149,6 +2160,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            pluginActions={props.pluginActions}
             onAddDemo={props.onAddDemo}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}

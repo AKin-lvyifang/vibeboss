@@ -18,6 +18,21 @@ export const beijingActivityDay = (millis: number) =>
 export const VibeBossAgentKind = Schema.Literals(["claude", "codex", "agy"]);
 export type VibeBossAgentKind = typeof VibeBossAgentKind.Type;
 
+// Only community installs use the extra directories. Sync and native capability switches use the original three.
+export const MarketTargetKind = Schema.Literals([
+  ...VibeBossAgentKind.literals,
+  "hermes",
+  "trae",
+  "bob",
+  "cortex-code",
+  "harn",
+  "kimchi",
+  "minion-code",
+  "sigit",
+  "stakpak",
+]);
+export type MarketTargetKind = typeof MarketTargetKind.Type;
+
 /** A named team member the lead can send work to; `@name` in the lead rules points at it. */
 export const VibeBossMember = Schema.Struct({
   id: Schema.String,
@@ -363,6 +378,7 @@ export type VibeBossCapabilityInstall = typeof VibeBossCapabilityInstall.Type;
 
 /** A skill, MCP server or plugin and the agents that have it installed. */
 export const VibeBossCapability = Schema.Struct({
+  builtin: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
   kinds: Schema.Array(VibeBossAgentKind),
   /** Installed under the same name for several agents with different contents. */
@@ -371,7 +387,21 @@ export const VibeBossCapability = Schema.Struct({
 });
 export type VibeBossCapability = typeof VibeBossCapability.Type;
 
+export const VibeBossDelistedSkill = Schema.Struct({
+  id: Schema.String,
+  kind: VibeBossAgentKind,
+  folders: Schema.Array(Schema.String),
+});
+export type VibeBossDelistedSkill = typeof VibeBossDelistedSkill.Type;
+export const MarketDelistedSkill = Schema.Struct({
+  ...VibeBossDelistedSkill.fields,
+  kind: MarketTargetKind,
+});
+export type MarketDelistedSkill = typeof MarketDelistedSkill.Type;
+
 export const VibeBossCapabilities = Schema.Struct({
+  delistedSkills: Schema.optionalKey(Schema.Array(VibeBossDelistedSkill)),
+  marketDelistedSkills: Schema.optionalKey(Schema.Array(MarketDelistedSkill)),
   skills: Schema.Array(VibeBossCapability),
   mcpServers: Schema.Array(VibeBossCapability),
   plugins: Schema.Array(VibeBossCapability),
@@ -389,6 +419,7 @@ export type VibeBossCapabilitySection = typeof VibeBossCapabilitySection.Type;
 
 export const VibeBossListCapabilitiesInput = Schema.Struct({
   instanceId: Schema.optionalKey(ProviderInstanceId),
+  targetVersion: Schema.optionalKey(Schema.Literal(2)),
 });
 export type VibeBossListCapabilitiesInput = typeof VibeBossListCapabilitiesInput.Type;
 

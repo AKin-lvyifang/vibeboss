@@ -453,6 +453,7 @@ describe("pools", () => {
       usageLimits: {
         checkedAt,
         windows: [window],
+        creditBalance: 42,
         resetCredits: { availableCount: 0 },
       },
     });
@@ -461,6 +462,7 @@ describe("pools", () => {
       usageLimits: {
         checkedAt: "2026-09-03T11:30:00.000Z",
         windows: [window],
+        creditBalance: 12.5,
         resetCredits: { availableCount: 2 },
       },
     };
@@ -472,6 +474,7 @@ describe("pools", () => {
       ],
     ]);
     const [account] = collectLimitAccounts(input);
+    expect(account?.limits.creditBalance).toBe(12.5);
     expect(account?.limits.resetCredits?.availableCount).toBe(2);
     expect(account?.redeem).toMatchObject({
       environmentId: "env-b",

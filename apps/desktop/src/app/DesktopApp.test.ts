@@ -111,6 +111,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
       .pipe(
         Effect.provide(NodeCrypto.layer),
         Effect.provideService(MobileAccess.MobileAccess, {
+          community: () => Effect.die("unexpected community action"),
           backendChanged: () => Effect.void,
           execute: () => Effect.die("unexpected tunnel command"),
         }),

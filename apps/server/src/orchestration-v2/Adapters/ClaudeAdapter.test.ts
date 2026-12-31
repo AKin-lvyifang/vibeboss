@@ -938,6 +938,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       [...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS].sort(),
       [
         ...readOnlyToolNames,
+        "mcp__t3-code__vibeboss_create_skill",
+        "mcp__t3-code__vibeboss_create_plugin",
         "mcp__t3-code__demo_open",
         "mcp__t3-code__demo_progress",
         "mcp__t3-code__demo_submit",

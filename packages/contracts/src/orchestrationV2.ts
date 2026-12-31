@@ -4604,6 +4604,16 @@ const OrchestrationV2InternalCommand = Schema.Union([
     acceptedLabel: Schema.optional(Schema.String),
   }),
   Schema.Struct({
+    type: Schema.Literal("vibeboss.pluginCard.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    itemId: TurnItemId,
+    title: TrimmedNonEmptyString,
+    output: Schema.Unknown,
+  }),
+  Schema.Struct({
     type: Schema.Literal("memory_proposal.record"),
     commandId: CommandId,
     threadId: ThreadId,

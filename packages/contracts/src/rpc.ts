@@ -158,6 +158,9 @@ import {
   ChatGptHandoffInput,
   ChatGptHandoffState,
 } from "./providerSetup.ts";
+import { PLUGIN_METHODS, pluginRpcs } from "./vibebossPlugins.ts";
+import { COMMUNITY_METHODS, communityRpcs } from "./vibebossCommunity.ts";
+import { MARKET_METHODS, marketRpcs } from "./vibebossMarket.ts";
 import { SYNC_METHODS, syncRpcs } from "./vibebossSync.ts";
 import * as Proposal from "./vibebossMemoryProposal.ts";
 import * as Taste from "./vibebossTaste.ts";
@@ -668,6 +671,9 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  ...PLUGIN_METHODS,
+  ...COMMUNITY_METHODS,
+  ...MARKET_METHODS,
   ...SYNC_METHODS,
   ...Proposal.MEMORY_PROPOSAL_METHODS,
   projectsListEntries: "projects.listEntries",
@@ -3864,6 +3870,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsReadResourceRpc,
   WsMcpAppsUpdateModelContextRpc,
   WsVibeBossTasteCreateRpc,
+  ...pluginRpcs,
+  ...communityRpcs,
+  ...marketRpcs,
   ...syncRpcs,
   WsVibeBossTasteListRpc,
   WsVibeBossTasteDetailRpc,
