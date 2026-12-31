@@ -865,6 +865,7 @@ it.effect(
         attachments: source.attachments,
       });
       expect(sent[3]?.text).toContain("作废");
+      expect(sent[3]?.user).toBe(true);
       expect(cancels).toBe(1);
       expect((yield* store.get("a")).grants).toEqual([]);
       expect((yield* store.get("a")).meta?.sources).toEqual([]);
@@ -1354,4 +1355,110 @@ it.effect("cannot reuse a consumed once-only approval for a later step", () =>
     expect((yield* store.get("a")).grants).toEqual([]);
     yield* Effect.flip(api.update(owner, { card: 1, allow }));
   }).pipe(Effect.provide(db)),
+);
+
+it.effect.each(["rework", "不行"] as const)(
+  "returns to active work after a QA reply of %s",
+  (option) =>
+    Effect.gen(function* () {
+      const { api, store, io } = yield* fixture;
+      yield* store.create(active);
+      yield* api.update(owner, { card: 1, qa: { verdict: "needsUser" } });
+      const askId = (yield* store.get("a")).ask!.id;
+      io.origin = () => Effect.succeed({ messages: [msg(option)] });
+      yield* api.update(me, {
+        card: 1,
+        answer: { askId, text: option, quote: option, ...(option === "rework" ? { option } : {}) },
+      });
+      expect(yield* store.get("a")).toMatchObject({
+        stage: "active",
+        qa: null,
+        ask: null,
+        reworkCount: option === "rework" ? 1 : 0,
+      });
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect.each([true, false])(
+  "delivers task notices outside user responses, available=%s",
+  (available) =>
+    Effect.gen(function* () {
+      const { api, store, io } = yield* fixture;
+      const queued: Actions.Message[] = [];
+      io.superThread = Effect.succeed(superId);
+      io.send = (m) =>
+        Effect.gen(function* () {
+          if (!available) return yield* Actions.error("failed", "offline");
+          expect(Actions.messageDelivery(m, true)).toEqual({
+            mode: "queue",
+            createdBy: "system",
+            creationSource: "server",
+          });
+          queued.push(m);
+        });
+      yield* store.create(active);
+      const updated = yield* api.update(owner, { card: 1, ask: { question: "哪个？" } });
+      expect(updated.cards[0]?.status).toBe("confirm");
+      expect((yield* store.get("a")).undelivered).toBeUndefined();
+      expect(queued).toHaveLength(available ? 1 : 0);
+      expect((yield* store.recover()).deliveries).toEqual([]);
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect("only posts a proxy answer after it succeeds and sends cancellation as the user", () =>
+  Effect.gen(function* () {
+    const { api, store, timeline, sent, ops } = yield* fixture;
+    yield* store.create(active);
+    yield* api.update(owner, { card: 1, ask: { question: "哪一个？" } });
+    const c = yield* store.change({ kind: "native", input: { id: "a" } }, (s) => ({
+      ...s,
+      meta: { runtime: { requestId: s.ask!.id, threadId: lead, multiple: true } },
+    }));
+    yield* Effect.flip(api.update(me, { card: 1, answer: { askId: c.ask!.id, text: "第一个" } }));
+    expect(timeline.some((r) => r.body.kind === "answered")).toBe(false);
+    yield* ops.card({ kind: "drop", cardId: "a", requestId: "cancel", input: {} });
+    expect(sent.at(-1)?.user).toBe(true);
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect.each(["plan", "ship", "check"] as const)(
+  "requires agreement metadata for custom %s options",
+  (gate) =>
+    Effect.gen(function* () {
+      const { api, store } = yield* fixture;
+      yield* store.create(active);
+      const ask = { gate, question: "可以吗", options: ["可以", "先等等"] };
+      expect((yield* Effect.flip(api.update(owner, { card: 1, ask }))).detail).toContain("agree");
+      yield* api.update(owner, { card: 1, ask: { ...ask, agree: "可以" } });
+      expect((yield* store.get("a")).ask?.agree).toBe("o0");
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "closes a pending card invitation on explicit creation and tells the lead how to quote approval",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, timeline } = yield* fixture;
+      yield* store.saveSettings({ kind: "directCards", directCards: "ask" });
+      yield* api.automatic(owner);
+      yield* api.open(owner, {
+        kind: "feature",
+        size: "large",
+        description: "Ship",
+        title: "Ship",
+      });
+      expect(timeline.filter((r) => r.body.kind === "wantCard").at(-1)?.body).toMatchObject({
+        state: "carded",
+      });
+      const [c] = yield* store.list(lead);
+      yield* api.update(owner, {
+        card: 1,
+        steps: [{ title: "方案", gate: "plan" }],
+        size: "large",
+        expectedRevision: c!.revision,
+      });
+      expect(
+        (yield* Effect.flip(api.update(owner, { card: 1, finish: [{ step: "s1" }] }))).detail,
+      ).toContain("allow");
+    }).pipe(Effect.provide(db)),
 );

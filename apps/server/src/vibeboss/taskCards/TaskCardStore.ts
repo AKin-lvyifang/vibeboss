@@ -385,7 +385,8 @@ export const make = Effect.gen(function* () {
           kind === "prSync";
         const next =
           !keepUndo && result.undo === current.undo ? Struct.omit(result, ["undo"]) : result;
-        const card = yield* write(current, next, at, cmd);
+        const card =
+          kind === "forward" && result === current ? current : yield* write(current, next, at, cmd);
         if (kind !== "rework" && card.qa?.verdict === "failed" && card.qa !== current.qa)
           yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${at},'rework','done',${json({ by: cmd.by ?? "server" })})`;
         yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,request_id,fingerprint,state,result,body)

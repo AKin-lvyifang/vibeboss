@@ -521,9 +521,7 @@ it.effect.each(["done", "waiting"] as const)("only a user can restart a merge fr
       ...(stage === "waiting" ? { waiting: { reason: "hold" as const, autoStart: false } } : {}),
     }));
     if (stage === "done") yield* Effect.flip(f.api.before(threadId, { ...f.request, number: 5 }));
-    expect((yield* Effect.flip(f.api.before(threadId, f.request))).detail).toContain(
-      "state: running",
-    );
+    expect((yield* Effect.flip(f.api.before(threadId, f.request))).detail).toContain("重列 steps");
     yield* click(f);
     expect(f.actions).toHaveLength(1);
   }).pipe(Effect.provide(db)),
@@ -717,8 +715,13 @@ it.effect("uses the quoted Super Agent decision, reopens on feedback and guards 
     expect((yield* f.store.get("a")).meta?.sources?.at(-1)?.messageId).toBe(text);
     yield* f.api.sync(threadId, ref, true);
     expect((yield* f.store.get("a")).stage).toBe("done");
-    text = "再改一下";
+    const done = yield* f.store.get("a");
+    text = "为什么用这个库？";
     yield* api.update(me, { card: 1, tell: text });
+    expect(yield* f.store.get("a")).toEqual(done);
+    expect(f.messages.at(-1)).toContain("这张卡已完成，要改就先重列步骤");
+    text = "再改一下";
+    yield* api.update(me, { card: 1, tell: "换个库", rework: true });
     const c = yield* f.store.get("a");
     expect(c).toMatchObject({
       stage: "active",

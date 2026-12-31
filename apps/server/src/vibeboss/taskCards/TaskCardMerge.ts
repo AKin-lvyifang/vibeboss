@@ -234,6 +234,7 @@ function syncState(c: Model.State, fresh: readonly TaskCardPullRequest[], at: st
     },
   };
 }
+const reopen = () => error("needs_answer", "请先重列 steps 打开原卡，或新开一张。");
 const matches = (actual: string, expected: string) =>
   actual === expected ||
   (/^[a-f0-9]{7,}$/iu.test(expected) && actual.toLowerCase().startsWith(expected.toLowerCase()));
@@ -257,8 +258,7 @@ export function make(store: Store, io: Ports) {
     if (!linked.length && live.length === 1) return live[0];
     if (live.length > 1 || linked.length > 1)
       return yield* error("needs_answer", "无法确定 PR 属于哪张任务卡。");
-    if (cards.length)
-      return yield* error("needs_answer", "先把原卡改回进行中（state: running），或新开一张。");
+    if (cards.length) return yield* reopen();
     if ((yield* store.thread(threadId)).choice === "asking")
       return yield* error("needs_answer", "请先确认是否建卡。");
   });
@@ -527,8 +527,7 @@ export function make(store: Store, io: Ports) {
   const before = Effect.fn("TaskCardMerge.before")(function* (threadId: ThreadId, r: Request) {
     const c = yield* ownership(threadId, r, r.card);
     if (!c) return false;
-    if (c.stage !== "active")
-      return yield* error("needs_answer", "请先用 state: running 打开任务卡。");
+    if (c.stage !== "active") return yield* reopen();
     const result = yield* lock.withLock(c.id, check(c, r));
     return result.pullRequests.find((p) => same(p, r))?.state === "merged"
       ? ("merged" as const)

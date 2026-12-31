@@ -165,7 +165,7 @@ function apply(
   };
   const steps = i.start || i.finish ? c.steps.map(update) : c.steps;
   if (start.size || finish.size || invalid)
-    return Model.invalid("Step is missing, completed, or needs a confirmed action.");
+    return Model.invalid("步骤不存在、已结束或需要确认。可用 allow 引用用户刚才的回答。");
   const qa = i.qa
     ? {
         ...i.qa,
@@ -208,6 +208,12 @@ function apply(
     return Model.invalid("请用 pull_request_merge 提交要合并的 PR 和提交号。");
   if (i.ask?.gate === "pick")
     i = { ...i, ask: Struct.omit(i.ask, ["options", "agree", "recommended"]) };
+  if (
+    i.ask?.options?.length &&
+    (i.ask.gate === "plan" || i.ask.gate === "check" || i.ask.gate === "ship") &&
+    !i.ask.agree
+  )
+    return Model.invalid("自拟选项时请用 agree 填写表示同意的选项原文。");
   if (i.ask?.agree && !i.ask.options?.includes(i.ask.agree))
     return Model.invalid("agree 必须是选项里的原文。");
   if (i.ask)
@@ -494,6 +500,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (!Array.isArray(grants)) return yield* grants;
     const source = sources.at(-1);
     const lead = p.role === "lead";
+    const asking = lead && !i.idea && (yield* store.thread(p.threadId)).choice === "asking";
     const c = yield* store.create(
       {
         id: yield* uuid,
@@ -529,6 +536,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
       requestId,
       grants.length ? "user" : "agent",
     );
+    if (asking) yield* actions.choice(p.threadId, c.id);
     let latest = yield* store.get(c.id);
     if (!old)
       yield* actions.show(
@@ -561,6 +569,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
         "clientRequestId",
         "answer",
         "tell",
+        "rework",
         "send",
         "allow",
         "revoke",
@@ -578,6 +587,8 @@ export function make(store: Store, actions: Actions, io: Ports) {
         );
       if (Object.keys(i).some((k) => !allowed.includes(k))) return yield* denied();
     }
+    if (i.rework && (p.role !== "super" || !i.tell))
+      return yield* Model.invalid("rework 需要由 Super Agent 随 tell 一起提交。");
     if ((i.steps || i.size) && i.expectedRevision !== c.revision)
       return yield* error("conflict", "Read the latest card first: " + encode(details(c)));
     if (i.steps && !i.size) return yield* Model.invalid("Send size with the plan.");
@@ -629,7 +640,15 @@ export function make(store: Store, actions: Actions, io: Ports) {
       (i.answer && c.ask?.gate === "merge") ||
       Object.keys(i).some(
         (k) =>
-          !["card", "expectedRevision", "clientRequestId", "answer", "tell", "send"].includes(k),
+          ![
+            "card",
+            "expectedRevision",
+            "clientRequestId",
+            "answer",
+            "tell",
+            "rework",
+            "send",
+          ].includes(k),
       );
     if (
       io.cancelMerge &&
@@ -752,6 +771,13 @@ export function make(store: Store, actions: Actions, io: Ports) {
       if (!updated.ask || updated.ask.id !== i.answer.askId)
         return yield* error("conflict", "The question has expired");
 
+      const answered = yield* actions.card({
+        kind: "answer",
+        cardId: updated.id,
+        by: source ? "user" : "agent",
+        requestId: key,
+        input: { ...i.answer, optionId: i.answer.option, source, messages, grants },
+      });
       if (!source)
         yield* actions.show(
           p.threadId,
@@ -764,24 +790,11 @@ export function make(store: Store, actions: Actions, io: Ports) {
           },
           updated.id,
         );
-      return {
-        cards: [
-          {
-            ...(yield* actions.card({
-              kind: "answer",
-              cardId: updated.id,
-              by: source ? "user" : "agent",
-              requestId: key,
-              input: { ...i.answer, optionId: i.answer.option, source, messages, grants },
-            })),
-            askId: null,
-          },
-        ],
-      };
+      return { cards: [{ ...answered, askId: null }] };
     }
     if (i.tell) {
       const result = yield* Effect.result(
-        actions.forward(updated, "forward:" + key, i.tell, { source, messages }),
+        actions.forward(updated, "forward:" + key, i.tell, { source, messages, rework: i.rework }),
       );
       yield* actions.show(
         p.threadId,

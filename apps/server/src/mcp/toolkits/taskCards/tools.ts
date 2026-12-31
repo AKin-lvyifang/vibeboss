@@ -37,7 +37,7 @@ export const toolkit = Toolkit.make(
     ...common,
     parameters: TaskCardUpdateInput,
     description:
-      "Update progress, steps, QA, ask or report. Send size and expectedRevision with steps. Super Agent: tell, answer, follow, allow, revoke or send. Quote the user verbatim.",
+      "Update progress, steps, QA, ask or report. Send size and expectedRevision with steps. Super Agent: tell, answer, follow, allow, revoke or send. Quote the user verbatim. Add rework: true to tell only to request changes to completed work. With custom plan, check or ship options, set agree to the exact approval label.",
   }).annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients),
   Tool.make("task_card_read", {
     ...common,

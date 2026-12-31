@@ -251,10 +251,7 @@ const make = Effect.gen(function* () {
       messageId: MessageId.make(m.id),
       text: m.text,
       attachments: m.attachments ?? [],
-      mode: "auto",
-      createdBy: m.user ? "user" : "agent",
-      // Only a client click on Continue releases a queue held by Stop.
-      creationSource: m.user ? (m.releaseQueue ? "web" : "server") : "mcp",
+      ...Actions.messageDelivery(m, !!thread.pendingRuntimeRequest),
     });
   }, Effect.mapError(undelivered));
   const item = Effect.fn("TaskCardLive.item")(function* (threadId: ThreadId, id: string) {
