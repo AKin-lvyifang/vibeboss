@@ -113,21 +113,21 @@ const make = Effect.gen(function* () {
   });
   const origin = Effect.fn("TaskCardLive.origin")(function* (
     threadId: ThreadId,
-    recent = false,
+    recent: boolean | readonly MessageId[] = false,
     since?: string,
   ) {
     const t = yield* shell(threadId);
     const runId = t.activeRunId ?? t.latestRunId;
     const records = yield* threads.getThreadRecords(threadId, ["messages"], {
       messageRoles: ["user"],
-      ...(runId && !recent
-        ? { messageRunIds: [runId] }
-        : since === undefined
-          ? { recentMessageLimit: 40 }
-          : {}),
+      ...(typeof recent !== "boolean"
+        ? { messageIds: recent }
+        : runId && !recent
+          ? { messageRunIds: [runId] }
+          : { recentMessageLimit: 40 }),
     });
     const messages: Model.Source[] = records.messages.flatMap((m) => {
-      if (since && DateTime.toEpochMillis(m.createdAt) < Date.parse(since)) return [];
+      if (since && DateTime.toEpochMillis(m.createdAt) <= Date.parse(since)) return [];
       const text = ownerText(m);
       return text ||
         (m.role === "user" &&
@@ -139,6 +139,7 @@ const make = Effect.gen(function* () {
               environmentId,
               threadId,
               messageId: m.id,
+              createdAt: DateTime.formatIso(m.createdAt),
               text,
               attachments: m.attachments,
               ...(m.runId ? { runId: m.runId } : {}),
@@ -250,10 +251,7 @@ const make = Effect.gen(function* () {
       messageId: MessageId.make(m.id),
       text: m.text,
       attachments: m.attachments ?? [],
-      mode: "auto",
-      createdBy: m.user ? "user" : "agent",
-      // Only a client click on Continue releases a queue held by Stop.
-      creationSource: m.user ? (m.releaseQueue ? "web" : "server") : "mcp",
+      ...Actions.messageDelivery(m, !!thread.pendingRuntimeRequest),
     });
   }, Effect.mapError(undelivered));
   const item = Effect.fn("TaskCardLive.item")(function* (threadId: ThreadId, id: string) {
@@ -379,7 +377,10 @@ const make = Effect.gen(function* () {
   });
   const files = yield* Files.make(store, environmentId);
   const io: Actions.Ports = {
-    adopt: (input) => demo.adopt(input).pipe(Effect.asVoid, Effect.mapError(failed)),
+    adopt: (input, context) =>
+      demo
+        .adopt(input, (data) => executor.adopt({ ...data, ...context }))
+        .pipe(Effect.asVoid, Effect.mapError(failed)),
     checkFile: Effect.fn("TaskCardLive.checkFile")(function* (threadId: ThreadId, file: string) {
       const t = yield* shell(threadId);
       const project = yield* projects.getById(t.projectId);
@@ -518,11 +519,7 @@ const make = Effect.gen(function* () {
   const guard = Effect.fn("TaskCardLive.guard")(function* (id: ThreadId, remote = false) {
     const path = mergeMarker(stateDir, id);
     const choice = remote ? "carded" : (yield* store.thread(id)).choice;
-    const active =
-      remote ||
-      choice === "asking" ||
-      (choice === "carded" &&
-        (yield* store.list(id)).some((c) => c.stage === "active" || c.stage === "waiting"));
+    const active = choice === "asking" || choice === "carded";
     if (active && !(yield* fs.exists(path))) {
       yield* fs.makeDirectory(guardDir, { recursive: true });
       yield* fs.writeFileString(path, "");
@@ -572,11 +569,11 @@ const make = Effect.gen(function* () {
     if (event.type === "runtime-request.updated" && event.payload.status !== "pending") {
       for (const c of yield* store.list(event.threadId)) {
         if (c.ask?.id === event.payload.id)
-          yield* store.change({ kind: "answered", input: { id: c.id } }, (s) =>
+          yield* store.change({ kind: "answered", input: { id: c.id } }, (s, at) =>
             s.ask?.gate === "approve" &&
             event.payload.decision === "decline" &&
             Model.currentStep(s.steps)?.gate === "ship"
-              ? Model.holdShip(s)
+              ? Model.holdShip(s, at)
               : { ...s, ask: null },
           );
       }

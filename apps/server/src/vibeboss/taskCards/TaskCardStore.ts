@@ -98,7 +98,7 @@ export const make = Effect.gen(function* () {
   // A click can answer the host's notification without creating a chat message.
   const lastButtonReply = sql<{ seq: number }>`SELECT l.seq FROM vibeboss_task_card_log l
     JOIN vibeboss_task_cards c ON l.card_id=c.id
-    WHERE l.kind IN ('merging','apply-answer') AND json_extract(l.body,'$.by')='user'
+    WHERE l.kind IN ('merging','apply-answer','apply-adopt') AND json_extract(l.body,'$.by')='user'
       AND json_extract(c.body,'$.followed')=1
     ORDER BY l.seq DESC LIMIT 1`.pipe(
     Effect.map((rows) => rows[0]?.seq),
@@ -146,7 +146,7 @@ export const make = Effect.gen(function* () {
   const thread = Effect.fn("TaskCardStore.thread")(function* (threadId: ThreadId) {
     const rows = yield* sql<{
       id: string;
-    }>`SELECT DISTINCT c.id FROM vibeboss_task_cards c JOIN vibeboss_task_card_threads t ON c.id=t.card_id WHERE t.thread_id=${threadId} ORDER BY c.number`;
+    }>`SELECT DISTINCT c.id FROM vibeboss_task_cards c JOIN vibeboss_task_card_threads t ON c.id=t.card_id WHERE t.thread_id=${threadId} AND json_extract(c.body,'$.startedAt') IS NOT NULL ORDER BY c.number`;
     const [pref] =
       yield* sql<Body>`SELECT body FROM vibeboss_task_card_prefs WHERE scope=${"thread:" + threadId}`;
     const choice: TaskCardThreadState["choice"] = rows.length
@@ -399,7 +399,8 @@ export const make = Effect.gen(function* () {
           kind === "prSync";
         const next =
           !keepUndo && result.undo === current.undo ? Struct.omit(result, ["undo"]) : result;
-        const card = yield* write(current, next, at, cmd);
+        const card =
+          kind === "forward" && result === current ? current : yield* write(current, next, at, cmd);
         if (kind !== "rework" && card.qa?.verdict === "failed" && card.qa !== current.qa)
           yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${at},'rework','done',${json({ by: cmd.by ?? "server" })})`;
         yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,request_id,fingerprint,state,result,body)
@@ -528,7 +529,7 @@ export const make = Effect.gen(function* () {
     return row
       ? (
           parse(row.body) as {
-            input: { source?: Model.Source; attachments?: Model.Source["attachments"] };
+            input: { source?: Model.Source; messages?: readonly Model.Source[] };
           }
         ).input
       : undefined;

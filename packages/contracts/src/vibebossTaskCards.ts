@@ -571,6 +571,7 @@ export const TaskCardRecord = Schema.Struct({
       kind: Schema.Literal("choose"),
       question: Line,
       tell: Schema.optionalKey(Text),
+      messageIds: Schema.optionalKey(Schema.Array(MessageId)),
       cards: Schema.Array(RecordCard),
       allowNew: Schema.Boolean,
       picked: Schema.NullOr(Schema.Union([TaskCardId, Schema.Literal("new")])),
@@ -942,6 +943,8 @@ export const TaskCardUpdateInput = Schema.Struct({
   ),
   /** A sentence from the user for the card's lead. */
   tell: Schema.optionalKey(Text),
+  /** Reopen completed work only when the user asks for changes. */
+  rework: Schema.optionalKey(Schema.Literal(true)),
   qa: Schema.optionalKey(
     Schema.Struct({
       verdict: TaskCardQa.fields.verdict,

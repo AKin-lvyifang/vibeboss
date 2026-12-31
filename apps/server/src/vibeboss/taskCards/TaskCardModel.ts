@@ -38,6 +38,7 @@ type Derived =
   | "grants"
   | "undoableUntil";
 export type Source = typeof TaskCardUserMessageRef.Type & {
+  createdAt?: string;
   text: string;
   attachments: OrchestrationV2ConversationMessage["attachments"];
 };
@@ -51,14 +52,22 @@ export type Meta = {
   retry?: readonly { step: string; count: number; eventId: string; hint?: string }[];
   wake?: { kind: "merge" | "retry"; text: string; eventId: string };
   merge?: import("./TaskCardMerge.ts").Intent;
+  pendingMerges?: readonly import("./TaskCardMerge.ts").Intent[];
   sources?: readonly Source[];
+  revokedAt?: Partial<Record<TaskCardGate, string>>;
   scheduledAsk?: NonNullable<State["ask"]>;
   openedFrom?: { threadId: ThreadId; messageId?: Source["messageId"] };
   dispatches?: number;
   lastRun?: RunId;
   remote?: Record<string, EnvironmentId>;
   runtime?: { requestId: string; questionId?: string; threadId: ThreadId; multiple?: boolean };
-  taskFile?: { root: string; path: string; archive?: string; version?: string };
+  taskFile?: {
+    root: string;
+    path: string;
+    archive?: string;
+    version?: string;
+    progressLine?: string;
+  };
 };
 export type State = Omit<TaskCard, Derived> & {
   stage: "idea" | "draft" | "active" | "waiting" | "done" | "dropped";
@@ -263,7 +272,25 @@ function granted(card: State, gate: TaskCardGate, heads: Heads) {
         covers(g.heads ?? [], heads)),
   );
 }
-export function rework(s: State): State {
+export function consume(s: State, at: string, gates: readonly TaskCardGate[]): State {
+  const used = s.grants.filter((g) => g.scope === "once" && gates.includes(g.gate));
+  return used.length
+    ? expire(
+        { ...s, grants: s.grants.filter((g) => !used.includes(g)) },
+        at,
+        used.map((g) => g.gate),
+      )
+    : s;
+}
+function expire(s: State, at: string, gates: readonly TaskCardGate[]): State {
+  const revokedAt = { ...s.meta?.revokedAt };
+  for (const gate of gates) revokedAt[gate] = at;
+  const meta = { ...s.meta, revokedAt };
+  if (gates.includes("merge")) delete meta.pendingMerges;
+  return { ...s, meta };
+}
+export function rework(s: State, at: string): State {
+  s = expire(s, at, TASK_CARD_GATES);
   return {
     ...Struct.omit(s, ["undo", "reason"]),
     stage: "active",
@@ -279,10 +306,21 @@ export function rework(s: State): State {
     meta: Struct.omit(s.meta ?? {}, ["merge", "scheduledAsk", "landed", "reportAsked", "wake"]),
   };
 }
+export const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
+export function verified(sources: readonly Source[], quote: string) {
+  const key = clean(quote);
+  return key
+    ? (sources.findLast((s) => clean(s.text) === key) ??
+        (Array.from(key).length >= 2
+          ? sources.findLast((s) => clean(s.text).includes(key))
+          : undefined))
+    : undefined;
+}
 export function sources(old: readonly Source[] | undefined, add: readonly Source[]) {
   return [...new Map([...(old ?? []), ...add].map((s) => [s.messageId, s])).values()];
 }
-export function holdShip(s: State): State {
+export function holdShip(s: State, at: string): State {
+  s = expire(s, at, ["ship"]);
   return {
     ...s,
     ask: null,
@@ -322,7 +360,16 @@ function visibleGates(card: State, steps: readonly TaskCardStep[]) {
           : ["merge"]));
   return card.gates.filter((g) => planned.includes(g.gate));
 }
+export const canContinue = (c: State) =>
+  c.waiting?.reason === "paused" || c.waiting?.reason === "blocked";
 export function normalize(card: State): State {
+  if (
+    card.meta?.pendingMerges?.length &&
+    (card.stage !== "active" ||
+      card.qa?.verdict !== "passed" ||
+      card.qa.planVersion !== card.planVersion)
+  )
+    card = { ...card, meta: Struct.omit(card.meta, ["pendingMerges"]) };
   const stale =
     card.ask?.gate === "merge" &&
     card.pullRequests.some((p) => p.state === "resolving" || p.state === "conflict");
@@ -399,8 +446,21 @@ function primaryPr(prs: readonly TaskCardPullRequest[]) {
     null
   );
 }
+export const includesPr = (
+  q: import("./TaskCardMerge.ts").Intent,
+  p: Pick<TaskCardPullRequest, "host" | "repository" | "number">,
+) =>
+  q.host === p.host && q.repository === p.repository && q.pins.some((h) => h.number === p.number);
 export function toCard(input: State): TaskCard {
-  const card = normalize(input);
+  let card = normalize(input);
+  const queued = card.meta?.pendingMerges;
+  if (queued?.length)
+    card = {
+      ...card,
+      pullRequests: card.pullRequests.map((p) =>
+        queued.some((q) => includesPr(q, p)) ? { ...p, state: "merging" } : p,
+      ),
+    };
   const {
     stage: _stage,
     plannedGates: _planned,
@@ -603,6 +663,7 @@ export function setAsk(
   card: State,
   target: { stepId: string } | { gate: TaskCardGate },
   ask: boolean,
+  at: string,
   revoke = false,
 ): State | TaskCardError {
   const step =
@@ -626,14 +687,14 @@ export function setAsk(
     };
   };
   const gates = card.gates.map((g) => {
-    if (!("gate" in target) || g.gate !== target.gate) return g;
+    if (g.gate !== gate || ("stepId" in target && (!step || !pending(step)))) return g;
     found = true;
     return { ...g, ask, pinned: true };
   });
   const steps = card.steps.map(pin);
   return found || revoke
     ? {
-        ...card,
+        ...(gate && ask ? expire(card, at, [gate]) : card),
         gates,
         steps,
         grants: ask ? card.grants.filter((g) => g.gate !== gate) : card.grants,
@@ -745,13 +806,14 @@ export function undo(card: State, at: string): State | TaskCardError {
   if (!card.undo || card.undo.until <= at) return invalid("已超过可撤回时间。");
   return {
     ...card.undo.previous,
+    meta: {
+      ...Struct.omit(card.undo.previous.meta ?? {}, ["pendingMerges"]),
+      ...(card.meta?.taskFile ? { taskFile: card.meta.taskFile } : {}),
+    },
     lead: card.lead,
     leadThreadId: card.leadThreadId,
     roles: card.roles,
     pullRequests: card.pullRequests,
-    ...(card.meta?.taskFile
-      ? { meta: { ...card.undo.previous.meta, taskFile: card.meta.taskFile } }
-      : {}),
     revision: card.revision,
     updatedAt: at,
     unread: card.unread,
