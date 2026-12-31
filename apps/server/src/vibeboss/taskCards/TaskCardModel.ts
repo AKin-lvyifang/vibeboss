@@ -111,10 +111,14 @@ export function create(input: Seed, settings: TaskCardSettings): State {
   const { at, ...seed } = input;
   return {
     leadThreadId: null,
-    idea: null,
     provisional: false,
     followed: seed.origin === "superAgent",
     ...seed,
+    idea:
+      seed.idea ??
+      (seed.stage === "idea"
+        ? { priority: "medium", priorityPinned: false, findings: [], mentionedAt: at }
+        : null),
     gates: stamp(settings, seed.projectId, seed.size),
     steps: [],
     changes: [],
@@ -191,7 +195,11 @@ export function needsAnswer(
   step?: TaskCardStep,
   heads = currentHeads(card),
 ) {
-  if (gate === "merge" && card.provisional) return true;
+  if (gate === "merge" && card.provisional) {
+    return !card.grants.some(
+      (g) => g.gate === gate && g.scope === "once" && sameHeads(g.heads ?? [], heads),
+    );
+  }
   if (granted(card, gate, heads) || (gate === "conflict" && granted(card, "merge", heads)))
     return false;
   return step?.ask ?? card.gates.find((g) => g.gate === gate)?.ask ?? true;
@@ -339,7 +347,12 @@ export function resize(
     size,
     gates,
     steps: card.steps.map(restamp),
-    grants: size === "large" && card.size !== "large" ? [] : card.grants,
+    qa: null,
+    ask: null,
+    grants:
+      projectId !== card.projectId || (size === "large" && card.size !== "large")
+        ? []
+        : card.grants.filter((g) => g.scope === "standing"),
   };
 }
 
@@ -378,9 +391,11 @@ export function replan(
       };
     });
     const steps = retained.filter((s) => !pending(s));
+    const done = new Set(steps.filter((s) => s.state === "done").map((s) => s.id));
     for (const draft of drafts) {
+      if (draft.id && done.delete(draft.id)) continue;
       const prior = draft.id ? remaining.get(draft.id) : undefined;
-      if (draft.id && !prior) return invalid("步骤已完成、已取消或不属于当前阶段。");
+      if (draft.id && !prior) return invalid("步骤重复、已取消或不属于当前阶段。");
       if (prior) remaining.delete(prior.id);
       const id = prior?.id ?? "s" + ++serial;
       if (!prior) added.push(draft.title);
@@ -496,6 +511,8 @@ export function move(card: State, to: Move, at: string, reason?: string): State 
     case "resume":
     case "start":
       if (card.stage !== "waiting") return invalid("任务没有在等待。");
+      if (to === "resume" && !card.leadThreadId && !card.startedAt)
+        return invalid("未派出的任务请先开始。");
       return { ...next, stage: "active", waiting: null, startedAt: card.startedAt ?? at };
     case "recall":
       if (!card.idea || card.startedAt || card.stage !== "waiting")

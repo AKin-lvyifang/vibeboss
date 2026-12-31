@@ -23,6 +23,7 @@ type Seed = Omit<Model.Seed, "at" | "number">;
 type Input = { id: string; clientRequestId?: string; expectedRevision?: number };
 export type Delivery = { id: string; target: string; body: unknown; notBefore?: string };
 type Change<I extends Input> = { kind: string; input: I; delivery?: Delivery; pending?: boolean };
+export type Validate = (card: Model.State) => TaskCardError | undefined;
 export type Operation = { kind: string; requestId: string; cardId: string | null; input: unknown };
 type Notification = {
   ids?: readonly string[];
@@ -152,8 +153,20 @@ export const make = Effect.gen(function* () {
     next: Model.State,
     at: string,
   ) {
+    const draftChanged =
+      old.stage === "draft" &&
+      old.description !== next.description &&
+      old.planVersion === next.planVersion;
     const card = {
       ...next,
+      ...(draftChanged
+        ? {
+            planVersion: old.planVersion + 1,
+            qa: null,
+            ask: null,
+            grants: next.grants.filter((g) => g.scope === "standing"),
+          }
+        : {}),
       id: old.id,
       number: old.number,
       revision: old.revision + 1,
@@ -219,6 +232,7 @@ export const make = Effect.gen(function* () {
         const current = yield* read(input.id, kind === "restoreIdea");
         if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision)
           return yield* conflict();
+        if (kind === "markRead" && !current.unread) return { card: current };
         const at = yield* now;
         const result = apply(current, at);
         if (Model.isError(result)) return yield* result;
@@ -226,6 +240,8 @@ export const make = Effect.gen(function* () {
           const cancelled =
             yield* sql`DELETE FROM vibeboss_task_card_outbox WHERE id=${current.undo.deliveryId} AND attempts=0 RETURNING id`;
           if (!cancelled.length) return yield* Model.invalid("消息已发出，无法撤回。");
+          yield* sql`UPDATE vibeboss_task_card_log SET state='failed',result=${json({ code: "conflict", detail: "操作已撤回。" })}
+            WHERE card_id=${current.id} AND state='pending' AND json_extract(body,'$.deliveryId')=${current.undo.deliveryId}`;
         }
         const keepUndo = kind === "follow" || kind === "markRead";
         const next =
@@ -271,18 +287,29 @@ export const make = Effect.gen(function* () {
 
   // External effects run only after this durable request has committed. An unavailable
   // executor leaves a failed receipt, never an action that could unexpectedly run later.
-  const begin = (op: Operation, unavailable?: TaskCardError) =>
+  const begin = (
+    op: Operation,
+    unavailable?: TaskCardError,
+    expectedRevision?: number,
+    validate?: Validate,
+  ) =>
     transaction(
       Effect.gen(function* () {
         const fingerprint = canonicalJsonDigest(op);
         const old = yield* previous(op.requestId, fingerprint);
         if (old) return { state: old.state, result: old.result ? parse(old.result) : null };
         const at = yield* now;
+        if (op.cardId && expectedRevision !== undefined) {
+          const current = yield* read(op.cardId);
+          if (current.revision !== expectedRevision) return yield* conflict();
+          const error = validate?.(current);
+          if (error) return yield* error;
+        }
         const status = unavailable ? "failed" : "pending";
         yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,request_id,fingerprint,state,result,body)
       VALUES(${op.cardId},${at},${op.kind},${op.requestId},${fingerprint},${status},
       ${unavailable ? json({ code: unavailable.code, detail: unavailable.detail }) : null},${json({ input: op.input })})`;
-        return { state: status, result: null };
+        return { state: unavailable ? "failed" : "started", result: null };
       }),
     );
   const complete = (id: string, result: unknown, error?: TaskCardError) =>

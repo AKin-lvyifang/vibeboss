@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { ensureVibeBossSchema, hasPendingVibeBossSchema } from "../VibeBossSchema.ts";
 import * as Store from "./TaskCardStore.ts";
+import * as Model from "./TaskCardModel.ts";
 
 const seed = {
   id: "test-card",
@@ -173,4 +174,27 @@ it.effect(
       }));
       expect(yield* store.recover()).toEqual({ operations: [], deliveries: [] });
     }).pipe(Effect.provide(db)),
+);
+
+it.effect("cancels the unsent operation as well as its delivery on undo", () =>
+  Effect.gen(function* () {
+    yield* ensureVibeBossSchema();
+    const store = yield* Store.make;
+    yield* store.create(seed);
+    yield* store.change(
+      {
+        kind: "rework",
+        input: request,
+        pending: true,
+        delivery: { id: "queued", target: "lead", body: { text: "One" } },
+      },
+      (c, at) => Model.withUndo(c, { ...c, reworkCount: 1 }, at, "queued"),
+    );
+    const undone = yield* store.change(
+      { kind: "undo", input: { ...request, clientRequestId: "undo", expectedRevision: 2 } },
+      Model.undo,
+    );
+    expect(undone.reworkCount).toBe(0);
+    expect(yield* store.recover()).toEqual({ operations: [], deliveries: [] });
+  }).pipe(Effect.provide(db)),
 );

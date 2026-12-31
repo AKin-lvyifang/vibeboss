@@ -241,3 +241,23 @@ it("leaves system wording to clients, lists only active workers and keeps the re
     waiting: { reason: "user", autoStart: true },
   });
 });
+
+it("retains completed steps when the lead sends the full plan", () => {
+  const card = planned();
+  const next = valid(Model.replan(card, { size: card.size, steps: card.steps }, defaults, at));
+  expect(next.steps.map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
+  expect(next.steps[0]?.state).toBe("done");
+});
+it("requires a real confirmation on provisional work and can proceed after that exact approval", () => {
+  const provisional = { ...planned(), provisional: true };
+  expect(Model.mergeBlock(provisional, heads)).toBe("authorization");
+  expect(
+    Model.mergeBlock({ ...provisional, grants: [{ ...grant, scope: "once", heads }] }, heads),
+  ).toBeNull();
+});
+it("prevents a size-only edit from reusing a previous test or a stale approval", () => {
+  const card = planned();
+  const large = Model.resize(card, "large", defaults);
+  expect(large.qa).toBeNull();
+  expect(Model.mergeBlock(large, heads)).toBe("qa");
+});
