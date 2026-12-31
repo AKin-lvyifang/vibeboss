@@ -24,17 +24,13 @@ it.effect("rejects incomplete translations before public approval but still allo
     const root = yield* fs.makeTempDirectoryScoped();
     const market = path.join(root, "note", "market");
     yield* fs.makeDirectory(market, { recursive: true });
-    yield* fs.writeFileString(
-      path.join(market, "listing.json"),
-      '{"id":"demo.note","version":"1.0.0","category":"office","name":{"zh":"笔记"}}',
-    );
     yield* fs.writeFileString(path.join(market, "about.md"), "笔记");
     const request = yield* Ref.make<McpSchema.InputRequired | undefined>(undefined);
-    const submit = (remove: boolean, requestState?: string) =>
+    const submit = (kind: "skill" | "plugin", remove = false, requestState?: string) =>
       CommunityPublish.publish(
         root,
         "thread",
-        { kind: "skill", dir: "note", repoId: 33, remove },
+        { kind, dir: "note", repoId: 33, remove },
         Effect.succeed(true),
       ).pipe(
         Effect.provideService(McpClientInput.McpClientInput, { request }),
@@ -48,8 +44,28 @@ it.effect("rejects incomplete translations before public approval but still allo
         }),
       );
     const english = path.join(market, "about.en.md");
+    const manifest = path.join(root, "note", "plugin.json");
+    yield* fs.writeFileString(english, "Note");
+    yield* fs.writeFileString(
+      manifest,
+      '{"id":"demo.note","version":"1.0.0","name":{"zh":"笔记"},"tools":[{"description":{"en":"Load"}}],"permissions":[{"kind":"storage","reason":{"zh":"保存"}}]}',
+    );
+    const plugin = yield* Effect.flip(submit("plugin"));
+    for (const part of [
+      "plugin.json",
+      "name.en",
+      "tools[0].description.zh",
+      "permissions[0].reason.en",
+    ])
+      assert.include(plugin.message, part);
+    assert.isUndefined(yield* Ref.get(request));
+    yield* fs.remove(manifest);
+    yield* fs.writeFileString(
+      path.join(market, "listing.json"),
+      '{"id":"demo.note","version":"1.0.0","category":"office","name":{"zh":"笔记"}}',
+    );
     yield* fs.writeFileString(english, "");
-    const failure = yield* Effect.flip(submit(false));
+    const failure = yield* Effect.flip(submit("skill"));
     for (const part of [
       "market/listing.json",
       "name.en",
@@ -60,10 +76,10 @@ it.effect("rejects incomplete translations before public approval but still allo
       assert.include(failure.message, part);
     assert.isUndefined(yield* Ref.get(request));
     yield* fs.remove(english);
-    yield* Effect.flip(submit(true));
+    yield* Effect.flip(submit("skill", true));
     const approval = yield* Ref.get(request);
     assert.ok(approval?.inputRequests?.["community-publish"]);
-    assert.strictEqual((yield* submit(true, approval.requestState)).repoId, 33);
+    assert.strictEqual((yield* submit("skill", true, approval.requestState)).repoId, 33);
   }).pipe(
     Effect.provideService(
       Drivers.SourceControlDrivers,

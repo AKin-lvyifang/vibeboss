@@ -51,4 +51,4 @@ description: 带用户做一个 VibeBoss 插件，或修改自己做的插件，
 
 中英文都由你写，不让用户自己翻译。`plugin.json` 里的 `name`、`summary`、`example`、工具的 `description` 和权限的 `reason` 都填 `zh` 和 `en`。详细说明分别写在 `market/about.md`（中文）和 `market/about.en.md`（英文）。
 
-先说明要公开哪些文件，再用 `vibeboss_community_publish`（kind 填 plugin，dir 填项目内的作品目录），等用户在确认窗口同意。用回执里的 repoId 和 version 调 `vibeboss_community_result` 查收录结果。未通过时按提示修改，升版后带上原 repoId 再发布。
+先说明要公开哪些文件，再用 `vibeboss_community_publish`（kind 填 plugin，dir 填项目内的作品目录），等用户在确认窗口同意。用 `vibeboss_community_result` 查收录结果，`kind` 填 `plugin`，`repoId` 和 `version` 用回执里的值。未通过时按提示修改，升版后带上原 repoId 再发布。

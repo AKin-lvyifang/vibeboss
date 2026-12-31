@@ -165,6 +165,48 @@ test("community submissions report all missing translations before packaging", a
   assert.equal(error?.path, english);
   assert.ok(error.hint.includes(english));
 });
+test("plugin translations identify every missing locale, including tool and permission indices", async () => {
+  const files = await plugin("process");
+  const manifest = JSON.parse(files.get("plugin.json"));
+  const checkManifest = async (value) => {
+    files.set("plugin.json", txt(value));
+    return (await runCheck({ ...rev, kind: "plugin" }, files, scan)).error;
+  };
+  for (const [field, pair] of [
+    ["name", manifest.name],
+    ["summary", manifest.summary],
+    ["example", manifest.example],
+    ["tools[0].description", manifest.tools[0].description],
+    ["permissions[0].reason", manifest.permissions[0].reason],
+  ]) {
+    for (const locale of ["zh", "en"]) {
+      const saved = pair[locale];
+      delete pair[locale];
+      const error = await checkManifest(manifest);
+      assert.equal(error?.path, "plugin.json");
+      assert.ok(error.hint.includes(field + "." + locale), error.hint);
+      pair[locale] = saved;
+    }
+  }
+  files.delete("market/about.en.md");
+  manifest.summary.zh = "";
+  manifest.tools.push({ ...manifest.tools[0], name: "load", description: { en: "  " } });
+  delete manifest.permissions[0].reason;
+  const missing = await checkManifest(manifest);
+  for (const part of [
+    "plugin.json",
+    "summary.zh",
+    "tools[1].description.zh",
+    "tools[1].description.en",
+    "permissions[0].reason.zh",
+    "permissions[0].reason.en",
+    "market/about.en.md",
+  ])
+    assert.ok(missing.hint.includes(part), missing.hint);
+  const malformed = await checkManifest("{");
+  assert.equal(malformed.code, "format");
+  assert.match(malformed.hint, /plugin\.json.*JSON/u);
+});
 for (const [code, file, contents] of [
   ["virus", "scripts/note.js", sample],
   ["opaque", "assets/source.zip", "fixture"],

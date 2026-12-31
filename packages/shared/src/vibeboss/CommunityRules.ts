@@ -55,24 +55,37 @@ export function bilingualIssue(
   const decoder = new TextDecoder();
   const read = (path: string) => decoder.decode(files.get(path)).trim();
   const missingFiles = ["market/about.md", "market/about.en.md"].filter((path) => !read(path));
-  const listing = "market/listing.json";
-  const fields = [];
-  if (kind === "skill") {
-    const data = Option.getOrUndefined(readListing(read(listing) || "{}"));
-    if (!data)
-      return issue(
-        "format",
-        listing,
-        "请检查 " +
-          listing +
-          " 的 JSON 格式。" +
-          (missingFiles.length ? "请补齐 " + missingFiles.join("、") + "。" : ""),
-      );
-    for (const key of ["name", "summary"]) {
-      const pair = data[key];
-      for (const lang of ["zh", "en"]) {
-        const value = Predicate.isObject(pair) ? pair[lang] : undefined;
-        if (typeof value !== "string" || !value.trim()) fields.push(key + "." + lang);
+  const listing = kind === "skill" ? "market/listing.json" : "plugin.json";
+  const raw = read(listing);
+  const data = Option.getOrUndefined(readListing(kind === "skill" && !raw ? "{}" : raw));
+  if (!data)
+    return issue(
+      "format",
+      listing,
+      "请检查 " +
+        listing +
+        " 的 JSON 格式。" +
+        (missingFiles.length ? "请补齐 " + missingFiles.join("、") + "。" : ""),
+    );
+  const fields: string[] = [];
+  const checkPair = (key: string, pair: unknown) => {
+    for (const lang of ["zh", "en"]) {
+      const value = Predicate.isObject(pair) ? pair[lang] : undefined;
+      if (typeof value !== "string" || !value.trim()) fields.push(key + "." + lang);
+    }
+  };
+  checkPair("name", data.name);
+  checkPair("summary", data.summary);
+  if (kind === "plugin") {
+    checkPair("example", data.example);
+    for (const [group, key] of [
+      ["tools", "description"],
+      ["permissions", "reason"],
+    ] as const) {
+      const entries = data[group];
+      if (!Array.isArray(entries)) continue;
+      for (const [i, entry] of entries.entries()) {
+        if (Predicate.isObject(entry)) checkPair(`${group}[${i}].${key}`, entry[key]);
       }
     }
   }
