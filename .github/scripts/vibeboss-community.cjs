@@ -10,6 +10,7 @@ const fromScripts = require("node:module").createRequire(
 const Effect = fromScripts("effect/Effect");
 const NodeCrypto = fromScripts("@effect/platform-node/NodeCrypto");
 const { check, inspect, validRevision } = fromScripts("./vibeboss/community/check.ts");
+const { includeSkillLicense } = fromScripts("./vibeboss/skill-market/build.ts");
 const { discover } = fromScripts("./vibeboss/community/discover.ts");
 const { publish, empty, signedIndex } = fromScripts("./vibeboss/community/publication.ts");
 const { safeName, issue, maxBytes } = fromScripts("@t3tools/shared/VibeBossCommunityRules");
@@ -76,20 +77,12 @@ function gitFiles(dir, commit, prefix = "") {
 function fromGit(dir, rev, commit) {
   const folder = rev.verified?.path ?? "";
   const files = gitFiles(dir, commit, folder);
-  if (folder && ![...files.keys()].some((n) => /^license(?:\.txt|\.md)?$/iu.test(n))) {
-    const names = git(dir, "ls-tree", "--name-only", commit).toString().split("\n");
-    const license = names.find((n) => /^license(?:\.md|\.txt)?$/iu.test(n));
-    if (license) files.set("LICENSE", git(dir, "show", commit + ":" + license));
-    else if (
-      rev.repo === "vercel-labs/agent-skills" &&
-      /^## License\s+MIT\s*$/imu.test(git(dir, "show", commit + ":README.md").toString()) &&
-      /^license:\s*MIT\s*$/imu.test(files.get("SKILL.md")?.toString() ?? "")
-    ) {
-      files.set(
-        "LICENSE",
-        Buffer.from(fromScripts("./vibeboss/skill-market/build.ts").vercelLicense),
-      );
-    }
+  if (folder) {
+    Effect.runSync(
+      includeSkillLicense(files, { repo: rev.repo, commit }, (args) =>
+        Effect.sync(() => git(dir, ...args)),
+      ),
+    );
   }
   return files;
 }

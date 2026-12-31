@@ -258,17 +258,44 @@ const importedFiles = Effect.fn("SkillMarket.importedFiles")(function* (
     files.set(file, data.subarray(end + 1, next));
     offset = next + 1;
   }
-  if (![...files.keys()].some((key) => /^license(?:\.txt|\.md)?$/iu.test(key))) {
-    if (from.repo === "obsidianmd/obsidian-skills") {
-      files.set("LICENSE", yield* git(dir, ["show", from.commit + ":LICENSE"]));
-    } else if (from.repo === "vercel-labs/agent-skills") {
-      files.set("LICENSE", Buffer.from(vercelLicense));
-    } else return yield* new BuildError({ skill, problem: "missing license file" });
-  }
+  const licensed = yield* includeSkillLicense(files, from, (args) => git(dir, args));
+  if (!licensed) return yield* new BuildError({ skill, problem: "missing license file" });
   return files;
 });
 
-export const vercelLicense = `MIT License
+// First imports and daily updates must package the same bytes from the same revision.
+export const includeSkillLicense = Effect.fn("SkillMarket.includeSkillLicense")(function* <E, R>(
+  files: Map<string, Uint8Array>,
+  { repo, commit }: Pick<Source, "repo" | "commit">,
+  read: (args: readonly string[]) => Effect.Effect<Buffer, E, R>,
+) {
+  if ([...files.keys()].some((key) => /^license(?:\.txt|\.md)?$/iu.test(key))) return true;
+  const tree = yield* read(["ls-tree", "-lz", commit]);
+  const root = tree
+    .toString("utf8")
+    .split("\0")
+    .find((row) => /\tlicense(?:\.md|\.txt)?$/iu.test(row));
+  if (root) {
+    const [mode, type, oid, length] = root.split(/\s+/u);
+    if (
+      type !== "blob" ||
+      !oid ||
+      !/^100(?:644|755)$/u.test(mode!) ||
+      Number(length) > SYNC_SKILL_MAX_BYTES
+    )
+      return false;
+    files.set("LICENSE", yield* read(["cat-file", "blob", oid]));
+  } else if (
+    repo === "vercel-labs/agent-skills" &&
+    /^license:\s*MIT\s*$/imu.test(Buffer.from(files.get("SKILL.md") ?? []).toString()) &&
+    /^## License\s+MIT\s*$/imu.test((yield* read(["show", commit + ":README.md"])).toString())
+  ) {
+    files.set("LICENSE", Buffer.from(vercelLicense));
+  } else return false;
+  return true;
+});
+
+const vercelLicense = `MIT License
 
 Copyright (c) Vercel, Inc.
 
