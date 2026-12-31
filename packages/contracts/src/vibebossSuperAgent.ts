@@ -260,3 +260,10 @@ export const superAgentRpcs = [
     error: Failure,
   }),
 ] as const;
+
+// These are local to an environment. Keep the conversation addressable by id, never by title.
+export const superAgentProjectId = ProjectId.make("vibeboss-super-agent");
+export const superAgentThreadId = ThreadId.make("thread:vibeboss-super-agent");
+export function isSuperAgent(id: { threadId?: string | null; projectId?: string | null }) {
+  return id.threadId === superAgentThreadId || id.projectId === superAgentProjectId;
+}
