@@ -2,6 +2,7 @@
 import * as Schema from "effect/Schema";
 import * as NodeHttp from "node:http";
 import { codexAuthorizationRequest, codexCallbackUrl } from "@t3tools/shared/codexAuthHandoff";
+import { oauthCallbackOptions } from "@t3tools/shared/oauthCallback";
 
 export class CodexAuthCallbackError extends Schema.TaggedError<CodexAuthCallbackError>()(
   "CodexAuthCallbackError",
@@ -36,7 +37,7 @@ export async function receiveCodexAuthCallback(
   const callback = Promise.withResolvers<string>();
   // Keep early open/bind failures from leaving an unobserved rejection behind.
   void callback.promise.catch(() => undefined);
-  const server = NodeHttp.createServer((incoming, response) => {
+  const server = NodeHttp.createServer(oauthCallbackOptions, (incoming, response) => {
     try {
       if (incoming.method !== "GET") throw new Error("method");
       const url = codexCallbackUrl(
