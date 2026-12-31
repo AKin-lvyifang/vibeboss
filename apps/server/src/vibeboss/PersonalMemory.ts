@@ -166,6 +166,8 @@ export function exclusions(
 
 const Meta = Schema.Struct({
   lastTidyAt: Schema.optional(Schema.String),
+  /** When the daily tidy last started, even if it then failed: each start can cost a model call. */
+  lastAttemptAt: Schema.optional(Schema.String),
   /** created_at of the newest user message a generate or tidy has read. */
   watermark: Schema.optional(Schema.String),
 });
@@ -477,7 +479,7 @@ export const resolvePreview = Effect.fn("PersonalMemory.resolvePreview")(functio
     );
   } else {
     const config = yield* VibeBoss.readConfig();
-    if (config.memoryAutoTidy && config.sharedRules?.trim() && watermark !== undefined) {
+    if (config.sharedRules?.trim() && watermark !== undefined) {
       yield* writeMeta({ ...(yield* readMeta()), watermark });
     }
   }
@@ -584,7 +586,9 @@ const runOnce = Effect.fn("PersonalMemory.runOnce")(function* (
 ) {
   if (yield* serialized(resumeSync(mode, deps.providers))) return;
   const meta = yield* readMeta();
-  const messages = yield* readMessages(deps.sql, mode === "generate" ? undefined : meta.watermark);
+  // Every message costs a model read, so only a first profile starts from the whole history.
+  const first = mode === "generate" && !(yield* VibeBoss.readConfig()).sharedRules?.trim();
+  const messages = yield* readMessages(deps.sql, first ? undefined : meta.watermark);
   const revision = (yield* VibeBoss.readDraftRevisions).memory;
   const batches = Facts.batchMessages(messages);
   const conversations = new Set(
@@ -612,10 +616,10 @@ const runOnce = Effect.fn("PersonalMemory.runOnce")(function* (
     exclusions: excluded,
   };
   const doc =
-    mode === "generate"
-      ? Facts.parseMergeAnswer(yield* deps.ask(Facts.mergePrompt(input)), input, HARD_LIMIT)
-      : candidates.length === 0
-        ? null
+    candidates.length === 0
+      ? null
+      : mode === "generate"
+        ? Facts.parseMergeAnswer(yield* deps.ask(Facts.mergePrompt(input)), input, HARD_LIMIT)
         : Tidy.applyTidyAnswer(yield* deps.ask(Tidy.tidyPrompt(input)), input, HARD_LIMIT);
   const latest = messages.at(-1)?.createdAt;
   // Regenerating after a conversation was deleted must not rewind the next tidy.
@@ -628,18 +632,24 @@ const runOnce = Effect.fn("PersonalMemory.runOnce")(function* (
         (yield* VibeBoss.readDraftRevisions).memory !== revision
       )
         return yield* new VibeBossError({ detail: "个人记忆已更新，请重新整理。" });
+      // An empty profile keeps its messages for the next first build.
+      const markRead =
+        newest === undefined || (mode === "generate" && !current.trim())
+          ? Effect.void
+          : writeMeta({
+              ...meta,
+              lastTidyAt: DateTime.formatIso(yield* DateTime.now),
+              watermark: newest,
+            });
       if (doc === null) {
         lastNotice = current.trim()
           ? "未发现符合条件的个人事实，已保留原文。"
           : "未发现符合条件的个人事实。";
-        // Only a tidy consumes unread messages without writing a profile.
-        if (mode === "tidy" && newest !== undefined)
-          yield* writeMeta({ ...meta, watermark: newest });
-        return;
+        return yield* markRead;
       }
       const change = { author: mode, source: deps.modelLabel, conversations };
       if (mode === "generate") {
-        if (doc.text.trim() === current.trim()) return;
+        if (doc.text.trim() === current.trim()) return yield* markRead;
         previews.set((yield* files).dir, {
           preview: { id: NodeCrypto.randomUUID(), baseRevision: revision, ...doc },
           change,
@@ -676,7 +686,12 @@ export const start = Effect.fn("PersonalMemory.start")(function* (
   const context = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
   >();
-  yield* runOnce(mode, deps, startedAt).pipe(
+  const attempt =
+    trigger === "daily"
+      ? Effect.flatMap(readMeta(), (meta) => writeMeta({ ...meta, lastAttemptAt: startedAt }))
+      : Effect.void;
+  yield* attempt.pipe(
+    Effect.andThen(runOnce(mode, deps, startedAt)),
     Effect.catchCause((cause) =>
       Effect.sync(() => {
         const error = cause.reasons.find((reason) => reason._tag === "Fail");
@@ -704,11 +719,10 @@ export const tidyDue = Effect.fn("PersonalMemory.tidyDue")(function* (sql: SqlCl
     (yield* VibeBoss.readDraftRevisions).memory
   )
     return false;
-  const meta = yield* readMeta();
-  if (meta.lastTidyAt !== undefined) {
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const hours = (now - Date.parse(meta.lastTidyAt)) / 3_600_000;
-    if (hours < TIDY_HOURS) return false;
+  const { lastTidyAt, lastAttemptAt } = yield* readMeta();
+  const now = DateTime.toEpochMillis(yield* DateTime.now);
+  for (const at of [lastTidyAt, lastAttemptAt]) {
+    if (at !== undefined && (now - Date.parse(at)) / 3_600_000 < TIDY_HOURS) return false;
   }
   return (yield* newConversationCount(sql)) >= TIDY_MIN_CONVERSATIONS;
 });

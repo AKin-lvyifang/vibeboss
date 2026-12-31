@@ -536,6 +536,7 @@ it.effect(
         expect(yield* fs.readFileString(blocked)).toContain("I read weekly.");
         expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "6" });
         expect((yield* Effect.result(resolve(generated, "apply")))._tag).toBe("Failure");
+        yield* addMessage("61", weekly);
         const unchanged = (yield* run("generate", "user", [items, add])).state;
         expect(unchanged.preview).toBeUndefined();
         expect(unchanged.log).toEqual(retry.log);
@@ -555,7 +556,7 @@ it.effect(
           { category: "habits", topic: "pottery", line: "I take a pottery class every week." },
         ];
         const source = JSON.stringify({
-          items: profile.map((fact) => ({ ...fact, kind: "stated", evidence: [10] })),
+          items: profile.map((fact) => ({ ...fact, kind: "stated", evidence: [11] })),
         });
         const choice = JSON.stringify({
           language: "en",
@@ -564,51 +565,44 @@ it.effect(
         const first = (yield* run("generate", "user", [source, choice])).state;
         expect(first.preview?.count).toBe(3);
         expect((yield* Rules.readConfig()).sharedRules).toBe("");
-        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "6" });
+        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "61" });
         const declined = yield* resolve(first, "discard");
         expect(declined.log).toEqual(first.log);
-        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "6" });
+        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "61" });
         const second = (yield* run("generate", "user", [source, choice])).state;
         expect((yield* Effect.result(resolve(first, "apply")))._tag).toBe("Failure");
         const saved = yield* resolve(second, "apply");
         expect(saved.preview).toBeUndefined();
         expect(saved.log[0]).toMatchObject({
           author: "generate",
-          conversations: 10,
+          conversations: 11,
           source: "test",
         });
         expect((yield* Rules.readConfig()).sharedRules).toBe(second.preview?.text);
         expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "7" });
 
-        // A no-op build must leave unread messages for the next incremental tidy.
+        // With a saved profile, a rebuild reads only what is new, and reads it once.
         yield* TestClock.adjust("1 hour");
         const empty = '{"items":[]}';
-        for (const [id, answers, trigger] of [
-          ["8", [empty, empty], "user"],
-          ["9", [source, choice], "daily"],
-        ] as const) {
-          const before = yield* fs.readFileString(metaPath);
-          const message = "Unread for tidy " + id;
-          yield* addMessage(id, message);
-          const built = (yield* run("generate", "user", [...answers])).state;
-          expect(built.lastError).toBeNull();
-          expect(built.preview).toBeUndefined();
-          expect(built.log).toEqual(saved.log);
-          expect(built.lastTidyAt).toBe(saved.lastTidyAt);
-          expect(yield* fs.readFileString(metaPath)).toBe(before);
-          const tidy = yield* run("tidy", trigger, [empty]);
-          expect(tidy.prompts[0]).toContain(message);
-          expect(tidy.prompts[0]).not.toContain("I am Sam");
-          expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: id });
-        }
+        yield* addMessage("8", "Unread for the rebuild");
+        const built = yield* run("generate", "user", [empty]);
+        expect(built.prompts).toHaveLength(1);
+        expect(built.prompts[0]).toContain("Unread for the rebuild");
+        expect(built.prompts[0]).not.toContain("I am Sam");
+        expect(built.state.lastError).toBeNull();
+        expect(built.state.preview).toBeUndefined();
+        expect(built.state.log).toEqual(saved.log);
+        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "8" });
+        yield* addMessage("9", "Unread for the tidy");
+        const tidied = yield* run("tidy", "user", [empty]);
+        expect(tidied.prompts[0]).toContain("Unread for the tidy");
+        expect(tidied.prompts[0]).not.toContain("Unread for the rebuild");
         yield* Rules.persistConfig({ ...(yield* Rules.readConfig()), memoryAutoTidy: false });
         yield* addMessage("91", "I enjoy hiking.");
-        const beforeDiscard = yield* fs.readFileString(metaPath);
         const pending = (yield* run("generate", "user", [items, add])).state;
         const kept = yield* resolve(pending, "discard");
         expect(kept.log).toEqual(saved.log);
-        expect(yield* fs.readFileString(metaPath)).toBe(beforeDiscard);
-        expect((yield* run("tidy", "user", [empty])).prompts[0]).toContain("I enjoy hiking.");
+        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "91" });
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
     ),
 );
