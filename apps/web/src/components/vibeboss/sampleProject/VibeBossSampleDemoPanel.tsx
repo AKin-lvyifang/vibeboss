@@ -111,6 +111,7 @@ export function SampleDemoPanel(props: {
       )}
       renderThumbnail={(entry) => (
         <DemoThumbnail
+          key={entry.key}
           url={sampleDemoThumbnailUrl(entry.key)}
           author={entry.author}
           title={entry.title}

@@ -16,6 +16,7 @@ import { Progress, ProgressTrack, ProgressValue } from "~/components/ui/progress
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import styles from "./DemoPanel.module.css";
+import type { DemoPin } from "./useDemoPageLink";
 
 /**
  * What the Demo panel draws, apart from where its pages and layout come from: the live panel
@@ -154,7 +155,7 @@ export interface DemoDraft {
   readonly pending: DemoStatus | null;
   readonly source: DemoSource;
   readonly decision: DemoDecision;
-  readonly pins: ReadonlyArray<{ readonly x: number; readonly y: number; readonly text: string }>;
+  readonly pins: ReadonlyArray<DemoPin>;
   /** Whether it can be dragged to another slot. Work in progress stays where its page will land. */
   readonly movable: boolean;
   readonly removable: boolean;
@@ -172,31 +173,48 @@ export function useDemoDraftName() {
       : gt`Draft ${{ number: draft.draftNumber }}`);
 }
 
-/** The screenshot taken when a draft was handed in, or who made it when there is none. */
+/**
+ * The screenshot taken when a draft was handed in, or who made it when there is none. The picture
+ * on screen stays until the next one, such as the dark one, can be painted. Key it by draft.
+ */
 export function DemoThumbnail(props: {
   readonly url: string | null;
   readonly author: DemoAuthor;
   readonly title: string | null;
 }) {
   const agentName = useDemoAgentName();
+  const [shown, setShown] = useState<string | null>(null);
   const [broken, setBroken] = useState<string | null>(null);
-  if (props.url !== null && props.url !== broken) {
-    return (
-      <img
-        src={props.url}
-        alt=""
-        draggable={false}
-        decoding="async"
-        onError={() => setBroken(props.url)}
-        className="absolute inset-0 size-full object-cover object-top"
-      />
-    );
-  }
+  const next = props.url === shown || props.url === broken ? null : props.url;
   return (
-    <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 overflow-hidden px-1.5 text-center text-muted-foreground text-xs leading-4">
-      <span className="max-w-full truncate">{agentName(props.author)}</span>
-      {props.title === null ? null : <span className="max-w-full truncate">{props.title}</span>}
-    </span>
+    <>
+      {shown === null && next === null ? (
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 overflow-hidden px-1.5 text-center text-muted-foreground text-xs leading-4">
+          <span className="max-w-full truncate">{agentName(props.author)}</span>
+          {props.title === null ? null : <span className="max-w-full truncate">{props.title}</span>}
+        </span>
+      ) : null}
+      {[shown, next].map((url) =>
+        url === null ? null : (
+          <img
+            key={url}
+            src={url}
+            alt=""
+            draggable={false}
+            decoding="async"
+            onLoad={() => setShown(url)}
+            onError={() => {
+              setBroken(url);
+              if (url === shown) setShown(null);
+            }}
+            className={cn(
+              "absolute inset-0 size-full object-cover object-top",
+              url === next && "invisible",
+            )}
+          />
+        ),
+      )}
+    </>
   );
 }
 

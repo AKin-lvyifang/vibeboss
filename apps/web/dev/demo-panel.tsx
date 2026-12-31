@@ -25,6 +25,7 @@ import { createRoot } from "react-dom/client";
 
 import { ToastProvider, toastManager } from "../src/components/ui/toast";
 import { type DemoNote, DemoPageFrame } from "../src/components/vibeboss/DemoPageStage";
+import { canCaptureDemo, captureDemo } from "../src/components/vibeboss/demoScreenshot";
 import { DemoPanelView } from "../src/components/vibeboss/DemoPanelView";
 import { DemoVersionsToggle } from "../src/components/vibeboss/DemoVersionsButton";
 import type { DemoLibraryEntry } from "../src/components/vibeboss/DemoVersionLibrary";
@@ -339,6 +340,7 @@ function DemoPanelComparison() {
           )}
           renderThumbnail={(entry: DemoLibraryEntry) => (
             <DemoThumbnail
+              key={entry.key}
               url={
                 VERSIONS[entry.key]?.bare
                   ? null
@@ -351,6 +353,7 @@ function DemoPanelComparison() {
           onOpenSource={(draft) => say(`打开：${draft.source.title}`)}
           captureBlocked={() => null}
           onCapture={() => say("已截图，放进输入框")}
+          capture={canCaptureDemo() ? captureDemo : undefined}
           note={panel.note}
           onNoteChange={panel.setNote}
           onAdopt={async (draft, index, text) => {

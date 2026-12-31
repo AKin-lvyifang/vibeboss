@@ -1,5 +1,6 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  demoVersionThumbnailPath,
   VIBEBOSS_DEMO_ALL_SLOTS,
   VIBEBOSS_DEMO_SLOTS,
   type DemoAdoption,
@@ -220,6 +221,22 @@ export function mergeDemoSnapshot(
     ...(annotations !== undefined && { annotations }),
   };
 }
+
+/**
+ * The screenshot taken when a version was handed in, or null while there is none. Most drafts look
+ * the same in both themes and have no dark one.
+ */
+export const demoScreenshotPath = (
+  threadId: string,
+  versionId: string,
+  version: Pick<VibeBossDemoVersion, "thumbnail" | "thumbnailPath" | "darkThumbnailPath">,
+  appearance: "light" | "dark",
+) =>
+  version.thumbnail !== "ready"
+    ? null
+    : ((appearance === "dark" ? version.darkThumbnailPath : undefined) ??
+      version.thumbnailPath ??
+      demoVersionThumbnailPath(threadId, versionId));
 
 /** All notes on one version, oldest first; their index is the number on the page. */
 export const demoPins = (

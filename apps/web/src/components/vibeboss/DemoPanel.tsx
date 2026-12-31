@@ -9,6 +9,7 @@ import {
   demoPins,
   type DemoPosition,
   demoPositionsOf,
+  demoScreenshotPath,
   demoSelection,
   demoSlotStatuses,
   groupDemoVersions,
@@ -26,11 +27,11 @@ import {
   type VibeBossDemoVersion,
   demoPagePath,
   demoVersionPagePath,
-  demoVersionThumbnailPath,
   isDemoReady,
   type SlotStatus,
 } from "@t3tools/contracts/vibebossDemo";
 import type { TaskCardSummary } from "@t3tools/contracts/vibebossTaskCards";
+import { VIBEBOSS_DEMO_PAGE_PARAM } from "@t3tools/shared/vibebossDemoPage";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { FolderIcon, LayoutGrid } from "lucide-react";
@@ -48,6 +49,7 @@ import {
 } from "~/components/ui/empty";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerHandleContext } from "~/composerHandleContext";
+import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
 import { openSideThread } from "~/lib/sideChatPane";
 import { randomUUID } from "~/lib/utils";
@@ -63,6 +65,7 @@ import { DemoPageFrame } from "./DemoPageStage";
 import type { DemoNote } from "./DemoPageStage";
 import { DemoPanelView } from "./DemoPanelView";
 import type { DemoLibraryEntry, DemoLibraryGroup } from "./DemoVersionLibrary";
+import { canCaptureDemo, captureDemo, uploadDemoScreenshot } from "./demoScreenshot";
 import { useDemoThreads, useExternalDemos } from "./useExternalDemos";
 import { useDemoLibrary } from "./VibeBossDemoLibrary";
 import { useDemoPanelState } from "./VibeBossDemoPanelState";
@@ -101,9 +104,18 @@ interface DraftHome {
   readonly path: string;
   /** Changes with the file's contents. */
   readonly revision: string;
-  readonly thumbnail: VibeBossDemoVersion["thumbnail"];
+  readonly screenshot: Pick<
+    VibeBossDemoVersion,
+    "thumbnail" | "thumbnailPath" | "darkThumbnailPath"
+  >;
   readonly authorRef: ScopedThreadRef;
   readonly card: DemoTaskCard | null;
+}
+
+function screenshotOf({ ref, versionId, screenshot }: DraftHome, appearance: "light" | "dark") {
+  const path =
+    versionId === null ? null : demoScreenshotPath(ref.threadId, versionId, screenshot, appearance);
+  return path === null ? null : { _tag: "workspace-file" as const, threadId: ref.threadId, path };
 }
 
 function LiveDemoThumbnail(props: {
@@ -111,16 +123,10 @@ function LiveDemoThumbnail(props: {
   readonly entry: DemoLibraryEntry;
 }) {
   const { home, entry } = props;
-  const ready = home?.versionId != null && home.thumbnail === "ready";
+  const appearance = useRenderedAppearance();
   const state = useAssetUrlState(
     home?.ref.environmentId ?? null,
-    ready
-      ? {
-          _tag: "workspace-file",
-          threadId: home.ref.threadId,
-          path: demoVersionThumbnailPath(home.ref.threadId, home.versionId),
-        }
-      : null,
+    home ? screenshotOf(home, appearance) : null,
     home?.versionId,
   );
   return (
@@ -130,6 +136,13 @@ function LiveDemoThumbnail(props: {
       title={entry.title}
     />
   );
+}
+
+/** Asks for the page along with the script that tells notes what they point at. */
+function demoPageUrl(url: string) {
+  const page = new URL(url, window.location.href);
+  page.searchParams.set(VIBEBOSS_DEMO_PAGE_PARAM, "");
+  return page.href;
 }
 
 function LiveDemoPage(props: { readonly home: DraftHome | undefined; readonly title: string }) {
@@ -142,7 +155,7 @@ function LiveDemoPage(props: { readonly home: DraftHome | undefined; readonly ti
   );
   // A URL minted again, as after a reconnect, must not reload a page the user has typed in.
   const [url, setUrl] = useState<string | null>(null);
-  if (url === null && state._tag === "Success") setUrl(state.url);
+  if (url === null && state._tag === "Success") setUrl(demoPageUrl(state.url));
   if (url !== null) return <DemoPageFrame url={url} title={props.title} />;
   return home === undefined || state._tag === "Failure" ? (
     <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-muted-foreground text-sm">
@@ -258,7 +271,7 @@ export function DemoPanel(props: {
       versionId,
       path: demoVersionPagePath(ref.threadId, versionId),
       revision: versionId,
-      thumbnail: details.thumbnail,
+      screenshot: details,
       authorRef,
       card,
     });
@@ -317,7 +330,7 @@ export function DemoPanel(props: {
       versionId: null,
       path: demoPagePath(threadId, entry.slot),
       revision: entry.status.version,
-      thumbnail: undefined,
+      screenshot: {},
       authorRef,
       card,
     });
@@ -396,7 +409,7 @@ export function DemoPanel(props: {
                   versionId: version.id,
                   path: demoVersionPagePath(threadId, version.id),
                   revision: version.id,
-                  thumbnail: version.thumbnail,
+                  screenshot: version,
                   authorRef: authorRefOf(threadRef, version.authorId),
                   card,
                 });
@@ -588,15 +601,32 @@ export function DemoPanel(props: {
     });
   };
 
-  const sendAnnotation = async (draft: DemoDraft, index: number, note: DemoNote) => {
+  const pictureName = (draft: DemoDraft) =>
+    `${draftName(draft)}${draft.seq === null ? "" : ` v${draft.seq}`}.png`;
+
+  const sendAnnotation = async (
+    draft: DemoDraft,
+    index: number,
+    note: DemoNote,
+    shot: Blob | null,
+  ) => {
     const home = homes.get(draft.key);
     if (home?.versionId == null) return false;
     const { ref, versionId, card } = home;
     const slot = (index + 1) as DemoSlot;
+    const screenshot =
+      shot && (await uploadDemoScreenshot(ref.environmentId, shot, pictureName(draft)));
     return once(["annotate", draft.key, slot, note], async (requestId) => {
       const result = await annotate({
         environmentId: ref.environmentId,
-        input: { threadId: ref.threadId, versionId, requestId, slot, points: [note] },
+        input: {
+          threadId: ref.threadId,
+          versionId,
+          requestId,
+          slot,
+          points: [note],
+          ...(screenshot && { screenshot }),
+        },
       });
       if (result._tag !== "Success") return false;
       showReply(home, result.value);
@@ -610,53 +640,53 @@ export function DemoPanel(props: {
   };
 
   const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
-  const capture = async (draft: DemoDraft) => {
+  const appearance = useRenderedAppearance();
+  /** The picture from when the draft was handed in; null when it cannot be read. */
+  const handedInPicture = async (draft: DemoDraft) => {
     const home = homes.get(draft.key);
-    if (home?.versionId == null || httpBaseUrl === null) return;
+    const resource = home && screenshotOf(home, appearance);
+    if (!resource || httpBaseUrl === null) return null;
+    const url = await createAssetUrl({
+      environmentId: home.ref.environmentId,
+      input: { resource },
+    });
+    const address =
+      url._tag === "Success" ? resolveAssetUrl(httpBaseUrl, url.value.relativeUrl) : null;
+    if (address === null) return null;
+    try {
+      const response = await fetch(address, { signal: AbortSignal.timeout(30_000) });
+      return response.ok ? await response.blob() : null;
+    } catch {
+      return null;
+    }
+  };
+  const addPicture = async (draft: DemoDraft, shot?: Blob | null) => {
     const failed = (description?: string) =>
       toastManager.add({
         type: "error",
         title: gt`Couldn't add the screenshot`,
         ...(description && { description }),
       });
-    const url = await createAssetUrl({
-      environmentId: home.ref.environmentId,
-      input: {
-        resource: {
-          _tag: "workspace-file",
-          threadId: home.ref.threadId,
-          path: demoVersionThumbnailPath(home.ref.threadId, home.versionId),
-        },
-      },
-    });
-    if (url._tag !== "Success") return;
-    const address = resolveAssetUrl(httpBaseUrl, url.value.relativeUrl);
-    if (address === null) return;
-    let image: Blob;
-    try {
-      const response = await fetch(address, {
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!response.ok) throw new Error(String(response.status));
-      image = await response.blob();
-    } catch {
+    const image = shot === undefined ? await handedInPicture(draft) : shot;
+    if (image === null) {
       failed();
       return;
     }
-    const version = draft.seq === null ? "" : ` v${draft.seq}`;
-    const file = new File([image], `${draftName(draft)}${version}.png`, { type: "image/png" });
+    const file = new File([image], pictureName(draft), { type: "image/png" });
     const added = await composer?.current?.attachFilesToThread(threadRef, [file], { focus: false });
     if (added === true) showSent(gt`Screenshot added to the message box`);
     else failed(gt`The chat isn't ready to accept input right now.`);
   };
+  const capturesWindow = canCaptureDemo();
   const captureBlocked = (draft: DemoDraft) => {
     const home = homes.get(draft.key);
     if (home === undefined || home.ref.environmentId !== environmentId) {
       return gt`This draft is on another computer`;
     }
-    return home.thumbnail === "ready"
+    const { thumbnail } = home.screenshot;
+    return thumbnail === "ready"
       ? null
-      : home.thumbnail === "pending"
+      : thumbnail === "pending"
         ? gt`The screenshot is still being taken`
         : gt`This version has no screenshot`;
   };
@@ -726,10 +756,13 @@ export function DemoPanel(props: {
       renderPage={(draft) => (
         <LiveDemoPage home={homes.get(draft.key)} title={draft.title ?? draftName(draft)} />
       )}
-      renderThumbnail={(entry) => <LiveDemoThumbnail home={homes.get(entry.key)} entry={entry} />}
+      renderThumbnail={(entry) => (
+        <LiveDemoThumbnail key={entry.key} home={homes.get(entry.key)} entry={entry} />
+      )}
       onOpenSource={openSource}
-      captureBlocked={captureBlocked}
-      onCapture={composer === null ? undefined : (draft) => void capture(draft)}
+      captureBlocked={capturesWindow ? undefined : captureBlocked}
+      onCapture={composer === null ? undefined : (draft, shot) => void addPicture(draft, shot)}
+      capture={capturesWindow ? captureDemo : undefined}
       note={panel.note}
       onNoteChange={panel.setNote}
       onAdopt={sendAdoption}

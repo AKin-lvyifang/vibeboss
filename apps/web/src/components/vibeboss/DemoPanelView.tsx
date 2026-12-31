@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "~/components/chat/composerFocusRedirect";
 import { Button } from "~/components/ui/button";
@@ -27,7 +28,7 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { observeResize } from "~/lib/observeResize";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
-import { type DemoNote, DemoPageStage } from "./DemoPageStage";
+import { type DemoNote, type DemoNoteInProgress, DemoPageStage } from "./DemoPageStage";
 import {
   type DemoLibraryEntry,
   type DemoLibraryGroup,
@@ -46,6 +47,12 @@ import {
 
 /** Below this the panel takes its phone layout, whether the window or only the panel is narrow. */
 const NARROW_PANEL = 480;
+
+/** Tooltips fade out over the page; a picture waits for that, but not for one that stays. */
+const CAPTURE_WAIT_FRAMES = 30;
+
+const nextFrame = (view: Window) =>
+  new Promise<void>((resolve) => view.requestAnimationFrame(() => resolve()));
 
 function useNarrow(ref: RefObject<HTMLElement | null>) {
   const [narrow, setNarrow] = useState(false);
@@ -203,12 +210,20 @@ export function DemoPanelView(props: {
   readonly onOpenSource: ((draft: DemoDraft) => void) | null;
   /** Why the draft's screenshot cannot be taken, or null when it can. Omit to leave the button out. */
   readonly captureBlocked?: ((draft: DemoDraft) => string | null) | undefined;
-  readonly onCapture?: ((draft: DemoDraft) => void) | undefined;
+  /** `shot` is what the page shows now: null when that failed, left out without `capture`. */
+  readonly onCapture?: ((draft: DemoDraft, shot?: Blob | null) => void) | undefined;
+  /** Takes a picture of an element as it is on screen. Omit where that is not possible. */
+  readonly capture?: ((element: Element) => Promise<Blob | null>) | undefined;
   readonly note: string;
   readonly onNoteChange: (note: string) => void;
   /** Both resolve to whether it was sent; what the user wrote stays otherwise. */
   readonly onAdopt: (draft: DemoDraft, index: number, text: string) => Promise<boolean>;
-  readonly onAnnotate: (draft: DemoDraft, index: number, note: DemoNote) => Promise<boolean>;
+  readonly onAnnotate: (
+    draft: DemoDraft,
+    index: number,
+    note: DemoNote,
+    shot: Blob | null,
+  ) => Promise<boolean>;
 }) {
   const gt = useGT();
   const surface = useRef<HTMLDivElement>(null);
@@ -221,11 +236,12 @@ export function DemoPanelView(props: {
 
   const [annotation, setAnnotation] = useState<{
     readonly key: string;
-    readonly note: DemoNote | null;
+    readonly note: DemoNoteInProgress | null;
   } | null>(null);
   const annotating =
     annotation !== null && annotation.key === page?.key && page.feedback && !libraryOpen;
   const [sending, setSending] = useState<"adopt" | "note" | null>(null);
+  const [capturing, setCapturing] = useState(false);
   const [reloads, setReloads] = useState<Readonly<Record<string, number>>>({});
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -271,12 +287,44 @@ export function DemoPanelView(props: {
     if (sent) props.onNoteChange("");
   };
 
+  /** The page with its pins, without the note box or tooltips over it. */
+  const takePicture = async (capture: (element: Element) => Promise<Blob | null>) => {
+    flushSync(() => setCapturing(true));
+    // Two frames put the change on screen.
+    await nextFrame(view);
+    await nextFrame(view);
+    for (let frame = 0; frame < CAPTURE_WAIT_FRAMES; frame++) {
+      if (view.document.querySelector('[data-slot="tooltip-popup"]') === null) break;
+      await nextFrame(view);
+    }
+    const screen = surface.current?.querySelector(
+      '[data-demo-page="shown"][data-demo-screen], [data-demo-page="shown"] [data-demo-screen]',
+    );
+    const shot = screen ? await capture(screen) : null;
+    setCapturing(false);
+    return shot;
+  };
+
+  const capture = async () => {
+    if (page === null || capturing || sending !== null) return;
+    if (props.capture === undefined) props.onCapture?.(page);
+    else props.onCapture?.(page, await takePicture(props.capture));
+  };
+
   const sendNote = async () => {
     const note = annotation?.note;
     const text = note?.text.trim();
-    if (page === null || !note || !text || sending !== null) return;
+    if (page === null || !note || !text || sending !== null || capturing) return;
     setSending("note");
-    const sent = await props.onAnnotate(page, selected, { ...note, text });
+    const shot = props.capture === undefined ? null : await takePicture(props.capture);
+    const { x, y } = note;
+    const target = await note.target;
+    const sent = await props.onAnnotate(
+      page,
+      selected,
+      { x, y, text, ...(target && { target }) },
+      shot,
+    );
     setSending(null);
     if (sent) setAnnotation(null);
   };
@@ -402,7 +450,7 @@ export function DemoPanelView(props: {
                       hint={captureBlocked ?? undefined}
                       disabled={captureBlocked !== null}
                       narrow={narrow}
-                      onClick={() => props.onCapture?.(page)}
+                      onClick={() => void capture()}
                       icon={CameraIcon}
                     />
                   )}
@@ -428,6 +476,7 @@ export function DemoPanelView(props: {
             annotating={annotating}
             note={annotation?.note ?? null}
             sending={sending === "note"}
+            capturing={capturing}
             onNoteChange={(note) => page && setAnnotation({ key: page.key, note })}
             onSendNote={() => void sendNote()}
           />

@@ -1,12 +1,13 @@
 import { keepDemoPages, type DemoPage } from "@t3tools/client-runtime/vibeboss-demo-panel";
 import { useGT } from "gt-react";
-import { type MouseEvent, type ReactNode, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, use, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 import styles from "./DemoPanel.module.css";
+import { DemoPageLinkContext, type DemoPin as DemoNote, useDemoPageLink } from "./useDemoPageLink";
 import type { DemoDraft } from "./VibeBossDemoSlots";
 
 /** Pages that stay loaded: the one on screen and the two seen before it. */
@@ -18,10 +19,11 @@ const PHONE_WIDTH = 390;
 const PHONE_SCALE = 278 / PHONE_WIDTH;
 const PHONE_FRAME = "flex min-h-full items-start justify-center px-3 py-5";
 
-export interface DemoNote {
-  readonly x: number;
-  readonly y: number;
-  readonly text: string;
+export type { DemoNote };
+
+/** A note being written. The page may still be working out what it points at. */
+export interface DemoNoteInProgress extends Omit<DemoNote, "target"> {
+  readonly target: Promise<DemoNote["target"]>;
 }
 
 const pinClassName = cn(
@@ -34,9 +36,13 @@ function DemoNotes(props: {
   readonly narrow: boolean;
   readonly active: boolean;
   /** The note being written, or null while waiting for a click. */
-  readonly note: DemoNote | null;
+  readonly note: DemoNoteInProgress | null;
   readonly sending: boolean;
-  readonly onNoteChange: (note: DemoNote) => void;
+  /** A picture is being taken: the pins stay, everything else goes. */
+  readonly capturing: boolean;
+  readonly placed: ReturnType<typeof useDemoPageLink>["placed"];
+  readonly locate: ReturnType<typeof useDemoPageLink>["locate"];
+  readonly onNoteChange: (note: DemoNoteInProgress) => void;
   readonly onSend: () => void;
 }) {
   const gt = useGT();
@@ -48,14 +54,14 @@ function DemoNotes(props: {
     const x = ((event.clientX - box.left) / box.width) * 100;
     const y = ((event.clientY - box.top) / box.height) * 100;
     if (x < 0 || x > 100 || y < 0 || y > 100) return;
-    props.onNoteChange({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, text: "" });
+    const target = props.locate({ x, y });
+    const place = { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+    props.onNoteChange({ ...place, text: "", target });
   };
   // The note box is placed in the whole area, so it can be wider than a phone's page.
   const left = note && (draft.mobile ? `calc(50% + ${(note.x - 50) * 2.8}px)` : `${note.x}%`);
   const top = note && (draft.mobile ? `${20 + note.y * 5}px` : `${note.y}%`);
   const width = "min(330px, 86%)";
-  // Notes are only ever added, so each keeps its number.
-  const numbered = draft.pins.map((pin, index) => ({ ...pin, number: index + 1 }));
   return (
     // The keyboard has nothing to do here: a note belongs to a place on the page.
     <div
@@ -64,32 +70,36 @@ function DemoNotes(props: {
       className={cn(
         "absolute inset-0 z-1",
         draft.mobile && PHONE_FRAME,
-        active ? "cursor-crosshair ring-2 ring-primary/55 ring-inset" : "pointer-events-none",
+        active ? "cursor-crosshair" : "pointer-events-none",
+        active && !props.capturing && "ring-2 ring-primary/55 ring-inset",
       )}
     >
-      <div ref={page} className={cn("relative", draft.mobile ? "w-70" : "size-full")}>
-        {numbered.map(({ number, ...pin }) => (
-          <SharedTooltipTrigger
-            key={number}
-            render={
-              <span
-                className={pinClassName}
-                style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
-                onClick={(event) => event.stopPropagation()}
-              />
-            }
-            label={pin.text}
-          >
-            {number}
-          </SharedTooltipTrigger>
-        ))}
+      <div ref={page} className={cn("relative", draft.mobile ? "h-125 w-70" : "size-full")}>
+        {props.placed.map(({ number, text, at }) =>
+          at === null ? null : (
+            <SharedTooltipTrigger
+              key={number}
+              render={
+                <span
+                  data-demo-pin={number}
+                  className={pinClassName}
+                  style={{ left: `${at.x}%`, top: `${at.y}%` }}
+                  onClick={(event) => event.stopPropagation()}
+                />
+              }
+              label={text}
+            >
+              {number}
+            </SharedTooltipTrigger>
+          ),
+        )}
         {note === null ? null : (
           <span className={pinClassName} style={{ left: `${note.x}%`, top: `${note.y}%` }}>
             {draft.pins.length + 1}
           </span>
         )}
       </div>
-      {note === null ? null : (
+      {note === null || props.capturing ? null : (
         <form
           onClick={(event) => event.stopPropagation()}
           onSubmit={(event) => {
@@ -142,6 +152,80 @@ function DemoNotes(props: {
   );
 }
 
+/** One loaded page with its notes. */
+function DemoStagePage(props: {
+  readonly draft: DemoDraft;
+  readonly shown: boolean;
+  readonly entering: boolean;
+  readonly narrow: boolean;
+  readonly page: ReactNode;
+  readonly annotating: boolean;
+  readonly note: DemoNoteInProgress | null;
+  readonly sending: boolean;
+  readonly capturing: boolean;
+  readonly onNoteChange: (note: DemoNoteInProgress) => void;
+  readonly onSendNote: () => void;
+}) {
+  const { draft, shown } = props;
+  const { link, locate, placed } = useDemoPageLink(draft.pins, shown);
+  const page = <DemoPageLinkContext value={link}>{props.page}</DemoPageLinkContext>;
+  const notes = shown ? (
+    <DemoNotes
+      draft={draft}
+      narrow={props.narrow}
+      active={props.annotating}
+      note={props.annotating ? props.note : null}
+      sending={props.sending}
+      capturing={props.capturing}
+      placed={placed}
+      locate={locate}
+      onNoteChange={props.onNoteChange}
+      onSend={props.onSendNote}
+    />
+  ) : null;
+  return (
+    <div
+      data-demo-page={shown ? "shown" : "kept"}
+      data-demo-screen={draft.mobile ? undefined : ""}
+      inert={!shown}
+      className={cn(
+        "absolute inset-0",
+        draft.mobile && cn("overflow-y-auto", styles.phoneArea),
+        shown ? props.entering && styles.enter : "invisible",
+      )}
+    >
+      {draft.mobile ? (
+        <div className={cn("relative", PHONE_FRAME)}>
+          <div
+            data-demo-screen=""
+            className={cn(
+              "relative h-125 w-70 overflow-hidden border border-input bg-card",
+              styles.phone,
+            )}
+          >
+            <div
+              className="absolute top-0 left-0 origin-top-left"
+              style={{
+                width: PHONE_WIDTH,
+                height: `${100 / PHONE_SCALE}%`,
+                transform: `scale(${PHONE_SCALE})`,
+              }}
+            >
+              {page}
+            </div>
+          </div>
+          {notes}
+        </div>
+      ) : (
+        <>
+          {page}
+          {notes}
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * The chosen draft's own page. Pages seen last stay loaded behind it, so what was typed and how far
  * it was scrolled is still there; all of them stop once `running` ends.
@@ -155,9 +239,10 @@ export function DemoPageStage(props: {
   readonly reloads: Readonly<Record<string, number>>;
   readonly renderPage: (draft: DemoDraft) => ReactNode;
   readonly annotating: boolean;
-  readonly note: DemoNote | null;
+  readonly note: DemoNoteInProgress | null;
   readonly sending: boolean;
-  readonly onNoteChange: (note: DemoNote) => void;
+  readonly capturing: boolean;
+  readonly onNoteChange: (note: DemoNoteInProgress) => void;
   readonly onSendNote: () => void;
 }) {
   const [pages, setPages] = useState(NO_PAGES);
@@ -168,62 +253,25 @@ export function DemoPageStage(props: {
       ? pages
       : keepDemoPages(pages, current.key, KEPT_PAGES);
   if (kept !== pages) setPages(kept);
-  const notes = (draft: DemoDraft) => (
-    <DemoNotes
-      draft={draft}
-      narrow={props.narrow}
-      active={props.annotating}
-      note={props.annotating ? props.note : null}
-      sending={props.sending}
-      onNoteChange={props.onNoteChange}
-      onSend={props.onSendNote}
-    />
-  );
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-background">
       {kept.map((page) => {
         const draft = props.drafts.find((candidate) => candidate.key === page.key);
-        if (draft === undefined) return null;
-        const shown = page.key === current?.key;
-        return (
-          <div
+        return draft === undefined ? null : (
+          <DemoStagePage
             key={`${page.key}:${props.reloads[page.key] ?? 0}`}
-            data-demo-page={shown ? "shown" : "kept"}
-            inert={!shown}
-            className={cn(
-              "absolute inset-0",
-              draft.mobile && cn("overflow-y-auto", styles.phoneArea),
-              shown ? page.seen > 1 && styles.enter : "invisible",
-            )}
-          >
-            {draft.mobile ? (
-              <div className={cn("relative", PHONE_FRAME)}>
-                <div
-                  className={cn(
-                    "relative h-125 w-70 overflow-hidden border border-input bg-card",
-                    styles.phone,
-                  )}
-                >
-                  <div
-                    className="absolute top-0 left-0 origin-top-left"
-                    style={{
-                      width: PHONE_WIDTH,
-                      height: `${100 / PHONE_SCALE}%`,
-                      transform: `scale(${PHONE_SCALE})`,
-                    }}
-                  >
-                    {props.renderPage(draft)}
-                  </div>
-                </div>
-                {shown ? notes(draft) : null}
-              </div>
-            ) : (
-              <>
-                {props.renderPage(draft)}
-                {shown ? notes(draft) : null}
-              </>
-            )}
-          </div>
+            draft={draft}
+            shown={page.key === current?.key}
+            entering={page.seen > 1}
+            narrow={props.narrow}
+            page={props.renderPage(draft)}
+            annotating={props.annotating}
+            note={props.note}
+            sending={props.sending}
+            capturing={props.capturing}
+            onNoteChange={props.onNoteChange}
+            onSendNote={props.onSendNote}
+          />
         );
       })}
     </div>
@@ -232,8 +280,11 @@ export function DemoPageStage(props: {
 
 /** A draft's page. It runs its own scripts, but never with the app's origin. */
 export function DemoPageFrame({ url, title }: { readonly url: string; readonly title: string }) {
+  const link = use(DemoPageLinkContext);
   return (
     <iframe
+      ref={link?.frame}
+      onLoad={link?.onLoad}
       src={url}
       // Read out with the frame; a page's own title says what it shows.
       title={title}

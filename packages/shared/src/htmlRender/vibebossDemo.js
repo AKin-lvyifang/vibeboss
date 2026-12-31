@@ -146,7 +146,12 @@ if (host !== window) {
     const listening = new AbortController();
     const { signal } = listening;
     window.addEventListener("scroll", schedule, { capture: true, passive: true, signal });
-    window.addEventListener("resize", recheck, { signal });
+    const resized = () => {
+      // The panel reads places against the page's size, so the same point is news.
+      reported = "";
+      recheck();
+    };
+    window.addEventListener("resize", resized, { signal });
     // Tabs made with CSS alone change nothing in the document.
     for (const type of ["change", "click", "transitionend", "animationend", "load"]) {
       window.addEventListener(type, recheck, { capture: true, signal });

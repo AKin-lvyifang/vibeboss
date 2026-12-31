@@ -17,6 +17,7 @@ import {
   demoLabelFor,
   demoPins,
   demoPositionsOf,
+  demoScreenshotPath,
   demoSelection,
   demoStripEdges,
   demoStripReveal,
@@ -296,4 +297,17 @@ it("groups the library by task, drafts in order and the newest version of each f
     [null, [B, A, D]],
     ["card", [C]],
   ]);
+});
+
+it("picks the screenshot for the theme and falls back to the light one", () => {
+  const ready = { thumbnail: "ready" } as const;
+  const own = "own/thumb.png";
+  const dark = "own/thumb-dark.png";
+  const path = (version: Parameters<typeof demoScreenshotPath>[2], theme: "light" | "dark") =>
+    demoScreenshotPath("thread", "version", version, theme);
+  expect(path({ thumbnail: "pending", thumbnailPath: own }, "light")).toBeNull();
+  expect(path(ready, "dark")).toBe(".vibeboss/demo/thread/versions/version/thumb.png");
+  expect(path({ ...ready, thumbnailPath: own }, "dark")).toBe(own);
+  expect(path({ ...ready, thumbnailPath: own, darkThumbnailPath: dark }, "dark")).toBe(dark);
+  expect(path({ ...ready, thumbnailPath: own, darkThumbnailPath: dark }, "light")).toBe(own);
 });
