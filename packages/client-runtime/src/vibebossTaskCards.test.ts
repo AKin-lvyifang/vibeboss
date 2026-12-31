@@ -429,6 +429,22 @@ describe("pull request and waiting actions", () => {
     expect(waiting("paused")).toBe("resume");
     expect(waiting("time")).toBe("askNow");
     expect(waiting("hold", { pullRequest: pullRequest() })).toBe("merge");
+    const heldShip = { reason: "hold", gate: "ship", autoStart: false } as const;
+    expect(waiting("hold", { waiting: heldShip, pullRequest: pullRequest() })).toBe("ship");
+  });
+
+  it("offers every design of a pick when the lead wrote no answers", () => {
+    const versions = ["v1", "v2"].map((versionId) => ({
+      threadId: "t" as never,
+      versionId,
+      label: versionId,
+    }));
+    const picking = confirm("a", { ask: ask({ gate: "pick", demoVersions: versions }) });
+    expect(taskCardPrompt(picking)?.buttons.map(({ id, tone }) => [id, tone])).toEqual([
+      ["viewDrafts", "view"],
+      ["v1", "secondary"],
+      ["v2", "secondary"],
+    ]);
   });
 });
 

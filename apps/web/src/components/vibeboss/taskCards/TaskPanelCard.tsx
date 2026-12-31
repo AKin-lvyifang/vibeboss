@@ -90,6 +90,7 @@ export function TaskWaitingButton(props: {
     resume: <T context="go on with a stopped task">Continue</T>,
     askNow: <T context="answer a put off question now">Answer now</T>,
     merge: <T>Merge</T>,
+    ship: <T>Go live</T>,
   };
   return (
     <Button
@@ -98,7 +99,7 @@ export function TaskWaitingButton(props: {
       disabled={host.isBusy(entry) || !host.may(entry, action === "merge" ? "pullRequest" : "move")}
       onClick={() => {
         if (action !== "merge") {
-          host.run(entry, { kind: "move", to: action === "resume" ? "resume" : "start" });
+          host.run(entry, { kind: "move", to: action === "start" ? "start" : "resume" });
         } else if (card.pullRequest !== null) {
           host.run(entry, { kind: "pullRequest", pullRequest: card.pullRequest, action });
         }
@@ -144,7 +145,6 @@ function SecondLevel(props: {
         ? []
         : [card.pullRequest];
   const reworking = host.rework?.key === entry.key;
-  const { returnToIdeas } = host;
   const started = card.leadThreadId !== null || card.startedAt !== null;
   return (
     <>
@@ -182,10 +182,14 @@ function SecondLevel(props: {
         )}
         {card.status === "waiting" &&
           card.idea !== null &&
-          !started &&
-          online &&
-          returnToIdeas !== undefined && (
-            <Button size="card-foot" variant="ghost-muted" onClick={() => returnToIdeas(entry)}>
+          card.leadThreadId === null &&
+          online && (
+            <Button
+              size="card-foot"
+              variant="ghost-muted"
+              disabled={host.isBusy(entry) || !host.may(entry, "move")}
+              onClick={() => host.run(entry, { kind: "move", to: "recall" })}
+            >
               <T>Back to ideas</T>
             </Button>
           )}

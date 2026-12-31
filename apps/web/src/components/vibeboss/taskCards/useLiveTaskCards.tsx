@@ -5,7 +5,11 @@ import {
   type AtomCommandResult,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { mergeTaskCards, type TaskCardEntry } from "@t3tools/client-runtime/vibeboss-task-cards";
+import {
+  mergeTaskCards,
+  type TaskCardEntry,
+  taskPlanFile,
+} from "@t3tools/client-runtime/vibeboss-task-cards";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -138,7 +142,8 @@ function useTaskCardCommands() {
         return valueOf(
           await answer({
             environmentId,
-            input: { ...at, askId, optionId, ...(picked && { versionId: optionId }) },
+            // A design is no option of the question: the server turns down both at once.
+            input: { ...at, askId, ...(picked ? { versionId: optionId } : { optionId }) },
           }),
         );
       }
@@ -328,7 +333,10 @@ export function useLiveTaskCards(threadRef: ScopedThreadRef | null): TaskCardSou
     openView: ({ environmentId, card }, target) => {
       const threadId = card.ask?.demoVersions?.[0]?.threadId ?? card.leadThreadId;
       if (threadId === null) return;
-      if (target === "demo") {
+      const planFile = target === "plan" ? taskPlanFile(card) : null;
+      if (planFile !== null) {
+        useRightPanelStore.getState().openFile(scopeThreadRef(environmentId, threadId), planFile);
+      } else if (target === "demo") {
         useRightPanelStore.getState().open(scopeThreadRef(environmentId, threadId), "demo");
       }
       openThread(environmentId, threadId);

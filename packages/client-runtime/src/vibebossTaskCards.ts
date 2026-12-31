@@ -12,6 +12,7 @@ import {
   type TaskCardStep,
   type TaskCardSummary,
   type TaskCardThreadState,
+  type TaskCardWaiting,
 } from "@t3tools/contracts/vibebossTaskCards";
 
 export interface TaskCardFeed {
@@ -373,6 +374,24 @@ export function taskCardOptionButtons(
   return buttons.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
 }
 
+/** The plan a card asks about, from its lead's folder. The contract gets `file` from the server. */
+export const taskPlanFile = ({ ask }: TaskCardSummary): string | null => {
+  const plan: (TaskCardAsk & { readonly file?: string }) | null = ask;
+  return plan?.gate === "plan" ? (plan.file ?? null) : null;
+};
+
+/** Designs to choose from are answers of their own when the lead wrote none. */
+function askOptions(ask: TaskCardAsk): ReadonlyArray<AskOption> {
+  const versions = ask.gate === "pick" ? (ask.demoVersions ?? []) : [];
+  if (versions.length > 0 && !ask.options.some(({ role }) => role !== "view")) {
+    return [
+      ...(ask.options.length > 0 ? ask.options : [{ id: "viewDrafts", role: "view" } as const]),
+      ...versions.map(({ versionId }) => ({ id: versionId, role: "secondary" }) as const),
+    ];
+  }
+  return ask.options.length > 0 ? ask.options : (DEFAULT_OPTIONS[ask.gate] ?? []);
+}
+
 /** What the card asks the user, the same wherever it is drawn. Null when it asks nothing. */
 export function taskCardPrompt(card: TaskCardSummary): TaskCardPrompt | null {
   const { ask } = card;
@@ -390,7 +409,7 @@ export function taskCardPrompt(card: TaskCardSummary): TaskCardPrompt | null {
       ),
     };
   }
-  const options = ask.options.length > 0 ? ask.options : (DEFAULT_OPTIONS[ask.gate] ?? []);
+  const options = askOptions(ask);
   const buttons = taskCardOptionButtons(options, ask);
   return {
     gate: ask.gate,
@@ -434,15 +453,21 @@ export function taskCardPullRequestAction(
   }
 }
 
+/** The user put off going live, not a merge. The contract gets `gate` from the server's side. */
+export const isHeldShip = (
+  waiting: (TaskCardWaiting & { readonly gate?: "merge" | "ship" }) | null,
+): boolean => waiting?.reason === "hold" && waiting.gate === "ship";
 const isHeldMerge = (card: TaskCardSummary) =>
   card.status === "waiting" &&
   card.waiting?.reason === "hold" &&
+  !isHeldShip(card.waiting) &&
   card.pullRequest?.state === "open";
 
-export type TaskCardWaitingAction = "start" | "resume" | "askNow" | "merge";
+export type TaskCardWaitingAction = "start" | "resume" | "askNow" | "merge" | "ship";
 /** How a waiting card goes on. */
 export function taskCardWaitingAction(card: TaskCardSummary): TaskCardWaitingAction {
   if (isHeldMerge(card)) return "merge";
+  if (isHeldShip(card.waiting)) return "ship";
   if (card.waiting?.reason === "paused" || card.waiting?.reason === "hold") return "resume";
   return card.waiting?.reason === "time" ? "askNow" : "start";
 }

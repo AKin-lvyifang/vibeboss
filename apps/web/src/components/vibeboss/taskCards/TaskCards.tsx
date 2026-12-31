@@ -27,7 +27,7 @@ type Undo = () => Promise<unknown>;
 /** Where cards come from and what carries out a click: the user's computers, or sample data. */
 export interface TaskCardSource extends Omit<
   TaskCardHost,
-  "isBusy" | "run" | "rework" | "setRework" | "openDetails" | "returnToIdeas"
+  "isBusy" | "run" | "rework" | "setRework" | "openDetails"
 > {
   readonly entries: ReadonlyArray<TaskCardEntry>;
   readonly questions: ReadonlyArray<TaskCardQuestion>;
@@ -42,7 +42,6 @@ export interface TaskCardSource extends Omit<
   readonly settleAll: (entries: ReadonlyArray<TaskCardEntry>) => Promise<Undo | null>;
   readonly answerQuestion: (questionId: string, optionId: string) => Promise<unknown>;
   readonly markRead: (entry: TaskCardEntry) => void;
-  readonly returnToIdeas?: (entry: TaskCardEntry) => Promise<Undo | null>;
   readonly now?: number;
 }
 
@@ -76,7 +75,6 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
   const gt = useGT();
   const { attempt, undoing } = useAttempt();
   const { busy, rework, notify, setLevel } = useTaskCardStore();
-  const { returnToIdeas, ...shared } = source;
 
   const run = async (entry: TaskCardEntry, command: TaskCardCommand) => {
     const { card, key } = entry;
@@ -98,6 +96,7 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
         setLevel(key, undefined);
         if (command.to === "start") notify(gt`“${{ title }}” has started`);
         if (command.to === "resume") notify(gt`“${{ title }}” goes on`);
+        if (command.to === "recall") notify(gt`“${{ title }}” is back in Ideas`, { undo });
         return;
       case "settle":
         if (command.settled) notify(gt`“${{ title }}” is put away`, { undo, forMs: 8_000 });
@@ -118,7 +117,7 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
   };
 
   return {
-    ...shared,
+    ...source,
     isBusy: (entry) => busy.has(entry.key),
     run: (entry, command) => void run(entry, command),
     rework,
@@ -134,15 +133,6 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
         details: { key: entry.key, report: options?.report ?? false },
       });
     },
-    ...(returnToIdeas && {
-      returnToIdeas: (entry: TaskCardEntry) => {
-        const { title } = entry.card;
-        void attempt([entry.key], () => returnToIdeas(entry)).then((sent) => {
-          if (sent === null) return;
-          notify(gt`“${{ title }}” is back in Ideas`, { undo: undoing([entry.key], sent.value) });
-        });
-      },
-    }),
   };
 }
 

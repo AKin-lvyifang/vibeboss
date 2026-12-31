@@ -89,7 +89,9 @@ function after(card: TaskCard, command: TaskCardCommand, now: string): Partial<T
       return { ...going, activity: "reworking", reworkCount: card.reworkCount + 1 };
     case "dispatch":
     case "move":
-      return going;
+      return command.kind === "move" && command.to === "recall"
+        ? { ...going, status: "idea" }
+        : going;
     case "settle":
       return { settledAt: command.settled ? now : null };
     case "follow":
@@ -191,10 +193,6 @@ function useSampleSource(state: TaskCardState): TaskCardSource {
       setQuestions((all) => all.filter((one) => one.id !== id));
     },
     markRead: ({ key }) => patch(key, { unread: false }),
-    returnToIdeas: async ({ key, card }) => {
-      patch(key, { status: "idea" });
-      return async () => patch(key, card);
-    },
   };
 }
 

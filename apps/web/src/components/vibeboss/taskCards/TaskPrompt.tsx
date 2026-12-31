@@ -25,8 +25,10 @@ export function TaskAnswers(props: {
   readonly entry: TaskCardEntry;
   /** Leaves out the ways into the details, where they are drawn in there. */
   readonly inDetails?: boolean;
+  /** Leaves out every way to look at something, beside the thing itself. */
+  readonly answersOnly?: boolean;
 }) {
-  const { entry, inDetails = false } = props;
+  const { entry, inDetails = false, answersOnly = false } = props;
   const host = useTaskCardHost();
   const m = useMessages();
   const { card } = entry;
@@ -65,9 +67,8 @@ export function TaskAnswers(props: {
   const busy = host.isBusy(entry);
   const buttons = prompt.buttons.filter(
     ({ action }) =>
-      !inDetails ||
       action.kind !== "view" ||
-      (action.target !== "report" && action.target !== "details"),
+      (!answersOnly && (!inDetails || (action.target !== "report" && action.target !== "details"))),
   );
   return buttons.map((button) => (
     <Button

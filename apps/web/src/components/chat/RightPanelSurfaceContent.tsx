@@ -54,6 +54,9 @@ const DevicePanel = lazyPanel(async () => ({
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 import type { AddMarkdownSelectionToChat } from "../vibeboss/markdownSelectionQuote";
 const PluginPanel = lazyPanel(() => import("../vibeboss/plugins/PluginPanel"));
+const TaskPlanBar = lazyPanel(async () => ({
+  default: (await import("../vibeboss/taskCards/TaskPlanBar")).TaskPlanBar,
+}));
 const LiveSuperWorkstation = lazyPanel(async () => ({
   default: (await import("../vibeboss/taskCards/LiveSuperWorkstation")).LiveSuperWorkstation,
 }));
@@ -209,6 +212,9 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
                     : keptWorkspace.map((candidate) => candidate.relativePath).toSorted()
                 }
               />
+              {shown && panel.kind === "file" && attachment === undefined && (
+                <TaskPlanBar threadRef={props.threadRef} path={panel.relativePath} />
+              )}
             </Suspense>
           </div>
         );

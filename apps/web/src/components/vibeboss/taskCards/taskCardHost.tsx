@@ -67,8 +67,6 @@ export interface TaskCardHost {
     target: Exclude<TaskCardViewTarget, "pullRequest" | "report" | "details">,
   ) => void;
   readonly openDetails: (entry: TaskCardEntry, options?: { readonly report?: boolean }) => void;
-  /** Puts a task that has not started back among the ideas. Missing where that is not possible. */
-  readonly returnToIdeas?: (entry: TaskCardEntry) => void;
 }
 
 const Host = createContext<TaskCardHost | null>(null);

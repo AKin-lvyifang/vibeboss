@@ -3,6 +3,7 @@ import {
   type TaskCard,
   type TaskCardAnswer,
   type TaskCardAsk,
+  type TaskCardDemoVersion,
   type TaskCardError,
   type TaskCardGate,
   type TaskCardKind,
@@ -13,7 +14,12 @@ import {
 } from "@t3tools/contracts/vibebossTaskCards";
 import { type M, mSource, msg, type Msg, part, plural } from "gt-i18n";
 
-import type { TaskCardPromptButton, TaskCardState, TaskCardStepMark } from "./vibebossTaskCards.ts";
+import {
+  isHeldShip,
+  type TaskCardPromptButton,
+  type TaskCardState,
+  type TaskCardStepMark,
+} from "./vibebossTaskCards.ts";
 
 const STATE_LABELS: Readonly<Record<TaskCardState, string | Msg>> = {
   idea: msg({ context: "task card status" })`Idea`,
@@ -222,7 +228,9 @@ function waitingText(
     case "paused":
       return resolve(msg("You stopped it"));
     case "hold":
-      return resolve(msg("You said not to merge yet"));
+      return resolve(
+        isHeldShip(waiting) ? msg("You said not to go live yet") : msg("You said not to merge yet"),
+      );
     case "time":
       return when === null
         ? resolve(msg("Asks you again later"))
@@ -406,6 +414,15 @@ export function taskCardAnswerLabel(
   ask: Pick<TaskCardAsk, "gate" | "demoVersions"> | null,
   resolve: M = mSource,
 ): string {
+  // The contract gets `draftNumber` from the server's side.
+  const version: (TaskCardDemoVersion & { readonly draftNumber?: number }) | undefined =
+    ask?.demoVersions?.find(({ versionId }) => versionId === id);
+  if (version !== undefined) {
+    const draft = version.draftNumber;
+    return draft === undefined
+      ? (label ?? version.label)
+      : resolve(msg({ context: "a numbered design to choose" })`Design ${{ draft }}`);
+  }
   if (label !== null) return label;
   const count = ask?.demoVersions?.length ?? 0;
   // Two and three have their own words because Chinese counts drafts with 两 and 三.

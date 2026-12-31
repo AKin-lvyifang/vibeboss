@@ -140,6 +140,8 @@ describe("the one line that says how a card goes", () => {
     expect(waiting({ reason: "user", autoStart: false })).toBe("You said when there is time");
     expect(waiting({ reason: "paused", autoStart: false })).toBe("You stopped it");
     expect(waiting({ reason: "hold", autoStart: false })).toBe("You said not to merge yet");
+    const heldShip = { reason: "hold", gate: "ship", autoStart: false } as const;
+    expect(waiting(heldShip)).toBe("You said not to go live yet");
     expect(waiting({ reason: "time", until: at, autoStart: false })).toBe(
       "Asks you again Friday 9:00",
     );
@@ -268,4 +270,16 @@ it("has a sentence for every error code and for unknown failures", () => {
     "This computer does not support that yet. Update it and try again",
   );
   expect(taskCardErrorText(new Error("socket"))).toBe("That did not work. Try again");
+});
+
+it("numbers a design where the server says which one it is", () => {
+  const version = { threadId: "t" as never, versionId: "v", label: "1" };
+  const ask = (over: object) => ({
+    gate: "pick" as const,
+    demoVersions: [{ ...version, ...over }],
+  });
+  const button = { id: "v", label: "Calm" };
+  expect(taskCardAnswerLabel(button, ask({ draftNumber: 2 }))).toBe("Design 2");
+  expect(taskCardAnswerLabel(button, ask({}))).toBe("Calm");
+  expect(taskCardAnswerLabel({ ...button, label: null }, ask({}))).toBe("1");
 });
