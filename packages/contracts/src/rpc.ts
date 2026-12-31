@@ -161,7 +161,9 @@ import {
 import { PLUGIN_METHODS, pluginRpcs } from "./vibebossPlugins.ts";
 import { COMMUNITY_METHODS, communityRpcs } from "./vibebossCommunity.ts";
 import { MARKET_METHODS, marketRpcs } from "./vibebossMarket.ts";
+import { SUPER_AGENT_METHODS, superAgentRpcs } from "./vibebossSuperAgent.ts";
 import { SYNC_METHODS, syncRpcs } from "./vibebossSync.ts";
+import { TASK_CARD_METHODS, taskCardRpcs } from "./vibebossTaskCards.ts";
 import * as Proposal from "./vibebossMemoryProposal.ts";
 import * as Taste from "./vibebossTaste.ts";
 import { ClaudeEgressCheckResult } from "./vibebossClaudeEgress.ts";
@@ -677,6 +679,8 @@ export const WS_METHODS = {
   ...COMMUNITY_METHODS,
   ...MARKET_METHODS,
   ...SYNC_METHODS,
+  ...TASK_CARD_METHODS,
+  ...SUPER_AGENT_METHODS,
   ...Proposal.MEMORY_PROPOSAL_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
@@ -3883,6 +3887,8 @@ export const WsRpcGroup = RpcGroup.make(
   ...communityRpcs,
   ...marketRpcs,
   ...syncRpcs,
+  ...taskCardRpcs,
+  ...superAgentRpcs,
   WsVibeBossTasteListRpc,
   WsVibeBossTasteDetailRpc,
   WsVibeBossTasteSetRelationRpc,

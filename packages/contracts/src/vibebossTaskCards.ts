@@ -1,0 +1,671 @@
+// Task cards: the one record of what is being done, for project leads and the Super Agent alike.
+// A card lives on the machine that does the work. Clients merge the machines they are connected to.
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import {
+  IsoDateTime,
+  MessageId,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  RunId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
+
+const short = (limit: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(limit));
+const Id = short(128);
+const Line = short(300);
+const Text = short(6000);
+
+export const TaskCardId = short(64);
+export const TaskCardStepId = short(64);
+
+export const TASK_CARD_KINDS = ["bug", "improve", "feature", "doc", "research"] as const;
+export const TaskCardKind = Schema.Literals(TASK_CARD_KINDS);
+export type TaskCardKind = typeof TaskCardKind.Type;
+
+export const TASK_CARD_SIZES = ["small", "medium", "large"] as const;
+export const TaskCardSize = Schema.Literals(TASK_CARD_SIZES);
+export type TaskCardSize = typeof TaskCardSize.Type;
+
+/** Rows of the "ask me first" table, in the order a task meets them. */
+export const TASK_CARD_GATES = [
+  "dispatch",
+  "plan",
+  "pick",
+  "check",
+  "conflict",
+  "merge",
+  "ship",
+] as const;
+export const TaskCardGate = Schema.Literals(TASK_CARD_GATES);
+export type TaskCardGate = typeof TaskCardGate.Type;
+/** The gates a step can carry. Dispatch and conflicts are met outside the step list. */
+export const TaskCardStepGate = Schema.Literals(["plan", "pick", "check", "merge", "ship"]);
+export type TaskCardStepGate = typeof TaskCardStepGate.Type;
+
+export const TaskCardStepState = Schema.Literals(["todo", "doing", "done", "failed", "cut"]);
+export type TaskCardStepState = typeof TaskCardStepState.Type;
+
+const stepFields = {
+  id: TaskCardStepId,
+  title: Line,
+  state: TaskCardStepState,
+  gate: Schema.optionalKey(TaskCardStepGate),
+  /** Stops for the user when the card reaches this step. */
+  ask: Schema.Boolean,
+  /** True once the user set `ask` on this step; settings and size changes no longer move it. */
+  askPinned: Schema.optionalKey(Schema.Literal(true)),
+  /** What the finished step produced. */
+  note: Schema.optionalKey(Text),
+  /** Why the step was dropped. */
+  cutReason: Schema.optionalKey(Line),
+  doneAt: Schema.optionalKey(IsoDateTime),
+} as const;
+export const TaskCardLeafStep = Schema.Struct(stepFields);
+export type TaskCardLeafStep = typeof TaskCardLeafStep.Type;
+/** A step with children is a phase. Phases never nest. */
+export const TaskCardStep = Schema.Struct({
+  ...stepFields,
+  children: Schema.optionalKey(Schema.Array(TaskCardLeafStep)),
+});
+export type TaskCardStep = typeof TaskCardStep.Type;
+
+/** Computed by the server from the steps, the open question, the thread and the pull request. */
+export const TaskCardStatus = Schema.Literals([
+  "idea",
+  "draft",
+  "running",
+  "confirm",
+  "approve",
+  "conflict",
+  "error",
+  "check",
+  "waiting",
+  "done",
+  "dropped",
+]);
+export type TaskCardStatus = typeof TaskCardStatus.Type;
+/** Replaces the "running" label while one of these is under way. */
+export const TaskCardActivity = Schema.Literals(["resolving", "merging", "reworking"]);
+export type TaskCardActivity = typeof TaskCardActivity.Type;
+
+export const TaskCardPullRequest = Schema.Struct({
+  number: PositiveInt,
+  title: Schema.String,
+  url: Schema.String,
+  repository: Schema.String,
+  baseBranch: Schema.String,
+  headBranch: Schema.String,
+  headSha: Schema.String,
+  state: Schema.Literals([
+    "open",
+    "draft",
+    "closed",
+    "merged",
+    "conflict",
+    "resolving",
+    "checksFailed",
+  ]),
+  changedFiles: NonNegativeInt,
+  additions: NonNegativeInt,
+  deletions: NonNegativeInt,
+  checksPassed: Schema.optionalKey(NonNegativeInt),
+  checksTotal: Schema.optionalKey(NonNegativeInt),
+  conflictFiles: Schema.optionalKey(NonNegativeInt),
+});
+export type TaskCardPullRequest = typeof TaskCardPullRequest.Type;
+/** One action at a time: conflicts first, then failed checks, then readiness, then merge. */
+export const TaskCardPrAction = Schema.Literals(["resolve", "fix", "ready", "merge", "hold"]);
+export type TaskCardPrAction = typeof TaskCardPrAction.Type;
+
+export const TaskCardAskOption = Schema.Struct({
+  id: short(64),
+  label: short(40),
+  role: Schema.Literals(["primary", "secondary", "view"]),
+});
+/** The one question a card is stopped on. */
+export const TaskCardAsk = Schema.Struct({
+  id: Id,
+  gate: Schema.Literals([...TASK_CARD_GATES, "question", "approve", "error", "cardWanted"]),
+  question: Line,
+  detail: Schema.optionalKey(Text),
+  /** The command waiting for approval. */
+  code: Schema.optionalKey(Text),
+  options: Schema.Array(TaskCardAskOption).check(Schema.isMaxLength(12)),
+  recommended: Schema.optionalKey(short(64)),
+  /** Demo versions to choose from when gate is "pick". */
+  demoVersionIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  askedAt: IsoDateTime,
+});
+export type TaskCardAsk = typeof TaskCardAsk.Type;
+
+export const TaskCardPriority = Schema.Literals(["high", "medium", "low"]);
+export type TaskCardPriority = typeof TaskCardPriority.Type;
+export const TaskCardIdea = Schema.Struct({
+  priority: TaskCardPriority,
+  priorityReason: Schema.optionalKey(Line),
+  /** The user set the priority; agents leave it alone. */
+  priorityPinned: Schema.Boolean,
+  findings: Schema.Array(Line),
+  mentionedAt: IsoDateTime,
+});
+
+export const TaskCardRole = Schema.Struct({
+  /** Member name, such as `backend`. */
+  name: Schema.String,
+  providerInstanceId: Schema.optionalKey(ProviderInstanceId),
+  driver: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+  state: Schema.Literals(["running", "done", "failed", "stopped"]),
+  brief: Schema.optionalKey(Schema.String),
+  stepId: Schema.optionalKey(TaskCardStepId),
+  threadId: Schema.optionalKey(ThreadId),
+  taskId: Schema.optionalKey(Schema.String),
+  /** The member's own to-do list, for example 3 of 4. */
+  planDone: Schema.optionalKey(NonNegativeInt),
+  planTotal: Schema.optionalKey(NonNegativeInt),
+});
+export type TaskCardRole = typeof TaskCardRole.Type;
+
+/** What the list draws. Small enough to push on every change. */
+export const TaskCardSummary = Schema.Struct({
+  id: TaskCardId,
+  /** Counts up per machine. Agents and users say "#12". */
+  number: PositiveInt,
+  revision: PositiveInt,
+  projectId: Schema.NullOr(ProjectId),
+  projectTitle: Schema.String,
+  title: Line,
+  kind: TaskCardKind,
+  size: TaskCardSize,
+  status: TaskCardStatus,
+  activity: Schema.optionalKey(TaskCardActivity),
+  /** One sentence: why it waits, what is being done, or how it ended. */
+  statusLine: Schema.String,
+  ask: Schema.NullOr(TaskCardAsk),
+  stepsDone: NonNegativeInt,
+  stepsTotal: NonNegativeInt,
+  pullRequest: Schema.NullOr(TaskCardPullRequest),
+  pullRequestCount: NonNegativeInt,
+  leadThreadId: Schema.NullOr(ThreadId),
+  /** The Super Agent hears about this card. */
+  followed: Schema.Boolean,
+  origin: Schema.Literals(["superAgent", "lead"]),
+  idea: Schema.NullOr(TaskCardIdea),
+  /** The user's own words that started it. */
+  quote: Schema.optionalKey(Text),
+  unread: Schema.Boolean,
+  /** Finished and moved out of the list by the user or after its grace period. */
+  settledAt: Schema.NullOr(IsoDateTime),
+  startedAt: Schema.NullOr(IsoDateTime),
+  finishedAt: Schema.NullOr(IsoDateTime),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type TaskCardSummary = typeof TaskCardSummary.Type;
+
+export const TaskCardReport = Schema.Struct({
+  outcome: Text,
+  done: Text,
+  verified: Text,
+  deviations: Schema.optionalKey(Text),
+  risks: Schema.optionalKey(Text),
+  projectState: Schema.optionalKey(Text),
+});
+export type TaskCardReport = typeof TaskCardReport.Type;
+export const TaskCardQa = Schema.Struct({
+  verdict: Schema.Literals(["passed", "failed", "needsUser"]),
+  /** Items nobody tested. */
+  unverified: Schema.Array(Line),
+  reportPath: Schema.optionalKey(Schema.String),
+  /** Checked by the lead itself instead of a QA member. Small cards only. */
+  selfChecked: Schema.optionalKey(Schema.Boolean),
+  at: IsoDateTime,
+});
+export const TaskCardChange = Schema.Struct({
+  at: IsoDateTime,
+  /** The user's words, or null when the lead changed the plan on its own. */
+  quote: Schema.NullOr(Text),
+  removed: Schema.Array(Line),
+  added: Schema.Array(Line),
+});
+
+export const TaskCard = Schema.Struct({
+  ...TaskCardSummary.fields,
+  description: Text,
+  steps: Schema.Array(TaskCardStep),
+  /** Cards without steps: the gates they will meet and whether each one asks. */
+  gates: Schema.Array(
+    Schema.Struct({ gate: TaskCardGate, ask: Schema.Boolean, pinned: Schema.Boolean }),
+  ),
+  changes: Schema.Array(TaskCardChange),
+  qa: Schema.NullOr(TaskCardQa),
+  report: Schema.NullOr(TaskCardReport),
+  roles: Schema.Array(TaskCardRole),
+  lead: Schema.NullOr(
+    Schema.Struct({
+      providerInstanceId: Schema.optionalKey(ProviderInstanceId),
+      driver: Schema.optionalKey(Schema.String),
+      model: Schema.optionalKey(Schema.String),
+      running: Schema.Boolean,
+    }),
+  ),
+  pullRequests: Schema.Array(TaskCardPullRequest),
+  reworkCount: NonNegativeInt,
+  /** A message to the lead that could not be delivered. */
+  undelivered: Schema.optionalKey(Line),
+});
+export type TaskCard = typeof TaskCard.Type;
+
+export const TaskCardEvent = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("snapshot"),
+    cards: Schema.Array(TaskCardSummary),
+    /** Older settled cards that the snapshot left out. */
+    settledBefore: Schema.NullOr(IsoDateTime),
+  }),
+  Schema.Struct({ kind: Schema.Literal("changed"), cards: Schema.Array(TaskCardSummary) }),
+  Schema.Struct({ kind: Schema.Literal("removed"), ids: Schema.Array(TaskCardId) }),
+]);
+export type TaskCardEvent = typeof TaskCardEvent.Type;
+
+const matrixRow = Schema.Struct({
+  small: Schema.NullOr(Schema.Boolean),
+  medium: Schema.NullOr(Schema.Boolean),
+  large: Schema.NullOr(Schema.Boolean),
+});
+/** True asks first, false goes on, null means tasks of that size have no such step. */
+export const TaskCardGateMatrix = Schema.Struct({
+  dispatch: matrixRow,
+  plan: matrixRow,
+  pick: matrixRow,
+  check: matrixRow,
+  conflict: matrixRow,
+  merge: matrixRow,
+  ship: matrixRow,
+});
+export type TaskCardGateMatrix = typeof TaskCardGateMatrix.Type;
+
+export const DEFAULT_TASK_CARD_GATES: TaskCardGateMatrix = {
+  dispatch: { small: false, medium: false, large: true },
+  plan: { small: null, medium: false, large: true },
+  pick: { small: null, medium: true, large: true },
+  check: { small: false, medium: false, large: false },
+  conflict: { small: false, medium: true, large: true },
+  merge: { small: false, medium: true, large: true },
+  ship: { small: true, medium: true, large: true },
+};
+
+const GateCell = Schema.Struct({ gate: TaskCardGate, size: TaskCardSize, ask: Schema.Boolean });
+export const TaskCardSettings = Schema.Struct({
+  gates: TaskCardGateMatrix,
+  /** Only the cells that differ from `gates`. */
+  projects: Schema.Array(Schema.Struct({ projectId: ProjectId, cells: Schema.Array(GateCell) })),
+  /** What happens when the user goes straight to a project's lead. */
+  directCards: Schema.Literals(["auto", "ask"]),
+  retries: Schema.Literals([0, 1, 2]),
+});
+export type TaskCardSettings = typeof TaskCardSettings.Type;
+export const DEFAULT_TASK_CARD_SETTINGS: TaskCardSettings = {
+  gates: DEFAULT_TASK_CARD_GATES,
+  projects: [],
+  directCards: "auto",
+  retries: 1,
+};
+export const TaskCardSettingsPatch = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("gate"),
+    /** Null changes every project's default. */
+    projectId: Schema.NullOr(ProjectId),
+    ...GateCell.fields,
+  }),
+  Schema.Struct({ kind: Schema.Literal("resetProject"), projectId: ProjectId }),
+  Schema.Struct({
+    kind: Schema.Literal("directCards"),
+    directCards: TaskCardSettings.fields.directCards,
+  }),
+  Schema.Struct({ kind: Schema.Literal("retries"), retries: TaskCardSettings.fields.retries }),
+]);
+export type TaskCardSettingsPatch = typeof TaskCardSettingsPatch.Type;
+
+/** A thread's own answer to "make a card for this?". */
+export const TaskCardThreadState = Schema.Struct({
+  threadId: ThreadId,
+  cardIds: Schema.Array(TaskCardId),
+  choice: Schema.Literals(["undecided", "asking", "declined", "carded"]),
+});
+export type TaskCardThreadState = typeof TaskCardThreadState.Type;
+
+const PerKind = Schema.Struct({
+  bug: NonNegativeInt,
+  improve: NonNegativeInt,
+  feature: NonNegativeInt,
+  doc: NonNegativeInt,
+  research: NonNegativeInt,
+});
+const StatsShare = Schema.Struct({
+  name: Schema.String,
+  driver: Schema.optionalKey(Schema.String),
+  assigned: NonNegativeInt,
+  threads: NonNegativeInt,
+  reworked: NonNegativeInt,
+});
+const Hours = Schema.Array(Schema.Number).check(Schema.isMinLength(24), Schema.isMaxLength(24));
+export const TaskCardStats = Schema.Struct({
+  days: Schema.Literals([7, 30]),
+  computedAt: IsoDateTime,
+  /** Oldest first, today last. Dates are the viewer's local days. */
+  finished: Schema.Array(Schema.Struct({ date: Schema.String, counts: PerKind })),
+  finishedBefore: NonNegativeInt,
+  mergedPullRequests: NonNegativeInt,
+  agentHours: Schema.Number,
+  agentHoursAway: Schema.Number,
+  agentPeak: NonNegativeInt,
+  /** Buttons pressed and sentences said per finished card. Null until one card finished. */
+  touchesPerCard: Schema.NullOr(Schema.Number),
+  messagesByHour: Hours,
+  agentHoursByHour: Hours,
+  roles: Schema.Array(StatsShare),
+  models: Schema.Array(StatsShare),
+  trail: Schema.Array(
+    Schema.Struct({
+      date: Schema.String,
+      messages: NonNegativeInt,
+      assigned: NonNegativeInt,
+      agentHours: Schema.Number,
+    }),
+  ),
+  streakDays: NonNegativeInt,
+  usedDays: NonNegativeInt,
+  firstDay: Schema.NullOr(Schema.String),
+});
+export type TaskCardStats = typeof TaskCardStats.Type;
+
+export class TaskCardError extends Schema.TaggedError<TaskCardError>()("TaskCardError", {
+  code: Schema.Literals([
+    "not_found",
+    "conflict",
+    "invalid_action",
+    "needs_answer",
+    "undelivered",
+    "failed",
+  ]),
+  detail: Schema.String,
+}) {
+  override get message() {
+    return this.detail;
+  }
+}
+
+/** `expectedRevision` makes a button drawn before a plan change fail instead of acting on it. */
+const Change = {
+  id: TaskCardId,
+  expectedRevision: PositiveInt,
+  clientRequestId: Id,
+} as const;
+const Ref = Schema.Struct({ id: TaskCardId });
+
+/** Raised by agents, never by clients. */
+export const TaskCardDraftStep = Schema.Struct({
+  title: Line,
+  gate: Schema.optionalKey(TaskCardStepGate),
+  children: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ title: Line, gate: Schema.optionalKey(TaskCardStepGate) })),
+  ),
+});
+export type TaskCardDraftStep = typeof TaskCardDraftStep.Type;
+
+export const TASK_CARD_METHODS = {
+  vibebossTaskCardsSubscribe: "vibeboss.taskCards.subscribe",
+  vibebossTaskCardsGet: "vibeboss.taskCards.get",
+  vibebossTaskCardsSettled: "vibeboss.taskCards.settled",
+  vibebossTaskCardsThread: "vibeboss.taskCards.thread",
+  vibebossTaskCardsStats: "vibeboss.taskCards.stats",
+  vibebossTaskCardsSettings: "vibeboss.taskCards.settings",
+  vibebossTaskCardsSaveSettings: "vibeboss.taskCards.saveSettings",
+  vibebossTaskCardsDispatch: "vibeboss.taskCards.dispatch",
+  vibebossTaskCardsAnswer: "vibeboss.taskCards.answer",
+  vibebossTaskCardsComment: "vibeboss.taskCards.comment",
+  vibebossTaskCardsRework: "vibeboss.taskCards.rework",
+  vibebossTaskCardsMove: "vibeboss.taskCards.move",
+  vibebossTaskCardsSettle: "vibeboss.taskCards.settle",
+  vibebossTaskCardsSetAsk: "vibeboss.taskCards.setAsk",
+  vibebossTaskCardsPullRequest: "vibeboss.taskCards.pullRequest",
+  vibebossTaskCardsFollow: "vibeboss.taskCards.follow",
+  vibebossTaskCardsMarkRead: "vibeboss.taskCards.markRead",
+  vibebossTaskCardsThreadChoice: "vibeboss.taskCards.threadChoice",
+  vibebossTaskCardsSaveIdea: "vibeboss.taskCards.saveIdea",
+  vibebossTaskCardsRemoveIdea: "vibeboss.taskCards.removeIdea",
+  vibebossTaskCardsRestoreIdea: "vibeboss.taskCards.restoreIdea",
+} as const;
+
+const Failure = Schema.Union([TaskCardError, EnvironmentAuthorizationError]);
+const card = { success: TaskCard, error: Failure };
+const Empty = Schema.Struct({});
+export const taskCardRpcs = [
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsSubscribe, {
+    payload: Empty,
+    success: TaskCardEvent,
+    error: Failure,
+    stream: true,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsGet, { payload: Ref, ...card }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsSettled, {
+    payload: Schema.Struct({ before: IsoDateTime, limit: PositiveInt }),
+    success: Schema.Struct({
+      cards: Schema.Array(TaskCardSummary),
+      before: Schema.NullOr(IsoDateTime),
+    }),
+    error: Failure,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsThread, {
+    payload: Schema.Struct({ threadId: ThreadId }),
+    success: TaskCardThreadState,
+    error: Failure,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsStats, {
+    payload: Schema.Struct({
+      days: TaskCardStats.fields.days,
+      /** Minutes east of UTC, so days break at the viewer's midnight. */
+      utcOffsetMinutes: Schema.Int,
+    }),
+    success: TaskCardStats,
+    error: Failure,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsSettings, {
+    payload: Empty,
+    success: TaskCardSettings,
+    error: Failure,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsSaveSettings, {
+    payload: TaskCardSettingsPatch,
+    success: TaskCardSettings,
+    error: Failure,
+  }),
+  /** Sends a draft to its project, or turns an idea into a task and sends it. */
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsDispatch, {
+    payload: Schema.Struct(Change),
+    ...card,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsAnswer, {
+    payload: Schema.Struct({
+      ...Change,
+      askId: Id,
+      optionId: Schema.optionalKey(short(64)),
+      text: Schema.optionalKey(Text),
+    }),
+    ...card,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsComment, {
+    payload: Schema.Struct({ ...Change, text: Text }),
+    ...card,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsRework, {
+    payload: Schema.Struct({ ...Change, text: Text }),
+    ...card,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsMove, {
+    payload: Schema.Struct({
+      ...Change,
+      /** later waits, start and resume go on, recall takes a dispatched card back, drop ends it. */
+      to: Schema.Literals(["later", "start", "resume", "recall", "drop", "restore"]),
+      reason: Schema.optionalKey(Line),
+    }),
+    ...card,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsSettle, {
+    payload: Schema.Struct({
+      ids: Schema.Array(TaskCardId).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+      settled: Schema.Boolean,
+    }),
+    success: Schema.Array(TaskCardSummary),
+    error: Failure,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsSetAsk, {
+    payload: Schema.Struct({
+      ...Change,
+      target: Schema.Union([
+        Schema.Struct({ stepId: TaskCardStepId }),
+        Schema.Struct({ gate: TaskCardGate }),
+      ]),
+      ask: Schema.Boolean,
+    }),
+    ...card,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsPullRequest, {
+    payload: Schema.Struct({
+      ...Change,
+      number: PositiveInt,
+      action: TaskCardPrAction,
+      /** Merging another commit than the one on screen asks again. */
+      expectedHeadSha: Schema.optionalKey(Schema.String),
+    }),
+    ...card,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsFollow, {
+    payload: Schema.Struct({ ...Change, followed: Schema.Boolean }),
+    ...card,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsMarkRead, {
+    payload: Ref,
+    success: TaskCardSummary,
+    error: Failure,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsThreadChoice, {
+    payload: Schema.Struct({ threadId: ThreadId, create: Schema.Boolean }),
+    success: TaskCardThreadState,
+    error: Failure,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsSaveIdea, {
+    payload: Schema.Struct({
+      ...Change,
+      projectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
+      size: Schema.optionalKey(TaskCardSize),
+      kind: Schema.optionalKey(TaskCardKind),
+      priority: Schema.optionalKey(TaskCardPriority),
+      title: Schema.optionalKey(Line),
+    }),
+    ...card,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsRemoveIdea, {
+    payload: Schema.Struct(Change),
+    success: Empty,
+    error: Failure,
+  }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsRestoreIdea, { payload: Ref, ...card }),
+] as const;
+
+export const TaskCardOpenInput = Schema.Struct({
+  project: Schema.optionalKey(short(200)),
+  title: Line,
+  description: Text,
+  kind: TaskCardKind,
+  size: TaskCardSize,
+  /** Keep it as an idea instead of sending it out. */
+  idea: Schema.optionalKey(Schema.Boolean),
+  priority: Schema.optionalKey(TaskCardPriority),
+  priorityReason: Schema.optionalKey(Line),
+  findings: Schema.optionalKey(Schema.Array(Line).check(Schema.isMaxLength(10))),
+  /** Raised when the request is not clear enough to send without a look. */
+  confirmFirst: Schema.optionalKey(Schema.Boolean),
+  clientRequestId: Schema.optionalKey(Id),
+});
+export const TaskCardUpdateInput = Schema.Struct({
+  /** Number such as 12, or the id. Leads may leave it out while their thread has one open card. */
+  card: Schema.optionalKey(Schema.Union([PositiveInt, TaskCardId])),
+  title: Schema.optionalKey(Line),
+  description: Schema.optionalKey(Text),
+  kind: Schema.optionalKey(TaskCardKind),
+  size: Schema.optionalKey(TaskCardSize),
+  /** The whole remaining plan. Finished steps stay; steps left out are crossed off. */
+  steps: Schema.optionalKey(Schema.Array(TaskCardDraftStep).check(Schema.isMaxLength(30))),
+  cutReason: Schema.optionalKey(Line),
+  start: Schema.optionalKey(Schema.Array(short(16))),
+  finish: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ step: short(16), note: Schema.optionalKey(Text) })),
+  ),
+  ask: Schema.optionalKey(
+    Schema.Struct({
+      question: Line,
+      detail: Schema.optionalKey(Text),
+      options: Schema.optionalKey(Schema.Array(short(40)).check(Schema.isMaxLength(8))),
+      recommended: Schema.optionalKey(short(40)),
+    }),
+  ),
+  /** The user's answer said in conversation. The server checks the message is theirs. */
+  answer: Schema.optionalKey(Line),
+  /** A sentence from the user for the card's lead. */
+  tell: Schema.optionalKey(Text),
+  qa: Schema.optionalKey(
+    Schema.Struct({
+      verdict: TaskCardQa.fields.verdict,
+      unverified: Schema.optionalKey(Schema.Array(Line)),
+      reportPath: Schema.optionalKey(Schema.String),
+      selfChecked: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+  report: Schema.optionalKey(TaskCardReport),
+  state: Schema.optionalKey(Schema.Literals(["waiting", "error", "running", "dropped", "done"])),
+  reason: Schema.optionalKey(Line),
+  /** Turn a step or gate the user already allowed into "goes on by itself". */
+  allow: Schema.optionalKey(Schema.Array(TaskCardGate)),
+  follow: Schema.optionalKey(Schema.Boolean),
+  send: Schema.optionalKey(Schema.Literal(true)),
+  priority: Schema.optionalKey(TaskCardPriority),
+  priorityReason: Schema.optionalKey(Line),
+  findings: Schema.optionalKey(Schema.Array(Line).check(Schema.isMaxLength(10))),
+});
+export const TaskCardReadInput = Schema.Struct({
+  card: Schema.optionalKey(Schema.Union([PositiveInt, TaskCardId])),
+  query: Schema.optionalKey(short(200)),
+  status: Schema.optionalKey(Schema.Literals(["open", "needsUser", "ideas", "done", "all"])),
+  /** Draw these cards in the conversation: as cards, or as choices when it is unclear which one. */
+  show: Schema.optionalKey(Schema.Literals(["cards", "choose"])),
+  cards: Schema.optionalKey(Schema.Array(PositiveInt).check(Schema.isMaxLength(8))),
+});
+
+/** Structured tool result. The conversation draws the card from it and follows live changes. */
+export const TaskCardToolResult = Schema.Struct({
+  text: Schema.String,
+  cards: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ id: TaskCardId, number: PositiveInt, title: Line, revision: PositiveInt }),
+    ),
+  ),
+  view: Schema.optionalKey(
+    Schema.Literals(["card", "draft", "idea", "sent", "choose", "confirmMany", "none"]),
+  ),
+});
+export type TaskCardToolResult = typeof TaskCardToolResult.Type;
+
+/** Where a sentence of the user's came from, kept with the card. */
+export const TaskCardUserMessageRef = Schema.Struct({
+  threadId: ThreadId,
+  messageId: MessageId,
+  runId: Schema.optionalKey(RunId),
+});
