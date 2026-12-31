@@ -1,3 +1,4 @@
+import { makeServicePlugins } from "./ServicePlugins.ts";
 import * as Policy from "../CommunityPolicy.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
@@ -39,6 +40,7 @@ const changed = () => new PluginError({ reason: "changed" });
 
 export const ensurePluginSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_service_plugins (id TEXT PRIMARY KEY, metadata TEXT NOT NULL)`;
   yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_plugins (id TEXT PRIMARY KEY, metadata TEXT NOT NULL)`;
   yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_plugin_files (id TEXT, digest TEXT, body TEXT NOT NULL, PRIMARY KEY(id,digest))`;
   yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_plugin_data (id TEXT, project_id TEXT, key TEXT, value TEXT NOT NULL, PRIMARY KEY(id,project_id,key))`;
@@ -113,7 +115,10 @@ export const makeStore = Effect.gen(function* () {
     sql`INSERT OR REPLACE INTO vibeboss_plugins(id,metadata) VALUES(${item.plugin.id},${encodeJson(item)})`.pipe(
       Effect.mapError(sqlFailure),
     );
-  const snapshot = Effect.fn("PluginStore.snapshot")(function* () {
+  const snapshot = Effect.fn("PluginStore.snapshot")(function* (): Effect.fn.Return<
+    PluginSnapshot,
+    PluginError
+  > {
     const rows = yield* sql<{
       metadata: string;
     }>`SELECT metadata FROM vibeboss_plugins WHERE json_extract(metadata,'$.removedAt') IS NULL ORDER BY id`.pipe(
@@ -134,6 +139,7 @@ export const makeStore = Effect.gen(function* () {
     });
     return {
       installed: items,
+      installedServices: yield* servicePlugins.snapshot(listedIds),
       running: Array.from(running.values())
         .filter((job) => job.native)
         .map(({ id, tool, jobId, startedAt }) => ({
@@ -152,6 +158,8 @@ export const makeStore = Effect.gen(function* () {
       ? yield* (yield* packages).decodeCatalog(row.body).pipe(Effect.orElseSucceed(() => undefined))
       : undefined;
   });
+  const catalogIds = (catalog: Catalog) =>
+    new Set([...catalog.plugins, ...(catalog.services ?? [])].map((p) => p.id));
   let listedIds: Set<string> | undefined;
   let appliedRevision = 0;
   const localSnapshot = Effect.fn("PluginStore.localSnapshot")(function* (): Effect.fn.Return<
@@ -159,14 +167,19 @@ export const makeStore = Effect.gen(function* () {
     PluginError
   > {
     const data = yield* snapshot();
-    if (!data.installed.some(({ plugin }) => plugin.label !== "trial")) return data;
+    if (
+      !data.installedServices?.length &&
+      !data.installed.some(({ plugin }) => plugin.label !== "trial")
+    )
+      return data;
     const rules = policy ? yield* policy.snapshot() : undefined;
     if (!listedIds) {
       const catalog = yield* cached();
-      if (catalog) listedIds = new Set(catalog.plugins.map((p) => p.id));
+      if (catalog) listedIds = catalogIds(catalog);
     }
     return {
       ...data,
+      installedServices: yield* servicePlugins.snapshot(listedIds),
       installed: data.installed.map((entry) => {
         const { id, label } = entry.plugin;
         const delisted =
@@ -193,14 +206,18 @@ export const makeStore = Effect.gen(function* () {
   });
   const managed = Effect.fn("PluginStore.managed")(function* () {
     if (!policy) return;
-    const hasPlugins = (yield* snapshot()).installed.some((i) => i.plugin.label !== "trial");
+    const data = yield* snapshot();
+    const hasPlugins =
+      !!data.installedServices?.length || data.installed.some((i) => i.plugin.label !== "trial");
     yield* policy.setManaged("plugin", hasPlugins);
   });
   const applyPolicy = Effect.fn("PluginStore.applyPolicy")(function* () {
     if (!policy) return;
     const rules = yield* policy.snapshot();
-    const { installed: items } = yield* snapshot();
-    let dirty = rules.revision !== appliedRevision && items.length > 0;
+    yield* servicePlugins.applyPolicy(rules);
+    const { installed: items, installedServices } = yield* snapshot();
+    let dirty =
+      rules.revision !== appliedRevision && (items.length > 0 || !!installedServices?.length);
     for (const item of items) {
       if (item.plugin.label === "trial") continue;
       const rule = Policy.restriction(rules, policyTarget(item.plugin));
@@ -220,6 +237,22 @@ export const makeStore = Effect.gen(function* () {
     appliedRevision = rules.revision;
     if (dirty) yield* notify;
   }, lock);
+  const refresh = Effect.fn("PluginStore.refresh")(function* () {
+    const catalog = yield* (yield* packages).catalog();
+    yield* sql`INSERT OR REPLACE INTO vibeboss_plugin_catalog (id,body) VALUES(1,${encodeJson(catalog)})`.pipe(
+      Effect.mapError(sqlFailure),
+    );
+    const previous = listedIds;
+    listedIds = catalogIds(catalog);
+    if (
+      !previous ||
+      previous.size !== listedIds.size ||
+      [...listedIds].some((id) => !previous.has(id))
+    )
+      yield* notify;
+    return catalog;
+  }, serial);
+  const servicePlugins = yield* makeServicePlugins({ refresh, notify, managed, nonce });
   if (policy) {
     yield* managed().pipe(Effect.ignore);
     yield* policy.changes.pipe(
@@ -227,21 +260,6 @@ export const makeStore = Effect.gen(function* () {
       Effect.forkScoped,
     );
   }
-  const refresh = Effect.fn("PluginStore.refresh")(function* () {
-    const catalog = yield* (yield* packages).catalog();
-    yield* sql`INSERT OR REPLACE INTO vibeboss_plugin_catalog (id,body) VALUES(1,${encodeJson(catalog)})`.pipe(
-      Effect.mapError(sqlFailure),
-    );
-    const previous = listedIds;
-    listedIds = new Set(catalog.plugins.map((p) => p.id));
-    if (
-      !previous ||
-      previous.size !== listedIds.size ||
-      catalog.plugins.some((p) => !previous.has(p.id))
-    )
-      yield* notify;
-    return catalog;
-  }, serial);
   const list = Effect.fn("PluginStore.list")(function* (input: { readonly refresh?: boolean }) {
     const last = yield* cached();
     const online =
@@ -250,7 +268,12 @@ export const makeStore = Effect.gen(function* () {
     const plugins = yield* Effect.filter(catalog?.plugins ?? [], (plugin) =>
       lookup(plugin).pipe(Effect.map((rule) => rule === null)),
     );
-    return { ...(yield* snapshot()), plugins, offline: !online };
+    return {
+      ...(yield* localSnapshot()),
+      plugins,
+      services: yield* servicePlugins.list(catalog),
+      offline: !online,
+    };
   });
   const files = Effect.fn("PluginStore.files")(function* (plugin: PluginListing) {
     const [row] = yield* sql<{
@@ -507,6 +530,7 @@ export const makeStore = Effect.gen(function* () {
   }, lock);
   return {
     list,
+    servicePlugins,
     installed,
     files,
     panelPath,
@@ -528,7 +552,10 @@ export const makeStore = Effect.gen(function* () {
     running,
     runner,
     stopAll,
-    release: (key: string) => consents.delete(key),
+    release: (key: string) => {
+      consents.delete(key);
+      servicePlugins.release(key);
+    },
     subscribe: SubscriptionRef.changes(changes).pipe(Stream.mapEffect(() => localSnapshot())),
   };
 });

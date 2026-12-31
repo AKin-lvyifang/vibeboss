@@ -72,6 +72,7 @@ import {
 } from "../mcp/mcpEnvironmentReferences.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import type { ServiceTools } from "../vibeboss/plugins/ServiceRoutes.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import { normalizeModelMetricLabel } from "../observability/Attributes.ts";
 import {
@@ -667,7 +668,7 @@ export const layerWithOptions = (
             const thread = yield* projectionStore.getThread(threadId);
             const mcp = {
               mcpProject: mcpProjectFor(settings, thread),
-              tools: resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+              tools: configuredTools(settings, thread),
             };
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
@@ -868,8 +869,21 @@ export const layerWithOptions = (
       const mcpGatewayEnabled =
         Option.isSome(serverSettings) &&
         managedCapabilityDenial(serverSettings.value.managedPolicy, "mcpGateway") === undefined;
+      const configuredTools = (
+        settings: ServerSettingsValue,
+        thread: Pick<OrchestrationV2AppThread, "projectId" | "toolOverrides">,
+      ): ServiceTools => {
+        const tools = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
+        return mcpGatewayEnabled && Option.isSome(mcpGateway)
+          ? mcpGateway.value.servicePlugins.configure(tools, settings, thread)
+          : tools;
+      };
       const routeThroughGateway = Effect.fn("ProviderSessionManagerV2.routeThroughGateway")(
-        function* (credential: McpProviderSessionConfig, tools: McpProviderSessionTools) {
+        function* (
+          credential: McpProviderSessionConfig,
+          tools: McpProviderSessionTools,
+          configured: ServiceTools,
+        ) {
           if (Option.isNone(mcpGateway)) return tools;
           return yield* mcpGateway.value.route({
             enabled: mcpGatewayEnabled,
@@ -878,6 +892,7 @@ export const layerWithOptions = (
             credentialId: credential.providerSessionId,
             endpoint: credential.endpoint,
             authorizationHeader: credential.authorizationHeader,
+            serviceNames: configured.serviceNames,
             tools,
           });
         },
@@ -895,7 +910,7 @@ export const layerWithOptions = (
               Effect.orElseSucceed(() => undefined),
             );
             if (!mcpGatewayEnabled || settings === undefined) return session;
-            const configured = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
+            const configured = configuredTools(settings, thread);
             // Compare before shell expansion and OAuth routing so unchanged turns do neither.
             if (configured.fingerprint === fingerprint) return session;
             const tools = yield* withEnvironmentReferences(threadId, configured);
@@ -903,7 +918,7 @@ export const layerWithOptions = (
               ...session,
               mcpProject: mcpProjectFor(settings, thread),
               ...gatewayHooks(threadId, configured.fingerprint),
-              tools: yield* routeThroughGateway(session, tools),
+              tools: yield* routeThroughGateway(session, tools, configured),
             };
             yield* mcpSessions.set(updated);
             return updated;
@@ -994,7 +1009,7 @@ export const layerWithOptions = (
                     mcpProject,
                     proactiveVisuals,
                     ...gatewayHooks(threadId, routedFingerprint),
-                    tools: yield* routeThroughGateway(existing, tools),
+                    tools: yield* routeThroughGateway(existing, tools, configured),
                   });
                 }).pipe(
                   Effect.onInterrupt(() =>
@@ -1030,7 +1045,7 @@ export const layerWithOptions = (
               subagent,
               mcpProject,
               ...gatewayHooks(threadId, routedFingerprint),
-              tools: yield* routeThroughGateway(credential.config, tools),
+              tools: yield* routeThroughGateway(credential.config, tools, configured),
               hasPendingWake: Effect.gen(function* () {
                 // Before the watches: a command gone from here has already ended its watch.
                 const agentEnds = [

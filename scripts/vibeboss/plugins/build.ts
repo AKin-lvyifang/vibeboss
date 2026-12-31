@@ -7,6 +7,8 @@ import {
   pluginFiles,
   safeName,
 } from "@t3tools/shared/VibeBossCommunityRules";
+import { ServiceManifest, ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
+import { serviceDigest } from "@t3tools/shared/VibeBossServicePluginCatalog";
 import { MarketText } from "@t3tools/contracts/vibebossMarket";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -29,7 +31,12 @@ class BuildError extends Schema.TaggedError<BuildError>()("PluginBuildError", {
 }) {}
 const decodeChanges = Schema.decodeEffect(Schema.fromJsonString(MarketText));
 const encodeIndex = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Struct({ plugins: Schema.Array(PluginListing) })),
+  Schema.fromJsonString(
+    Schema.Struct({
+      plugins: Schema.Array(PluginListing),
+      services: Schema.optionalKey(Schema.Array(ServiceListing)),
+    }),
+  ),
 );
 const decodeManifest = Schema.decodeEffect(Schema.fromJsonString(PluginManifest));
 const decodeListing = Schema.decodeEffect(PluginListing);
@@ -145,8 +152,25 @@ export const build = Effect.fn("PluginPreview.build")(function* ({
     yield* fs.writeFile(path.join(output, digest + ".zip"), bytes);
     plugins.push(listing);
   }
+  const services: ServiceListing[] = [];
+  const file = path.join(repo, "services.json");
+  if (!single && (yield* fs.exists(file))) {
+    const decode = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(ServiceManifest)));
+    const manifests = yield* decode(yield* fs.readFileString(file), { onExcessProperty: "error" });
+    const taken = new Set(plugins.map((plugin) => plugin.id));
+    for (const service of manifests) {
+      const digest = yield* serviceDigest(service);
+      if (!digest || taken.has(service.id))
+        return yield* new BuildError({ detail: "Invalid or duplicate service: " + service.id });
+      taken.add(service.id);
+      services.push({ ...service, digest });
+    }
+  }
   const index = path.join(output, "index.json");
-  yield* fs.writeFileString(index + ".tmp", yield* encodeIndex({ plugins }));
+  yield* fs.writeFileString(
+    index + ".tmp",
+    yield* encodeIndex({ plugins, ...(services.length ? { services } : {}) }),
+  );
   yield* fs.rename(index + ".tmp", index);
   yield* Console.log(index);
 });

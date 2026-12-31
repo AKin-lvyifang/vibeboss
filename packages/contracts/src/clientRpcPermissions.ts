@@ -20,6 +20,17 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.vibebossServicePrepare]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceInstall]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceSetEnabled]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceRemove]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceSignInStart]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceSignInStatus]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceSignInComplete]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceSignInCancel]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceSignOut]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceSaveKey]: AuthProvidersManageScope,
+  [WS_METHODS.vibebossServiceRemoveKey]: AuthProvidersManageScope,
   [WS_METHODS.vibebossPluginsPrepare]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossPluginsInstall]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossPluginsSetEnabled]: AuthSettingsWriteScope,

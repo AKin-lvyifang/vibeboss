@@ -10,6 +10,7 @@ import {
   type PluginView,
   type PluginListing,
 } from "@t3tools/contracts/vibebossPlugins";
+import { ServicePluginError } from "@t3tools/contracts/vibebossServicePlugins";
 import { injectMcpAppCsp } from "@t3tools/shared/mcpApp";
 import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Clock from "effect/Clock";
@@ -313,8 +314,34 @@ export const connection = Effect.fn("Plugins.connection")(function* (
     readFiles: scopes.includes("filesystem:read"),
   };
   const refuse = () => Effect.fail(unavailable());
+  const pending = () => Effect.fail(new ServicePluginError({ reason: "not_implemented" }));
   if (engine) yield* Effect.addFinalizer(() => Effect.sync(() => engine.release(client)));
   return {
+    [M.vibebossServicePrepare]: (input: Selection) =>
+      engine ? engine.store.servicePlugins.prepare(client, input) : refuse(),
+    [M.vibebossServiceInstall]: (input: Selection & { consentRef?: string }) =>
+      engine
+        ? engine.store.servicePlugins
+            .install(client, input)
+            .pipe(Effect.andThen(engine.store.snapshot()))
+        : refuse(),
+    [M.vibebossServiceSetEnabled]: (input: Selection & { enabled: boolean }) =>
+      engine
+        ? engine.store.servicePlugins
+            .setEnabled(client, input)
+            .pipe(Effect.andThen(engine.store.snapshot()))
+        : refuse(),
+    [M.vibebossServiceRemove]: (input: Selection) =>
+      engine
+        ? engine.store.servicePlugins.remove(input).pipe(Effect.andThen(engine.store.snapshot()))
+        : refuse(),
+    [M.vibebossServiceSignInStart]: pending,
+    [M.vibebossServiceSignInStatus]: pending,
+    [M.vibebossServiceSignInComplete]: pending,
+    [M.vibebossServiceSignInCancel]: pending,
+    [M.vibebossServiceSignOut]: pending,
+    [M.vibebossServiceSaveKey]: pending,
+    [M.vibebossServiceRemoveKey]: pending,
     [M.vibebossPluginsList]: (i: { refresh?: boolean }) =>
       engine ? engine.store.list(i) : refuse(),
     [M.vibebossPluginsSubscribe]: () =>

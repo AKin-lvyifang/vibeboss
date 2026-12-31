@@ -1,7 +1,15 @@
+import {
+  SERVICE_METHODS as S,
+  ServiceInstalled,
+  ServiceListing,
+  serviceSelection,
+  serviceAuthRpcs,
+} from "./vibebossServicePlugins.ts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import {
+  ForwardCompatibleArray,
   ProjectId,
   ThreadId,
   TurnItemId,
@@ -96,6 +104,7 @@ export const PluginInstalled = Schema.Struct({
 export type PluginInstalled = typeof PluginInstalled.Type;
 export const PluginSnapshot = Schema.Struct({
   installed: Schema.Array(PluginInstalled),
+  installedServices: Schema.optionalKey(ForwardCompatibleArray(ServiceInstalled)),
   running: Schema.Array(
     Schema.Struct({ id: PluginId, jobId: Text, tool: Text, startedAt: NonNegativeInt }),
   ),
@@ -151,6 +160,7 @@ export class PluginError extends Schema.TaggedError<PluginError>()("PluginError"
   policyReason: Schema.optionalKey(Schema.String),
 }) {}
 export const PLUGIN_METHODS = {
+  ...S,
   vibebossPluginsList: "vibeboss.plugins.list",
   vibebossPluginsSubscribe: "vibeboss.plugins.subscribe",
   vibebossPluginsPrepare: "vibeboss.plugins.prepare",
@@ -168,11 +178,27 @@ const selection = { id: PluginId, digest: MarketDigest };
 const error = Schema.Union([PluginError, EnvironmentAuthorizationError]);
 const mutation = { error, success: PluginSnapshot };
 export const pluginRpcs = [
+  ...serviceAuthRpcs,
+  Rpc.make(S.vibebossServicePrepare, {
+    payload: Schema.Struct(serviceSelection),
+    error,
+    success: Schema.Struct({ current: ServiceListing, target: ServiceListing, consentRef: Text }),
+  }),
+  Rpc.make(S.vibebossServiceInstall, {
+    payload: Schema.Struct({ ...serviceSelection, consentRef: Schema.optionalKey(Text) }),
+    ...mutation,
+  }),
+  Rpc.make(S.vibebossServiceSetEnabled, {
+    payload: Schema.Struct({ ...serviceSelection, enabled: Schema.Boolean }),
+    ...mutation,
+  }),
+  Rpc.make(S.vibebossServiceRemove, { payload: Schema.Struct(serviceSelection), ...mutation }),
   Rpc.make(PLUGIN_METHODS.vibebossPluginsList, {
     payload: Schema.Struct({ refresh: Schema.optionalKey(Schema.Boolean) }),
     error,
     success: Schema.Struct({
       plugins: Schema.Array(PluginListing),
+      services: Schema.optionalKey(ForwardCompatibleArray(ServiceListing)),
       offline: Schema.Boolean,
       ...PluginSnapshot.fields,
     }),

@@ -70,7 +70,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         'vibeboss_memory_proposals','vibeboss_memory_actions','vibeboss_memory_outbox',
         'vibeboss_taste_settlements',
         'vibeboss_sync_group','vibeboss_sync_items','vibeboss_sync_log',
-        'vibeboss_plugins','vibeboss_plugin_files','vibeboss_plugin_data','vibeboss_plugin_catalog'
+        'vibeboss_service_plugins','vibeboss_plugins','vibeboss_plugin_files','vibeboss_plugin_data','vibeboss_plugin_catalog'
       )) AS tableCount,
       EXISTS (SELECT 1 FROM pragma_table_info('vibeboss_taste_runs') WHERE name = 'delivery_id')
         AS hasDeliveryId,
@@ -79,7 +79,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         AS hasSceneChecked
   `;
   if (
-    schema?.tableCount !== 20 ||
+    schema?.tableCount !== 21 ||
     schema.hasDeliveryId !== 1 ||
     schema.hasSelectionMeta !== 1 ||
     schema.hasSceneChecked !== 1

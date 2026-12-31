@@ -224,6 +224,7 @@
     "./assistantInsights": "./src/assistantInsights.ts",
     "./hostRequest": "./src/hostRequest.ts",
     "./turnFoldReplies": "./src/turnFoldReplies.ts",
+    "./VibeBossServicePluginCatalog": "./src/vibeboss/ServicePluginCatalog.ts",
     "./VibeBossPluginManifest": "./src/vibeboss/PluginManifest.ts",
     "./VibeBossCommunityCatalog": "./src/vibeboss/CommunityCatalog.ts",
     "./VibeBossCommunityRules": "./src/vibeboss/CommunityRules.ts",

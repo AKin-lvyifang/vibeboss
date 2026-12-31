@@ -3555,6 +3555,7 @@ const layerWsRpc = (
         const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
         const mcpSignIn = yield* McpSignIn.McpSignIn;
         const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
+        const pluginTools = (yield* VibeBossPlugins.Runtime)?.store.servicePlugins.tools;
         const analytics = yield* AnalyticsService.AnalyticsService;
         const originProps = clientAnalyticsProps;
         const { dailyActivity } = yield* SessionStore.SessionStore;
@@ -5134,13 +5135,21 @@ const layerWsRpc = (
                 { concurrency: "unbounded", discard: true },
               );
             }
-            return listAgentTools({
-              settings: yield* serverSettings.getSettings,
+            const settings = yield* serverSettings.getSettings;
+            const tools = listAgentTools({
+              settings,
               projectId,
               overrides: thread?.toolOverrides,
               providers: yield* providerRegistry.getProviders,
               cwd,
             });
+            const services = pluginTools?.list(settings, {
+              projectId,
+              toolOverrides: thread?.toolOverrides,
+            });
+            return services?.length
+              ? { ...tools, mcpServers: [...tools.mcpServers, ...services] }
+              : tools;
           }),
           [WS_METHODS.threadHandoffOptions]: ({ threadId, includeContents }) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": threadId }).pipe(

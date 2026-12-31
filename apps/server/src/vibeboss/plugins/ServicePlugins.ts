@@ -1,0 +1,244 @@
+import { McpServerName, suggestMcpServerName } from "@t3tools/contracts/agentTools";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
+import { PluginError } from "@t3tools/contracts/vibebossPlugins";
+import { ServiceListing, type ServiceInstalled } from "@t3tools/contracts/vibebossServicePlugins";
+import type { CommunityPolicySnapshot } from "@t3tools/contracts/vibebossCommunity";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as McpGateway from "../../mcp/McpGateway.ts";
+import * as Settings from "../../serverSettings.ts";
+import * as Policy from "../CommunityPolicy.ts";
+import type { Catalog } from "./PluginPackages.ts";
+import type { Client } from "./PluginStore.ts";
+import { routeKey } from "./ServiceRoutes.ts";
+
+const record = Schema.Struct({
+  plugin: ServiceListing,
+  serverName: McpServerName,
+  enabled: Schema.Boolean,
+  credentialVersion: Schema.String,
+  blockedReason: Schema.optionalKey(Schema.String),
+});
+type Installation = typeof record.Type;
+type Selection = { id: string; digest: string };
+const decode = Schema.decodeUnknownOption(Schema.fromJsonString(record));
+const encode = Schema.encodeSync(Schema.fromJsonString(record));
+const target = ({ id, version, digest }: ServiceListing) => ({
+  item: "plugin:" + id,
+  version,
+  digest,
+});
+const changed = () => new PluginError({ reason: "changed" });
+const failed = () => new PluginError({ reason: "write_failed" });
+
+export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>(store: {
+  refresh: () => Effect.Effect<Catalog, PluginError, R>;
+  notify: Effect.Effect<void>;
+  managed: () => Effect.Effect<void, PluginError>;
+  nonce: Effect.Effect<string>;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const policy = yield* Policy.Runtime;
+  const settings = Option.getOrUndefined(
+    yield* Effect.serviceOption(Settings.ServerSettingsService),
+  );
+  const gateway = Option.getOrUndefined(yield* Effect.serviceOption(McpGateway.McpGateway));
+  const available =
+    !!settings && !!gateway && !managedCapabilityDenial(settings.managedPolicy, "mcpGateway");
+  const lock = Semaphore.makeUnsafe(1).withPermits(1);
+  const items = new Map<string, Installation>();
+  const consents = new Map<string, { id: string; from: string; to: string; ref: string }>();
+  const route = (item: Installation) => {
+    gateway?.servicePlugins.update(
+      item.serverName,
+      available && item.enabled && !item.blockedReason ? item.plugin : undefined,
+      item.credentialVersion,
+    );
+  };
+  const save = Effect.fn("ServicePlugins.save")(function* (item: Installation, remove = false) {
+    const id = item.plugin.id;
+    if (remove) {
+      yield* sql`DELETE FROM vibeboss_service_plugins WHERE id=${id}`.pipe(Effect.mapError(failed));
+      items.delete(id);
+    } else {
+      yield* sql`INSERT OR REPLACE INTO vibeboss_service_plugins(id,metadata) VALUES(${id},${encode(item)})`.pipe(
+        Effect.mapError(failed),
+      );
+      items.set(id, item);
+    }
+    route(remove ? { ...item, enabled: false } : item);
+    if (gateway) yield* gateway.serverChanged(routeKey(item.serverName));
+    yield* store.notify;
+  }, Effect.uninterruptible);
+
+  const applyPolicy = Effect.fn("ServicePlugins.applyPolicy")(function* (
+    rules: CommunityPolicySnapshot,
+  ) {
+    for (const item of items.values()) {
+      const rule = Policy.restriction(rules, target(item.plugin));
+      const blockedReason = rule?.action === "disable" ? rule.reason || "disabled" : undefined;
+      if (item.blockedReason === blockedReason) continue;
+      const { blockedReason: _, ...rest } = item;
+      yield* save({ ...rest, enabled: false, ...(blockedReason ? { blockedReason } : {}) });
+    }
+  }, lock);
+  const restore = Effect.gen(function* () {
+    const rows = yield* sql<{
+      metadata: string;
+    }>`SELECT metadata FROM vibeboss_service_plugins ORDER BY id`;
+    for (const row of rows) {
+      const item = Option.getOrUndefined(decode(row.metadata));
+      if (item) items.set(item.plugin.id, item);
+    }
+    if (policy) yield* applyPolicy(yield* policy.snapshot());
+    for (const item of items.values()) route(item);
+  });
+  // Some isolated clients do not open a plugin database until their first query.
+  const load = yield* Effect.cached(restore.pipe(Effect.mapError(failed)));
+  if (gateway || policy) yield* load.pipe(Effect.orDie);
+
+  const snapshot = Effect.fn("ServicePlugins.snapshot")(function* (listed?: ReadonlySet<string>) {
+    yield* load;
+    const rules = policy && items.size ? yield* policy.snapshot() : undefined;
+    return Array.from(
+      items.values(),
+      ({ plugin, enabled, serverName, blockedReason }): ServiceInstalled => {
+        const status =
+          !available || blockedReason
+            ? "unavailable"
+            : plugin.auth.type === "none"
+              ? "no-login"
+              : plugin.auth.type === "oauth"
+                ? "login-required"
+                : "key-required";
+        const delisted =
+          (listed && !listed.has(plugin.id)) ||
+          (rules && Policy.restriction(rules, target(plugin))?.action === "delist");
+        return {
+          plugin,
+          enabled,
+          serverName,
+          status,
+          hasKey: false,
+          ...(blockedReason ? { blockedReason } : {}),
+          ...(delisted ? { delisted: true } : {}),
+          operations: (["always", "write", "read"] as const).flatMap((level) =>
+            plugin.actions[level].map((name) => ({ name, level })),
+          ),
+        };
+      },
+    );
+  });
+  const list = Effect.fn("ServicePlugins.list")(function* (catalog: Catalog | undefined) {
+    const rules = policy ? yield* policy.snapshot() : undefined;
+    return (catalog?.services ?? []).filter(
+      (entry) => !rules || !Policy.restriction(rules, target(entry)),
+    );
+  });
+  const check = Effect.fn("ServicePlugins.check")(function* (
+    plugin: ServiceListing,
+    client: Client,
+    installing: boolean,
+  ) {
+    if (plugin.connection.type === "stdio" && !client.native)
+      return yield* new PluginError({ reason: "denied" });
+    if (!policy) return;
+    const { entry, online } = yield* policy.lookup(target(plugin), true);
+    if (!online) return yield* new PluginError({ reason: "offline" });
+    if (entry && (installing || entry.action === "disable"))
+      return yield* new PluginError(Policy.installFailure(entry));
+  });
+  const lookup = Effect.fn("ServicePlugins.lookup")(function* (client: Client, input: Selection) {
+    yield* load;
+    const plugin = (yield* store.refresh()).services?.find(
+      (candidate) => candidate.id === input.id,
+    );
+    if (!plugin) return yield* new PluginError({ reason: "not_found" });
+    if (plugin.digest !== input.digest) return yield* changed();
+    yield* check(plugin, client, true);
+    return plugin;
+  });
+  const prepare = Effect.fn("ServicePlugins.prepare")(function* (client: Client, input: Selection) {
+    const plugin = yield* lookup(client, input);
+    const current = items.get(input.id);
+    if (!current) return yield* new PluginError({ reason: "not_found" });
+    const consentRef = yield* store.nonce;
+    consents.set(client.key, {
+      id: input.id,
+      from: current.plugin.digest,
+      to: input.digest,
+      ref: consentRef,
+    });
+    return { current: current.plugin, target: plugin, consentRef };
+  });
+  const install = Effect.fn("ServicePlugins.install")(function* (
+    client: Client,
+    input: Selection & { consentRef?: string },
+  ) {
+    const plugin = yield* lookup(client, input);
+    if (!settings) return yield* new PluginError({ reason: "denied" });
+    const config = yield* settings.getSettings.pipe(Effect.mapError(failed));
+    const previous = items.get(plugin.id);
+    if (previous?.plugin.digest === plugin.digest) return;
+    if (previous) {
+      const consent = consents.get(client.key);
+      if (
+        !consent ||
+        consent.id !== plugin.id ||
+        consent.from !== previous.plugin.digest ||
+        consent.to !== plugin.digest ||
+        consent.ref !== input.consentRef
+      )
+        return yield* changed();
+      consents.delete(client.key);
+    } else if (input.consentRef) return yield* changed();
+    const names = new Set([
+      ...Object.keys(config.mcpServers),
+      ...Object.values(config.projectSettingsOverrides).flatMap((project) =>
+        Object.keys(project.mcpServers ?? {}),
+      ),
+      ...Array.from(items.values(), (item) => item.serverName),
+    ]);
+    const serverName = previous?.serverName ?? suggestMcpServerName(plugin.id, names);
+    yield* save({
+      plugin,
+      serverName,
+      enabled: previous?.enabled ?? true,
+      credentialVersion: yield* store.nonce,
+    });
+    yield* store.managed();
+    if (!previous && policy) yield* policy.recordDownload("plugin:" + plugin.id);
+  }, lock);
+  const setEnabled = Effect.fn("ServicePlugins.setEnabled")(function* (
+    client: Client,
+    input: Selection & { enabled: boolean },
+  ) {
+    yield* load;
+    const item = items.get(input.id);
+    if (!item || item.plugin.digest !== input.digest) return yield* changed();
+    if (input.enabled) yield* check(item.plugin, client, false);
+    if (input.enabled && item.blockedReason) return yield* new PluginError({ reason: "blocked" });
+    if (item.enabled !== input.enabled) yield* save({ ...item, enabled: input.enabled });
+  }, lock);
+  const remove = Effect.fn("ServicePlugins.remove")(function* (input: Selection) {
+    yield* load;
+    const item = items.get(input.id);
+    if (!item || item.plugin.digest !== input.digest) return yield* changed();
+    yield* save(item, true);
+    yield* store.managed();
+  }, lock);
+  return {
+    list,
+    tools: available ? gateway.servicePlugins : undefined,
+    snapshot,
+    install,
+    prepare,
+    setEnabled,
+    remove,
+    applyPolicy,
+    release: (key: string) => consents.delete(key),
+  };
+});

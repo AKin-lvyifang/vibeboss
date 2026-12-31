@@ -99,6 +99,7 @@
     "./vibebossHud": "./src/vibebossHud.ts",
     "./vibebossKnowledge": "./src/vibebossKnowledge.ts",
     "./vibebossCommunity": "./src/vibebossCommunity.ts",
+    "./vibebossServicePlugins": "./src/vibebossServicePlugins.ts",
     "./vibebossPlugins": "./src/vibebossPlugins.ts",
     "./vibebossMarket": "./src/vibebossMarket.ts",
     "./vibebossMemory": "./src/vibebossMemory.ts",

@@ -2,6 +2,11 @@
 import * as NodeHttp from "node:http";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { bytesToSign } from "@t3tools/shared/VibeBossCommunityCatalog";
+import { serviceDigest } from "@t3tools/shared/VibeBossServicePluginCatalog";
+import type { ServiceManifest } from "@t3tools/contracts/vibebossServicePlugins";
+import { ensurePluginSchema, makeStore } from "../vibeboss/plugins/PluginStore.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
@@ -62,6 +67,7 @@ const mockUpstream = Effect.acquireRelease(
     () =>
       new Promise<{
         readonly base: string;
+        readonly catalogs: Map<string, string>;
         readonly hits: Array<UpstreamHit>;
         /** Access tokens /mcp refuses as if the upstream revoked them. */
         readonly refused: Set<string>;
@@ -72,6 +78,7 @@ const mockUpstream = Effect.acquireRelease(
         readonly releaseHeld: () => void;
         readonly close: () => void;
       }>((resolve) => {
+        const catalogs = new Map<string, string>();
         const hits: Array<UpstreamHit> = [];
         const refused = new Set<string>();
         let held: NodeHttp.ServerResponse | undefined;
@@ -89,6 +96,10 @@ const mockUpstream = Effect.acquireRelease(
               response.end(JSON.stringify(value));
             };
             const path = (request.url ?? "").split("?")[0] ?? "";
+            if (catalogs.has(path)) {
+              response.writeHead(200, { "content-type": "application/json" });
+              return response.end(catalogs.get(path));
+            }
             if (path.startsWith("/.well-known/oauth-protected-resource")) {
               const resource = path.slice("/.well-known/oauth-protected-resource".length) || "/mcp";
               return json(200, { resource: `${base}${resource}`, authorization_servers: [base] });
@@ -198,6 +209,7 @@ const mockUpstream = Effect.acquireRelease(
           resolve({
             base: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
             hits,
+            catalogs,
             refused,
             heldClosed,
             stallArrived,
@@ -1340,4 +1352,235 @@ it.live(
       assert.isTrue((yield* Effect.promise(() => reader.read())).done);
       assert.strictEqual((yield* call(handler, path, { ...auth, body })).status, 404);
     }).pipe(Effect.scoped),
+);
+
+it.live(
+  "routes only approved service installations and revokes their access independently of manual servers",
+  () =>
+    Effect.gen(function* () {
+      const upstream = yield* mockUpstream;
+      const services = yield* Layer.build(makeShared());
+      yield* seedThreads.pipe(Effect.provide(services));
+      const gateway = Context.get(services, McpGateway.McpGateway);
+      const { handler } = yield* handlerFor(services, { servers: [] });
+      const key = yield* Effect.promise(() =>
+        crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]),
+      );
+      assert("publicKey" in key);
+      const pub = yield* Effect.promise(() => crypto.subtle.exportKey("spki", key.publicKey));
+      const publish = Effect.fnUntraced(function* (scope: "community" | "official", body: unknown) {
+        const payload = JSON.stringify(body);
+        const signature = yield* Effect.promise(() =>
+          crypto.subtle.sign("Ed25519", key.privateKey, bytesToSign("plugin", scope, payload)),
+        );
+        upstream.catalogs.set(
+          scope === "official" ? "/index.json" : "/plugins/community/index.json",
+          JSON.stringify({ payload, signature: Buffer.from(signature).toString("base64") }),
+        );
+      });
+      yield* publish("community", {
+        format: 1,
+        kind: "plugin",
+        run: "test",
+        checkedAt: "now",
+        items: [],
+        results: [],
+        bindings: [],
+        garbage: [],
+      });
+      const name = { zh: "公开文档", en: "DeepWiki" };
+      const manifest: ServiceManifest = {
+        id: "vibeboss.deepwiki",
+        version: "1.0.0",
+        author: "Cognition",
+        name,
+        summary: name,
+        example: name,
+        about: name,
+        icon: "deepwiki",
+        category: "know",
+        connection: { type: "http", url: upstream.base + "/mcp" },
+        auth: { type: "none" },
+        actions: { read: ["read_wiki_structure"], write: [], always: [] },
+      };
+      const catalog = Effect.fnUntraced(function* (service: ServiceManifest) {
+        const digest = yield* serviceDigest(service);
+        assert.isDefined(digest);
+        yield* publish("official", {
+          plugins: [],
+          services: [
+            { id: "broken" },
+            { ...service, digest },
+            { ...service, id: "vibeboss.tampered", digest },
+          ],
+        });
+        return { id: service.id, digest };
+      });
+      const selection = yield* catalog(manifest);
+      const client = { key: "client", native: false, readFiles: false };
+      const manual = {
+        enabled: true,
+        transport: { type: "http" as const, url: upstream.base + "/manual", headers: [] },
+      };
+      const projectId = ProjectId.make("project:gateway-test");
+      const configured = {
+        mcpServers: { "vibeboss-deepwiki": manual },
+        projectSettingsOverrides: {
+          [projectId]: { mcpServers: { "vibeboss-deepwiki-2": manual } },
+        },
+      };
+      yield* Effect.gen(function* () {
+        yield* ensurePluginSchema;
+        const store = yield* makeStore;
+        const list = yield* store.list({ refresh: true });
+        assert.deepEqual(
+          list.services.map((p) => p.id),
+          [selection.id],
+        );
+        yield* store.servicePlugins.install(client, selection);
+        const cached = yield* store.list({});
+        assert.deepEqual(cached.services, list.services);
+        const item = cached.installedServices?.[0];
+        assert.isDefined(item);
+        assert.equal(item.serverName, "vibeboss-deepwiki-3");
+        assert.equal(item.status, "no-login");
+        const locked = yield* makeStore.pipe(
+          Effect.provide(
+            ServerSettings.layerTest(configured, {
+              organization: "test",
+              lockedSettings: [],
+              limits: { mcpGateway: false },
+            }),
+          ),
+        );
+        assert.equal((yield* locked.snapshot()).installedServices?.[0]?.status, "unavailable");
+        assert.isUndefined(gateway.servicePlugins.get(item.serverName));
+        const restored = yield* makeStore;
+        assert.deepEqual((yield* restored.snapshot()).installedServices, [item]);
+        const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+        assert.deepEqual(settings.mcpServers, configured.mcpServers);
+        const thread = { projectId };
+        const setupTools = () =>
+          gateway.servicePlugins.configure(agentTools([], []), settings, thread);
+        const tools = setupTools();
+        const route = (enabled: boolean) =>
+          gateway.route({
+            enabled,
+            threadId: threadA,
+            providerInstanceId: claude,
+            credentialId: "credential-a",
+            endpoint: "http://127.0.0.1:3773/mcp",
+            authorizationHeader: "Bearer session-a",
+            tools,
+            serviceNames: tools.serviceNames,
+          });
+        assert.deepEqual((yield* route(false)).servers, []);
+        const routed = yield* route(true);
+        assert.notInclude(JSON.stringify(routed), upstream.base);
+        const path = "/mcp/up/@" + item.serverName;
+        assert.deepEqual(routed.servers, [
+          {
+            name: item.serverName,
+            transport: {
+              type: "http",
+              url: "http://127.0.0.1:3773" + path,
+              headers: [{ name: "Authorization", value: "Bearer session-a", sensitive: true }],
+            },
+          },
+        ]);
+        const request = (body: string) => call(handler, path, { bearer: "session-a", body });
+        const init = yield* request(rpc("initialize"));
+        assert.equal(init.status, 200);
+        assert.include(yield* Effect.promise(() => init.text()), "protocolVersion");
+        const listed = yield* request(rpc("tools/list", 2));
+        assert.equal(listed.status, 200);
+        assert.include(yield* Effect.promise(() => listed.text()), '"tools"');
+        assert.isTrue(upstream.hits.every((hit) => hit.headers.authorization === undefined));
+        assert.equal((yield* request("[" + rpc("tools/list") + "]")).status, 400);
+        assert.equal((yield* request(rpc("tools/call"))).status, 501);
+        assert.equal(
+          (yield* call(handler, "/mcp/up/" + item.serverName, { bearer: "session-a" })).status,
+          404,
+        );
+        const { handler: shadowed } = yield* handlerFor(services, {
+          servers: [{ name: item.serverName, transport: manual.transport }],
+        });
+        assert.equal((yield* call(shadowed, path, { bearer: "session-a" })).status, 404);
+        const overridden = {
+          ...settings,
+          projectSettingsOverrides: { [projectId]: { mcpServers: { [item.serverName]: manual } } },
+        };
+        assert.isUndefined(
+          gateway.servicePlugins.configure(agentTools([], []), overridden, thread).serviceNames,
+        );
+        const installed = gateway.servicePlugins.get(item.serverName);
+        assert.isDefined(installed);
+        assert.isFalse(gateway.servicePlugins.allows(overridden, thread, installed));
+        const off = {
+          ...thread,
+          toolOverrides: { mcpServers: { [item.serverName]: false } },
+        };
+        const disabled = gateway.servicePlugins.configure(agentTools([], []), settings, off);
+        assert.isUndefined(disabled.serviceNames);
+        assert.isFalse(gateway.servicePlugins.allows(settings, off, installed));
+        assert.deepEqual(store.servicePlugins.tools?.list(settings, off), [
+          {
+            name: item.serverName,
+            summary: selection.id,
+            definedBy: "settings",
+            settingsEnabled: true,
+            enabled: false,
+          },
+        ]);
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: false });
+        assert.equal((yield* request(rpc("initialize"))).status, 404);
+        assert.isUndefined(setupTools().serviceNames);
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: true });
+        assert.equal((yield* request(rpc("initialize"))).status, 200);
+        const update = yield* catalog({ ...manifest, version: "2.0.0" });
+        const { consentRef } = yield* store.servicePlugins.prepare(client, update);
+        const wrong = yield* Effect.flip(
+          store.servicePlugins.install({ ...client, key: "other" }, { ...update, consentRef }),
+        );
+        assert.equal(wrong.reason, "changed");
+        yield* store.servicePlugins.install(client, { ...update, consentRef });
+        assert.notEqual(setupTools().fingerprint, tools.fingerprint);
+        assert.equal((yield* request(rpc("initialize"))).status, 404);
+        yield* store.servicePlugins.remove(update);
+        assert.deepEqual((yield* store.snapshot()).installedServices, []);
+        assert.equal((yield* request(rpc("initialize"))).status, 404);
+        assert.equal(upstream.hits.length, 3);
+        assert.deepEqual((yield* (yield* makeStore).snapshot()).installedServices, []);
+        const local = yield* catalog({
+          ...manifest,
+          connection: { type: "stdio", command: "npx", args: ["-y", "local-test@1.2.3"] },
+          auth: {
+            type: "key",
+            fields: [
+              {
+                id: "token",
+                label: name,
+                helpUrl: "https://example.test",
+                placement: { type: "env", name: "TEST_KEY" },
+              },
+            ],
+          },
+        });
+        assert.equal(
+          (yield* Effect.flip(store.servicePlugins.install(client, local))).reason,
+          "denied",
+        );
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          VIBEBOSS_PLUGIN_MARKET_URL: upstream.base + "/index.json",
+          VIBEBOSS_COMMUNITY_CATALOG_URL: upstream.base + "/",
+          VIBEBOSS_COMMUNITY_TEST_PUBLIC_KEY: Buffer.from(pub).toString("base64"),
+        }),
+        Effect.provide([
+          ServerSettings.layerTest(configured),
+          ServerConfig.layerTest(".", { prefix: "vb-service-test-" }),
+          Layer.succeedContext(services),
+        ]),
+      );
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
 );
