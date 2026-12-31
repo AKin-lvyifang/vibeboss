@@ -134,8 +134,19 @@ it.effect.each([
   {
     id: "gitee",
     reply: { error: { code: -32603, message: "API returned error status: 429" } },
+    expected: "saved",
+  },
+  {
+    id: "gitee",
+    reply: { error: { code: -32603, message: "Insufficient permission to read user information" } },
+    expected: "saved",
+  },
+  {
+    id: "gitee",
+    reply: new Response("Too many requests", { status: 429 }),
     expected: "unavailable",
   },
+  { id: "gitee", reply: new Response("Not a JSON-RPC response"), expected: "unavailable" },
   {
     id: "volcengine-ark",
     reply: {
@@ -154,14 +165,14 @@ it.effect.each([
         structuredContent: { ok: false, error: { code: "RateLimitExceeded", http_status: 429 } },
       },
     },
-    expected: "unavailable",
+    expected: "saved",
   },
   {
     id: "volcengine-ark",
     reply: { result: { content: [{ type: "text", text: "No tasks" }] } },
     expected: "saved",
   },
-])("checks $id over HTTP before saving a key ($expected)", ({ id, reply, expected }) =>
+])("checks $id over HTTP before saving a key ($expected, %#)", ({ id, reply, expected }) =>
   Effect.gen(function* () {
     const pluginId = "vibeboss." + id;
     const { save, stored } = yield* keyCheck(pluginId);
@@ -185,6 +196,7 @@ it.effect.each([
         if (method === "notifications/initialized") return new Response(null, { status: 202 });
         if (method === "tools/list") return Response.json({ result: { tools: [{ name }] } });
         calls.push(params);
+        if (reply instanceof Response) return reply;
         return ark
           ? new Response("event: message\ndata: " + JSON.stringify(reply) + "\n\n", {
               headers: { "content-type": "text/event-stream" },
@@ -193,7 +205,12 @@ it.effect.each([
       }),
     );
     assert.equal(result, expected);
-    if (ark) assert.equal(Option.isSome(yield* stored), expected === "saved");
+    if (expected === "saved")
+      assert.deepEqual(
+        Option.getOrThrow(yield* stored),
+        new TextEncoder().encode('{"key":"dummy-key"}'),
+      );
+    else if (ark) assert.isTrue(Option.isNone(yield* stored));
     else assert.deepEqual(Option.getOrThrow(yield* stored), previous);
     assert.deepEqual(versions, [null, "2025-03-26", "2025-03-26", "2025-03-26"]);
     assert.deepEqual(calls, [{ name, arguments: ark ? { page_num: 1, page_size: 1 } : {} }]);
@@ -210,8 +227,8 @@ it.effect.each([
   {
     id: "yuque",
     tool: "yuque_get_user",
-    text: "Tool execution failed: network timeout",
-    expected: "unavailable",
+    text: "Tool execution failed: insufficient permissions",
+    expected: "saved",
   },
   {
     id: "minimax-hailuo",
@@ -223,7 +240,7 @@ it.effect.each([
     id: "minimax-hailuo",
     tool: "list_voices",
     text: "Failed to list voices: API Error: rate limit",
-    expected: "unavailable",
+    expected: "saved",
   },
 ])("checks $id over stdio before saving a key ($expected)", ({ id, tool, text, expected }) =>
   Effect.gen(function* () {
@@ -246,7 +263,7 @@ it.effect.each([
       args: ["-e", script, tool, text],
     });
     assert.equal(yield* save, expected);
-    assert.isTrue(Option.isNone(yield* stored));
+    assert.equal(Option.isSome(yield* stored), expected === "saved");
   }).pipe(
     Effect.provideService(SpawnExecutableResolution, () => process.execPath),
     Effect.provide(keyLayer),

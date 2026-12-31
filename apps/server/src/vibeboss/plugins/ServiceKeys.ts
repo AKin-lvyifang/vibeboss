@@ -64,32 +64,29 @@ const checkQuery = Effect.fnUntraced(function* (
   query: KeyQuery,
   { result, error }: { result?: typeof fields.Type; error?: typeof fields.Type },
 ) {
-  if (error) {
-    if (
-      query.name === "get_user_info" &&
-      typeof error.message === "string" &&
-      error.message.includes("401 Unauthorized: Access token does not exist")
-    )
-      return yield* invalid();
-    return yield* unavailable();
-  }
+  // The key can work for other tools even if this read requires a different permission or plan.
+  if (
+    query.name === "get_user_info" &&
+    typeof error?.message === "string" &&
+    error.message.includes("401 Unauthorized: Access token does not exist")
+  )
+    return yield* invalid();
   if (query.name === "list_tasks" && arkAuthError(result?.structuredContent))
     return yield* invalid();
-  if (!result || !Array.isArray(result.content)) return yield* unavailable();
-  const text = result.content[0]?.text;
-  if (typeof text === "string") {
-    if (
-      query.name === "yuque_get_user" &&
-      text.startsWith("Tool execution failed: bad X-Auth-Token")
-    )
-      return yield* invalid();
-    // MiniMax returns ordinary text even when the query fails.
-    if (query.name === "list_voices" && text.startsWith("Failed to list voices:"))
-      return yield* text.startsWith("Failed to list voices: API Error: login fail:")
-        ? invalid()
-        : unavailable();
+  if (!Array.isArray(result?.content)) {
+    if (error || result?.isError === true) return;
+    return yield* unavailable();
   }
-  if (result.isError) return yield* unavailable();
+  const text = result.content[0]?.text;
+  if (typeof text !== "string") return;
+  if (query.name === "yuque_get_user" && text.startsWith("Tool execution failed: bad X-Auth-Token"))
+    return yield* invalid();
+  // MiniMax returns ordinary text even when the query fails.
+  if (
+    query.name === "list_voices" &&
+    text.startsWith("Failed to list voices: API Error: login fail:")
+  )
+    return yield* invalid();
 });
 
 export const redactSecrets = (secrets: readonly string[]) => {
