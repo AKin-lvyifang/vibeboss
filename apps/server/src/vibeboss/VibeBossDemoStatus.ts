@@ -1,7 +1,9 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { VibeBossError } from "@t3tools/contracts/vibeboss";
 import {
   sameDemoSnapshot,
+  type VibeBossDemoAdoptInput,
+  type VibeBossDemoAnnotateInput,
   type VibeBossDemoArrangeInput,
   type VibeBossDemoSnapshot,
   type VibeBossDemoSubscribeInput,
@@ -15,6 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as Project from "../project/ProjectService.ts";
+import * as Feedback from "./DemoFeedback.ts";
 import * as Library from "./DemoLibrary.ts";
 import { panelAt, type Panel } from "./DemoSlots.ts";
 
@@ -37,7 +40,9 @@ export const subscribe = (panel: Panel) =>
     Stream.changesWith(sameDemoSnapshot),
   );
 
-export const make = Effect.gen(function* () {
+export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")(function* (
+  adoptTaskCard?: Feedback.AdoptTaskCard,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const db = yield* SqlClient.SqlClient;
@@ -50,9 +55,54 @@ export const make = Effect.gen(function* () {
       return yield* new VibeBossError({ detail: "找不到 Demo 会话" });
     const project = yield* projects.getById(thread.projectId);
     if (Option.isNone(project)) return yield* new VibeBossError({ detail: "找不到 Demo 项目" });
-    return panelAt(thread.worktreePath ?? project.value.workspaceRoot, threadId, "", fs, path, db);
+    return {
+      ...panelAt(thread.worktreePath ?? project.value.workspaceRoot, threadId, "", fs, path, db),
+      projectId: thread.projectId,
+    };
   });
+  const feedback = Effect.fn("VibeBossDemoStatus.feedback")(
+    function* (input: VibeBossDemoAdoptInput | VibeBossDemoAnnotateInput) {
+      const panel = yield* resolve(input.threadId);
+      // A retry after dispatch but before panel.json was replaced replays the same command.
+      const id = `demo:${input.threadId.length}:${input.threadId}:${input.requestId}`;
+      return yield* Feedback.record(
+        panel,
+        input,
+        (text, attachments) =>
+          threads
+            .sendToThread({
+              projectId: panel.projectId,
+              threadId: panel.threadId,
+              commandId: CommandId.make(id),
+              messageId: MessageId.make(id),
+              text,
+              attachments,
+              mode: "queue",
+              createdBy: "user",
+              creationSource: "server",
+            })
+            .pipe(
+              Effect.asVoid,
+              Effect.mapError(
+                (cause) =>
+                  new VibeBossError({
+                    detail: "无法发送给做这一稿的会话，请检查会话是否可用。",
+                    cause,
+                  }),
+              ),
+            ),
+        adoptTaskCard,
+      );
+    },
+    Effect.mapError((cause) =>
+      cause._tag === "VibeBossError"
+        ? cause
+        : new VibeBossError({ detail: "无法读取或保存 Demo 反馈。", cause }),
+    ),
+  );
   return {
+    adopt: (input: VibeBossDemoAdoptInput) => feedback(input),
+    annotate: (input: VibeBossDemoAnnotateInput) => feedback(input),
     subscribe: ({ threadId }: VibeBossDemoSubscribeInput) =>
       Stream.unwrap(
         resolve(threadId).pipe(
@@ -85,3 +135,5 @@ export const make = Effect.gen(function* () {
     ),
   };
 });
+
+export const make = makeWithAdoption();

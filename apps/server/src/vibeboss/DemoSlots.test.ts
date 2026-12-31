@@ -21,6 +21,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { VibeBossError } from "@t3tools/contracts/vibeboss";
+import * as Feedback from "./DemoFeedback.ts";
 import * as DemoDelegation from "./DemoDelegation.ts";
 import { outputFile } from "./DemoFiles.ts";
 import * as Library from "./DemoLibrary.ts";
@@ -686,4 +688,36 @@ it.effect(
       yield* fs.writeFileString(file, "<title>done</title>");
       expect((yield* submit(panel, waiting, child)).slot).toBe(2);
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("only records an adoption after the task card accepted it, without a second send", () =>
+  Effect.gen(function* () {
+    const { panel } = yield* submittedDraft;
+    const state = yield* Library.load(panel);
+    const versionId = state.slots[0]!;
+    yield* Library.updateMeta(panel, {
+      ...(yield* Library.readMeta(panel, versionId)),
+      taskCardId: "card",
+    });
+    const input = { threadId: panel.threadId, versionId, requestId: "choose-card" };
+    const send = () => Effect.die("A delegated adoption must not send a second message");
+    yield* Effect.flip(
+      Feedback.record(panel, input, send, () =>
+        Effect.fail(new VibeBossError({ detail: "not accepted" })),
+      ),
+    );
+    expect((yield* Library.load(panel)).adoptions).toHaveLength(0);
+    const accepted = yield* Feedback.record(
+      panel,
+      input,
+      send,
+      ({ taskCardId, adoption, message }) =>
+        Effect.sync(() => {
+          expect(taskCardId).toBe("card");
+          expect(adoption.requestId).toBe(input.requestId);
+          expect(message).toContain(demoVersionPagePath(panel.threadId, versionId));
+        }),
+    );
+    expect(accepted.adoptions).toMatchObject([{ versionId, taskCardId: "card" }]);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );

@@ -1,6 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { AuthFilesystemReadScope, AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
+import {
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthOrchestrationOperateScope,
+} from "@t3tools/contracts/auth";
 import {
   CommandId,
   EnvironmentId,
@@ -29,6 +33,7 @@ import * as Stream from "effect/Stream";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Deferred from "effect/Deferred";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { createAttachmentId } from "../../../attachmentStore.ts";
 import * as RpcAuthorization from "../../../auth/RpcAuthorization.ts";
 import * as Config from "../../../config.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -91,6 +96,7 @@ const provider = (instanceId: ProviderInstanceId, driver: string, displayName: s
   }) as unknown as ServerProvider;
 
 const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, family = shells) => {
+  const sent: ThreadManagement.ThreadManagementSendInput[] = [];
   const dependencies = Layer.mergeAll(
     Config.layerTest(workspaceRoot, workspaceRoot).pipe(Layer.provide(NodeServices.layer)),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
@@ -106,6 +112,11 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, famil
       capabilities: new Set<McpInvocationContext.McpCapability>(),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      sendToThread: (input) =>
+        Effect.sync(() => {
+          sent.push(input);
+          return { delivery: "queued" } as ThreadManagement.ThreadManagementSendResult;
+        }),
       getThreadShell: (threadId) =>
         Effect.succeed(
           caller.id === threadId
@@ -139,6 +150,7 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, famil
           Effect.provide(dependencies),
         ),
       toolkit,
+      sent,
       rpc: DemoStatus.make.pipe(Effect.provide(dependencies)),
     })),
   );
@@ -443,16 +455,26 @@ it.effect(
       yield* fs.writeFileString(draft.page, "<title>Worktree demo</title>");
       const result = yield* submit(actor, { draftId: draft.draftId });
       const rpc = yield* actor.rpc;
-      const { vibebossDemoSubscribe, vibebossDemoVersions, vibebossDemoArrange } = WS_METHODS;
+      const {
+        vibebossDemoSubscribe,
+        vibebossDemoVersions,
+        vibebossDemoArrange,
+        vibebossDemoAdopt,
+        vibebossDemoAnnotate,
+      } = WS_METHODS;
       type DemoMethod =
         | typeof vibebossDemoSubscribe
         | typeof vibebossDemoVersions
+        | typeof vibebossDemoAdopt
+        | typeof vibebossDemoAnnotate
         | typeof vibebossDemoArrange;
       const group = WsRpcGroup.omit(
         ...[...WsRpcGroup.requests.keys()].filter(
           (tag): tag is Exclude<RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"], DemoMethod> =>
             tag !== vibebossDemoSubscribe &&
             tag !== vibebossDemoVersions &&
+            tag !== vibebossDemoAdopt &&
+            tag !== vibebossDemoAnnotate &&
             tag !== vibebossDemoArrange,
         ),
       );
@@ -460,6 +482,8 @@ it.effect(
         [vibebossDemoSubscribe]: rpc.subscribe,
         [vibebossDemoVersions]: rpc.versions,
         [vibebossDemoArrange]: rpc.arrange,
+        [vibebossDemoAdopt]: rpc.adopt,
+        [vibebossDemoAnnotate]: rpc.annotate,
       });
       const reader = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthFilesystemReadScope]))),
@@ -484,6 +508,20 @@ it.effect(
       const writer = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthFilesystemWriteScope]))),
       );
+      const feedback = { threadId: lead, versionId: result.versionId, requestId: "a" };
+      expect(yield* Effect.flip(writer[vibebossDemoAdopt](feedback))).toMatchObject({
+        requiredPermission: AuthOrchestrationOperateScope,
+      });
+      expect(
+        yield* Effect.flip(
+          reader[vibebossDemoAnnotate]({
+            ...feedback,
+            slot: 1,
+            points: [{ x: 0, y: 100, text: "label" }],
+          }),
+        ),
+      ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+      expect(actor.sent).toHaveLength(0);
       const placed = yield* writer[vibebossDemoArrange](request);
       expect(placed).toMatchObject({
         status: "applied",
@@ -780,4 +818,92 @@ it.effect(
       yield* noNote();
       expect(yield* db`SELECT 1 FROM vibeboss_taste_design_attempts`).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(designServices)),
+);
+
+it.effect(
+  "queues adoption changes and annotations on the owning lead once, including after reload",
+  () =>
+    Effect.gen(function* () {
+      const { asLead, assign, fs, panel } = yield* designRound;
+      const versions: string[] = [];
+      for (const id of ["first", "second"]) {
+        const author = yield* assign(id, codex);
+        yield* fs.writeFileString((yield* open(author)).page, id);
+        versions.push((yield* submit(author)).versionId);
+      }
+      const rpc = yield* asLead.rpc;
+      const chosen = {
+        threadId: lead,
+        versionId: versions[1]!,
+        requestId: "choose",
+        text: "保留原配色",
+      };
+      const again = { ...chosen, versionId: versions[0]!, requestId: "change", text: "" };
+      yield* Effect.all([rpc.adopt(chosen), rpc.adopt(chosen)], { concurrency: 2 });
+      const result = yield* rpc.adopt(again);
+      expect(result.adoptions).toMatchObject([
+        {
+          versionId: chosen.versionId,
+          text: chosen.text,
+          slot: 2,
+          rejectedVersionIds: [again.versionId],
+        },
+        { versionId: again.versionId, text: "", slot: 1, rejectedVersionIds: [chosen.versionId] },
+      ]);
+      const reloaded = yield* asLead.rpc;
+      expect((yield* reloaded.adopt(chosen)).adoptions).toEqual(result.adoptions);
+      const screenshot = {
+        type: "image" as const,
+        id: createAttachmentId(lead)!,
+        mimeType: "image/png",
+        sizeBytes: 37,
+        name: "demo.png",
+      };
+      const points = [
+        { x: 23.5, y: 91, text: "靠左" },
+        { x: 0, y: 100, text: "放大" },
+      ];
+      const annotation = {
+        threadId: lead,
+        versionId: chosen.versionId,
+        slot: 2 as const,
+        points,
+        screenshot,
+        requestId: "mark",
+      };
+      yield* reloaded.annotate(annotation);
+      expect((yield* rpc.annotate(annotation)).annotations).toMatchObject([
+        { versionId: chosen.versionId, points, count: 2 },
+      ]);
+      expect(asLead.sent).toHaveLength(3);
+      for (const input of asLead.sent)
+        expect(input).toMatchObject({ threadId: lead, mode: "queue", projectId });
+      for (const text of [
+        chosen.text,
+        "第 2 格",
+        "codex",
+        "第 2 稿",
+        "v1",
+        demoVersionPagePath(lead, chosen.versionId),
+        "第 1 稿 v1",
+      ])
+        expect(asLead.sent[0]!.text).toContain(text);
+      expect(asLead.sent[1]!.text).toContain("改为采用");
+      expect(asLead.sent[2]!.attachments).toEqual([screenshot]);
+      for (const text of ["第 2 格", "23.5%", "91%", "靠左", "放大"])
+        expect(asLead.sent[2]!.text).toContain(text);
+      const missing = yield* Effect.flip(
+        rpc.adopt({ ...chosen, threadId: ThreadId.make("unknown") }),
+      );
+      expect(missing.detail).toContain("找不到");
+      yield* Effect.flip(
+        rpc.annotate({
+          ...annotation,
+          requestId: "bad",
+          screenshot: { ...screenshot, id: createAttachmentId(member)! },
+        }),
+      );
+      expect((yield* Library.load(panel)).annotations).toHaveLength(1);
+      expect(asLead.sent).toHaveLength(3);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );

@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- unique IDs and same-directory atomic file replacement.
 import {
   DemoLayout,
+  DemoAdoption,
+  DemoAnnotation,
   DemoExtraLayout,
   DemoExternalSlots,
   DemoSlot,
@@ -91,6 +93,8 @@ const PanelState = Schema.Struct({
   extraSlots: DemoExtraLayout.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   externalSlots: DemoExternalSlots.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   metadataRevision: Schema.optionalKey(Schema.Int),
+  adoptions: Schema.Array(DemoAdoption).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  annotations: Schema.Array(DemoAnnotation).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   drafts: Schema.Array(Draft),
   progress: Schema.Array(Progress),
 });
@@ -134,6 +138,8 @@ const empty: State = {
   extraSlots: [],
   externalSlots: [],
   metadataRevision: 0,
+  adoptions: [],
+  annotations: [],
   drafts: [],
   progress: [],
 };
@@ -421,6 +427,8 @@ export const snapshot = Effect.fn("DemoLibrary.snapshot")(function* (p: Panel, s
     slotCount: ids.length,
     externalSlots: state.externalSlots,
     metadataRevision: state.metadataRevision ?? 0,
+    adoptions: state.adoptions,
+    annotations: state.annotations,
     layoutRevision: state.layoutRevision,
     libraryRevision: state.libraryRevision,
     versionCount: state.libraryRevision,
