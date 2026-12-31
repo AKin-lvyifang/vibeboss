@@ -9,6 +9,7 @@ import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 import { ServiceApprovals } from "./ServiceApprovals.ts";
+import type { GitHubRoute } from "./ServiceGitHub.ts";
 import type { KeyRoute } from "./ServiceKeys.ts";
 import type { McpGatewayUpstream } from "../../mcp/McpGateway.ts";
 
@@ -19,6 +20,7 @@ export type ServiceOAuth = {
 };
 export type ServiceRoute = {
   key?: KeyRoute;
+  github?: GitHubRoute;
   oauth?: ServiceOAuth;
   id: string;
   digest: string;
@@ -49,9 +51,16 @@ export class ServiceRoutes {
     credentialVersion: string,
     oauth?: ServiceOAuth,
     key?: KeyRoute,
+    github?: GitHubRoute,
   ) {
     this.approvals.reset(name, plugin);
-    if (!plugin || (plugin.auth.type !== "none" && !oauth && !key)) {
+    if (
+      !plugin ||
+      (plugin.auth.type !== "none" && !oauth && !key && !github) ||
+      (plugin.auth.type === "github" &&
+        (plugin.connection.type !== "http" ||
+          URL.parse(plugin.connection.url)?.origin !== "https://api.githubcopilot.com"))
+    ) {
       this.routes.delete(name);
       return;
     }
@@ -74,7 +83,7 @@ export class ServiceRoutes {
         digest: plugin.digest,
         credentialVersion,
         ...(oauth ? { oauth } : {}),
-        ...(key ? { key } : {}),
+        ...(github ? { github } : key ? { key } : {}),
       },
     });
   }

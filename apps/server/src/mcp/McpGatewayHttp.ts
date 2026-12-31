@@ -1,7 +1,9 @@
 // HTTP routes relay bytes verbatim, except Antigravity's quoted argument keys, and add the upstream
 // token on the last hop.
 // Claude command routes use the same session check before bridging JSON-RPC to stdio.
+import * as NodeUtil from "node:util";
 import { mcpServerVariableRecord } from "@t3tools/contracts/agentTools";
+import type { ServerSettings as Settings } from "@t3tools/contracts/settings";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -323,30 +325,44 @@ const makeHandler = Effect.gen(function* () {
       return reply?.value ?? revokedResponse;
     }
     const login = upstream.service?.oauth;
+    const github = upstream.service?.github;
     const expired = Effect.gen(function* () {
-      if (!login) return yield* signInRequired;
+      if (!login && !github) return yield* signInRequired;
       const paused = message?.method === "tools/call";
       if (paused) yield* notices.announce(threadId, upstream.name);
-      yield* login.expired(paused ? threadId : undefined);
+      if (login) yield* login.expired(paused ? threadId : undefined);
       return refuse(
         401,
         "mcp_sign_in_required",
         "Sign in to " + upstream.name + " in VibeBoss, then try again.",
       );
     });
-    const token = login
-      ? yield* whileRouted(oauth.accessToken(login.server))
-      : upstream.service
-        ? { value: undefined }
-        : yield* whileRouted(oauth.accessToken(upstream));
+    const token = github
+      ? { value: yield* github() }
+      : login
+        ? yield* whileRouted(oauth.accessToken(login.server))
+        : upstream.service
+          ? { value: undefined }
+          : yield* whileRouted(oauth.accessToken(upstream));
     if (token === undefined) return revokedResponse;
-    if ((!upstream.service || login) && token.value === undefined) return yield* expired;
+    if ((!upstream.service || login || github) && token.value === undefined) return yield* expired;
     const key = credentials?.http ? yield* credentials.http() : undefined;
     if (!(yield* authorized)) return revokedResponse;
     const sent = yield* whileRouted(send(token.value, key));
     if (sent === undefined) return revokedResponse;
     let response = sent.value;
-    if (login && response.status === 401) return yield* expired;
+    let used = token.value;
+    if (github && response.status === 401) {
+      // Only a definitive HTTP authentication rejection is safe to retry, including for writes.
+      const next = yield* github(used).pipe(Effect.orElseSucceed(() => undefined));
+      if (!next || next === used) return yield* expired;
+      if (!(yield* authorized)) return revokedResponse;
+      const retried = yield* whileRouted(send(next));
+      if (!retried) return revokedResponse;
+      response = retried.value;
+      used = next;
+    }
+    if ((login || github) && response.status === 401) return yield* expired;
     if (!upstream.service && response.status === 401) {
       // The upstream may have revoked it early: refresh once, then ask for a new sign-in.
       const next = yield* whileRouted(oauth.accessToken(upstream, token.value));
@@ -368,7 +384,9 @@ const makeHandler = Effect.gen(function* () {
       return refuse(502, "mcp_upstream_redirect", `${name} answered with a redirect.`);
     }
     if (!(yield* route.active)) return revokedResponse;
-    const clean = key?.clean ?? (login && token.value ? redactSecrets([token.value]) : undefined);
+    const clean =
+      key?.clean ??
+      ((login || github) && used ? redactSecrets([used, token.value ?? ""]) : undefined);
     const issued = response.headers[SESSION_HEADER];
     if (issued !== undefined && response.status < 300) route.claimSession(issued);
     if (response.status < 300) route.setSignInRequired(false);
@@ -435,7 +453,25 @@ const layerPolicyWatch = Layer.effectDiscard(
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     const gateway = yield* McpGateway.McpGateway;
-    yield* settings.streamChanges.pipe(Stream.runForEach(gateway.policyChanged), Effect.forkScoped);
+    // GitHub writes each refresh back to settings. Its plugin watches the login id separately.
+    const changes = yield* settings.subscribeChanges;
+    const policy = ({ sourceControlHosts, ...rest }: Settings) => {
+      const { github, ...others } = sourceControlHosts;
+      return {
+        ...rest,
+        sourceControlHosts: { ...others, github: { ...github, signIns: undefined } },
+      };
+    };
+    let previous = yield* settings.getSettings.pipe(Effect.map(policy), Effect.orDie);
+    yield* changes.pipe(
+      Stream.runForEach((next) => {
+        const current = policy(next);
+        if (NodeUtil.isDeepStrictEqual(previous, current)) return Effect.void;
+        previous = current;
+        return gateway.policyChanged(next);
+      }),
+      Effect.forkScoped,
+    );
   }),
 );
 

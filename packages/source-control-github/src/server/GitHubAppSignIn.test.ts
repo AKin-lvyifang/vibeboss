@@ -207,6 +207,7 @@ describe("GitHubAppSignIn", () => {
       expect(polls[0]?.form.get("client_id")).toBe("Iv-test-client");
       expect(polls[0]?.form.get("device_code")).toBe("device-1");
       expect(JSON.parse((yield* savedSignIns)["github.com"] ?? "")).toEqual({
+        loginId: expect.any(String),
         accessToken: "ghu_new",
         accessTokenExpiresAt: 20_000 + 28_800_000,
         refreshToken: "ghr_new",
@@ -277,6 +278,38 @@ describe("GitHubAppSignIn", () => {
       refresh_token: "ghr_refreshed",
       refresh_token_expires_in: 15_897_600,
     };
+
+    it.effect("keeps the login id through refresh and rotates it on a new account", () => {
+      const { layer } = harness({
+        handle: (request) => ({
+          body:
+            request.path === "/login/device/code"
+              ? deviceCode
+              : request.form.get("grant_type") === "refresh_token"
+                ? refreshed
+                : { access_token: "near-expiry", expires_in: 60, refresh_token: "refresh" },
+        }),
+      });
+      return Effect.gen(function* () {
+        const app = yield* GitHubAppSignIn.GitHubAppSignIn;
+        const host = "github.com";
+        const login = Effect.gen(function* () {
+          yield* app.start(host);
+          yield* TestClock.adjust("5 seconds");
+          yield* app.wait(host);
+          return yield* app.sessionId(host);
+        });
+        expect(yield* app.sessionId(host)).toBeUndefined();
+        const first = yield* login;
+        expect(first).toBeDefined();
+        expect(yield* app.token(host)).toEqual(Option.some("ghu_refreshed"));
+        expect(yield* app.sessionId(host)).toBe(first);
+        expect(yield* login).not.toBe(first);
+        yield* app.signOut(host);
+        expect(yield* app.sessionId(host)).toBeUndefined();
+        expect(yield* app.token(host)).toEqual(Option.none());
+      }).pipe(Effect.provide(layer));
+    });
 
     it.effect("refreshes an expiring token once for concurrent requests", () => {
       const { layer, requests } = harness({

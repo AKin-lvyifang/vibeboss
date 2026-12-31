@@ -11,6 +11,7 @@ import type { CommunityPolicySnapshot } from "@t3tools/contracts/vibebossCommuni
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as McpGateway from "../../mcp/McpGateway.ts";
@@ -18,6 +19,7 @@ import * as Settings from "../../serverSettings.ts";
 import * as Policy from "../CommunityPolicy.ts";
 import type { Catalog } from "./PluginPackages.ts";
 import type { Client } from "./PluginStore.ts";
+import { makeGitHub } from "./ServiceGitHub.ts";
 import { makeKeys } from "./ServiceKeys.ts";
 import { makeLogin } from "./ServiceLogin.ts";
 import { routeKey } from "./ServiceRoutes.ts";
@@ -80,16 +82,21 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
   const items = new Map<string, Installation>();
   const consents = new Map<string, { id: string; from: string; to: string; ref: string }>();
   const keys = yield* makeKeys;
+  const github = yield* makeGitHub;
   const route = (item: Installation) => {
     gateway?.servicePlugins.update(
       item.serverName,
       available && item.enabled && !item.blockedReason ? item.plugin : undefined,
       item.credentialVersion,
       login.route(item),
-      keys.route(item, (line) => {
-        if (items.get(item.plugin.id) === item)
-          gateway?.servicePlugins.approvals.observe(item.serverName, line);
-      }),
+      // An app logout must not silently switch to a previously saved personal token.
+      item.plugin.auth.type === "github" && github.enabled()
+        ? undefined
+        : keys.route(item, (line) => {
+            if (items.get(item.plugin.id) === item)
+              gateway?.servicePlugins.approvals.observe(item.serverName, line);
+          }),
+      item.plugin.auth.type === "github" ? github.route() : undefined,
     );
   };
   const save = Effect.fn("ServicePlugins.save")(function* (
@@ -159,6 +166,17 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
       yield* save({ ...rest, enabled: false, ...(blockedReason ? { blockedReason } : {}) });
     }
   }, lock);
+  const syncGitHub = Effect.gen(function* () {
+    const installed = Array.from(items.values()).filter(
+      (item) => item.plugin.auth.type === "github",
+    );
+    if (installed.length && (yield* github.sync)) {
+      for (const item of installed) {
+        yield* save({ ...item, credentialVersion: yield* store.nonce });
+      }
+    }
+  }).pipe(lock);
+  const changes = settings && gateway ? yield* settings.subscribeChanges : undefined;
   const restore = Effect.gen(function* () {
     const rows = yield* sql<{
       metadata: string;
@@ -168,11 +186,19 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
       if (item) items.set(item.plugin.id, item);
     }
     if (policy) yield* applyPolicy(yield* policy.snapshot());
-    for (const item of items.values()) route(item);
+    for (const item of items.values()) {
+      if (item.plugin.auth.type === "github") yield* github.sync;
+      route(item);
+    }
   });
   // Some isolated clients do not open a plugin database until their first query.
   const load = yield* Effect.cached(restore.pipe(Effect.mapError(failed)));
   if (gateway || policy) yield* load.pipe(Effect.orDie);
+  if (changes)
+    yield* changes.pipe(
+      Stream.runForEach(() => syncGitHub.pipe(Effect.ignore)),
+      Effect.forkScoped,
+    );
 
   const snapshot = Effect.fn("ServicePlugins.snapshot")(function* (
     listed?: ReadonlySet<string>,
@@ -202,9 +228,13 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
                   ? login.connecting(plugin.id)
                     ? "signing-in"
                     : (loginState ?? "login-required")
-                  : hasKey
-                    ? "key-saved"
-                    : "key-required";
+                  : plugin.auth.type === "github"
+                    ? github.signedIn()
+                      ? "signed-in"
+                      : "login-required"
+                    : hasKey
+                      ? "key-saved"
+                      : "key-required";
         const delisted =
           (listed && !listed.has(plugin.id)) ||
           (rules && Policy.restriction(rules, target(plugin))?.action === "delist");
@@ -305,6 +335,7 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
       ...Array.from(items.values(), (item) => item.serverName),
     ]);
     const serverName = previous?.serverName ?? suggestMcpServerName(plugin.id, names);
+    if (plugin.auth.type === "github") yield* github.sync;
     yield* save({
       plugin,
       serverName,
@@ -377,7 +408,19 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
     signInStatus: login.signInStatus,
     signInComplete: login.signInComplete,
     signInCancel: login.signInCancel,
-    signOut: login.signOut,
+    signOut: Effect.fn("ServicePlugins.signOut")(function* (input: Selection) {
+      const item = items.get(input.id);
+      if (item?.plugin.auth.type !== "github") return yield* login.signOut(input);
+      if (item.plugin.digest !== input.digest)
+        return yield* new ServicePluginError({ reason: "invalid_input" });
+      yield* github.signOut;
+      yield* syncGitHub.pipe(Effect.mapError(authFailure));
+      const updated = (yield* snapshot().pipe(Effect.mapError(authFailure))).find(
+        (entry) => entry.plugin.id === input.id,
+      );
+      if (!updated) return yield* authFailure();
+      return updated;
+    }),
     tools: available ? gateway.servicePlugins : undefined,
     snapshot,
     install,

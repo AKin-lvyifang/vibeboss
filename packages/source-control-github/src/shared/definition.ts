@@ -55,7 +55,7 @@ function isRepositoryPath(repository: string): boolean {
 export const APP_SIGN_IN: SourceControlAppSignIn = {
   appName: "VibeBoss for GitHub",
   hosts: ["github.com"],
-  installUrl: "https://github.com/apps/t3-code-for-github/installations/new",
+  installUrl: "https://github.com/apps/vibeboss-for-github/installations/new",
   revokeUrl: "https://github.com/settings/apps/authorizations",
 };
 

@@ -116,6 +116,7 @@ const makeInstance = Effect.gen(function* () {
         Effect.provideService(HttpClient.HttpClient, mediaHttpClient),
       ),
       signIn: makeSignIn,
+      serviceSignIn: GitHubAppSignIn.GitHubAppSignIn,
       isRepositoryStarred: makeIsRepositoryStarred,
       starRepository: makeStarRepository,
       communityPublisher: Effect.flatMap(

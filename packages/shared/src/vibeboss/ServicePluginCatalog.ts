@@ -10,6 +10,12 @@ export const serviceDigest = Effect.fn("ServicePluginCatalog.digest")(function* 
 ) {
   const { connection, auth } = service;
   if (service.icon !== undefined && !/^[a-f0-9]{64}\.webp$/u.test(service.icon)) return undefined;
+  if (
+    auth.type === "github" &&
+    (connection.type !== "http" ||
+      URL.parse(connection.url)?.origin !== "https://api.githubcopilot.com")
+  )
+    return undefined;
   if (connection.type === "http") {
     const url = URL.parse(connection.url);
     if (

@@ -32,6 +32,8 @@ const signedIn = Layer.mergeAll(
     GitHubAppSignIn.GitHubAppSignIn,
     GitHubAppSignIn.GitHubAppSignIn.of({
       enabled: false,
+      sessionId: () => Effect.undefined,
+      signOut: () => Effect.void,
       token: () => Effect.succeedNone,
       invalidate: () => Effect.void,
       start: () => Effect.die("GitHub App sign-in is off"),

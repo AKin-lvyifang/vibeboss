@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Projects from "../../project/ProjectService.ts";
 import type * as AssetSigner from "../../assets/AssetSigner.ts";
+import { GitHubLogin, driverLogin } from "./ServiceGitHub.ts";
 import { ResumeThread, makeResume } from "./ServiceResume.ts";
 import { makeStore, type Client } from "./PluginStore.ts";
 
@@ -48,7 +49,10 @@ const decodeCard = Schema.decodeUnknownEffect(
   Schema.Struct({ result: Schema.Struct({ structuredContent: PluginOutput }) }),
 );
 export const make = Effect.gen(function* () {
-  const store = yield* makeStore.pipe(Effect.provideService(ResumeThread, yield* makeResume));
+  const store = yield* makeStore.pipe(
+    Effect.provideService(ResumeThread, yield* makeResume),
+    Effect.provideService(GitHubLogin, yield* driverLogin),
+  );
   const signing = yield* Effect.context<AssetSigner.AssetSigner>();
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* Projects.ProjectService;

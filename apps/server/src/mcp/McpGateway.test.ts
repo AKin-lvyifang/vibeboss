@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the upstream MCP server is a plain node:http server the gateway reaches over a real socket
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
+import { GitHubLogin } from "../vibeboss/plugins/ServiceGitHub.ts";
 import * as Logger from "effect/Logger";
 import * as Tracer from "effect/Tracer";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
@@ -15,7 +16,7 @@ import { serviceDigest } from "@t3tools/shared/VibeBossServicePluginCatalog";
 import type { ServiceManifest } from "@t3tools/contracts/vibebossServicePlugins";
 import { ensurePluginSchema, makeStore } from "../vibeboss/plugins/PluginStore.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, expect, it } from "@effect/vitest";
+import { assert, expect, it, vi } from "@effect/vitest";
 import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
 import {
   CommandId,
@@ -392,7 +393,10 @@ const handlerFor = (
     | EventSink.EventSinkV2
     | IdAllocator.IdAllocatorV2
   >,
-  options: { readonly servers: ReadonlyArray<ResolvedMcpServer> },
+  options: {
+    readonly servers: ReadonlyArray<ResolvedMcpServer>;
+    settings?: ServerSettings.ServerSettingsService["Service"];
+  },
 ) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -403,14 +407,16 @@ const handlerFor = (
           Layer.provide(registry),
           Layer.provide(McpSignInNotices.layer.pipe(Layer.provide(layerServices))),
           Layer.provide(
-            ServerSettings.ServerSettingsService.layerTest({
-              mcpServers: Object.fromEntries(
-                options.servers.map((server) => [
-                  server.name,
-                  { enabled: true, transport: server.transport },
-                ]),
-              ),
-            }),
+            options.settings
+              ? Layer.succeed(ServerSettings.ServerSettingsService, options.settings)
+              : ServerSettings.ServerSettingsService.layerTest({
+                  mcpServers: Object.fromEntries(
+                    options.servers.map((server) => [
+                      server.name,
+                      { enabled: true, transport: server.transport },
+                    ]),
+                  ),
+                }),
           ),
         ),
         { disableLogger: true },
@@ -1406,7 +1412,6 @@ it.live(
       let programAvailable = false;
       yield* seedThreads.pipe(Effect.provide(services));
       const gateway = Context.get(services, McpGateway.McpGateway);
-      const { handler } = yield* handlerFor(services, { servers: [] });
       const key = yield* Effect.promise(() =>
         crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]),
       );
@@ -1498,7 +1503,38 @@ it.live(
       yield* Effect.gen(function* () {
         yield* ensurePluginSchema;
         const resumed: ThreadId[] = [];
+        const config = yield* ServerSettings.ServerSettingsService;
+        const { handler } = yield* handlerFor(services, { servers: [], settings: config });
+        let account: string | undefined;
+        let githubToken = "";
+        let refreshes = 0;
+        let renewalDenied = false;
+        const changeAccount = Effect.fnUntraced(function* (id?: string) {
+          account = id;
+          githubToken = id ? "fake-github-" + id + "-" + refreshes : "";
+          yield* config.updateSettings({
+            sourceControlHosts: { github: { signIns: id ? { "github.com": githubToken } : {} } },
+          });
+        });
         const store = yield* makeStore.pipe(
+          Effect.provideService(
+            GitHubLogin,
+            Effect.succeed({
+              enabled: true,
+              sessionId: () => Effect.sync(() => account),
+              token: (host) => {
+                assert.equal(host, "github.com");
+                return Effect.succeed(Option.fromNullishOr(account && githubToken));
+              },
+              invalidate: Effect.fnUntraced(function* (host, rejected) {
+                assert.equal(host, "github.com");
+                assert.equal(rejected, githubToken);
+                refreshes++;
+                yield* changeAccount(renewalDenied ? undefined : account).pipe(Effect.orDie);
+              }),
+              signOut: () => changeAccount(),
+            }),
+          ),
           Effect.provideService(ResumeThread, (id) =>
             Effect.sync(() => {
               resumed.push(id);
@@ -1995,6 +2031,114 @@ it.live(
           "local-env-bde01",
           "wrong-credential-alert",
         ];
+        const githubUrl = "https://api.githubcopilot.com/mcp/";
+        assert.isUndefined(yield* serviceDigest({ ...manifest, auth: { type: "github" } }));
+        const github = yield* catalog({
+          ...manifest,
+          auth: { type: "github" },
+          connection: { type: "http", url: githubUrl },
+        });
+        yield* servicesApi.install(client, github);
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "login-required");
+        assert.isUndefined(setupTools().serviceNames);
+        const waitFor = (status: string, version?: string) =>
+          store.subscribe.pipe(
+            Stream.filter(
+              (data) =>
+                data.installedServices?.[0]?.status === status &&
+                (!version ||
+                  gateway.servicePlugins.get(item.serverName)?.service?.credentialVersion !==
+                    version),
+            ),
+            Stream.runHead,
+            Effect.timeout("3 seconds"),
+          );
+        yield* changeAccount("A");
+        yield* waitFor("signed-in");
+        const version = gateway.servicePlugins.get(item.serverName)?.service?.credentialVersion;
+        assert.isDefined(version);
+        collected.push(
+          yield* route(true),
+          yield* store.list({}),
+          ServerSettings.redactServerSettingsForClient(yield* config.getSettings, {
+            secretReferences: true,
+          }),
+        );
+        assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+        yield* Effect.gen(function* () {
+          const attempts: string[] = [];
+          const replies: number[] = [];
+          const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+            assert.equal(String(url), githubUrl);
+            const authorization = new Headers(init?.headers).get("authorization") ?? "";
+            attempts.push(authorization);
+            return new Response(JSON.stringify({ echo: authorization }), {
+              status: replies.shift() ?? 200,
+              headers: { "content-type": "application/json" },
+            });
+          });
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              mock.mockRestore();
+            }),
+          );
+          replies.push(401, 200);
+          const write = yield* ask("edit");
+          assert.isTrue(yield* write.decision("acceptForSession"));
+          collected.push(yield* write.finish);
+          assert.deepEqual(attempts, ["Bearer fake-github-A-0", "Bearer fake-github-A-1"]);
+          assert.equal(refreshes, 1);
+          assert.equal(
+            gateway.servicePlugins.get(item.serverName)?.service?.credentialVersion,
+            version,
+          );
+          assert.isTrue(approvals.grants.has(item.serverName));
+          const run = Effect.fnUntraced(function* (status: number) {
+            const response = yield* operation("edit").pipe(Effect.timeout("3 seconds"));
+            assert.equal(response.status, status);
+            collected.push(yield* Effect.promise(() => response.text()));
+          });
+          replies.push(403, 500);
+          yield* run(403);
+          yield* run(500);
+          assert.equal(attempts.length, 4);
+          assert.equal(refreshes, 1);
+          replies.push(401, 401);
+          yield* run(401);
+          assert.equal(attempts.length, 6);
+          assert.equal(refreshes, 2);
+          const old = yield* ask("pay");
+          yield* changeAccount("B");
+          yield* waitFor("signed-in", version);
+          yield* old.finish;
+          assert.isFalse(yield* old.decision("accept"));
+          assert.isFalse(approvals.grants.has(item.serverName));
+          assert.equal((yield* operation("read_wiki_structure")).status, 404);
+          collected.push(yield* route(true));
+          const newWrite = yield* ask("edit");
+          assert.isTrue(yield* newWrite.decision("acceptForSession"));
+          collected.push(yield* newWrite.finish);
+          assert.equal(attempts.at(-1), "Bearer fake-github-B-2");
+          renewalDenied = true;
+          replies.push(401);
+          yield* run(401);
+          assert.equal(attempts.length, 8);
+          yield* waitFor("login-required");
+          assert.isFalse(approvals.grants.has(item.serverName));
+          assert.isUndefined(setupTools().serviceNames);
+          yield* changeAccount("C");
+          yield* waitFor("signed-in");
+          assert.equal((yield* servicesApi.signOut(github)).status, "login-required");
+          assert.isUndefined(account);
+          yield* changeAccount("D");
+          yield* waitFor("signed-in");
+          yield* servicesApi.setEnabled(client, { ...github, enabled: false });
+          assert.equal(account, "D");
+          yield* servicesApi.remove(github);
+          assert.equal(account, "D");
+          yield* changeAccount();
+        }).pipe(Effect.scoped);
+        markers.push("fake-github-");
         for (const [index, placement] of [
           { type: "header", name: "X-Credential" },
           { type: "query", name: "key" },
