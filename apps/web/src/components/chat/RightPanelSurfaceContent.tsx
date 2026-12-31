@@ -54,6 +54,9 @@ const DevicePanel = lazyPanel(async () => ({
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 import type { AddMarkdownSelectionToChat } from "../vibeboss/markdownSelectionQuote";
 const PluginPanel = lazyPanel(() => import("../vibeboss/plugins/PluginPanel"));
+const LiveSuperWorkstation = lazyPanel(async () => ({
+  default: (await import("../vibeboss/taskCards/LiveSuperWorkstation")).LiveSuperWorkstation,
+}));
 const DemoPanel = lazyPanel(async () => ({
   default: (await import("../vibeboss/DemoPanel")).DemoPanel,
 }));
@@ -283,6 +286,12 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
             serverThreadRef={props.serverThreadRef}
             projectId={props.files.projectId}
           />
+        </Suspense>
+      ) : null;
+    case "super-workstation":
+      return visible ? (
+        <Suspense fallback={null}>
+          <LiveSuperWorkstation threadRef={threadRef} />
         </Suspense>
       ) : null;
     case "demo":

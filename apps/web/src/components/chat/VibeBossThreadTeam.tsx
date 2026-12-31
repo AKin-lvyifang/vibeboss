@@ -201,15 +201,22 @@ function modelLabel(
   subagent: OrchestrationV2Subagent,
 ): string | null {
   const slug = subagent.executedModel ?? subagent.model;
-  if (slug === null) return null;
+  return slug === null ? null : providerModelLabel(providers, subagent.providerInstanceId, slug);
+}
+
+export function providerModelLabel(
+  providers: ReadonlyArray<ServerProvider>,
+  instanceId: ProviderInstanceId | null,
+  slug: string,
+): string {
   const model = providers
-    .find((provider) => provider.instanceId === subagent.providerInstanceId)
+    .find((provider) => provider.instanceId === instanceId)
     ?.models.find((candidate) => candidate.slug === slug);
   return model?.shortName ?? model?.name ?? slug;
 }
 
 /** The agent's own icon as Settings shows it, so ACP agents such as Doubao Work keep their logo. */
-function AgentIcon(props: {
+export function AgentIcon(props: {
   readonly environmentId: EnvironmentId;
   readonly driver: ProviderDriverKind;
   readonly instanceId: ProviderInstanceId | null;

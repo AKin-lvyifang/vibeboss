@@ -5,6 +5,8 @@ import { useThreadPreviewState } from "../../previewStateStore";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 
+const SUPER_WORKSTATION_DEFAULT_WIDTH = 480;
+
 type ChatRightPanelProps = Omit<
   RightPanelTabsProps,
   | "mode"
@@ -44,6 +46,9 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
   const inlineSize = usePreviewPanelInlineSize({
     container: workspaceLayoutElement,
     widthStorageKey,
+    ...(tabs.activeSurfaceId === "super-workstation" && {
+      defaultWidth: SUPER_WORKSTATION_DEFAULT_WIDTH,
+    }),
   });
   const previewState = useThreadPreviewState(threadRef);
   const resolvePreviewRuntimeTabId = (tabId: string) =>
