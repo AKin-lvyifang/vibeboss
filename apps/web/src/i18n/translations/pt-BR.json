@@ -1,4 +1,8 @@
 {
+  "ce4ab1efa8717f03": "Os plugins não podem exportar executáveis nem instaladores.",
+  "c36831d56a9d791f": "Os plugins só podem exportar arquivos incorporados.",
+  "b48d84feaee86f21": "Clique no botão de exportação do plugin para salvar o arquivo.",
+  "d1a007f21d61ef5c": "Cada arquivo exportado por um plugin pode ter no máximo 25 MB.",
   "475ae37d2d777d6a": "O limite do plugin é de 50 MB antes e depois da extração, 5 MB de código das ferramentas e 64 KB por manifesto ou guia.",
   "c1448b1a11ddc95b": "Instalando cerca de 200 MB. Isso pode levar alguns minutos.",
   "02d77c5cd1e5c193": ["Este agente requer Node.js ", ["range"], ". Instale uma versão compatível e tente novamente."],

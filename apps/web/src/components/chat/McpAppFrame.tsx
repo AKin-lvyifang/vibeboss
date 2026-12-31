@@ -45,6 +45,7 @@ import { useTurnItemDetail } from "~/state/queries";
 import { mcpAppEnvironment } from "~/state/mcpApps";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { observeResize } from "~/lib/observeResize";
+import { MAX_DOWNLOAD_BYTES, saveBlob } from "./mcpAppDownloads";
 import { attachMcpAppDocumentLink } from "./mcpAppDocumentLink";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -62,7 +63,6 @@ const commandFailure = (result: {
 const fullscreenSupported =
   typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
 
-const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 // Exclude activation left by input elsewhere in T3.
 const PAGE_ACTIVATION_MS = 5_000;
 
@@ -77,16 +77,6 @@ if (typeof window !== "undefined") {
   for (const type of ["pointerdown", "pointerup", "touchend", "keydown"] as const) {
     window.addEventListener(type, note, true);
   }
-}
-
-function saveBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  // Browsers may start downloading after the click's task; defer revocation.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function McpAppFrame(props: {

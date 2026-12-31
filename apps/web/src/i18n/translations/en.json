@@ -1,4 +1,8 @@
 {
+  "ce4ab1efa8717f03": "Plugins cannot export executable files or installers.",
+  "c36831d56a9d791f": "Plugins can only export embedded files.",
+  "b48d84feaee86f21": "Click an export button in the plugin to save a file.",
+  "d1a007f21d61ef5c": "Plugin exports cannot exceed 25 MB per file.",
   "475ae37d2d777d6a": "Plugins cannot exceed 50 MB before or after extraction, 5 MB for tool code or 64 KB per manifest or guide.",
   "c1448b1a11ddc95b": "Installing about 200 MB. This may take a few minutes.",
   "02d77c5cd1e5c193": ["This agent requires Node.js ", ["range"], ". Install a compatible version and try again."],

@@ -288,6 +288,38 @@ describe("makeMcpAppHost", () => {
     expect(declined.sent.find((m) => m.id === 3)?.result).toEqual({ mode: "inline" });
   });
 
+  it("only opts download requests into a larger message budget", async () => {
+    const ordinary = setup();
+    let rejected = 0;
+    const plugin = setup({
+      downloadMessageLimit: { bytes: 300_000, onExceeded: () => rejected++ },
+    });
+    const request = (id: number, size: number, method = "ui/download-file") => ({
+      jsonrpc: "2.0",
+      id,
+      method,
+      params: {
+        contents: [
+          { type: "resource", resource: { uri: "file:///a.txt", text: "a".repeat(size) } },
+        ],
+      },
+    });
+    for (const { host } of [ordinary, plugin]) {
+      initialize(host);
+      host.receive(request(1, 280_000));
+      host.receive(request(2, 280_000, "tools/call"));
+      host.receive(request(3, 300_001));
+    }
+    await flush();
+    expect(ordinary.sent.find((m) => m.id === 1)?.error).toMatchObject({ code: -32600 });
+    expect(plugin.sent.find((m) => m.id === 1)?.result).toEqual({});
+    for (const { sent } of [ordinary, plugin]) {
+      expect(sent.find((m) => m.id === 2)?.error).toMatchObject({ code: -32600 });
+      expect(sent.find((m) => m.id === 3)?.error).toMatchObject({ code: -32600 });
+    }
+    expect(rejected).toBe(1);
+  });
+
   it("forwards model context and download requests, and declares both", async () => {
     const contexts: Array<unknown> = [];
     const downloads: Array<ReadonlyArray<{ readonly name: string }>> = [];
