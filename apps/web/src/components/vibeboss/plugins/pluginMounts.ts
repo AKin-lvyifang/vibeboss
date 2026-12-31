@@ -1,5 +1,6 @@
 interface Mount {
   id: string;
+  digest: string;
   close: () => void;
   pending: number;
   exitTimer?: ReturnType<typeof setTimeout>;
@@ -9,6 +10,7 @@ const EXIT_GRACE_MS = 2_000;
 
 export function createPluginMounts() {
   let current: Mount | undefined;
+  let suspended: PromiseWithResolvers<boolean> | undefined;
   const retired = new Set<Mount>();
 
   function close(mount: Mount) {
@@ -26,10 +28,20 @@ export function createPluginMounts() {
   }
 
   return {
-    activate(id: string, close: () => void) {
-      replace({ id, close, pending: 0 });
+    suspend() {
+      // The server releases the entire connection. Do not send close or
+      // replay any calls already dispatched through that connection.
+      current = undefined;
+      suspended ??= Promise.withResolvers<boolean>();
+    },
+    activate(id: string, digest: string, close: () => void) {
+      replace({ id, digest, close, pending: 0 });
+      suspended?.resolve(true);
+      suspended = undefined;
     },
     clear() {
+      suspended?.resolve(false);
+      suspended = undefined;
       replace();
       // A storage refresh may leave a native job running. Only leaving the page
       // starts the grace period for outstanding writes on all its mounts.
@@ -37,9 +49,13 @@ export function createPluginMounts() {
         mount.exitTimer ??= setTimeout(() => close(mount), EXIT_GRACE_MS);
       }
     },
-    acquire() {
+    async acquire(digest: string) {
+      while (suspended) {
+        if (!(await suspended.promise)) return;
+      }
       const mount = current;
-      if (!mount) return;
+      // A new version may already be active before the catalog remounts its iframe.
+      if (!mount || mount.digest !== digest) return;
       mount.pending++;
       return {
         mountId: mount.id,
