@@ -31,8 +31,12 @@ export const demoPagePath = (threadId: string, slot: number) =>
 export const demoVersionPagePath = (threadId: string, versionId: string) =>
   `${demoFolderPath(threadId)}/versions/${versionId}/files/index.html`;
 
-export const demoVersionThumbnailPath = (threadId: string, versionId: string) =>
-  `${demoFolderPath(threadId)}/versions/${versionId}/thumb.png`;
+export const demoVersionThumbnailPath = (
+  threadId: string,
+  versionId: string,
+  theme: "light" | "dark" = "light",
+) =>
+  `${demoFolderPath(threadId)}/versions/${versionId}/${theme === "dark" ? "thumb-dark.png" : "thumb.png"}`;
 
 export const VibeBossDemoFileStatus = Schema.Struct({
   agent: Schema.String,
@@ -82,6 +86,8 @@ const versionDetails = {
   draftNumber: Schema.optionalKey(PositiveInt),
   mobile: Schema.optionalKey(Schema.Boolean),
   thumbnail: Schema.optionalKey(Schema.Literals(["pending", "ready", "failed"])),
+  thumbnailPath: Schema.optionalKey(TrimmedNonEmptyString),
+  darkThumbnailPath: Schema.optionalKey(TrimmedNonEmptyString),
   taskCardId: Schema.optionalKey(TaskCardId),
 };
 
