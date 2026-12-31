@@ -1,4 +1,5 @@
 {
+  "475ae37d2d777d6a": "El complemento no puede superar 50 MB comprimido ni descomprimido, 5 MB de código de herramientas o 64 KB por manifiesto o guía.",
   "c1448b1a11ddc95b": "Se están instalando unos 200 MB. Puede tardar unos minutos.",
   "02d77c5cd1e5c193": ["Este agente requiere Node.js ", ["range"], ". Instala una versión compatible y vuelve a intentarlo."],
   "dc6079f3133800d2": "No se pudo descargar Antigravity. Vuelve a intentarlo con una red o un proxy que permita acceder a Google.",

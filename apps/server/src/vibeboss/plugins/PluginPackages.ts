@@ -2,7 +2,11 @@ import { manifestProblem } from "@t3tools/shared/VibeBossPluginManifest";
 export { manifestProblem };
 import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
+import {
+  maxBytes,
+  pluginFileLimits as limits,
+  pluginFiles as fileNames,
+} from "@t3tools/shared/VibeBossCommunityRules";
 import { PluginError, PluginListing, PluginManifest } from "@t3tools/contracts/vibebossPlugins";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -17,14 +21,8 @@ const catalogSchema = Schema.Struct({
 });
 export type Catalog = typeof catalogSchema.Type;
 
-export const fileNames = ["plugin.json", "tools.js", "panel.html", "SKILL.md"] as const;
 export type Files = Record<(typeof fileNames)[number], string>;
-export const limits = {
-  "plugin.json": 65536,
-  "tools.js": 5 * 1024 * 1024,
-  "panel.html": MCP_APP_MAX_HTML_BYTES,
-  "SKILL.md": 65536,
-};
+const tooLarge = () => new PluginError({ reason: "too_large" });
 const bad = () => new PluginError({ reason: "bad_package" });
 
 export function accepts(schema: unknown, input: unknown): boolean {
@@ -75,6 +73,7 @@ const unpack = Effect.fn("PluginPackage.unpack")(function* (path: string, listin
   const archive = yield* openZipArchive(path, bad);
   if (archive.entryCount !== fileNames.length) return yield* bad();
   const files: Partial<Files> = {};
+  let remaining = maxBytes;
   for (let i = 0; i < fileNames.length; i++) {
     const entry = yield* archive.next;
     if (
@@ -85,7 +84,8 @@ const unpack = Effect.fn("PluginPackage.unpack")(function* (path: string, listin
     )
       return yield* bad();
     const name = entry.fileName as keyof Files;
-    if (entry.uncompressedSize > limits[name]) return yield* bad();
+    const limit = Math.min(remaining, limits[name]);
+    if (entry.uncompressedSize > limit) return yield* tooLarge();
     const stream = yield* archive.streamEntry(entry);
     const raw = yield* Effect.tryPromise({
       try: async () => {
@@ -93,12 +93,13 @@ const unpack = Effect.fn("PluginPackage.unpack")(function* (path: string, listin
         const blocks: Buffer[] = [];
         for await (const part of stream) {
           length += part.length;
-          if (length > limits[name]) throw bad();
+          if (length > limit) throw tooLarge();
           blocks.push(part);
         }
+        remaining -= length;
         return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(blocks));
       },
-      catch: bad,
+      catch: (e) => (isPluginError(e) ? e : bad()),
     });
     if (!raw.trim()) return yield* bad();
     files[name] = raw;
@@ -126,6 +127,7 @@ export const makePackages = Effect.gen(function* () {
   );
   const load = Effect.fn("PluginPackage.load")(
     function* (listing: PluginListing | undefined) {
+      if (listing && listing.bytes > maxBytes) return yield* tooLarge();
       const target = yield* cacheFiles.temporary;
       const source = URL.parse(url);
       if (
@@ -150,11 +152,13 @@ export const makePackages = Effect.gen(function* () {
         path: target,
         checksum: listing?.digest,
         exactBytes: listing?.bytes ?? null,
-        maxBytes: listing ? 50 * 1024 * 1024 : 4 * 1024 * 1024,
-        timeout: "10 seconds",
+        maxBytes: listing ? maxBytes : 4 * 1024 * 1024,
+        timeout: listing ? "2 minutes" : "10 seconds",
       }).pipe(
-        Effect.mapError(
-          (e) => new PluginError({ reason: e.reason === "network" ? "offline" : "bad_package" }),
+        Effect.mapError((e) =>
+          listing && e.reason === "size"
+            ? tooLarge()
+            : new PluginError({ reason: e.reason === "network" ? "offline" : "bad_package" }),
         ),
       );
       return target;
@@ -190,7 +194,7 @@ export const makePackages = Effect.gen(function* () {
     if (!extra) return { plugins };
     return yield* Effect.try({
       try: () => ({ plugins: api.mergePlugins(plugins, extra.catalog, extra.root) }),
-      catch: bad,
+      catch: (e) => (isPluginError(e) ? e : bad()),
     });
   }, Effect.scoped);
   const retrieve = Effect.fn("PluginPackage.retrieve")(function* (listing: PluginListing) {

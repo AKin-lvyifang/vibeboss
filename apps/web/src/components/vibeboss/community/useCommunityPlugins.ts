@@ -155,9 +155,11 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
                 ? gt`The plugin changed. Review the new version and try again.`
                 : reason === "denied"
                   ? gt`This connection does not have permission to perform this action.`
-                  : reason === "bad_package"
-                    ? gt`Plugin verification failed.`
-                    : gt`Something went wrong. Please try again.`),
+                  : reason === "too_large"
+                    ? gt`Plugins cannot exceed 50 MB before or after extraction, 5 MB for tool code or 64 KB per manifest or guide.`
+                    : reason === "bad_package"
+                      ? gt`Plugin verification failed.`
+                      : gt`Something went wrong. Please try again.`),
         });
       })
       .finally(() => {

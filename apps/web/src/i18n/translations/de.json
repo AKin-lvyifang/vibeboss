@@ -1,4 +1,5 @@
 {
+  "475ae37d2d777d6a": "Plugins dürfen vor und nach dem Entpacken höchstens 50 MB groß sein. Für Toolcode gelten 5 MB, für Manifest und Anleitung jeweils 64 KB.",
   "c1448b1a11ddc95b": "Etwa 200 MB werden installiert. Das kann einige Minuten dauern.",
   "02d77c5cd1e5c193": ["Dieser Agent benötigt Node.js ", ["range"], ". Installieren Sie eine passende Version und versuchen Sie es erneut."],
   "dc6079f3133800d2": "Antigravity konnte nicht heruntergeladen werden. Versuchen Sie es mit einem Netzwerk oder Proxy, der Google erreichen kann.",

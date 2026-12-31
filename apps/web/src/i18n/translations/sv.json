@@ -1,4 +1,5 @@
 {
+  "475ae37d2d777d6a": "Pluginet får vara högst 50 MB före och efter uppackning. Gränsen för verktygskod är 5 MB och för manifest och guide 64 KB vardera.",
   "c1448b1a11ddc95b": "Installerar cirka 200 MB. Det kan ta några minuter.",
   "02d77c5cd1e5c193": ["Den här agenten kräver Node.js ", ["range"], ". Installera en kompatibel version och försök igen."],
   "dc6079f3133800d2": "Det gick inte att ladda ned Antigravity. Försök igen med ett nätverk eller en proxy som kan nå Google.",

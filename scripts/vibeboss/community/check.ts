@@ -15,6 +15,7 @@ import {
   maxBytes,
   mediaPath,
   pluginFiles,
+  pluginFileLimits,
   reservedName,
   safeName,
   sourceIssue,
@@ -370,7 +371,7 @@ export const check = Effect.fn("Community.check")(function* (
     const zip = new JSZip();
     for (const path of pluginFiles) {
       const data = files.get(path);
-      const limit = path === "SKILL.md" || path === "plugin.json" ? 65536 : 5 * 1024 * 1024;
+      const limit = pluginFileLimits[path];
       if (!data || data.length > limit || !read(path))
         return yield* reject("missing", path, "请核对插件必需文件和大小。");
       zip.file(path, data, {
@@ -384,6 +385,8 @@ export const check = Effect.fn("Community.check")(function* (
       try: () => zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }),
       catch: () => reject("zip", "tools.js", "打包失败。"),
     });
+    if (bytes.length > maxBytes)
+      return yield* reject("size", "panel.html", "插件压缩包不能超过 50 MB。");
     const digest = yield* hash.digestHex(Digest.sha256, bytes);
     assets.set(digest + ".zip", bytes);
     entry = yield* parseFile(metadata, () =>

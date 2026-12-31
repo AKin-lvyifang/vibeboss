@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 import { artwork } from "../community/check.ts";
-import { mediaPath, maxBytes, safeName } from "@t3tools/shared/VibeBossCommunityRules";
+import {
+  mediaPath,
+  maxBytes,
+  pluginFileLimits,
+  pluginFiles,
+  safeName,
+} from "@t3tools/shared/VibeBossCommunityRules";
 import { MarketText } from "@t3tools/contracts/vibebossMarket";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -50,10 +56,16 @@ export const build = Effect.fn("PluginPreview.build")(function* ({
   for (const dir of sources) {
     const zip = new JSZip();
     let manifest: PluginManifest | undefined;
-    for (const file of ["plugin.json", "tools.js", "panel.html", "SKILL.md"]) {
+    let unpacked = 0;
+    for (const file of pluginFiles) {
       const source = path.join(dir, file);
       if ((yield* fs.realPath(source)) !== path.join(yield* fs.realPath(dir), file))
         return yield* new BuildError({ detail: "Plugin files cannot be links" });
+      const size = Number((yield* fs.stat(source)).size);
+      if ((unpacked += size) > maxBytes)
+        return yield* new BuildError({ detail: "Plugin files exceed 50 MB" });
+      if (size > pluginFileLimits[file])
+        return yield* new BuildError({ detail: file + " exceeds its size limit" });
       const text = yield* fs.readFileString(source);
       if (file === "plugin.json")
         manifest = yield* decodeManifest(text, {
@@ -69,6 +81,8 @@ export const build = Effect.fn("PluginPreview.build")(function* ({
       try: () => zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }),
       catch: (cause) => new BuildError({ detail: "Packaging failed", cause }),
     });
+    if (bytes.length > maxBytes)
+      return yield* new BuildError({ detail: "Plugin ZIP exceeds 50 MB" });
     const digest = yield* hash.digestHex(Digest.sha256, bytes);
     const official = !single && manifest.id.startsWith("vibeboss.");
     const files = new Map<string, Uint8Array>();

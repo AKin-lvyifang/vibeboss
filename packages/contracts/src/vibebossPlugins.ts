@@ -130,6 +130,7 @@ export class PluginError extends Schema.TaggedError<PluginError>()("PluginError"
   reason: Schema.Literals([
     "offline",
     "bad_package",
+    "too_large",
     "write_failed",
     "not_found",
     "delist",
