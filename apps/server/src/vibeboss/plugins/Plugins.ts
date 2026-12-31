@@ -46,12 +46,6 @@ const decodeCard = Schema.decodeUnknownEffect(
 );
 export const make = Effect.gen(function* () {
   const store = yield* makeStore;
-  const runner = yield* Effect.cached(
-    Effect.flatMap(
-      Effect.promise(() => import("./PluginRunner.ts")),
-      (module) => module.makeRunner,
-    ),
-  );
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* Projects.ProjectService;
   const { mounts } = store;
@@ -154,7 +148,7 @@ export const make = Effect.gen(function* () {
       const latest = yield* active(client, target, plugin.digest);
       if (controller.signal.aborted || latest.revision !== item.revision)
         return yield* new PluginError({ reason: "changed" });
-      const reply = yield* (yield* runner)(
+      const reply = yield* (yield* store.runner)(
         {
           code,
           tool,

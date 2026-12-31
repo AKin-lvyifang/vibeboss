@@ -91,6 +91,7 @@ export const PluginInstalled = Schema.Struct({
   blockedReason: Schema.optionalKey(Text),
   delisted: Schema.optionalKey(Schema.Boolean),
   rolledBackFrom: Schema.optionalKey(Text),
+  loadFailed: Schema.optionalKey(Schema.Boolean),
 });
 export type PluginInstalled = typeof PluginInstalled.Type;
 export const PluginSnapshot = Schema.Struct({
@@ -131,7 +132,6 @@ export class PluginError extends Schema.TaggedError<PluginError>()("PluginError"
     "bad_package",
     "write_failed",
     "not_found",
-    "hold",
     "delist",
     "disable",
     "changed",

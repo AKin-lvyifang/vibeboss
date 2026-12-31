@@ -8,8 +8,11 @@ import {
 import { PluginListing } from "@t3tools/contracts/vibebossPlugins";
 import { itemPattern, type Kind } from "./CommunityRules.ts";
 
-// Set both public verification keys at release. Never obtain a key from an index or the UI.
-export const releaseKeys: { official: string; community: string } = { official: "", community: "" };
+// Never obtain a verification key from an index or the UI.
+export const releaseKeys: { official: string; community: string } = {
+  official: "MCowBQYDK2VwAyEA4KNfcMvpEc2OqTxJFEzETthAT0aTeIAeuQliZrghi+Y=",
+  community: "MCowBQYDK2VwAyEAax0+oxDUi8LeB7tCmga5qlP4npvVZ/cZ+TXwDKYw9IU=",
+};
 export const storageOrigin = "https://vibeboss-community.oss-cn-hongkong.aliyuncs.com/";
 const objectKey = Schema.String.check(
   Schema.isPattern(/^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,199}\/)?[a-f0-9]{64}\.(?:zip|webp)$/u),

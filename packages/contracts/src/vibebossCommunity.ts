@@ -58,7 +58,7 @@ export const CommunityPolicyEntry = Schema.Struct({
   item: CommunityItem,
   version: Schema.String,
   digest: Schema.optionalKey(Digest),
-  action: Schema.Literals(["hold", "delist", "disable"]),
+  action: Schema.Literals(["delist", "disable"]),
   reason: Schema.String,
 });
 export type CommunityPolicyEntry = typeof CommunityPolicyEntry.Type;

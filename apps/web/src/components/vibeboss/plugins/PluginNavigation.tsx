@@ -2,12 +2,14 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PluginListing } from "@t3tools/contracts/vibebossPlugins";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { useState, type ReactNode } from "react";
 import { ChartColumnIcon, Columns3Icon, PuzzleIcon } from "lucide-react";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { vibeBossEnvironment } from "~/state/vibeboss";
 import { Button } from "../../ui/button";
+import { PluginStartupFeedback } from "./PluginActivation";
 import { usePlugins, usePluginText } from "./usePlugins";
 
 export function PluginIcon({
@@ -17,15 +19,43 @@ export function PluginIcon({
   plugin: Pick<PluginListing, "id" | "icon">;
   className?: string;
 }) {
-  if (plugin.icon)
-    return <img alt="" src={plugin.icon} referrerPolicy="no-referrer" className={className} />;
   const Icon =
     plugin.id === "vibeboss.kanban"
       ? Columns3Icon
       : plugin.id === "vibeboss.table-chart-panel"
         ? ChartColumnIcon
         : PuzzleIcon;
-  return <Icon className={className} />;
+  const fallback = <Icon className={className} />;
+  return plugin.icon ? (
+    <PluginImage key={plugin.icon} src={plugin.icon} className={className}>
+      {fallback}
+    </PluginImage>
+  ) : (
+    fallback
+  );
+}
+
+function PluginImage({
+  src,
+  className,
+  children,
+}: {
+  src: string;
+  className?: string | undefined;
+  children: ReactNode;
+}) {
+  const [failed, setFailed] = useState(false);
+  return failed ? (
+    children
+  ) : (
+    <img
+      alt=""
+      src={src}
+      referrerPolicy="no-referrer"
+      className={className}
+      onError={() => setFailed(true)}
+    />
+  );
 }
 
 export function usePluginNavigation() {
@@ -39,7 +69,7 @@ export function usePluginNavigation() {
     (typeof searchEnvironment === "string" && searchEnvironment.trim()
       ? EnvironmentId.make(searchEnvironment)
       : primary);
-  const { enabled, running } = usePlugins(environmentId);
+  const { enabled, running, installed } = usePlugins(environmentId);
   const text = usePluginText();
   const plugins = enabled
     .filter(({ plugin }) => plugin.places.includes("side"))
@@ -59,7 +89,13 @@ export function usePluginNavigation() {
     }));
   return {
     plugins,
-    jobs: running.length && environmentId ? <RunningPlugins environmentId={environmentId} /> : null,
+    jobs:
+      environmentId && installed?.length ? (
+        <>
+          <PluginStartupFeedback key={environmentId} items={installed} />
+          {running.length ? <RunningPlugins environmentId={environmentId} /> : null}
+        </>
+      ) : null,
   };
 }
 

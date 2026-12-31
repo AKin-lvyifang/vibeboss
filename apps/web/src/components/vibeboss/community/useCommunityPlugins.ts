@@ -5,6 +5,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { useStableCallback } from "../../../hooks/useStableCallback";
+import { usePluginActivation } from "../plugins/PluginActivation";
 import { usePluginSnapshot, usePluginText } from "../plugins/usePlugins";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../../state/vibeboss";
@@ -40,7 +41,7 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
   const list = useAtomCommand(commands.list, { reportFailure: false });
   const install = useAtomCommand(commands.install, { reportFailure: false });
   const prepare = useAtomCommand(commands.prepare, { reportFailure: false });
-  const toggle = useAtomCommand(commands.setEnabled, { reportFailure: false });
+  const activation = usePluginActivation(environmentId);
   const remove = useRemovePlugin(environmentId);
   const [catalog, setCatalog] = useState<Catalog>();
   const [failed, setFailed] = useState(false);
@@ -70,6 +71,7 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
   }, [load, supported, attempt, blocked]);
 
   const show = (plugin?: string) => {
+    activation.clear();
     setNotice(undefined);
     void navigate({
       to: "/community",
@@ -95,12 +97,14 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
   const run = async (
     plugin: PluginListing,
     action: "prepare" | "install" | "update" | "enable" | "disable" | "remove",
+    origin?: string,
   ) => {
     if (busy || !canWrite) return;
     const { id, digest } = plugin;
     const name = text(plugin.name);
     const request = { environmentId, input: { id, digest } };
     setBusy(id);
+    activation.clear();
     setNotice(undefined);
     const applyChange = async () => {
       switch (action) {
@@ -119,9 +123,8 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
           break;
         case "disable":
         case "enable":
-          unwrap(
-            await toggle({ environmentId, input: { id, digest, enabled: action === "enable" } }),
-          );
+          if ((await activation.change(plugin, action === "enable", origin)) === "changed")
+            retry((n) => n + 1);
           return;
         case "remove":
           await remove(plugin);
@@ -164,6 +167,7 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
   return {
     text,
     supported,
+    feedback: activation.feedback,
     notice: notice?.id === selected ? notice?.value : undefined,
     canWrite,
     canOpen,

@@ -62,7 +62,7 @@ const decodeCached = Schema.decodeUnknownEffect(Schema.fromJsonString(cachedPoli
 const validId = Schema.is(CommunityItem);
 const unavailable = new CommunityUnavailable({});
 const production = "https://vibeboss.io/api/vb/community/";
-const rank = { hold: 1, delist: 2, disable: 3 };
+const rank = { delist: 1, disable: 2 };
 
 export function installFailure(entry: CommunityPolicyEntry) {
   return {

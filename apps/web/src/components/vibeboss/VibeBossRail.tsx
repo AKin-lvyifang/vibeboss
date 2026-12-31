@@ -1,6 +1,7 @@
 import { AnimateIcon, useAnimateIconContext } from "@animate-ui/react/icons";
 import { Popover as PopoverPrimitive } from "@animate-ui/react/primitives/base-ui/popover";
 import { useAtomValue } from "@effect/atom-react";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -47,8 +48,17 @@ type VibeBossNavTarget =
   | "/community"
   | "/today";
 
+const isEnvironmentId = Schema.is(EnvironmentId);
+
 export function useVibeBossNavItems() {
   const gt = useGT();
+  const navigate = useNavigate();
+  const target = useLocation({
+    select: ({ pathname, search }) =>
+      pathname === "/settings/capabilities" || pathname === "/community"
+        ? search.environmentId
+        : undefined,
+  });
   const items: ReadonlyArray<{ to: VibeBossNavTarget; label: string; icon: ReactNode }> = [
     { to: "/today", label: gt`Today`, icon: <SunIcon /> },
     { to: "/settings/scheduled-tasks", label: gt`Scheduled tasks`, icon: <CalendarClockIcon /> },
@@ -56,7 +66,13 @@ export function useVibeBossNavItems() {
     { to: "/knowledge", label: gt`Knowledge`, icon: <LibraryIcon /> },
     { to: "/community", label: gt`Developer community`, icon: <MessageSquareCodeIcon /> },
   ];
-  return items;
+  return items.map((item) => ({
+    ...item,
+    open: () =>
+      item.to === "/community" && isEnvironmentId(target)
+        ? void navigate({ to: item.to, search: { environmentId: target } })
+        : void navigate({ to: item.to }),
+  }));
 }
 
 const HiddenRailPages = Schema.Array(Schema.String);
@@ -364,12 +380,9 @@ function DesktopRail({ plugins }: { plugins: readonly RailPlugin[] }) {
   const [hiddenEntries, setHiddenEntries] = useHiddenNavigationEntries();
   const { entries: pluginEntries, hiddenPages, setHiddenPages } = usePluginEntries(plugins);
   const { height } = useViewportSize();
-  const pages = items.map(({ to, label, icon }) => ({
-    to,
-    label,
-    icon,
-    open: () => void navigate({ to }),
-    ...visibility(to, hiddenPages, setHiddenPages),
+  const pages = items.map((item) => ({
+    ...item,
+    ...visibility(item.to, hiddenPages, setHiddenPages),
   }));
   const tools: RailEntry[] = [];
   if (pullRequestsSupported) {

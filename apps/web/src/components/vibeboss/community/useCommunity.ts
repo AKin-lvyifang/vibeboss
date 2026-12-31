@@ -120,7 +120,7 @@ export function useCommunity(environmentId: EnvironmentId) {
                 ? gt`Updated. Available in new threads.`
                 : gt`Installed. Available in new threads.`;
         setNotice((current) => ({ ...current, [id]: operation === "remove" ? "" : message }));
-        const removedAt = "at" in result && typeof result.at === "string" ? result.at : null;
+        const removedAt = operation === "undo" ? undefined : result.at;
         if (removedAt) {
           setPage((current) => (current && "id" in current && current.id === id ? null : current));
           toastManager.add({

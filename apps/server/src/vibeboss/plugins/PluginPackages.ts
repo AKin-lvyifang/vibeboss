@@ -7,7 +7,7 @@ import { PluginError, PluginListing, PluginManifest } from "@t3tools/contracts/v
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
+import { makePackageCache } from "../CommunityPackages.ts";
 import * as Equal from "effect/Equal";
 import { openZipArchive } from "../../zipArchive.ts";
 
@@ -116,7 +116,7 @@ export const makePackages = Effect.gen(function* () {
   const env = yield* HostProcess.Environment;
   const url = env.VIBEBOSS_PLUGIN_MARKET_URL ?? "https://vibeboss.io/data/plugins/index.json";
   const fs = yield* FileSystem.FileSystem,
-    path = yield* Path.Path,
+    cacheFiles = yield* makePackageCache("plugins"),
     download = yield* makeAgentDownload();
   const feed = yield* Effect.cached(
     Effect.gen(function* () {
@@ -126,8 +126,7 @@ export const makePackages = Effect.gen(function* () {
   );
   const load = Effect.fn("PluginPackage.load")(
     function* (listing: PluginListing | undefined) {
-      const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "vb-plugin-" });
-      const target = path.join(tmp, "package");
+      const target = yield* cacheFiles.temporary;
       const source = URL.parse(url);
       if (
         !source ||

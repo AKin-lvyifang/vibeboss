@@ -50,6 +50,12 @@ export const makeStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const services = yield* Effect.context<Effect.Services<typeof loadPackages>>();
   const packages = yield* Effect.cached(loadPackages.pipe(Effect.provideContext(services)));
+  const runner = yield* Effect.cached(
+    Effect.flatMap(
+      Effect.promise(() => import("./PluginRunner.ts")),
+      (module) => module.makeRunner,
+    ),
+  );
   const policy = yield* Policy.Runtime;
   const mounts = new Map<string, PluginOpen & { client: string; digest: string }>();
   const lock = Semaphore.makeUnsafe(1).withPermits(1);
@@ -95,7 +101,7 @@ export const makeStore = Effect.gen(function* () {
       Effect.mapError(sqlFailure),
     );
     const items = rows.map((row) => {
-      const { plugin, revision, enabled, blockedReason, rolledBackFrom } = decodeJson(
+      const { plugin, revision, enabled, blockedReason, rolledBackFrom, loadFailed } = decodeJson(
         row.metadata,
       ) as Installation;
       return {
@@ -103,6 +109,7 @@ export const makeStore = Effect.gen(function* () {
         revision,
         enabled,
         ...(blockedReason ? { blockedReason } : {}),
+        ...(loadFailed ? { loadFailed } : {}),
         ...(rolledBackFrom ? { rolledBackFrom } : {}),
       };
     });
@@ -222,7 +229,7 @@ export const makeStore = Effect.gen(function* () {
       !last || input.refresh ? yield* refresh().pipe(Effect.orElseSucceed(() => undefined)) : last;
     const catalog = online ?? last;
     const plugins = yield* Effect.filter(catalog?.plugins ?? [], (plugin) =>
-      lookup(plugin).pipe(Effect.map((rule) => rule === null || rule.action === "hold")),
+      lookup(plugin).pipe(Effect.map((rule) => rule === null)),
     );
     return { ...(yield* snapshot()), plugins, offline: !online };
   });
@@ -341,15 +348,35 @@ export const makeStore = Effect.gen(function* () {
       if ((yield* lookup(item.plugin, true))?.action === "disable")
         return yield* new PluginError({ reason: "blocked" });
       if (policy && item.plugin.label !== "trial") yield* applyPolicy();
+      if (item.plugin.runtime === "process" && !client.native)
+        return yield* new PluginError({ reason: "denied" });
+      if (!item.enabled) {
+        const code = (yield* files(item.plugin))["tools.js"];
+        yield* (yield* runner)(
+          {
+            checkOnly: true,
+            runtime: item.plugin.runtime,
+            code,
+            tool: "",
+            input: {},
+            projects: [],
+            storage: [],
+            uses: [],
+            callId: yield* nonce,
+            surface: "check",
+          },
+          yield* Effect.abortSignal,
+          ".",
+        );
+      }
     }
     yield* lock(
       Effect.gen(function* () {
         const current = yield* installed(input.id, input.digest);
         if (input.enabled && (current.blockedReason || (yield* restricted(current.plugin))))
           return yield* new PluginError({ reason: "blocked" });
-        if (input.enabled && current.plugin.runtime === "process" && !client.native)
-          return yield* new PluginError({ reason: "denied" });
-        yield* save({ ...current, enabled: input.enabled, revision: current.revision + 1 });
+        const { loadFailed: _, ...next } = current;
+        yield* save({ ...next, enabled: input.enabled, revision: current.revision + 1 });
         if (!input.enabled) stopAll(input.id);
       }),
     );
@@ -384,11 +411,12 @@ export const makeStore = Effect.gen(function* () {
     const current = yield* installed(plugin.id, plugin.digest);
     const previous = current.previous;
     if (!previous || (yield* restricted(previous))) {
-      yield* save({ ...current, enabled: false, revision: current.revision + 1 });
+      yield* save({ ...current, enabled: false, loadFailed: true, revision: current.revision + 1 });
     } else {
       yield* save({
         plugin: previous,
         rolledBackFrom: plugin.version,
+        loadFailed: true,
         enabled: current.enabled,
         revision: current.revision + 1,
       });
@@ -454,6 +482,7 @@ export const makeStore = Effect.gen(function* () {
     rollback,
     notify,
     running,
+    runner,
     stopAll,
     release: (key: string) => consents.delete(key),
     subscribe: SubscriptionRef.changes(changes).pipe(Stream.mapEffect(() => localSnapshot())),

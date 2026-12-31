@@ -249,7 +249,7 @@ export function Reviews({
     if (reply.type === "error") return reply;
     setForm(undefined);
     if (reply.type === "report") {
-      setNotice(gt`Report submitted.`);
+      setNotice(gt`Report submitted for review.`);
       setHistory([...history]);
     } else if (reply.type === "remove" || reply.type === "review") {
       update?.(item, reply);

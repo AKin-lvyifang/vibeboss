@@ -290,6 +290,7 @@ export function SkillRow({
   text,
   open,
   action,
+  feedback,
   kind = "all",
   count,
   score,
@@ -304,6 +305,7 @@ export function SkillRow({
   art?: ReactNode;
   text: Translate;
   open: () => void;
+  feedback?: ReactNode;
   action: ReactNode;
   kind?: "all" | "starter" | "recent" | "hot" | Rank;
   count?: number | undefined;
@@ -375,6 +377,7 @@ export function SkillRow({
           )}
         </>
       )}
+      {feedback}
     </article>
   );
 }

@@ -5,6 +5,7 @@ import type { PluginManifest } from "@t3tools/contracts/vibebossPlugins";
 
 export interface WorkerInput {
   code: string;
+  checkOnly?: boolean;
   runtime: PluginManifest["runtime"];
   tool: string;
   input: Record<string, unknown>;
@@ -82,6 +83,8 @@ async function execute(job: WorkerInput) {
         '"use strict";' + apiSource + "\n" + code + "\nreturn {run,makeApi};",
         ["require"],
       );
+      // Checking a native plugin must never execute its code.
+      if (job.checkOnly) return { output: { text: "" }, writes: [] };
       const functions = load(NodeModule.createRequire(import.meta.url));
       if (typeof functions.run !== "function") return { reason: "load_failed" };
       const { api, writes } = functions.makeApi(options, nextRows);
@@ -132,6 +135,7 @@ async function execute(job: WorkerInput) {
     const valid = ctx.dump(entry) === true;
     entry.dispose();
     if (!valid) return { reason: "load_failed" };
+    if (job.checkOnly) return { output: { text: "" }, writes: [] };
     loaded = true;
     const promise = ctx.unwrapResult(
       ctx.evalCode(`(async()=>{

@@ -199,6 +199,7 @@ export function PluginDialog({ plugin, store }: Props) {
           {action}
         </div>
       </div>
+      {store.feedback(entry)}
       {store.notice ? (
         <p role="status" className="mt-3 text-success-foreground">
           {store.notice}

@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   type AtomCommandResult,
@@ -52,6 +52,9 @@ export function useCommunityApi(environmentId: EnvironmentId) {
   const install = useAtomCommand(market.install, { reportFailure: false });
   const remove = useAtomCommand(market.remove, { reportFailure: false });
   const undo = useAtomCommand(market.undoRemove, { reportFailure: false });
+  const refreshCapabilities = useAtomRefresh(
+    vibeBossEnvironment.capabilities({ environmentId, input: {} }),
+  );
   const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false });
   const canWrite = useAtomValue(market.install.permissionAtom(environmentId));
   const canRead = useAtomValue(market.list.permissionAtom(environmentId));
@@ -85,6 +88,7 @@ export function useCommunityApi(environmentId: EnvironmentId) {
     remove: async (input: MarketInstallInput) => unwrap(await remove({ environmentId, input })),
     undo: async (input: MarketUndoRemoveInput) => unwrap(await undo({ environmentId, input })),
     refresh(results: readonly MarketAgentResult[]) {
+      if (results.some((result) => result.changed)) refreshCapabilities();
       if (!canRefresh) return;
       const cwd = localProject && readProject(localProject)?.workspaceRoot;
       for (const agent of agents) {

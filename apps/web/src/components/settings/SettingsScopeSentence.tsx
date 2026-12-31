@@ -510,6 +510,28 @@ function ScopeMenu({
   );
 }
 
+export function SingleEnvironmentMenu({
+  environmentId,
+  onChange,
+}: {
+  environmentId: EnvironmentId;
+  onChange: (environmentId: EnvironmentId) => void;
+}) {
+  const { environments } = useEnvironments();
+  if (environments.length === 1 && environments[0]?.environmentId === environmentId) return null;
+  return (
+    <EnvironmentScopeMenu
+      value={{ machine: environmentId }}
+      groups={[]}
+      environments={environments}
+      singleEnvironment
+      onChange={({ machine }) => {
+        if (machine) onChange(EnvironmentId.make(machine));
+      }}
+    />
+  );
+}
+
 function EnvironmentScopeMenu({
   value,
   groups,

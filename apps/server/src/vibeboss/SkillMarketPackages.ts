@@ -20,6 +20,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import { openZipArchive } from "../zipArchive.ts";
+import { makePackageCache } from "./CommunityPackages.ts";
 import { atomic } from "./RulesVersions.ts";
 import { json, now } from "./SyncStore.ts";
 import { validPath, type Package } from "./SkillMarketFiles.ts";
@@ -104,8 +105,8 @@ export const make = Effect.gen(function* () {
     }),
   );
   const root = path.join(config.stateDir, "vibeboss", "market");
-  const indexFile = path.join(root, "index.json"),
-    packages = path.join(root, "packages");
+  const indexFile = path.join(root, "index.json");
+  const cacheFiles = yield* makePackageCache("market");
   const lock = (yield* Semaphore.make(1)).withPermits(1);
   let cache: Snapshot | undefined;
   let offline = false;
@@ -117,13 +118,6 @@ export const make = Effect.gen(function* () {
       );
       if (prior?.url === url) cache = prior;
     }),
-  );
-  // The first archive request starts a fresh process-local cache without delaying app startup.
-  const prepare = yield* Effect.cached(
-    fs.remove(packages, { recursive: true, force: true }).pipe(
-      Effect.andThen(fs.makeDirectory(packages, { recursive: true })),
-      Effect.mapError(() => writeFailed),
-    ),
   );
   const refresh = Effect.fn("SkillMarket.refresh")(
     function* (prior: Snapshot | undefined) {
@@ -177,8 +171,8 @@ export const make = Effect.gen(function* () {
   ) {
     const origin = URL.parse(base, url);
     if (!origin || !validPath(folder)) return yield* bad;
-    const file = path.join(packages, pkg.sha256 + ".zip");
-    yield* prepare;
+    const file = path.join(cacheFiles.dir, pkg.sha256 + ".zip");
+    yield* cacheFiles.prepare.pipe(Effect.mapError(() => writeFailed));
     if (yield* fs.exists(file).pipe(Effect.mapError(() => writeFailed))) {
       const data = yield* fs.readFile(file).pipe(Effect.mapError(() => writeFailed));
       if (
@@ -188,9 +182,7 @@ export const make = Effect.gen(function* () {
         return yield* unpack(file, pkg);
       yield* fs.remove(file, { force: true }).pipe(Effect.mapError(() => writeFailed));
     }
-    const tmp = yield* fs
-      .makeTempFileScoped({ directory: packages, suffix: ".tmp" })
-      .pipe(Effect.mapError(() => writeFailed));
+    const tmp = yield* cacheFiles.temporary.pipe(Effect.mapError(() => writeFailed));
     yield* download({
       url: new URL(folder + "/" + pkg.sha256 + ".zip", origin).href,
       path: tmp,

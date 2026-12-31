@@ -262,21 +262,20 @@ function SidebarUtilityItem({
 
 /** VibeBoss destinations as labelled rows under the search box, like a desktop app's nav. */
 export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
-  const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const pathname = useLocation({ select: (location) => location.pathname });
   const items = useVibeBossNavItems();
   if (VIBEBOSS_RAIL && !isMobile) return null;
   return (
     <SidebarMenu className="mt-1 not-pointer-fine:mt-3">
-      {items.map(({ to, label, icon }) => (
+      {items.map(({ to, label, icon, open }) => (
         <AnimateIcon key={to} animateOnHover asChild>
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={pathname === to || (to === "/agents" && pathname === "/rules")}
               onClick={() => {
                 if (isMobile) setOpenMobile(false);
-                void navigate({ to });
+                open();
               }}
             >
               {icon}
