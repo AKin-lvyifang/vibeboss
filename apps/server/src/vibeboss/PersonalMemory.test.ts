@@ -1,3 +1,4 @@
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -6,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as Config from "../config.ts";
 import * as Facts from "./PersonalMemoryFacts.ts";
 import * as PersonalMemory from "./PersonalMemory.ts";
@@ -302,9 +304,10 @@ it.effect(
           sharedRules: memory,
         }),
       );
-      for (const empty of [true, false]) {
+      for (const empty of [false, true]) {
         const observed = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
-        const answers = empty ? ['{"items":[]}', '{"items":[]}'] : ["broken"];
+        const found = { ...signal, kind: "stated", evidence: [1] };
+        const answers = empty ? [JSON.stringify({ items: [found] }), '{"items":[]}'] : ["broken"];
         const prompts: string[] = [];
         const before = yield* PersonalMemory.getState();
         yield* PersonalMemory.start("generate", "user", {
@@ -337,7 +340,9 @@ it.effect(
           empty ? null : "模型返回的个人事实列表格式有误，已保留原文。",
         );
         assert.deepStrictEqual(after.log, before.log);
-        assert.strictEqual(after.lastTidyAt, before.lastTidyAt);
+        // A failed run leaves its messages unread; one that found nothing has read them.
+        if (empty) assert.isNotNull(after.lastTidyAt);
+        else assert.strictEqual(after.lastTidyAt, before.lastTidyAt);
         assert.strictEqual((yield* Rules.readConfig()).sharedRules, memory);
       }
     }).pipe(
@@ -348,6 +353,84 @@ it.effect(
         ).pipe(Layer.provideMerge(NodeServices.layer)),
       ),
     ),
+);
+
+it.effect("starts the automatic tidy at most once a day, whether it finds nothing or fails", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* ensureVibeBossSchema();
+    yield* sql`CREATE TABLE orchestration_v2_projection_messages (thread_id TEXT, created_at TEXT, payload_json TEXT, role TEXT)`;
+    yield* sql`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT)`;
+    yield* atomic(
+      (yield* Rules.resolvePaths).configPath,
+      JSON.stringify({
+        version: 2,
+        lead: { providerInstanceId: "", note: "" },
+        leadRules: "",
+        members: [],
+        perAgent: {},
+        sharedRules: memory,
+        memoryAutoTidy: true,
+        memoryApi: { generatorId: ProviderInstanceId.make("test"), model: "test" },
+      }),
+    );
+    const addConversations = (...ids: string[]) =>
+      Effect.forEach(ids, (id) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES (${id},'Example',NULL,'{}')`;
+          yield* sql`INSERT INTO orchestration_v2_projection_messages VALUES (${id},${id},${JSON.stringify({ createdBy: "user", text: "Message " + id })},'user')`;
+        }),
+      );
+    const run = (answer: string) =>
+      Effect.gen(function* () {
+        const observed = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
+        const prompts: string[] = [];
+        yield* PersonalMemory.start("tidy", "daily", {
+          modelLabel: "test",
+          sql,
+          providers: Effect.succeed([]),
+          ask: (prompt) => {
+            prompts.push(prompt);
+            return Effect.withFiber((fiber) =>
+              Deferred.succeed(observed, fiber).pipe(Effect.as(answer)),
+            );
+          },
+        });
+        yield* Fiber.await(yield* Deferred.await(observed));
+        return { state: yield* PersonalMemory.getState(), prompts };
+      });
+
+    yield* addConversations("a1", "a2", "a3");
+    assert.isTrue(yield* PersonalMemory.tidyDue(sql));
+    const nothing = yield* run('{"items":[]}');
+    assert.isNull(nothing.state.lastError);
+    assert.isNotNull(nothing.state.lastTidyAt);
+    yield* addConversations("b1", "b2", "b3");
+    yield* TestClock.adjust("23 hours");
+    assert.isFalse(yield* PersonalMemory.tidyDue(sql));
+
+    yield* TestClock.adjust("1 hour");
+    assert.isTrue(yield* PersonalMemory.tidyDue(sql));
+    const failed = yield* run("broken");
+    assert.isNotNull(failed.state.lastError);
+    assert.strictEqual(failed.state.lastTidyAt, nothing.state.lastTidyAt);
+    yield* TestClock.adjust("23 hours");
+    assert.isFalse(yield* PersonalMemory.tidyDue(sql));
+
+    // The next day retries what the failed run left unread, and nothing older.
+    yield* TestClock.adjust("1 hour");
+    assert.isTrue(yield* PersonalMemory.tidyDue(sql));
+    const retried = yield* run('{"items":[]}');
+    assert.include(retried.prompts[0], "Message b1");
+    assert.notInclude(retried.prompts[0], "Message a1");
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        NodeSqliteClient.layer({ filename: ":memory:" }),
+        Config.layerTest(".", { prefix: "personal-memory-daily-test-" }),
+      ).pipe(Layer.provideMerge(NodeServices.layer)),
+    ),
+  ),
 );
 
 it("keeps the end of a declaration within the category budget when another agent has no rules", () => {
