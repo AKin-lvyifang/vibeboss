@@ -265,10 +265,14 @@ export function UsageLimitLedger({
         ? "light-dark(#c45a37,#fa9079)"
         : barColor(pool.driver);
   const showPlan = rows.some(({ account }) => account.plan !== rows[0]?.account.plan);
-  const balanceLabel =
-    pool.driver === "codex" && rows.some(({ account }) => account.limits.creditBalance)
-      ? gt`Credits`
-      : null;
+  const balances =
+    pool.driver === "codex"
+      ? rows.map(({ account }) => {
+          const balance = account.limits.creditBalance;
+          return typeof balance === "number" ? Math.floor(balance) : balance;
+        })
+      : [];
+  const balanceLabel = balances.some(Boolean) ? gt`Credits` : null;
   const hasResetCredits = rows.some(({ account }) => account.limits.resetCredits?.availableCount);
   const columns = fields.map(({ window, label }) => ({
     key: `${window.kind}:${window.id}`,
@@ -297,10 +301,10 @@ export function UsageLimitLedger({
         ) : null,
       )}
     >
-      {rows.map((row) => {
+      {rows.map((row, rowIndex) => {
         const { account } = row;
         const name = names.get(account.key)!;
-        const balance = account.limits.creditBalance;
+        const balance = balances[rowIndex];
         const banked = account.limits.resetCredits;
         return (
           <UsageLedgerRow key={account.key}>
@@ -326,7 +330,7 @@ export function UsageLimitLedger({
                   <span className="text-sm font-medium [overflow-wrap:anywhere]">
                     {balance === "unlimited"
                       ? gt`Unlimited`
-                      : gt`${{ balance: balance.toLocaleString(locale, { maximumSignificantDigits: 15 }) }} left`}
+                      : gt`${{ balance: balance.toLocaleString(locale) }} left`}
                   </span>
                 </div>
               ) : (
