@@ -1,4 +1,5 @@
 import { type TasteEntry, TasteFields, isTasteScene } from "@t3tools/contracts/vibebossTaste";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { type Change, sameSource } from "./TasteChanges.ts";
 import { suggestion } from "./TasteLinks.ts";
@@ -37,7 +38,7 @@ const Result = Schema.Union([
     subject: Schema.optionalKey(short(120)),
   }),
 ]);
-export const readResult = Schema.decodeEffect(Schema.fromJsonString(Result));
+export const readResult = Schema.decodeUnknownOption(Result);
 export type Decision = typeof Result.Type;
 
 const permanent =
@@ -68,6 +69,9 @@ function reviewReplacement(
   const { subject, quote: exact, fields } = decision;
   if (
     !permanent.test(exact) ||
+    (old.editedByUser &&
+      DateTime.makeUnsafe(old.updatedAt).epochMilliseconds >
+        DateTime.makeUnsafe(source.at).epochMilliseconds) ||
     old.sources.some((s) => s.at > source.at) ||
     /(^|\n)\s*>|```|<\w+[^>]*>|(?:原文|引用|示例|转述|他说|她说|粘贴)[：:]|[“「‘"『]|翻译|translate/iu.test(
       user,

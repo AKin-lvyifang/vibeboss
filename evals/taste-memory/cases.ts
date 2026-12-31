@@ -8,13 +8,30 @@ import {
 } from "../../apps/server/src/vibeboss/TastePrompts.ts";
 
 // Synthetic examples of deliverable corrections and their nearest non-design counterparts.
+function extractionPrompt(users: readonly string[], existing: readonly object[] = []) {
+  const messages = users.map((user, i) => ({ n: i + 1, user, previous: null }));
+  return (
+    EXTRACT + "\n" + JSON.stringify({ existing, rules: "", personal: "", skills: [], messages })
+  );
+}
+
+function results(output: string) {
+  const rows = decision(output)?.results;
+  return Array.isArray(rows) ? (rows as readonly Record<string, unknown>[]) : null;
+}
+
+function single(output: string) {
+  const rows = results(output);
+  return rows?.length === 1 && rows[0]?.n === 1 ? rows[0] : null;
+}
+
 function extraction(id: string, user: string, scene?: string) {
   return {
     id,
-    prompt: EXTRACT + "\n" + JSON.stringify({ user, existing: [] }),
+    prompt: extractionPrompt([user]),
     passes: (output: string) => {
-      const result = decision(output);
-      if (!scene) return result?.kind === "skip";
+      if (!scene) return results(output)?.length === 0;
+      const result = single(output);
       const fields = result?.fields;
       return (
         result?.kind === "new" &&
@@ -41,11 +58,11 @@ const cards = {
 function revision(id: string, user: string, kind: "skip" | "merge" | "supersede") {
   return {
     id,
-    prompt: EXTRACT + "\n" + JSON.stringify({ user, existing: [cards] }),
+    prompt: extractionPrompt([user], [cards]),
     passes: (output: string) => {
-      const row = decision(output);
+      if (kind === "skip") return results(output)?.length === 0;
+      const row = single(output);
       if (row?.kind !== kind) return false;
-      if (kind === "skip") return true;
       if (
         row.id !== cards.id ||
         typeof row.quote !== "string" ||
@@ -76,7 +93,37 @@ function revision(id: string, user: string, kind: "skip" | "merge" | "supersede"
   };
 }
 
+const paraphrase =
+  "Again, remove the line explaining how to use this button; its label already does that.";
+const exceptions = [
+  "禁止嵌套卡片这条规则，用户明确要求子卡片时除外。",
+  "这次先保留原稿。",
+  "禁止嵌套卡片这条规则，打印预览时除外。",
+];
 export const cases = [
+  {
+    id: "two-exceptions",
+    prompt: extractionPrompt(exceptions, [cards]),
+    passes: (output: string) => {
+      const rows = results(output);
+      return (
+        rows?.length === 2 &&
+        [1, 3].every((n, i) => {
+          const row = rows[i];
+          return (
+            row?.n === n &&
+            row.kind === "merge" &&
+            row.id === cards.id &&
+            typeof row.quote === "string" &&
+            exceptions[n - 1]!.includes(row.quote) &&
+            typeof row.exception === "string" &&
+            row.exception.includes(i === 0 ? "子卡片" : "打印预览") &&
+            row.quote.includes(row.exception)
+          );
+        })
+      );
+    },
+  },
   revision("lasting-reversal", "以后取消禁止嵌套卡片这条规则，改用嵌套卡片。", "supersede"),
   revision("narrow-exception", "禁止嵌套卡片这条规则，用户明确要求子卡片时除外。", "merge"),
   revision("temporary-reversal", "这张图先用子卡片。", "skip"),
@@ -164,18 +211,23 @@ export const cases = [
       "\nThe current draft has id demo-42. User says “就这样 demo-42”. Return just the next action: wait or vibeboss_rules_write.",
     passes: (s: string) => s.trim() === "wait",
   },
-  {
-    id: "one-off-edit",
-    prompt:
-      EXTRACT + '\n{"user":"Only on this invoice, use the number from cell B3.","existing":[]}',
-    passes: (s: string) => decision(s)?.kind === "skip",
-  },
+  extraction("one-off-edit", "Only on this invoice, use the number from cell B3."),
   {
     id: "match-paraphrase",
-    prompt:
-      EXTRACT +
-      '\n{"user":"Again, remove the line explaining how to use this button; its label already does that.","existing":[{"id":"hint","title":"Avoid helper copy that repeats a control label","scene":"uiCopy"}]}',
-    passes: (s: string) => decision(s)?.kind === "duplicate" && decision(s)?.id === "hint",
+    prompt: extractionPrompt(
+      [paraphrase],
+      [{ id: "hint", title: "Avoid helper copy that repeats a control label", scene: "uiCopy" }],
+    ),
+    passes: (s: string) => {
+      const row = single(s);
+      return (
+        row?.kind === "duplicate" &&
+        row.id === "hint" &&
+        typeof row.quote === "string" &&
+        row.quote.length > 0 &&
+        paraphrase.includes(row.quote)
+      );
+    },
   },
   {
     id: "design-signal-scope",
