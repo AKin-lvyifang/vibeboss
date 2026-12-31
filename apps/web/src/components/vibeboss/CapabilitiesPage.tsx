@@ -65,7 +65,7 @@ import {
   type PageItem,
   type UnifiedServers,
 } from "./CapabilitiesPage.logic";
-import { agentName } from "./community/community";
+import { useMarketAgents } from "./community/useMarketAgents";
 import { usePluginSnapshot } from "./plugins/usePlugins";
 import { InstalledPlugins, DelistedSkillAction } from "./InstalledCommunityItems";
 import { LarkMcpDialog } from "./LarkMcpDialog";
@@ -176,7 +176,7 @@ function useInstanceCapabilities(
           instanceId,
           atom: vibeBossEnvironment.capabilities({
             environmentId,
-            input: { instanceId: instanceId as ProviderInstanceId },
+            input: { instanceId: instanceId as ProviderInstanceId, targetVersion: 2 },
           }),
         }));
   const combined = Atom.make((get) => queries.map((query) => get(query.atom)));
@@ -247,7 +247,9 @@ export function CapabilitiesPage({
   const m = useMessages();
   const { data: vibeboss } = useVibeBossStateFor(environmentId);
   const { data, error, refresh } = useEnvironmentQuery(
-    environmentId === null ? null : vibeBossEnvironment.capabilities({ environmentId, input: {} }),
+    environmentId === null
+      ? null
+      : vibeBossEnvironment.capabilities({ environmentId, input: { targetVersion: 2 } }),
   );
   const setCapability = useAtomCommand(vibeBossEnvironment.setCapability);
   const setCapabilityQuietly = useAtomCommand(vibeBossEnvironment.setCapability, {
@@ -261,7 +263,8 @@ export function CapabilitiesPage({
   const [installing, setInstalling] = useState(false);
   const [larkMcpOpen, setLarkMcpOpen] = useState(false);
   const configAtom = serverEnvironment.configValueAtom(environmentId);
-  const serverConfig = useAtomValue(configAtom);
+  const market = useMarketAgents(environmentId);
+  const serverConfig = market.config;
   const mayListPlugins = useAtomValue(
     vibeBossEnvironment.plugins.list.permissionAtom(environmentId),
   );
@@ -941,7 +944,7 @@ export function CapabilitiesPage({
   const extraBuiltins =
     filter === "all" ? missingBuiltins(builtins ?? null, items[section], section, kind) : [];
   const showPlugins = section === "plugins" && filter === "all" && plugins.length > 0;
-  const removedSkills = data?.delistedSkills ?? [];
+  const removedSkills = data?.marketDelistedSkills ?? data?.delistedSkills ?? [];
   const hiddenSkills = removedSkills.filter(
     (skill) =>
       !agents.some((a) => a.kind === skill.kind) ||
@@ -1302,14 +1305,15 @@ export function CapabilitiesPage({
                 key={skill.kind + ":" + skill.id}
                 className="flex items-center gap-2 border-b px-4 py-2.5 last:border-b-0"
               >
-                <span className="min-w-0 flex-1 truncate text-sm">
-                  {skill.id} · {agentName[skill.kind]}
+                <span className="min-w-0 flex-1 text-sm wrap-anywhere">
+                  {skill.id} · {market.names([skill.kind])}
                 </span>
                 <span className="shrink-0 text-muted-foreground text-xs">{gt`Delisted`}</span>
                 <DelistedSkillAction
                   skill={skill}
                   environmentId={environmentId}
-                  refresh={refresh}
+                  agents={market.names([skill.kind])}
+                  refresh={() => market.refreshAgents([skill.kind], serverConfig?.cwd)}
                 />
               </div>
             ))
@@ -1384,7 +1388,8 @@ export function CapabilitiesPage({
                   <DelistedSkillAction
                     skill={removed}
                     environmentId={environmentId}
-                    refresh={refresh}
+                    agents={market.names([removed.kind])}
+                    refresh={() => market.refreshAgents([removed.kind], serverConfig?.cwd)}
                   />
                 ) : null}
                 {section === "mcpServers" ? promoteMenu(item) : null}

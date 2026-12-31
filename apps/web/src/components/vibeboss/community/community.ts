@@ -1,4 +1,4 @@
-import type { VibeBossAgentKind } from "@t3tools/contracts/vibeboss";
+import { VibeBossAgentKind, type MarketTargetKind } from "@t3tools/contracts/vibeboss";
 import type {
   MarketAgentResult,
   MarketInstallState,
@@ -6,19 +6,37 @@ import type {
   MarketSkill,
   MarketText,
 } from "@t3tools/contracts/vibebossMarket";
+import type { MarketAgentGroup } from "@t3tools/shared/VibeBossMarketTargets";
 import type { Stats } from "./feedback";
-import type { PageAgent } from "../CapabilitiesPage.logic";
 
-export type Agent = PageAgent & { kind: VibeBossAgentKind };
 export type Rank = "week" | "total";
 export type Sort = "default" | "total" | "updated" | "score";
 export type Page =
   | { id: string; mode: "detail" | "remove" | "update" | "source" }
   | { mode: "updates" };
 export type Translate = (text: MarketText) => string;
-export { marketTargetNames as agentName } from "@t3tools/shared/VibeBossMarketTargets";
 
-export function skillState(skill: MarketSkill, data: MarketListResult, agents: readonly Agent[]) {
+export function syncedTarget(kind: MarketTargetKind) {
+  return VibeBossAgentKind.literals.some((native) => native === kind);
+}
+
+export function skillTarget(skill: MarketSkill, data: MarketListResult, group: MarketAgentGroup) {
+  const { kind, reason } = group;
+  if (reason) return { group, status: reason } as const;
+  if (!data.targetVersion && !syncedTarget(kind)) return { group, status: "legacy" } as const;
+  const entry = data.installs[skill.id]?.find((item) => item.kind === kind);
+  if (!entry || (skill.agents && !skill.agents.some((target) => target === kind)))
+    return { group, status: "unsupported" } as const;
+  const managed = entry.state === "installed" || entry.state === "outdated";
+  const status = entry.codexPrivateOnly ? (managed ? "installed" : "private") : entry.state;
+  return { group, status, entry } as const;
+}
+
+export function skillState(
+  skill: MarketSkill,
+  data: MarketListResult,
+  agents: readonly MarketAgentGroup[],
+) {
   const entries = data.installs[skill.id] ?? [];
   const disabled = entries.flatMap((entry) => {
     if (entry.state !== "missing") return [];
@@ -32,18 +50,16 @@ export function skillState(skill: MarketSkill, data: MarketListResult, agents: r
         : undefined;
     return path || reason ? [{ kind: entry.kind, path, reason }] : [];
   });
-  const targets = entries.filter(
-    ({ kind }) =>
-      (!skill.agents || skill.agents.some((target) => target === kind)) &&
-      agents.some((a) => a.kind === kind),
-  );
+  const targets = agents.map((group) => skillTarget(skill, data, group));
+  const matching = (...states: Array<(typeof targets)[number]["status"]>) =>
+    targets.flatMap(({ status, entry }) => (entry && states.includes(status) ? [entry] : []));
   return {
     disabled,
     targets,
-    missing: targets.filter((t) => t.state === "missing"),
-    own: targets.filter((t) => t.state === "own"),
-    installed: targets.filter((t) => t.state === "installed" || t.state === "outdated"),
-    outdated: targets.filter((t) => t.state === "outdated"),
+    missing: matching("missing"),
+    own: matching("own", "private"),
+    installed: matching("installed", "outdated"),
+    outdated: matching("outdated"),
   };
 }
 
