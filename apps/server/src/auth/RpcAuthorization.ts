@@ -256,6 +256,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vibebossSetCapability]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossListBuiltins]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossCommunityStats]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossCommunityHighlights]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossCommunityReviews]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossCommunityPolicy]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossMarketList]: AuthOrchestrationReadScope,

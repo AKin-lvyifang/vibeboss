@@ -53,6 +53,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vibebossRulesUndoOrganization]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossRulesOverwriteFile]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossCommunityStats]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossCommunityHighlights]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossCommunityReviews]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossCommunityPolicy]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossMarketList]: AuthOrchestrationReadScope,

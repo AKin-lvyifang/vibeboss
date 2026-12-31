@@ -313,6 +313,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossSetCapability]: "server",
   [WS_METHODS.vibebossListBuiltins]: "server",
   [WS_METHODS.vibebossCommunityStats]: "server",
+  [WS_METHODS.vibebossCommunityHighlights]: "server",
   [WS_METHODS.vibebossCommunityReviews]: "server",
   [WS_METHODS.vibebossCommunityPolicy]: "server",
   [WS_METHODS.vibebossMarketList]: "server",

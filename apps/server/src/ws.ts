@@ -4204,6 +4204,7 @@ const layerWsRpc = (
           [WS_METHODS.vibebossDemoArrange]: demo.arrange,
           [WS_METHODS.vibebossBailianUsageGet]: (input) => planUsage.getBailian(input),
           [WS_METHODS.vibebossCommunityStats]: () => community?.stats ?? unavailable,
+          [WS_METHODS.vibebossCommunityHighlights]: () => community?.highlights ?? unavailable,
           [WS_METHODS.vibebossCommunityReviews]: (input) =>
             community?.reviews(input) ?? unavailable,
           [WS_METHODS.vibebossCommunityPolicy]: (input) =>

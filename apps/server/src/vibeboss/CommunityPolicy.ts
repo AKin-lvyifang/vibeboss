@@ -1,5 +1,6 @@
 import {
   CommunityUnavailable,
+  type CommunityHighlights,
   CommunityStats,
   CommunityReviews,
   type CommunityReviewsInput,
@@ -23,6 +24,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
+import * as Highlights from "./CommunityHighlights.ts";
 import { atomic } from "./RulesVersions.ts";
 import { json } from "./SyncStore.ts";
 export interface Target {
@@ -31,6 +33,7 @@ export interface Target {
   readonly digest: string;
 }
 export interface Service {
+  readonly highlights: Effect.Effect<CommunityHighlights, CommunityUnavailable>;
   readonly stats: Effect.Effect<CommunityStats, CommunityUnavailable>;
   readonly reviews: (
     input: CommunityReviewsInput,
@@ -209,6 +212,7 @@ const make = Effect.gen(function* () {
     }
   });
   return {
+    highlights: yield* Highlights.make,
     lookup,
     snapshot,
     setManaged,
