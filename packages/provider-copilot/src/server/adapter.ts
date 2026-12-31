@@ -464,6 +464,9 @@ function mcpServers(session: McpProviderSession.McpProviderSessionConfig): McpSe
         : {
             type: "http",
             url: server.transport.url,
+            ...(McpProviderSession.isServicePluginUrl(server.transport.url)
+              ? { timeout: 65 * 60 * 1000 }
+              : {}),
             headers: mcpServerVariableRecord(server.transport.headers),
             tools: ["*"],
           },

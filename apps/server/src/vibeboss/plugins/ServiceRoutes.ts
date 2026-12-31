@@ -3,8 +3,7 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import { ServiceApprovals } from "./ServiceApprovals.ts";
 import type { McpGatewayUpstream } from "../../mcp/McpGateway.ts";
 
 type Thread = { projectId: ProjectId | null; toolOverrides?: ThreadToolOverrides | undefined };
@@ -25,9 +24,11 @@ function switches(settings: ServerSettings, thread: Thread, name: string) {
 }
 
 export class ServiceRoutes {
+  readonly approvals = new ServiceApprovals();
   private readonly routes = new Map<string, McpGatewayUpstream>();
 
   update(name: string, plugin: ServiceListing | undefined, credentialVersion: string) {
+    this.approvals.reset(name, plugin);
     // Only anonymous HTTP is operational until the other credential handlers are connected.
     if (!plugin || plugin.connection.type !== "http" || plugin.auth.type !== "none") {
       this.routes.delete(name);
@@ -79,23 +80,4 @@ export class ServiceRoutes {
       entry.transport.url === upstream.transport.url
     );
   }
-}
-
-const decode = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ method: Schema.String })),
-);
-export function serviceRequestStatus(body: Uint8Array) {
-  const request = decode(new TextDecoder().decode(body));
-  if (Option.isNone(request)) return 400;
-  // Do not dispatch business operations before the approval handler is available.
-  return [
-    "initialize",
-    "notifications/initialized",
-    "ping",
-    "server/discover",
-    "tools/list",
-    "notifications/cancelled",
-  ].includes(request.value.method)
-    ? 200
-    : 501;
 }

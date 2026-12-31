@@ -15,7 +15,10 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
-import { serviceRequestStatus } from "../vibeboss/plugins/ServiceRoutes.ts";
+import {
+  makeServiceApprovalHandler,
+  serviceRequest,
+} from "../vibeboss/plugins/ServiceApprovals.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
@@ -111,6 +114,7 @@ const makeHandler = Effect.gen(function* () {
     (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
   );
 
+  const authorizeService = yield* makeServiceApprovalHandler(gateway.servicePlugins.approvals);
   const notices = yield* McpSignInNotices.McpSignInNotices;
 
   return Effect.gen(function* () {
@@ -198,14 +202,9 @@ const makeHandler = Effect.gen(function* () {
       return yield* route.handle(method, sessionId, body);
     }
     const { upstream } = route;
-    if (upstream.service && body !== undefined) {
-      const status = serviceRequestStatus(body);
-      if (status !== 200)
-        return HttpServerResponse.jsonUnsafe(
-          { error: status === 501 ? "not_implemented" : "invalid_request" },
-          { status },
-        );
-    }
+    const message = upstream.service && body !== undefined ? serviceRequest(body) : undefined;
+    if (upstream.service && body !== undefined && !message)
+      return HttpServerResponse.empty({ status: 400 });
     const forwarded: Record<string, string> = {};
     for (const [header, value] of Object.entries(request.headers)) {
       if (value !== undefined && isForwardedRequestHeader(header)) forwarded[header] = value;
@@ -280,6 +279,26 @@ const makeHandler = Effect.gen(function* () {
       }),
     ).pipe(Effect.map((result) => result?.value ?? revokedResponse));
 
+    if (upstream.service && message) {
+      const result = yield* whileRouted(
+        authorizeService({
+          threadId,
+          server: upstream.name,
+          version: upstream.service.credentialVersion,
+          session: sessionId,
+          message,
+        }),
+      );
+      if (!result) return revokedResponse;
+      if (!result.value)
+        return message.method === "notifications/cancelled"
+          ? HttpServerResponse.empty({ status: 202 })
+          : HttpServerResponse.jsonUnsafe({
+              jsonrpc: "2.0",
+              id: message.id ?? null,
+              error: { code: -32000, message: "service_request_denied" },
+            });
+    }
     const token = upstream.service
       ? { value: undefined }
       : yield* whileRouted(oauth.accessToken(upstream));
@@ -323,9 +342,27 @@ const makeHandler = Effect.gen(function* () {
     for (const [header, value] of Object.entries(response.headers)) {
       if (value !== undefined && isForwardedResponseHeader(header)) headers[header] = value;
     }
+    let stream = response.stream;
+    if (upstream.service && message?.method === "tools/list" && response.status === 200) {
+      const decoder = new TextDecoder();
+      let raw = "";
+      stream = stream.pipe(
+        Stream.tap((chunk) =>
+          Effect.sync(() => {
+            if (raw.length < MAX_REQUEST_BYTES) raw += decoder.decode(chunk, { stream: true });
+          }),
+        ),
+        Stream.onEnd(
+          Effect.sync(() => {
+            if (gateway.servicePlugins.get(upstream.name) === upstream)
+              gateway.servicePlugins.approvals.observe(upstream.name, raw + decoder.decode());
+          }),
+        ),
+      );
+    }
     return HttpServerResponse.stream(
       // Revoking the credential or changing settings ends a stream already open.
-      response.stream.pipe(Stream.interruptWhen(route.ended)),
+      stream.pipe(Stream.interruptWhen(route.ended)),
       {
         status: response.status,
         headers,

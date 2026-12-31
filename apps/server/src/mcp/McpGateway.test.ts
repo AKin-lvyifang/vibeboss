@@ -1,6 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the upstream MCP server is a plain node:http server the gateway reaches over a real socket
 import * as NodeHttp from "node:http";
 
+import * as Stream from "effect/Stream";
+import * as Option from "effect/Option";
+import { makeServiceApprovalHandler, serviceLevel } from "../vibeboss/plugins/ServiceApprovals.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { bytesToSign } from "@t3tools/shared/VibeBossCommunityCatalog";
@@ -17,6 +20,7 @@ import {
   MessageId,
   ProjectId,
   ProviderThreadId,
+  ProviderSessionId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
@@ -38,6 +42,7 @@ import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as McpSignInNotices from "./McpSignInNotices.ts";
+import * as RuntimeRequestService from "../orchestration-v2/RuntimeRequestService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -1401,7 +1406,7 @@ it.live(
         category: "know",
         connection: { type: "http", url: upstream.base + "/mcp" },
         auth: { type: "none" },
-        actions: { read: ["read_wiki_structure"], write: [], always: [] },
+        actions: { read: ["read_wiki_structure"], write: ["edit"], always: ["pay"] },
       };
       const catalog = Effect.fnUntraced(function* (service: ServiceManifest) {
         const digest = yield* serviceDigest(service);
@@ -1497,7 +1502,20 @@ it.live(
         assert.include(yield* Effect.promise(() => listed.text()), '"tools"');
         assert.isTrue(upstream.hits.every((hit) => hit.headers.authorization === undefined));
         assert.equal((yield* request("[" + rpc("tools/list") + "]")).status, 400);
-        assert.equal((yield* request(rpc("tools/call"))).status, 501);
+        assert.include(
+          yield* Effect.promise(async () =>
+            (
+              await handler(
+                new Request("http://t3.local" + path, {
+                  method: "POST",
+                  headers: { authorization: "Bearer session-a" },
+                  body: rpc("tools/call"),
+                }),
+              )
+            ).text(),
+          ),
+          "service_request_denied",
+        );
         assert.equal(
           (yield* call(handler, "/mcp/up/" + item.serverName, { bearer: "session-a" })).status,
           404,
@@ -1537,6 +1555,246 @@ it.live(
         assert.isUndefined(setupTools().serviceNames);
         yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: true });
         assert.equal((yield* request(rpc("initialize"))).status, 200);
+        const eventSink = Context.get(services, EventSink.EventSinkV2);
+        const projections = Context.get(services, ProjectionStore.ProjectionStoreV2);
+        const now = yield* DateTime.now;
+        const driver = ProviderDriverKind.make("claudeAgent");
+        const sessionId = ProviderSessionId.make("provider-session");
+        const providerThreadId = ProviderThreadId.make("provider-thread-a");
+        yield* eventSink.write({
+          events: [
+            {
+              type: "provider-thread.updated",
+              threadId: threadA,
+              id: EventId.make("event:active-provider"),
+              occurredAt: now,
+              providerInstanceId: claude,
+              driver,
+              payload: {
+                id: providerThreadId,
+                driver,
+                providerInstanceId: claude,
+                providerSessionId: sessionId,
+                appThreadId: threadA,
+                ownerNodeId: null,
+                nativeThreadRef: null,
+                nativeConversationHeadRef: null,
+                status: "active",
+                firstRunOrdinal: 1,
+                lastRunOrdinal: 1,
+                handoffIds: [],
+                forkedFrom: null,
+                pendingBackgroundTasks: [],
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        const approvals = gateway.servicePlugins.approvals;
+        assert.equal(serviceLevel(item.plugin, "pay", { readOnlyHint: true }), "always");
+        assert.equal(serviceLevel(item.plugin, "edit", { readOnlyHint: true }), "write");
+        assert.equal(serviceLevel(item.plugin, "query", { readOnlyHint: true }), "read");
+        assert.equal(serviceLevel(item.plugin, "add", { destructiveHint: false }), "write");
+        assert.equal(serviceLevel(item.plugin, "unknown"), "always");
+        assert.equal(
+          serviceLevel(item.plugin, "read_wiki_structure", { destructiveHint: true }),
+          "always",
+        );
+        let i = 10;
+        const operation = (name: string) =>
+          request(
+            rpc("tools/call", ++i, { name, arguments: { amount: 120, token: "test-not-visible" } }),
+          );
+        const count = () => upstream.hits.length - 3;
+        const ask = Effect.fnUntraced(function* (tool: string) {
+          const afterSequence = yield* eventSink.latestSequence({ threadId: threadA });
+          const pending = yield* operation(tool).pipe(Effect.forkChild);
+          const first = yield* eventSink
+            .stream({ threadId: threadA, afterSequence, eventType: "turn-item.updated" })
+            .pipe(Stream.runHead, Effect.timeout("3 seconds"));
+          const event = Option.getOrThrow(first).event;
+          if (event.type !== "turn-item.updated" || event.payload.type !== "approval_request")
+            return yield* Effect.die("Missing approval");
+          const card = event.payload;
+          assert.equal(card.appName, "DeepWiki");
+          assert.include(card.prompt ?? "", tool);
+          assert.include(card.prompt ?? "", "120");
+          assert.notInclude(card.prompt ?? "", "test-not-visible");
+          const decision = (decision: "accept" | "decline" | "acceptForSession") =>
+            approvals.respond({
+              threadId: threadA,
+              providerSessionId: sessionId,
+              requestId: card.requestId,
+              decision,
+            });
+          const finish = Effect.gen(function* () {
+            const response = yield* Fiber.join(pending);
+            return yield* Effect.promise(() => response.text());
+          });
+          return { card, decision, finish };
+        });
+        const rejected = yield* ask("edit");
+        assert.equal(rejected.card.reason, "service-write");
+        assert.lengthOf(rejected.card.options ?? [], 3);
+        assert.isTrue(yield* rejected.decision("decline"));
+        assert.include(yield* rejected.finish, "denied");
+        assert.isFalse(yield* rejected.decision("accept"));
+        const stopped = yield* ask("pay");
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: false });
+        yield* stopped.finish;
+        assert.isFalse(yield* stopped.decision("accept"));
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: true });
+        const disconnected = yield* ask("pay");
+        yield* gateway.forgetThread(threadA);
+        yield* disconnected.finish;
+        assert.isFalse(yield* disconnected.decision("accept"));
+        yield* route(true);
+        const authorize = yield* makeServiceApprovalHandler(approvals).pipe(
+          Effect.provide(services),
+        );
+        assert.isFalse(
+          yield* authorize({
+            threadId: threadA,
+            server: item.serverName,
+            version: "timeout",
+            timeout: 1,
+            message: { id: 997, method: "tools/call", params: { name: "pay" } },
+          }),
+        );
+        assert.equal(approvals.pending.size, 0);
+        const cancelled = yield* ask("pay");
+        yield* request(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            method: "notifications/cancelled",
+            params: { requestId: i },
+          }),
+        );
+        yield* cancelled.finish;
+        assert.isFalse(yield* cancelled.decision("accept"));
+        assert.equal(count(), 0);
+        const edit = yield* ask("edit");
+        const runtime = RuntimeRequestService.make(projections, gateway, () =>
+          Effect.die("Service decisions must not go to the provider"),
+        );
+        const requestId = edit.card.requestId;
+        const saved = yield* projections.getRuntimeRequest(threadA, requestId);
+        assert.isDefined(saved);
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("approved:edit"),
+              threadId: threadA,
+              occurredAt: now,
+              nodeId: saved.nodeId,
+              type: "runtime-request.updated",
+              payload: {
+                ...saved,
+                status: "resolved",
+                decision: "acceptForSession",
+                resolvedAt: now,
+              },
+            },
+          ],
+        });
+        const respond = runtime.respond({
+          threadId: threadA,
+          requestId,
+          providerSessionId: sessionId,
+          decision: "acceptForSession",
+        });
+        yield* respond;
+        assert.include(yield* edit.finish, "done");
+        assert.equal(count(), 1);
+        assert.equal((yield* Effect.flip(respond)).reason, "request-not-resumable");
+        assert.equal((yield* operation("edit")).status, 200);
+        assert.equal(count(), 2);
+        for (let n = 0; n < 2; n++) {
+          const payment = yield* ask("pay");
+          assert.equal(payment.card.reason, "service-always");
+          assert.lengthOf(payment.card.options ?? [], 2);
+          assert.isFalse(yield* payment.decision("acceptForSession"));
+          assert.isTrue(yield* payment.decision("accept"));
+          yield* payment.finish;
+          assert.equal(count(), 3 + n);
+        }
+        const current = yield* projections.getThreadRecords(threadA, ["runs", "providerThreads"]);
+        const runB = RunId.make("run-b");
+        const idB = ProviderThreadId.make("provider-thread-b");
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("event:active-b"),
+              occurredAt: now,
+              threadId: threadB,
+              type: "provider-thread.updated",
+              providerInstanceId: claude,
+              driver,
+              payload: {
+                ...current.providerThreads[0]!,
+                id: idB,
+                appThreadId: threadB,
+                providerSessionId: ProviderSessionId.make("session-b"),
+              },
+            },
+            {
+              id: EventId.make("event:run-b"),
+              occurredAt: now,
+              threadId: threadB,
+              type: "run.updated",
+              runId: runB,
+              payload: {
+                ...current.runs[0]!,
+                id: runB,
+                threadId: threadB,
+                providerThreadId: idB,
+                userMessageId: MessageId.make("message-b"),
+              },
+            },
+          ],
+        });
+        assert.isFalse(
+          yield* authorize({
+            threadId: threadB,
+            server: item.serverName,
+            version: gateway.servicePlugins.get(item.serverName)!.service!.credentialVersion,
+            timeout: 5,
+            message: { id: 998, method: "tools/call", params: { name: "edit" } },
+          }),
+        );
+        assert.lengthOf(
+          (yield* projections.getThreadRecords(threadB, ["runtimeRequests"])).runtimeRequests,
+          1,
+        );
+        assert.isFalse(
+          yield* authorize({
+            threadId: threadA,
+            server: item.serverName,
+            version: "rotated",
+            timeout: 5,
+            message: { id: 999, method: "tools/call", params: { name: "edit" } },
+          }),
+        );
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: false });
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: true });
+        const paused = yield* ask("edit");
+        const run = (yield* projections.getThreadRecords(threadA, ["runs"])).runs[0]!;
+        yield* eventSink.write({
+          events: [
+            {
+              type: "run.updated",
+              threadId: threadA,
+              runId: run.id,
+              id: EventId.make("stop:run"),
+              occurredAt: now,
+              payload: { ...run, status: "interrupted", completedAt: now },
+            },
+          ],
+        });
+        yield* paused.finish;
+        assert.isFalse(yield* paused.decision("accept"));
+        assert.equal(count(), 4);
         const update = yield* catalog({ ...manifest, version: "2.0.0" });
         const { consentRef } = yield* store.servicePlugins.prepare(client, update);
         const wrong = yield* Effect.flip(
@@ -1549,7 +1807,7 @@ it.live(
         yield* store.servicePlugins.remove(update);
         assert.deepEqual((yield* store.snapshot()).installedServices, []);
         assert.equal((yield* request(rpc("initialize"))).status, 404);
-        assert.equal(upstream.hits.length, 3);
+        assert.equal(upstream.hits.length, 7);
         assert.deepEqual((yield* (yield* makeStore).snapshot()).installedServices, []);
         const local = yield* catalog({
           ...manifest,

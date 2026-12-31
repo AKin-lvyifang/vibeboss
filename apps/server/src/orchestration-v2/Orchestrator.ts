@@ -283,6 +283,7 @@ import {
   isQuietRunForShell,
   isSilentRunForShell,
 } from "./ProjectionStore.ts";
+import { isServiceApproval, validServiceDecision } from "../vibeboss/plugins/ServiceApprovals.ts";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -14352,6 +14353,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
 
+      if (
+        isServiceApproval(runtimeRequest.id) &&
+        !validServiceDecision(runtimeRequest.id, command.decision)
+      )
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "invalid_service_approval",
+        });
       const approvalTurnItem = context.item;
       if (
         command.decision === "acceptAlways" &&

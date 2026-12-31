@@ -993,6 +993,10 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       tools: {
         servers: [
           {
+            name: "plugin",
+            transport: { type: "http", url: "http://127.0.0.1:43123/mcp/up/@plugin", headers: [] },
+          },
+          {
             name: "supabase",
             transport: {
               type: "stdio",
@@ -1029,6 +1033,12 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.deepEqual<unknown>(overrides, {
       allowedTools: [ClaudeAdapter.CLAUDE_T3_MCP_TOOL_WILDCARD],
       mcpServers: {
+        plugin: {
+          type: "http",
+          url: "http://127.0.0.1:43123/mcp/up/@plugin",
+          headers: {},
+          timeout: 3900000,
+        },
         supabase: {
           type: "stdio",
           command: "npx",

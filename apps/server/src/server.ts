@@ -1121,6 +1121,8 @@ const layerMakeRoutes = Layer.mergeAll(
   McpGatewayHttp.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        RuntimeLayer.layerEventSink,
+        IdAllocator.layer,
         ProjectionStoreV2.layer,
         McpSignInNotices.layer.pipe(
           Layer.provide(

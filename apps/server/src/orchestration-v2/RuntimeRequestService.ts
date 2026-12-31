@@ -9,6 +9,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as McpGateway from "../mcp/McpGateway.ts";
+import { isServiceApproval } from "../vibeboss/plugins/ServiceApprovals.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 
@@ -62,6 +64,91 @@ export class RuntimeRequestServiceV2 extends Context.Service<
   RuntimeRequestServiceV2Shape
 >()("t3/orchestration-v2/RuntimeRequestService/RuntimeRequestServiceV2") {}
 
+export const make = (
+  projections: typeof ProjectionStore.ProjectionStoreV2.Service,
+  gateway: typeof McpGateway.McpGateway.Service | undefined,
+  getSession: (typeof ProviderSessionManager.ProviderSessionManagerV2.Service)["get"],
+) => {
+  return RuntimeRequestServiceV2.of({
+    respond: Effect.fn("RuntimeRequestService.respond")(
+      function* (input) {
+        const request = yield* projections.getRuntimeRequest(input.threadId, input.requestId);
+        if (request === undefined) {
+          return yield* new RuntimeRequestResponseExecutionError({
+            reason: "request-missing",
+            threadId: input.threadId,
+            providerSessionId: input.providerSessionId,
+            requestId: input.requestId,
+          });
+        }
+        // Dispatch persists resolution before this effect runs; pending requests are not executable.
+        if (request.status !== "resolved") {
+          return yield* new RuntimeRequestResponseExecutionError({
+            reason: "request-not-ready",
+            threadId: input.threadId,
+            providerSessionId: input.providerSessionId,
+            requestId: input.requestId,
+          });
+        }
+        if (
+          request.responseCapability.type !== "live" ||
+          request.responseCapability.providerSessionId !== input.providerSessionId
+        ) {
+          return yield* new RuntimeRequestResponseExecutionError({
+            reason: "request-not-resumable",
+            threadId: input.threadId,
+            providerSessionId: input.providerSessionId,
+            requestId: input.requestId,
+          });
+        }
+        if (isServiceApproval(input.requestId)) {
+          if (
+            gateway &&
+            request.decision === input.decision &&
+            (yield* gateway.servicePlugins.approvals.respond(input))
+          )
+            return;
+          return yield* new RuntimeRequestResponseExecutionError({
+            reason: "request-not-resumable",
+            threadId: input.threadId,
+            requestId: input.requestId,
+            providerSessionId: input.providerSessionId,
+          });
+        }
+        const session = yield* getSession(input.providerSessionId);
+        if (Option.isNone(session)) {
+          return yield* new RuntimeRequestResponseExecutionError({
+            reason: "provider-session-not-active",
+            threadId: input.threadId,
+            providerSessionId: input.providerSessionId,
+            requestId: input.requestId,
+          });
+        }
+        yield* session.value.respondToRuntimeRequest({
+          requestId: input.requestId,
+          ...(input.decision === undefined ? {} : { decision: input.decision }),
+          ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
+          ...(input.answers === undefined ? {} : { answers: input.answers }),
+        });
+      },
+      (effect, input) =>
+        effect.pipe(
+          Effect.mapError((cause) =>
+            isRuntimeRequestResponseExecutionError(cause)
+              ? cause
+              : new RuntimeRequestResponseExecutionError({
+                  reason: "unexpected-failure",
+                  threadId: input.threadId,
+                  providerSessionId: input.providerSessionId,
+                  requestId: input.requestId,
+                  cause,
+                }),
+          ),
+        ),
+    ),
+  });
+};
+
 export const layer: Layer.Layer<
   RuntimeRequestServiceV2,
   never,
@@ -70,71 +157,9 @@ export const layer: Layer.Layer<
   RuntimeRequestServiceV2,
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const gateway = Option.getOrUndefined(yield* Effect.serviceOption(McpGateway.McpGateway));
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
 
-    return RuntimeRequestServiceV2.of({
-      respond: Effect.fn("RuntimeRequestService.respond")(
-        function* (input) {
-          const request = yield* projections.getRuntimeRequest(input.threadId, input.requestId);
-          if (request === undefined) {
-            return yield* new RuntimeRequestResponseExecutionError({
-              reason: "request-missing",
-              threadId: input.threadId,
-              providerSessionId: input.providerSessionId,
-              requestId: input.requestId,
-            });
-          }
-          // Dispatch persists resolution before this effect runs; pending requests are not executable.
-          if (request.status !== "resolved") {
-            return yield* new RuntimeRequestResponseExecutionError({
-              reason: "request-not-ready",
-              threadId: input.threadId,
-              providerSessionId: input.providerSessionId,
-              requestId: input.requestId,
-            });
-          }
-          if (
-            request.responseCapability.type !== "live" ||
-            request.responseCapability.providerSessionId !== input.providerSessionId
-          ) {
-            return yield* new RuntimeRequestResponseExecutionError({
-              reason: "request-not-resumable",
-              threadId: input.threadId,
-              providerSessionId: input.providerSessionId,
-              requestId: input.requestId,
-            });
-          }
-          const session = yield* sessions.get(input.providerSessionId);
-          if (Option.isNone(session)) {
-            return yield* new RuntimeRequestResponseExecutionError({
-              reason: "provider-session-not-active",
-              threadId: input.threadId,
-              providerSessionId: input.providerSessionId,
-              requestId: input.requestId,
-            });
-          }
-          yield* session.value.respondToRuntimeRequest({
-            requestId: input.requestId,
-            ...(input.decision === undefined ? {} : { decision: input.decision }),
-            ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
-            ...(input.answers === undefined ? {} : { answers: input.answers }),
-          });
-        },
-        (effect, input) =>
-          effect.pipe(
-            Effect.mapError((cause) =>
-              isRuntimeRequestResponseExecutionError(cause)
-                ? cause
-                : new RuntimeRequestResponseExecutionError({
-                    reason: "unexpected-failure",
-                    threadId: input.threadId,
-                    providerSessionId: input.providerSessionId,
-                    requestId: input.requestId,
-                    cause,
-                  }),
-            ),
-          ),
-      ),
-    });
+    return make(projections, gateway, sessions.get);
   }),
 );

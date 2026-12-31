@@ -125,9 +125,11 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
           hasKey: false,
           ...(blockedReason ? { blockedReason } : {}),
           ...(delisted ? { delisted: true } : {}),
-          operations: (["always", "write", "read"] as const).flatMap((level) =>
-            plugin.actions[level].map((name) => ({ name, level })),
-          ),
+          operations:
+            gateway?.servicePlugins.approvals.operations(plugin, serverName) ??
+            (["always", "write", "read"] as const).flatMap((level) =>
+              plugin.actions[level].map((name) => ({ name, level })),
+            ),
         };
       },
     );

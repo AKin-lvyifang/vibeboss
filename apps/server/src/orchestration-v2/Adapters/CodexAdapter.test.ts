@@ -2241,6 +2241,14 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
               transport: { type: "http", url: "https://example.com/mcp", headers: [] },
             },
             {
+              name: "plugin",
+              transport: {
+                type: "http",
+                url: "http://127.0.0.1:43123/mcp/up/@plugin",
+                headers: [],
+              },
+            },
+            {
               name: "linear",
               transport: {
                 type: "http",
@@ -2345,6 +2353,11 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       // A command it already has under that name stays a command, not a relay address.
       assert.deepEqual(relayed, ["managed", "devtools"]);
       assert.equal(config["mcp_servers.remote.enabled"], false);
+      assert.deepEqual(config["mcp_servers.plugin"], {
+        url: "http://127.0.0.1:43123/mcp/up/@plugin",
+        http_headers: {},
+        tool_timeout_sec: 3900,
+      });
       assert.deepEqual(config["mcp_servers.linear"], {
         url: "https://mcp.linear.app/mcp",
         http_headers: { Authorization: "Bearer lin" },
