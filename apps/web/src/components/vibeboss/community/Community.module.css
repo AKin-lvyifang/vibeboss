@@ -1438,6 +1438,9 @@
 .popBody:has(> .signature) {
   gap: 16px;
 }
+.popBody:has(> .signature) textarea {
+  min-height: 92px;
+}
 .pick button:hover {
   background: var(--accent);
 }

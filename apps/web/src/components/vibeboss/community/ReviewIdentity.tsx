@@ -24,13 +24,13 @@ export function ReviewIdentity({
 }) {
   const gt = useGT();
   const name = profile?.nickname || nickname.trim();
-  // Only the server can assign the random alias, and switching identities assigns a new one.
-  const mask = alias ?? gt`Anonymous user`;
   return (
     <div className={css.signature}>
       <div className={css.person} aria-live="polite">
-        {anonymous ? (
-          <VibeBossAvatar anonymous alias={alias ?? ""} size={36} />
+        {anonymous && alias ? (
+          <VibeBossAvatar anonymous alias={alias} size={36} />
+        ) : anonymous ? (
+          <VibeBossAvatar size={36} />
         ) : (
           <VibeBossAvatar
             size={36}
@@ -39,8 +39,10 @@ export function ReviewIdentity({
             avatarUrl={name ? profile?.avatarUrl : null}
           />
         )}
-        {anonymous || profile?.nickname ? (
-          <b dir="auto">{anonymous ? mask : name}</b>
+        {anonymous && !alias ? (
+          <span className="text-sm text-muted-foreground">{gt`You’ll get a random name and avatar when you post.`}</span>
+        ) : anonymous || profile?.nickname ? (
+          <b dir="auto">{anonymous ? alias : name}</b>
         ) : (
           <label>
             {gt`Nickname`}
