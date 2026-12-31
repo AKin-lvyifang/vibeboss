@@ -596,6 +596,86 @@ const msg = (text: string, id = "u") => ({
   text,
   attachments: [],
 });
+it.effect("requires complete user clauses for grants when creating and updating a card", () =>
+  Effect.gen(function* () {
+    const { api, store, io } = yield* fixture;
+    const allow = (quote: string) => [{ gate: "merge" as const, quote, standing: true }];
+    io.origin = () => Effect.succeed({ messages: [msg("不要合并")] });
+    const blocked = yield* Effect.flip(
+      api.open(me, {
+        project: "Test",
+        kind: "feature",
+        size: "small",
+        title: "Ship",
+        description: "Ship",
+        allow: allow("合并"),
+      }),
+    );
+    expect(blocked.code).toBe("forbidden");
+    expect(blocked.detail).toContain("不要合并");
+    expect(yield* store.list(lead)).toHaveLength(0);
+    yield* store.create(active);
+    io.origin = () => Effect.succeed({ messages: [msg("合并吧，标题再大一点")] });
+    const partial = yield* Effect.flip(api.update(me, { card: 1, allow: allow("合并") }));
+    expect(partial.detail).toContain("合并吧");
+    yield* api.update(me, { card: 1, allow: allow("合并吧") });
+    expect((yield* store.get("a")).grants[0]?.quote).toBe("合并吧");
+    io.origin = () =>
+      Effect.succeed({ messages: [msg("标题再大一点\n改完提交，检查通过后合并。其他不动")] });
+    yield* api.update(me, { card: 1, allow: allow("改完提交，检查通过后合并") });
+    expect((yield* store.get("a")).grants[0]?.quote).toBe("改完提交，检查通过后合并");
+  }).pipe(Effect.provide(db)),
+);
+it.effect.each(["merge", "ship", "approve"] as const)(
+  "rejects partial quotes before answering %s",
+  (gate) =>
+    Effect.gen(function* () {
+      const { api, store, io, sent } = yield* fixture;
+      yield* store.create(active);
+      const before = yield* store.change({ kind: "ask", input: { id: "a" } }, (s, at) => ({
+        ...s,
+        ask: {
+          id: "q",
+          gate,
+          question: null,
+          askedAt: at,
+          options: [{ id: gate, role: "primary" }],
+        },
+      }));
+      const quote = gate === "merge" ? "合并" : gate === "ship" ? "上线" : "批准";
+      const original = gate === "ship" ? "1 第二稿，2 用 B，4 上线" : "不要" + quote;
+      io.origin = () => Effect.succeed({ messages: [msg(original)] });
+      const reply = (citation: string) =>
+        api.update(me, {
+          card: 1,
+          answer: { askId: "q", text: quote, option: gate, quote: citation },
+        });
+      const blocked = yield* Effect.flip(reply(quote));
+      expect(blocked.code).toBe("forbidden");
+      expect(blocked.detail).toContain(gate === "ship" ? "4 上线" : original);
+      expect(yield* store.get("a")).toEqual(before);
+      expect(sent).toHaveLength(0);
+      if (gate === "ship") {
+        yield* reply("4 上线");
+        expect((yield* store.get("a")).grants[0]?.gate).toBe("ship");
+      }
+    }).pipe(Effect.provide(db)),
+);
+it.effect("keeps ordinary replies and forwards quotable by substring", () =>
+  Effect.gen(function* () {
+    const { api, store, io, sent } = yield* fixture;
+    yield* store.create(active);
+    io.origin = () => Effect.succeed({ messages: [msg("标题改成蓝色")] });
+    yield* api.update(owner, { card: 1, ask: { question: "什么颜色", options: ["蓝色", "红色"] } });
+    const askId = (yield* store.get("a")).ask!.id;
+    yield* api.update(me, {
+      card: 1,
+      answer: { askId, text: "蓝色", quote: "蓝色", option: "o0" },
+    });
+    yield* api.update(me, { card: 1, tell: "改成蓝色" });
+    expect(sent).toMatchObject([{ user: true }, { user: true }]);
+  }).pipe(Effect.provide(db)),
+);
 it.effect("only the chosen plan approval permits finishing, while text remains quotable", () =>
   Effect.gen(function* () {
     const { api, store, ops } = yield* fixture;
@@ -719,7 +799,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { api, store, io, sent, timeline, ops } = yield* fixture;
-      const text = "请继续".repeat(150) + "直接合并";
+      const text = "请继续".repeat(150) + "，直接合并";
       const source = {
         ...msg(text),
         attachments: [{ id: "image" }],

@@ -52,6 +52,27 @@ function verified(sources: readonly Model.Source[], quote: string) {
           : undefined))
     : undefined;
 }
+function approvalSource(sources: readonly Model.Source[], quote: string) {
+  const key = clean(quote);
+  const source = key && sources.findLast((s) => clean(s.text).includes(key));
+  if (!source) return error("forbidden", "找不到对应的用户原话。");
+  // Compare as before, but preserve the original clause boundaries and wording for retries.
+  const text = clean(source.text);
+  const first = text.indexOf(key);
+  const boundaries = new Set([0]);
+  let offset = 0,
+    original = "";
+  for (const part of source.text.split(/(?<=[，。、！？；：,.!?;:…\r\n\u2028\u2029])/u)) {
+    const start = offset;
+    offset += clean(part).length;
+    if (start < first + key.length && offset > first) original += part;
+    boundaries.add(offset);
+  }
+  for (const start of boundaries) {
+    if (boundaries.has(start + key.length) && text.startsWith(key, start)) return source;
+  }
+  return error("forbidden", "请完整引用用户原话后重试。原句为「" + original.trim() + "」");
+}
 function rank(cards: readonly Model.State[], query?: string) {
   if (!query) return cards;
   const words = new Set(tokenize(query).split(" ").filter(Boolean));
@@ -78,8 +99,8 @@ function grant(
 ) {
   const grants: Model.State["grants"][number][] = [];
   for (const a of input ?? []) {
-    const m = verified(sources, a.quote);
-    if (!m) return error("forbidden", "No matching user message for approval.");
+    const m = approvalSource(sources, a.quote);
+    if (Model.isError(m)) return m;
     const { environmentId, threadId, messageId, runId } = m;
     grants.push({
       gate: a.gate,
@@ -564,18 +585,21 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const sources = [...(c.meta?.sources ?? []), ...origin.messages];
     const grants = grant(c, i.allow, sources, yield* now);
     if (!Array.isArray(grants)) return yield* grants;
+    const requiresApproval = i.answer && c.ask && ["merge", "ship", "approve"].includes(c.ask.gate);
     const source = i.answer?.quote
-      ? verified(sources, i.answer.quote)
+      ? requiresApproval
+        ? approvalSource(sources, i.answer.quote)
+        : verified(sources, i.answer.quote)
       : i.tell
         ? verified(sources, i.tell)
         : undefined;
+    if (Model.isError(source)) return yield* source;
     if (i.answer?.quote && !source)
       return yield* error("forbidden", "The quoted answer is missing.");
     const by = source || grants.length ? "user" : "agent";
     if (i.answer && (!c.ask || c.ask.id !== i.answer.askId))
       return yield* error("conflict", "问题已失效。");
-    if (i.answer && c.ask && !source && ["merge", "ship", "approve"].includes(c.ask.gate))
-      return yield* denied();
+    if (requiresApproval && !source) return yield* denied();
     const draft = c.stage === "idea" || c.stage === "draft";
     const patch =
       draft ||
