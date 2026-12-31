@@ -176,7 +176,11 @@ export function SuperAgentProfileView({
     toastManager.add({
       type: changed ? "warning" : "error",
       title: gt({ context: "an edit to the Super Agent's profile" })`Not saved`,
-      description: reason(failure),
+      // Unlike an undo, the draft stays open and saving it again replaces the newer text.
+      description:
+        errorCode(failure) === "conflict"
+          ? gt`The profile changed elsewhere. Your text is still here, save it again.`
+          : reason(failure),
     });
     return false;
   };
