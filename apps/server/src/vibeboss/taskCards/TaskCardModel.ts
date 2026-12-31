@@ -52,10 +52,12 @@ export type Meta = {
   wake?: { kind: "merge" | "retry"; text: string; eventId: string };
   merge?: import("./TaskCardMerge.ts").Intent;
   sources?: readonly Source[];
+  scheduledAsk?: NonNullable<State["ask"]>;
+  openedFrom?: { threadId: ThreadId; messageId?: Source["messageId"] };
   dispatches?: number;
   lastRun?: RunId;
   remote?: Record<string, EnvironmentId>;
-  runtime?: { requestId: string; questionId?: string; threadId: ThreadId };
+  runtime?: { requestId: string; questionId?: string; threadId: ThreadId; multiple?: boolean };
   taskFile?: { root: string; path: string; archive?: string; version?: string };
 };
 export type State = Omit<TaskCard, Derived> & {
@@ -255,9 +257,39 @@ function granted(card: State, gate: TaskCardGate, heads: Heads) {
     (g) =>
       g.gate === gate &&
       (g.scope === "standing" ||
-        (gate !== "merge" && gate !== "ship" && !heads.length && !g.heads?.length) ||
+        (gate !== "merge" && gate !== "conflict" && gate !== "ship") ||
+        (gate === "ship" &&
+          card.pullRequests.every((p) => p.state === "closed" || p.state === "merged")) ||
         covers(g.heads ?? [], heads)),
   );
+}
+export function rework(s: State): State {
+  return {
+    ...Struct.omit(s, ["undo", "reason"]),
+    stage: "active",
+    settledAt: null,
+    finishedAt: null,
+    reworking: true,
+    ask: null,
+    waiting: null,
+    qa: null,
+    report: null,
+    reworkCount: s.reworkCount + 1,
+    grants: s.grants.filter((g) => g.scope === "standing"),
+    meta: Struct.omit(s.meta ?? {}, ["merge", "scheduledAsk", "landed", "reportAsked", "wake"]),
+  };
+}
+export function sources(old: readonly Source[] | undefined, add: readonly Source[]) {
+  return [...new Map([...(old ?? []), ...add].map((s) => [s.messageId, s])).values()];
+}
+export function holdShip(s: State): State {
+  return {
+    ...s,
+    ask: null,
+    stage: "waiting",
+    grants: s.grants.filter((g) => g.gate !== "ship"),
+    waiting: { reason: "hold", gate: "ship", autoStart: false },
+  };
 }
 export function currentHeads(card: State): Heads {
   const prs = card.pullRequests.filter((pr) => pr.state !== "closed" && pr.state !== "merged");

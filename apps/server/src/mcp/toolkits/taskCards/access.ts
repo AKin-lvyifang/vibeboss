@@ -102,13 +102,17 @@ export const guard = Effect.fn("TaskCards.guard")(function* (
       };
   }
   if (send && input.threadId && "taskId" in result && typeof result.taskId === "string") {
-    yield* runtime.tools
+    const binding = yield* runtime.tools
       .attach(p, input, {
         taskId: result.taskId,
         threadId: input.threadId,
         environmentId: input.environmentId,
       })
-      .pipe(Effect.mapError(failure));
+      .pipe(Effect.result);
+    if (binding._tag === "Failure") {
+      yield* Effect.logWarning("Could not register sent follow-up", binding.failure);
+      return { ...result, taskCardReminder: "消息已送出，未登记到任务卡，请勿重复发送。" };
+    }
   }
   if (previous && role)
     return { ...result, taskCardReminder: reminder(previous, role.stepId, role.state === "done") };

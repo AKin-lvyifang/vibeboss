@@ -347,7 +347,7 @@ it.effect(
       expect(archived.content).toContain("完成备注");
       expect(archived.content).toContain("已交付");
       expect(yield* Memory.readOptional(yield* Memory.folderOf(root), "tasks/build.md")).toBeNull();
-      expect(sent.filter((m) => m.threadId === host && m.text.includes("done"))).toHaveLength(1);
+      expect(sent.filter((m) => m.threadId === host && m.text.includes("已完成"))).toHaveLength(1);
       expect(sent.filter((m) => m.threadId === threadId)).toHaveLength(0);
       yield* ops.card({ kind: "rework", cardId: "a", requestId: "redo", input: { text: "修改" } });
       yield* files.refresh("a");
@@ -528,5 +528,71 @@ it.effect("permits offline changes only when no merge may be pending", () =>
         pullRequests: c.pullRequests.map((p) => ({ ...p, state: "merging" })),
       }),
     );
+  }).pipe(Effect.provide(db)),
+);
+
+import * as Tools from "./TaskCardTools.ts";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
+it.effect("uses the quoted Super Agent decision, reopens on feedback and guards the next PR", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    const superId = ThreadId.make("super");
+    const env = EnvironmentId.make("local");
+    let text = "合并吧";
+    const io: Actions.Ports = {
+      environmentId: env,
+      projects: Effect.succeed([]),
+      origin: () =>
+        Effect.succeed({
+          messages: [
+            {
+              threadId: superId,
+              environmentId: env,
+              messageId: MessageId.make(text),
+              text,
+              attachments: [],
+            },
+          ],
+        }),
+      send: f.ports.send,
+      superThread: Effect.succeed(null),
+      prepare: () => Effect.die("unexpected"),
+      stop: () => Effect.void,
+      record: () => Effect.void,
+      pr: f.api.pr,
+      cancelMerge: f.api.cancelMerge,
+    };
+    const api = Tools.make(f.store, yield* Actions.make(f.store, io), io);
+    const me = { threadId: superId, projectId, role: "super" as const, title: "Inbox" };
+    yield* Effect.flip(f.api.before(threadId, f.request));
+    const askId = (yield* f.store.get("a")).ask!.id;
+    yield* api.update(me, { card: 1, answer: { askId, text, quote: text, option: "merge" } });
+    expect(f.actions.map((a) => a.number)).toEqual([2]);
+    yield* f.api.sync(threadId, ref, true);
+    expect((yield* f.store.get("a")).stage).toBe("done");
+    text = "再改一下";
+    yield* api.update(me, { card: 1, tell: text });
+    const c = yield* f.store.get("a");
+    expect(c).toMatchObject({
+      stage: "active",
+      reworking: true,
+      qa: null,
+      report: null,
+      reworkCount: 1,
+    });
+    const request = { ...f.request, number: 3, expectedHeadSha: "b" };
+    expect((yield* Effect.flip(f.api.before(threadId, request))).detail).toContain("QA");
+    yield* api.update({ ...me, role: "lead", threadId }, { card: 1, qa: { verdict: "passed" } });
+    yield* Effect.flip(f.api.before(threadId, request));
+    text = "先别合并";
+    yield* api.update(me, {
+      card: 1,
+      answer: { askId: (yield* f.store.get("a")).ask!.id, text, quote: text, option: "hold" },
+    });
+    const held = yield* f.store.get("a");
+    expect(held.waiting?.gate).toBe("merge");
+    expect(Model.needsAnswer(held, "merge")).toBe(true);
+    expect(f.actions).toHaveLength(1);
   }).pipe(Effect.provide(db)),
 );

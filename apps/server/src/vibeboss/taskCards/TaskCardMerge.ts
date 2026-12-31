@@ -562,12 +562,18 @@ export function make(store: Store, io: Ports) {
             applying: id,
             input: { id: c.id, clientRequestId: "apply:" + id },
           },
-          (s) => ({
-            ...s,
-            ask: null,
-            stage: "waiting",
-            waiting: { reason: "hold", autoStart: false },
-          }),
+          (s) =>
+            Model.setAsk(
+              {
+                ...s,
+                ask: null,
+                stage: "waiting",
+                waiting: { reason: "hold", gate: "merge", autoStart: false },
+              },
+              { gate: "merge" },
+              true,
+              true,
+            ),
         ),
       );
     }
