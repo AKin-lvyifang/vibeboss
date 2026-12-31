@@ -14,6 +14,7 @@ import { appendMarkdown } from "./VibeBossProposalFile.ts";
 const optional = Schema.optionalKey(Schema.String);
 export const AgentWrite = Schema.Struct({
   path: Schema.String,
+  card: Schema.optionalKey(Schema.Union([Schema.Int, Schema.String])),
   content: optional,
   expectedVersion: optional,
   oldText: optional,

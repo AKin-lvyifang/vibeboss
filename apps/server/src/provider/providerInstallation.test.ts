@@ -418,6 +418,7 @@ describe("provider installation routing", () => {
           "copilot",
           "kiro-cli",
           "sigit",
+          "cxb",
           "code-acp",
           "fx",
           "doubao",
@@ -461,6 +462,15 @@ describe("provider installation routing", () => {
           assert.notProperty(first.vibebossAgentDiscovery, id);
         const local = yield* router.detectAcpPresets.pipe(
           Effect.provideService(HostProcess.Environment, env),
+        );
+        assert.deepInclude(
+          local.installedAgents?.find(({ id }) => id === "cxb"),
+          {
+            driver: acp,
+            added: true,
+            name: "程小帮",
+            config: { source: "local", commandPath: bin + "/cxb", commandArgs: ["acp"] },
+          },
         );
         assert.deepInclude(
           local.installedAgents?.find(({ id }) => id === "gemini"),

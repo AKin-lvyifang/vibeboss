@@ -508,6 +508,9 @@ const T3_MCP_TOOL_DEFINITIONS = {
   vibeboss_rules_history: tool(["Read", "Reading", "Read", "earlier lead rules"], "project-read"),
   taste_memory_search: tool(["Search", "Searching", "Searched", "pitfall memory"], null),
   taste_memory_update: tool(["Update", "Updating", "Updated", "pitfall memory"], null),
+  task_card_open: tool(["Create", "Creating", "Created", "task card"], null),
+  task_card_read: tool(["Read", "Reading", "Read", "task cards"], null),
+  task_card_update: tool(["Update", "Updating", "Updated", "task card"], null),
   today_goals: tool(["Use", "Using", "Used", "goals and principles"], "project-read"),
   project_memory_archive: tool(
     ["Archive", "Archiving", "Archived", "a project memory task"],

@@ -29,6 +29,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { TaskCardError } from "@t3tools/contracts/vibebossTaskCards";
 import { memoryProposalExamples } from "@t3tools/contracts/vibebossMemoryProposal.examples";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -1224,4 +1225,47 @@ it.effect("denies market file changes to a read-only connection before dispatch"
         requiredPermission: AuthSettingsWriteScope,
       });
   }).pipe(Effect.scoped),
+);
+
+it.effect("requires repository write access for a merge policy change inside RPC middleware", () =>
+  Effect.gen(function* () {
+    const tag = WS_METHODS.vibebossTaskCardsSetAsk;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (name): name is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => name !== tag,
+      ),
+    );
+    let called = false;
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(tag, () =>
+            Effect.sync(() => {
+              called = true;
+            }).pipe(
+              Effect.andThen(
+                Effect.fail(new TaskCardError({ code: "forbidden", detail: "handler" })),
+              ),
+            ),
+          ),
+          RpcAuthorization.layer([AuthOrchestrationOperateScope]),
+        ),
+      ),
+    );
+    expect(
+      yield* Effect.flip(
+        client[tag]({
+          id: "a",
+          expectedRevision: 1,
+          clientRequestId: "req",
+          target: { gate: "merge" },
+          ask: false,
+        }),
+      ),
+    ).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthSourceControlWriteScope,
+    });
+    expect(called).toBe(false);
+  }),
 );

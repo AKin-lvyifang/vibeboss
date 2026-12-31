@@ -1,3 +1,4 @@
+import { superAgentProjectId } from "@t3tools/contracts/vibebossSuperAgent";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Atom from "effect/reactivity/Atom";
@@ -57,6 +58,25 @@ function makeHarness(withConfig = true) {
 }
 
 describe("project scratch identity", () => {
+  it("excludes the Super Agent from project lists but preserves direct lookup", () => {
+    const { registry, projects, snapshotAtom } = makeHarness();
+    try {
+      const source = registry.get(snapshotAtom(environmentId));
+      registry.set(snapshotAtom(environmentId), {
+        ...source,
+        projects: [...source.projects, { ...v2Project, id: superAgentProjectId }],
+      });
+      expect(registry.get(projects.projectsAtom).map((p) => p.id)).not.toContain(
+        superAgentProjectId,
+      );
+      expect(
+        registry.get(projects.projectAtom({ environmentId, projectId: superAgentProjectId }))?.id,
+      ).toBe(superAgentProjectId);
+    } finally {
+      registry.dispose();
+    }
+  });
+
   it("updates a loaded project when config arrives, preserving unrelated projects and snapshots", () => {
     const { registry, projects, configAtom, snapshotAtom } = makeHarness();
     try {

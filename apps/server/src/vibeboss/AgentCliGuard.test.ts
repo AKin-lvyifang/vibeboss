@@ -1,6 +1,11 @@
 import { assert, it } from "@effect/vitest";
 
-import { agentCliInCommand, claudeAgentCliGuard, withAgentCliGuardPath } from "./AgentCliGuard.ts";
+import {
+  cardCliGuard,
+  agentCliInCommand,
+  claudeAgentCliGuard,
+  withAgentCliGuardPath,
+} from "./AgentCliGuard.ts";
 
 it("finds another agent's CLI anywhere a command list, pipe or prefix can hide it", () => {
   assert.strictEqual(agentCliInCommand('agy -p "review" --model x'), "agy");
@@ -50,4 +55,31 @@ it("puts the guard folder first on PATH", () => {
   assert.strictEqual(withAgentCliGuardPath("/g", "/usr/bin:/bin"), "/g:/usr/bin:/bin");
   assert.strictEqual(withAgentCliGuardPath("/g", undefined), undefined);
   assert.strictEqual(withAgentCliGuardPath(null, "/usr/bin"), "/usr/bin");
+});
+it("denies only gh pr merge for a card thread and consults current ownership", async () => {
+  let active = true;
+  const hook = cardCliGuard(() => Promise.resolve(active));
+  const run = (command: string) =>
+    hook(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "Bash",
+        tool_input: { command },
+        tool_use_id: "t",
+        session_id: "s",
+        transcript_path: "",
+        cwd: "/",
+      },
+      "t",
+      { signal: new AbortController().signal },
+    );
+  assert.deepStrictEqual(await run("gh pr view 12"), {});
+  assert.deepStrictEqual(await run("echo gh pr merge 12"), {});
+  const blocked = await run("cd repo && gh pr merge 12 --squash");
+  assert.include(
+    String(Reflect.get(Reflect.get(blocked, "hookSpecificOutput"), "permissionDecisionReason")),
+    "pull_request_merge",
+  );
+  active = false;
+  assert.deepStrictEqual(await run("gh pr merge 12"), {});
 });

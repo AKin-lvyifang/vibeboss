@@ -1,3 +1,6 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import * as SuperRuntime from "../vibeboss/superAgent/Runtime.ts";
+import { projectionEvent as taskCardEvent } from "../vibeboss/taskCards/TaskCardRecords.ts";
 import { currentEgress } from "@t3tools/shared/VibeBossEgress";
 import { projectionEvent as pluginCardEvent } from "../vibeboss/plugins/PluginCard.ts";
 import { projectionEvent as memoryProposalEvent } from "../vibeboss/VibeBossProposalProjection.ts";
@@ -1031,6 +1034,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.created.record":
       return command.parentThreadId;
     case "vibeboss.pluginCard.record":
+    case "task_card.record":
     case "memory_proposal.record":
     case "secret_request.record":
     case "link_request.record":
@@ -4058,7 +4062,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? {}
             : { idleCompaction: queuedMessage.idleCompaction }),
         }),
-        ...(freshContext ? { freshContext: true } : {}),
+        ...(freshContext &&
+        !(
+          isSuperAgent({ threadId: queuedRun.threadId }) &&
+          (yield* (
+            SuperRuntime.get(projectionStore)?.isAuto(queuedMessage.id) ?? Effect.succeed(false)
+          ))
+        )
+          ? { freshContext: true }
+          : {}),
         providerThreadId: queuedProviderThread.id,
         inputIntent: "queued_turn",
         status: "completed",
@@ -5954,6 +5966,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     origin: "direct" | "side-chat" | "auto-settle" = "direct",
   ) {
+    if (
+      isSuperAgent(command) &&
+      (command.type === "thread.archive" ||
+        command.type === "thread.settle" ||
+        command.type === "thread.auto-settle.set")
+    ) {
+      if (origin === "auto-settle") return;
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Super Agent 会话不支持沉底或归档。",
+      });
+    }
     const thread = yield* projectionStore.getThread(command.threadId).pipe(
       Effect.mapError(
         (cause) =>
@@ -11151,7 +11176,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         text: dispatchText,
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
-        ...(freshContext ? { freshContext: true } : {}),
+        ...(freshContext &&
+        !(
+          isSuperAgent({ threadId: command.threadId }) &&
+          (yield* (
+            SuperRuntime.get(projectionStore)?.isAuto(command.messageId) ?? Effect.succeed(false)
+          ))
+        )
+          ? { freshContext: true }
+          : {}),
         ...(run.contextHandoffId === null ? modelSwitchSince(projection, modelSelection) : {}),
       };
       const preparationTurnItem: OrchestrationV2TurnItem | null =
@@ -20673,17 +20706,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (event) yield* emit(events, command)(event);
         break;
       }
+      case "task_card.record":
       case "memory_proposal.record": {
-        const event = yield* memoryProposalEvent(projectionStore, command).pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestratorDispatchError({
-                commandId: command.commandId,
-                commandType: command.type,
-                cause,
-              }),
-          ),
-        );
+        const failed = (cause: unknown) =>
+          new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause,
+          });
+        const event =
+          command.type === "task_card.record"
+            ? yield* taskCardEvent(projectionStore, command).pipe(Effect.mapError(failed))
+            : yield* memoryProposalEvent(projectionStore, command).pipe(Effect.mapError(failed));
         if (event) yield* emit(events, command)(event);
         break;
       }
@@ -20871,6 +20905,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           pendingRestartStop !== undefined ||
           isUnobservedAcknowledgement(command) ||
           command.type === "thread.background-work.settle" ||
+          // Replaying an older task card row must leave its newer revision in place.
+          command.type === "task_card.record" ||
           // A stale visit changes no read state.
           command.type === "thread.visit" ||
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.
@@ -22410,6 +22446,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ) {
             return "superseded" as const;
           }
+          if (isSuperAgent(input)) return "superseded" as const;
           if (input.action === "settle") {
             yield* dispatchWithReceiptEffect({
               type: "thread.settle",

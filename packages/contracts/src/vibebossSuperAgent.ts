@@ -101,6 +101,8 @@ export const SuperAgentState = Schema.Struct({
   autoStart: SuperAgentAutoStart,
   /** Changes the moment a card finishes, so an open profile page can play the level up. */
   level: SuperAgentLevel,
+  /** Counts a card once, even when it finishes again after rework. */
+  finishedCards: Schema.optionalKey(NonNegativeInt),
   /** A switch that is under way or went wrong. The old host stays in charge until it is done. */
   handover: Schema.optionalKey(
     Schema.Struct({
@@ -149,6 +151,19 @@ export const SuperAgentProfile = Schema.Struct({
   }),
 });
 export type SuperAgentProfile = typeof SuperAgentProfile.Type;
+/**
+ * What a `[words](memory:<id>)` link in a reply points to: the user's own sentence and where it was
+ * said. Ids come with the memory the agent was given; an unknown one is `not_found`.
+ */
+export const SuperAgentCitation = Schema.Struct({
+  id: Id,
+  text: Schema.String,
+  /** Project or conversation it was said in. */
+  source: Schema.NullOr(Schema.String),
+  at: Schema.NullOr(IsoDateTime),
+  card: Schema.optionalKey(TaskCardRef),
+});
+export type SuperAgentCitation = typeof SuperAgentCitation.Type;
 export const SuperAgentProfileChange = Schema.Struct({
   id: Id,
   chapter: SuperAgentChapter,
@@ -179,6 +194,7 @@ export const SUPER_AGENT_METHODS = {
   vibebossSuperAgentSavePassage: "vibeboss.superAgent.savePassage",
   vibebossSuperAgentProfileHistory: "vibeboss.superAgent.profileHistory",
   vibebossSuperAgentUndoPassage: "vibeboss.superAgent.undoPassage",
+  vibebossSuperAgentCitation: "vibeboss.superAgent.citation",
 } as const;
 
 const Failure = Schema.Union([SuperAgentError, EnvironmentAuthorizationError]);
@@ -230,7 +246,24 @@ export const superAgentRpcs = [
     error: Failure,
   }),
   Rpc.make(SUPER_AGENT_METHODS.vibebossSuperAgentUndoPassage, {
-    payload: Schema.Struct({ changeId: Id, expectedRevision: Schema.String }),
+    payload: Schema.Struct({
+      changeId: Id,
+      expectedRevision: Schema.String,
+      /** Puts an undone change back. */
+      restore: Schema.optionalKey(Schema.Boolean),
+    }),
     ...profile,
   }),
+  Rpc.make(SUPER_AGENT_METHODS.vibebossSuperAgentCitation, {
+    payload: Schema.Struct({ id: Id }),
+    success: SuperAgentCitation,
+    error: Failure,
+  }),
 ] as const;
+
+// These are local to an environment. Keep the conversation addressable by id, never by title.
+export const superAgentProjectId = ProjectId.make("vibeboss-super-agent");
+export const superAgentThreadId = ThreadId.make("thread:vibeboss-super-agent");
+export function isSuperAgent(id: { threadId?: string | null; projectId?: string | null }) {
+  return id.threadId === superAgentThreadId || id.projectId === superAgentProjectId;
+}

@@ -1,0 +1,675 @@
+import type { EnvironmentId, ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import {
+  TaskCardError,
+  type TaskCardRecord,
+  type TaskCardDemoVersion,
+  type TaskCardRef,
+  type TaskCard,
+} from "@t3tools/contracts/vibebossTaskCards";
+import { VibeBossError } from "@t3tools/contracts/vibeboss";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Struct from "effect/Struct";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Model from "./TaskCardModel.ts";
+import type * as Store from "./TaskCardStore.ts";
+import { LEAD_CARD_RULES } from "../superAgent/SuperAgentText.ts";
+function firstMessage(c: Model.State) {
+  const messages = c.meta?.sources ?? [];
+  const findings = c.idea?.findings ?? [];
+  return [
+    "#" + c.number + " " + c.title,
+    c.description,
+    LEAD_CARD_RULES,
+    ...(messages.length
+      ? [
+          "用户原话（要引用时照抄，不改字）：\n" +
+            messages.map((m) => "[" + m.messageId + "] " + m.text).join("\n"),
+        ]
+      : []),
+    ...(findings.length ? ["已经查到的：\n" + findings.join("\n")] : []),
+  ].join("\n\n");
+}
+
+export type Result<T> = Effect.Effect<T, TaskCardError>;
+export type Message = {
+  id: string;
+  threadId: ThreadId;
+  text: string;
+  attachments?: Model.Source["attachments"];
+  user?: boolean;
+  runtime?: Model.Meta["runtime"];
+  decision?: string;
+};
+type Stop = {
+  card: Model.State;
+  tasks: string[];
+  interrupt: boolean;
+  runId?: RunId;
+  message?: Message;
+};
+type Prepared =
+  | { threadId: ThreadId; create: Result<void>; lead?: Model.State["lead"] }
+  | { quota: string; alternatives: readonly { id: string; label: string }[] };
+export interface Ports {
+  environmentId: EnvironmentId;
+  projects: Result<readonly { id: ProjectId; title: string }[]>;
+  superThread: Result<ThreadId | null>;
+  prepare: (card: Model.State, id: string, provider?: string) => Result<Prepared>;
+  origin: (id: ThreadId, recent?: boolean) => Result<{ messages: readonly Model.Source[] }>;
+  send: (m: Message) => Result<void>;
+  record: (r: TaskCardRecord) => Result<void>;
+  readRecord?: (thread: ThreadId, id: string) => Result<TaskCardRecord>;
+  running?: (threadId: ThreadId) => Result<RunId | null>;
+  stop: (
+    card: Model.State,
+    tasks: readonly string[],
+    interrupt: boolean,
+    id: string,
+    runId?: RunId,
+  ) => Result<void>;
+  versions?: (threadId: ThreadId) => Result<readonly TaskCardDemoVersion[]>;
+  cancelMerge?: (card: Model.State) => Result<void>;
+  recoverFile?: (id: string) => Result<unknown>;
+  refresh?: (threadId: ThreadId) => Result<void>;
+  pr?: (card: Model.State, op: Store.Operation) => Result<TaskCard>;
+}
+export const error = (code: TaskCardError["code"], detail: string) =>
+  new TaskCardError({ code, detail });
+export const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+export const ref = (c: Model.State, environmentId: EnvironmentId) => ({
+  environmentId,
+  id: c.id,
+  number: c.number,
+  title: c.title,
+  size: c.size,
+  kind: c.kind,
+});
+const addSeconds = (at: string, seconds: number) =>
+  DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(at), { seconds }));
+
+const reply: Readonly<Record<string, string>> = {
+  accept: "验收通过",
+  approve: "批准",
+  reject: "不批准，先停下",
+  retry: "再试一次",
+  stop: "先停下",
+  ship: "可以发版",
+  useReturned: "就用已经交回的",
+  merge: "合并",
+  hold: "暂不合并",
+  resolve: "解决冲突",
+  viewPr: "查看 PR",
+  rework: "返工",
+  viewResult: "查看结果",
+  viewDrafts: "查看稿件",
+};
+type Input = {
+  to?: Model.Move;
+  reason?: string;
+  text?: string;
+  optionId?: string;
+  versionId?: string;
+  askId?: string;
+  source?: Model.Source;
+  chosen?: string;
+  byAgent?: boolean;
+};
+export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.Store, io: Ports) {
+  const scope = yield* Effect.scope;
+  const locks = yield* KeyedLock.make<string>();
+  const stop = Effect.fn("TaskCardActions.stop")(function* (id: string, body: Stop) {
+    yield* io.stop(body.card, body.tasks, body.interrupt, id, body.runId);
+    if (body.message) yield* io.send(body.message);
+  });
+  const delivery = (id: string) =>
+    locks.withLock(
+      id,
+      Effect.gen(function* () {
+        const row = yield* store.take(id);
+        if (!row) return;
+        const send =
+          row.target === "stop"
+            ? stop(row.id, row.body as Stop)
+            : row.target === "record"
+              ? io.record(row.body as TaskCardRecord)
+              : io.send(row.body as Message);
+        yield* send.pipe(
+          Effect.tapError((e) =>
+            Effect.gen(function* () {
+              if (row.cardId)
+                yield* store.change({ kind: "delivery", input: { id: row.cardId } }, (c) => ({
+                  ...c,
+                  unread: true,
+                  undelivered: e.detail.slice(0, 300).trim() || e.code,
+                }));
+              if (e.code !== "unreachable") yield* store.ack(id);
+            }),
+          ),
+        );
+        yield* store.ack(id);
+      }),
+    );
+  const schedule = Effect.fn("TaskCardActions.schedule")(function* (d: Store.Delivery) {
+    const ms = d.notBefore
+      ? DateTime.toEpochMillis(DateTime.makeUnsafe(d.notBefore)) -
+        DateTime.toEpochMillis(yield* DateTime.now)
+      : 0;
+    if (ms <= 0) return yield* delivery(d.id);
+    yield* delivery(d.id).pipe(
+      Effect.delay(ms),
+      Effect.catchCause(Effect.logWarning),
+      Effect.forkIn(scope),
+    );
+  });
+  const publish = Effect.fn("TaskCardActions.publish")(function* (r: TaskCardRecord, cardId = "") {
+    const id = "row:" + r.recordId + ":" + r.revision;
+    yield* store.queue(cardId, { id, target: "record", body: r });
+    yield* delivery(id);
+  });
+  const recordCard = (c: Model.State) => ref(c, io.environmentId);
+  const show = (threadId: ThreadId, recordId: string, body: TaskCardRecord["body"], cardId = "") =>
+    publish({ threadId, recordId, body, revision: 1 }, cardId);
+  const notify = Effect.fn("TaskCardActions.notify")(function* (c: Model.State) {
+    const { status } = Model.toCard(c);
+    if (
+      !c.followed ||
+      !["confirm", "check", "approve", "error", "conflict", "done"].includes(status)
+    )
+      return;
+    const threadId = yield* io.superThread;
+    if (!threadId || threadId === c.leadThreadId) return;
+    const owner = (yield* io.origin(threadId, true)).messages.at(-1)?.messageId ?? "initial";
+    const id = "notify:" + threadId + ":" + owner;
+    const op = {
+      kind: "notify",
+      requestId: id,
+      cardId: null,
+      input: { threadId, owner },
+      by: "server" as const,
+    };
+    const receipt = yield* store.begin(op);
+    if (receipt.state !== "started") return;
+    const message: Message = { id, threadId, text: "#" + c.number + " " + status };
+    yield* store.queue(c.id, { id, target: "message", body: message });
+    yield* store.complete(id, true);
+    yield* delivery(id);
+  });
+  const dispatch = Effect.fn("TaskCardActions.dispatch")(function* (
+    c: Model.State,
+    key: string,
+    provider?: string,
+  ) {
+    const replay = yield* store.receipt("apply:" + key);
+    if (replay) return replay;
+    if (!["draft", "idea", "waiting"].includes(c.stage) && c.ask?.cause?.kind !== "quota")
+      return yield* Model.invalid("任务已经派出。");
+    const count = (c.meta?.dispatches ?? 0) + 1;
+    const id = "card:" + c.id + ":" + count;
+    const target = c.leadThreadId
+      ? { threadId: c.leadThreadId, create: Effect.void, lead: c.lead }
+      : yield* io.prepare(c, id, provider).pipe(
+          Effect.tapError((e) =>
+            store.change({ kind: "dispatchFailure", input: { id: c.id } }, (s) => ({
+              ...s,
+              stage: "waiting",
+              waiting: { reason: "blocked", autoStart: false },
+              unread: true,
+              undelivered: e.detail.slice(0, 300),
+            })),
+          ),
+        );
+    if ("quota" in target) {
+      yield* store.change({ kind: "quota", input: { id: c.id } }, (s, at) => ({
+        ...s,
+        stage: "active",
+        unread: true,
+        waiting: null,
+        ask: {
+          id: key,
+          gate: "question",
+          question: null,
+          cause: { kind: "quota", who: target.quota },
+          options: target.alternatives
+            .slice(0, 12)
+            .map((v) => ({ ...v, role: "secondary" as const })),
+          askedAt: at,
+        },
+      }));
+      return yield* error(
+        "needs_answer",
+        "Provider quota exhausted. Choose another available provider.",
+      );
+    }
+    yield* target.create.pipe(
+      Effect.tapError((e) =>
+        store.change({ kind: "dispatchFailure", input: { id: c.id } }, (s) => ({
+          ...s,
+          stage: "waiting",
+          waiting: { reason: "blocked", autoStart: false },
+          unread: true,
+          undelivered: e.detail.slice(0, 300),
+        })),
+      ),
+    );
+    const message: Message = {
+      id,
+      threadId: target.threadId,
+      text: firstMessage(c),
+      attachments: c.meta?.sources?.flatMap((m) => m.attachments) ?? [],
+    };
+    const updated = yield* store.change(
+      {
+        kind: "dispatch",
+        by: "server",
+        input: { id: c.id, expectedRevision: c.revision, clientRequestId: "apply:" + key },
+        delivery: { id, target: "message", body: message },
+      },
+      (s, at) => ({
+        ...Struct.omit(s, ["undelivered", "undo"]),
+        stage: "active",
+        leadThreadId: target.threadId,
+        lead: target.lead ?? s.lead,
+        startedAt: s.startedAt ?? at,
+        waiting: null,
+        ask: null,
+        settledAt: null,
+        meta: { ...s.meta, dispatches: count },
+      }),
+    );
+    yield* delivery(id);
+    return updated;
+  });
+  const forward = Effect.fn("TaskCardActions.forward")(function* (
+    c: Model.State,
+    id: string,
+    text: string,
+    source?: Model.Source,
+  ) {
+    if (!c.leadThreadId) return yield* Model.invalid("任务尚未派出。");
+    const body: Message = {
+      id,
+      threadId: c.leadThreadId,
+      text,
+      ...(source ? { attachments: source.attachments, user: true } : {}),
+    };
+    const updated = yield* store.change(
+      {
+        kind: "forward",
+        by: source ? "user" : "agent",
+        input: { id: c.id, clientRequestId: "apply:" + id, text },
+        delivery: { id, target: "message", body },
+      },
+      (s) => ({
+        ...Struct.omit(s, ["undelivered"]),
+        ...(source ? { meta: { ...s.meta, sources: [...(s.meta?.sources ?? []), source] } } : {}),
+      }),
+    );
+    yield* delivery(id);
+    return updated;
+  });
+  const execute = Effect.fn("TaskCardActions.execute")(function* (op: Store.Operation) {
+    const { cardId, kind, requestId: key } = op;
+    if (!cardId) return yield* Model.invalid("Missing card");
+    const input = op.input as Input;
+    const c = yield* store.get(cardId);
+    const id = "apply:" + key;
+    const prior = yield* store.receipt(id);
+    if (prior) return Model.toCard(prior);
+    const by = op.by ?? "user";
+    if (c.meta?.merge?.submitted === key && io.pr) return yield* io.pr(c, op);
+    if (
+      kind === "answer" &&
+      c.ask?.cause?.kind === "quota" &&
+      !c.ask.options.some((x) => x.id === input.optionId)
+    )
+      return yield* Model.invalid("请选择可用的智能体。");
+    if (
+      kind === "dispatch" ||
+      kind === "start" ||
+      (kind === "answer" && c.ask?.cause?.kind === "quota")
+    )
+      return Model.toCard(yield* dispatch(c, key, input.optionId));
+    if (kind === "answer" && (!c.ask || input.askId !== c.ask.id))
+      return yield* error("conflict", "This question expired.");
+    if (kind === "pullRequest" || (kind === "answer" && c.ask?.gate === "merge")) {
+      if (!io.pr) return yield* error("unavailable", "Pull request service unavailable");
+      return yield* io.pr(c, op);
+    }
+    const at = yield* now;
+    const edit = { id: c.id, clientRequestId: id, expectedRevision: c.revision };
+    const to = input.to ?? (kind as Model.Move);
+    const stop = to === "later" || to === "recall" || to === "drop";
+    if (stop) {
+      const move = Model.move(c, to, at, input.reason);
+      if (Model.isError(move)) return yield* move;
+      if (io.cancelMerge) yield* io.cancelMerge(c);
+      const tasks = c.roles.flatMap((r) => (r.state === "running" && r.taskId ? [r.taskId] : []));
+      const siblings = c.leadThreadId
+        ? (yield* store.list(c.leadThreadId)).filter((s) => s.id !== c.id && s.stage === "active")
+        : [];
+      const runId = c.leadThreadId && io.running ? yield* io.running(c.leadThreadId) : undefined;
+      const owned =
+        !siblings.length ||
+        (!!runId && c.meta?.lastRun === runId && !siblings.some((s) => s.meta?.lastRun === runId));
+      const interrupt =
+        !!c.leadThreadId && to !== "drop" && c.stage === "active" && runId !== null && owned;
+      const text =
+        to === "drop" && c.leadThreadId ? "#" + c.number + " 已取消，停止这件任务。" : undefined;
+      const updated = yield* store.change(
+        {
+          kind: "stop",
+          by,
+          input: edit,
+          delivery: {
+            id,
+            target: "stop",
+            body: {
+              card: c,
+              tasks,
+              interrupt,
+              ...(runId ? { runId } : {}),
+              ...(text && c.leadThreadId
+                ? { message: { id, threadId: c.leadThreadId, text } }
+                : {}),
+            } satisfies Stop,
+          },
+        },
+        () => ({
+          ...move,
+          lead: c.lead ? { ...c.lead, running: false } : null,
+          roles: c.roles.map((r) =>
+            r.state === "running" ? { ...r, state: "stopped" as const } : r,
+          ),
+        }),
+      );
+      yield* delivery(id);
+      return Model.toCard(updated);
+    }
+    const undo = kind === "undo";
+    const rework = kind === "rework";
+    const answer = kind === "answer";
+
+    if (undo || to === "resume" || to === "restore") {
+      const next = undo ? Model.undo(c, at) : Model.move(c, to, at);
+      if (Model.isError(next)) return yield* next;
+      const resume =
+        next.stage === "active" &&
+        c.leadThreadId &&
+        (!undo || ["waiting", "idea", "dropped"].includes(c.stage));
+      const updated = yield* store.change(
+        {
+          kind: undo ? "undo" : "resume",
+          input: edit,
+          by,
+          ...(resume
+            ? {
+                delivery: {
+                  id,
+                  target: "message",
+                  body: {
+                    id,
+                    threadId: c.leadThreadId,
+                    text: "#" + c.number + " 接着做",
+                    user: true,
+                  },
+                },
+              }
+            : {}),
+        },
+        () => next,
+      );
+      if (resume) yield* delivery(id);
+      return Model.toCard(updated);
+    }
+    if (!c.leadThreadId) return yield* Model.invalid("任务还没有主控会话。");
+    if (!answer && !rework && kind !== "comment" && kind !== "adopt")
+      return yield* Model.invalid("Unsupported action");
+    const option = c.ask?.options.find((o) => o.id === input.optionId);
+    const version = c.ask?.demoVersions?.find((v) => v.versionId === input.versionId);
+    if (answer && ((input.optionId && !option) || (input.versionId && !version)))
+      return yield* Model.invalid("Invalid answer");
+    const text =
+      input.text ??
+      version?.label ??
+      option?.label ??
+      (input.optionId ? reply[input.optionId] : undefined);
+    if (!text) return yield* Model.invalid("Missing reply");
+    const delay = rework && (c.stage === "done" || c.ask?.gate === "check");
+    const body: Message = {
+      id: kind + ":" + key,
+      user: by === "user",
+      threadId: c.leadThreadId,
+      text: "#" + c.number + " " + (rework ? "返工：" : "") + text,
+      ...(answer && c.meta?.runtime && c.meta.runtime.requestId === input.askId
+        ? { text, runtime: c.meta.runtime, ...(input.optionId ? { decision: input.optionId } : {}) }
+        : {}),
+      ...(input.source ? { attachments: input.source.attachments } : {}),
+    };
+    const d = { id, target: "message", body, ...(delay ? { notBefore: addSeconds(at, 15) } : {}) };
+    const updated = yield* store.change(
+      { kind: "apply-" + kind, by, applying: key, input: edit, delivery: d },
+      (s) => {
+        const picks =
+          version || kind === "adopt"
+            ? [
+                ...s.picks,
+                {
+                  question: s.ask?.question ?? s.title,
+                  chosen: version?.label ?? input.chosen ?? text.slice(0, 60),
+                  ...(input.versionId ? { versionId: input.versionId } : {}),
+                  versions: s.ask?.demoVersions ?? [],
+                  at,
+                },
+              ]
+            : s.picks;
+        const cleared = Struct.omit(s, ["undelivered", "reason"]);
+        const change: Model.State = {
+          ...cleared,
+          picks,
+          ...(input.source
+            ? { meta: { ...s.meta, sources: [...(s.meta?.sources ?? []), input.source] } }
+            : {}),
+        };
+        if (rework) {
+          const next = {
+            ...change,
+            stage: "active" as const,
+            settledAt: null,
+            finishedAt: null,
+            reworking: true,
+            ask: null,
+            qa: null,
+            report: null,
+            reworkCount: s.reworkCount + 1,
+          };
+          return delay ? Model.withUndo(s, next, at, id) : next;
+        }
+        if (answer || kind === "adopt") {
+          if (input.optionId === "reject" || input.optionId === "stop")
+            return {
+              ...change,
+              ask: null,
+              stage: "waiting",
+              waiting: { reason: "paused", autoStart: false },
+            };
+          const approved = s.ask?.gate;
+          const gate =
+            approved === "plan" ||
+            approved === "pick" ||
+            approved === "check" ||
+            approved === "ship"
+              ? approved
+              : undefined;
+          const accepts =
+            by === "user" && input.optionId === "accept" && s.qa?.verdict === "needsUser";
+          const grants =
+            gate &&
+            by === "user" &&
+            !s.grants.some((g) => g.gate === gate && g.scope === "standing")
+              ? [
+                  ...s.grants.filter((g) => g.gate !== gate),
+                  {
+                    gate,
+                    quote: input.source?.text.slice(0, 6000) ?? text,
+                    scope: "once" as const,
+                    heads: Model.currentHeads(s),
+                    at,
+                  },
+                ]
+              : s.grants;
+          return {
+            ...change,
+            grants,
+            ...(accepts && s.qa ? { qa: { ...s.qa, verdict: "passed" as const } } : {}),
+            ask: null,
+            waiting: null,
+            stage: "active",
+            unread: false,
+          };
+        }
+        return change;
+      },
+    );
+    yield* schedule(d);
+    return Model.toCard(updated);
+  });
+
+  const record = Effect.fn("TaskCardActions.record")(function* (op: Store.Operation) {
+    const { threadId, recordId, action } = op.input as {
+      threadId: ThreadId;
+      recordId: string;
+      action: { kind: "choose" | "withdraw" | "resend" | "move"; card?: TaskCardRef | null };
+    };
+    if (!io.readRecord) return yield* Model.invalid("Missing timeline record");
+    const row = yield* io.readRecord(threadId, recordId);
+    if (row.threadId !== threadId) return yield* error("forbidden", "Wrong thread");
+    const body = row.body;
+    if (action.card && action.card.environmentId !== io.environmentId)
+      return yield* error("unreachable", "Remote card unavailable");
+    const next = { ...row, revision: row.revision + 1 };
+    if (body.kind === "forward" && body.state === "withdrawn" && action.kind === "withdraw")
+      return row;
+    if (body.kind === "choose" && action.kind === "choose" && !body.picked) {
+      if (
+        (action.card && !body.cards.some((c) => c.id === action.card?.id)) ||
+        (!action.card && !body.allowNew)
+      )
+        return yield* Model.invalid("Invalid choice");
+      const pick = action.card?.id ?? "new";
+      if (action.card) {
+        const source = (yield* io.origin(threadId, true)).messages.findLast((m) =>
+          m.text.includes(body.question),
+        );
+        yield* forward(yield* store.get(pick), "choice:" + op.requestId, body.question, source);
+      } else
+        yield* io.send({
+          id: "new:" + op.requestId,
+          threadId,
+          text: "这是一件新的事，请建卡：" + body.question,
+          user: true,
+        });
+      next.body = { ...body, picked: pick };
+    } else if (body.kind === "forward" && action.kind !== "choose") {
+      const c = yield* store.get(body.card.id);
+      // A failed attempt can still be queued for startup recovery.
+      if (body.state === "undelivered") yield* store.ack("forward:" + recordId);
+      if (
+        action.kind !== "resend" &&
+        !(yield* store.cancel("forward:" + recordId)) &&
+        body.state === "sent"
+      )
+        yield* forward(c, "withdraw:" + op.requestId, "刚才那句作废：" + body.text);
+      if (action.kind === "withdraw") next.body = { ...body, state: "withdrawn" };
+      else {
+        const target = action.card ? yield* store.get(action.card.id) : c;
+        yield* forward(target, "move:" + op.requestId, body.text);
+        next.body = { ...body, state: "sent", card: recordCard(target) };
+      }
+    } else return yield* Model.invalid("Record action expired");
+    yield* publish(next);
+    return next;
+  });
+  const adopt = Effect.fn("TaskCardActions.adopt")(
+    function* ({
+      taskCardId,
+      threadId,
+      adoption,
+      message,
+    }: {
+      taskCardId: string;
+      threadId: ThreadId;
+      adoption: { requestId: string; versionId: string; slot: number };
+      message: string;
+    }) {
+      const c = yield* store.get(taskCardId);
+      if (c.leadThreadId !== threadId || (c.ask && c.ask.gate !== "pick"))
+        return yield* Model.invalid("This draft does not match the card");
+      yield* execute({
+        kind: "adopt",
+        requestId: "demo:" + adoption.requestId,
+        cardId: c.id,
+        input: { text: message, versionId: adoption.versionId, chosen: String(adoption.slot) },
+      });
+    },
+    Effect.mapError((e) => new VibeBossError({ detail: e.detail })),
+  );
+  const choice = Effect.fn("TaskCardActions.choice")(function* (
+    threadId: ThreadId,
+    cardId?: string,
+  ) {
+    const card = cardId ? yield* store.get(cardId) : undefined;
+    yield* publish(
+      {
+        threadId,
+        recordId: "want:" + threadId,
+        revision: 2,
+        body: {
+          kind: "wantCard",
+          state: card ? "carded" : "declined",
+          ...(card ? { card: recordCard(card) } : {}),
+        },
+      },
+      cardId,
+    );
+  });
+  const recover = Effect.fn("TaskCardActions.recover")(function* (
+    pending: Effect.Success<ReturnType<Store.Store["recover"]>>,
+  ) {
+    for (const d of pending.deliveries) {
+      if (d.target === "file") {
+        if (io.recoverFile) yield* io.recoverFile(d.id).pipe(Effect.catchCause(Effect.logWarning));
+        continue;
+      }
+      yield* schedule(d).pipe(Effect.catchCause(Effect.logWarning));
+    }
+    for (const op of pending.operations) {
+      if (op.kind === "notify") {
+        yield* store.complete(op.requestId, true);
+        continue;
+      }
+      const work: Result<unknown> = op.kind === "record" ? record(op) : execute(op);
+      yield* work.pipe(
+        Effect.flatMap((result) => store.complete(op.requestId, result)),
+        Effect.catch((e) =>
+          e.code === "unreachable" ? Effect.void : store.complete(op.requestId, null, e),
+        ),
+        Effect.catchCause(Effect.logWarning),
+      );
+    }
+  });
+  return {
+    card: execute,
+    choice,
+    record,
+    recover,
+    dispatch,
+    forward,
+    notify,
+    show,
+    recordCard,
+    adopt,
+    delivery,
+  };
+});
+export type Actions = Effect.Success<ReturnType<typeof make>>;

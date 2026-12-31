@@ -50,6 +50,8 @@ import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSy
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
+import { Runtime as CardRuntime } from "../../../vibeboss/taskCards/TaskCardRuntime.ts";
+import { error as cardError } from "../../../vibeboss/taskCards/TaskCardActions.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
@@ -161,6 +163,7 @@ function makeLink(
 }
 
 interface HarnessOptions {
+  readonly cards?: CardRuntime["Service"];
   readonly thread?: PullRequestTestThread;
   readonly project?: OrchestrationProjectShell;
   readonly reject?: (command: OrchestrationCommand) => string | null;
@@ -213,6 +216,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       return { sequence: 1, storedEvents: [] };
     });
   const layerDependencies = Layer.mergeAll(
+    options.cards ? Layer.succeed(CardRuntime, options.cards) : Layer.empty,
     Layer.succeed(
       PullRequestSyncReactor.PullRequestSyncReactor,
       PullRequestSyncReactor.PullRequestSyncReactor.of({
@@ -1487,6 +1491,44 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    it.effect("asks the owning card about the entire stack before any host mutation", () =>
+      Effect.gen(function* () {
+        const seen: unknown[] = [];
+        const harness = yield* makeHarness({
+          thread: branchThread,
+          cards: {
+            merge: {
+              before: (_thread: unknown, r: unknown) => {
+                seen.push(r);
+                return Effect.fail(cardError("needs_answer", "请确认合并"));
+              },
+            },
+          } as unknown as CardRuntime["Service"],
+          pullRequests: {
+            mergeLandsStack: () => Effect.succeed(true),
+            stack: () =>
+              Effect.succeed({
+                id: "st",
+                number: 3,
+                url: "https://github.com/acme/app/stacks/3",
+                base: "main",
+                layers: [41, 42].map((number) => ({
+                  number,
+                  state: "open" as const,
+                  headSha: "abc123",
+                  headBranch: "head" + number,
+                })),
+              }),
+            runAction: () => Effect.die("unexpected merge"),
+          },
+        });
+        const rejected = yield* harness
+          .call("pull_request_merge", { expectedHeadSha: "abc123", auto: true })
+          .pipe(Effect.flip);
+        expect(rejected.message).toContain("请确认合并");
+        expect(seen).toMatchObject([{ numbers: [41, 42], expectedHeadSha: "abc123", auto: true }]);
+      }),
+    );
     it.effect("a stack merge pins every open layer up to the PR", () =>
       Effect.gen(function* () {
         const actions: Array<PullRequestActionInput> = [];

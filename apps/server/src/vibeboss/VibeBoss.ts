@@ -26,6 +26,7 @@ import {
 } from "@t3tools/contracts/vibeboss";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import * as Config from "effect/Config";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as RuleFiles from "./RuleFiles.ts";
 import * as Effect from "effect/Effect";
@@ -354,6 +355,11 @@ function expandMentions(
   });
 }
 
+// Switch file generation and session delivery together after the live provider checks.
+export const LeadRulesBySession = Context.Reference<boolean>("vibeboss/LeadRulesBySession", {
+  defaultValue: () => false,
+});
+
 export function renderRuleFile(
   config: VibeBossConfig,
   targetId: string,
@@ -363,12 +369,11 @@ export function renderRuleFile(
   return `${GENERATED_MARKER}\n\n${renderRuleBody(config, targetId, isLead, providers)}\n`;
 }
 
-export function renderRuleBody(
+export function renderLeadRules(
   config: VibeBossConfig,
-  targetId: string,
-  isLead: boolean,
   providers: ReadonlyArray<ServerProvider>,
 ): string {
+  if (!config.leadRules.trim()) return PERSONAL_MEMORY_RULE;
   const team = config.members
     .filter((member) => member.name.trim() !== "" && !isSyncMemberUnconfigured(member))
     .map((member) => {
@@ -377,24 +382,29 @@ export function renderRuleBody(
       return `- @${member.name}：${providerLabel(providers, member.providerInstanceId)}。${responsibility}派活用 ${delegateCall(member, providers)}。`;
     })
     .join("\n");
-  const leadSection =
-    isLead && config.leadRules.trim() !== ""
-      ? [
-          "## 主控规则",
-          "只在 VibeBoss 里（会话有 delegate_task 工具）、你作为主控直接和用户对话时适用；在普通终端里忽略这一节。",
-          DISPATCH_RULE,
-          expandMentions(config.leadRules.trim(), config.members, providers),
-          team === "" ? "" : `### 成员\n\n${team}`,
-        ]
-          .filter((part) => part !== "")
-          .join("\n\n")
-      : "";
+  return [
+    "## 主控规则",
+    "只在 VibeBoss 里（会话有 delegate_task 工具）、你作为主控直接和用户对话时适用；在普通终端里忽略这一节。",
+    DISPATCH_RULE,
+    expandMentions(config.leadRules.trim(), config.members, providers),
+    team === "" ? "" : `### 成员\n\n${team}`,
+    PERSONAL_MEMORY_RULE,
+  ]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+export function renderRuleBody(
+  config: VibeBossConfig,
+  targetId: string,
+  isLead: boolean,
+  providers: ReadonlyArray<ServerProvider>,
+): string {
   const sections = [
     (config.sharedRules ?? "").trim(),
     (config.commonRules ?? "").trim(),
     (config.perAgent[targetId] ?? "").trim(),
-    leadSection,
-    isLead ? PERSONAL_MEMORY_RULE : "",
+    isLead ? renderLeadRules(config, providers) : "",
     MEMORY_PROPOSAL_RULE,
     WORKER_RULES,
   ].filter((section) => section !== "");
@@ -467,13 +477,14 @@ const inspect = Effect.fn("VibeBoss.inspect")(function* (
 ) {
   const settings = yield* RuleTargets.readSettings;
   const targets = RuleTargets.resolve(providers, config.lead.providerInstanceId, settings);
+  const includeLead = !(yield* LeadRulesBySession);
   const scanned = yield* RuleFiles.scan(
     paths,
     targets,
-    (target) => renderRuleFile(config, target.id, target.isLead, providers),
+    (target) => renderRuleFile(config, target.id, includeLead && target.isLead, providers),
     settings?.providerInstances,
   );
-  return { ...scanned, targets };
+  return { ...scanned, targets, includeLead };
 });
 
 export const getState = Effect.fn("VibeBoss.getState")(function* (
@@ -658,7 +669,12 @@ export const syncRuleFiles = Effect.fn("VibeBoss.syncRuleFiles")(function* (
     config = { ...config, perAgent };
     scanned.files = scanned.files.map((entry) => {
       if (!imported.has(entry.targetId)) return entry;
-      const generated = renderRuleFile(config, entry.targetId, entry.isLead, providers);
+      const generated = renderRuleFile(
+        config,
+        entry.targetId,
+        scanned.includeLead && entry.isLead,
+        providers,
+      );
       return {
         ...entry,
         generated,

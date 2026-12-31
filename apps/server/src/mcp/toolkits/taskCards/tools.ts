@@ -1,0 +1,47 @@
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import {
+  TaskCard,
+  TaskCardOpenInput,
+  TaskCardReadInput,
+  TaskCardUpdateInput,
+} from "@t3tools/contracts/vibebossTaskCards";
+import * as Schema from "effect/Schema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+import * as McpSchema from "effect/ai/McpSchema";
+import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as Invocation from "../../McpInvocationContext.ts";
+
+const common = {
+  dependencies: [Invocation.McpInvocationContext, ThreadManagementService],
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  success: Schema.Struct({
+    cards: Schema.Array(
+      Schema.Struct({
+        ...TaskCard.fields,
+        askId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      }),
+    ),
+    similar: Schema.optionalKey(Schema.Boolean),
+  }),
+};
+export const toolkit = Toolkit.make(
+  Tool.make("task_card_open", {
+    ...common,
+    parameters: TaskCardOpenInput,
+    description:
+      "Create a task card. Super Agent: dispatch to project, or save idea / confirmFirst. Lead: track this thread. Check similar cards before retrying with notSameAs.",
+  }).annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients),
+  Tool.make("task_card_update", {
+    ...common,
+    parameters: TaskCardUpdateInput,
+    description:
+      "Update progress, steps, QA, ask or report. Send size and expectedRevision with steps. Super Agent: tell, answer, follow, allow, revoke or send. Quote the user verbatim.",
+  }).annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients),
+  Tool.make("task_card_read", {
+    ...common,
+    parameters: TaskCardReadInput,
+    description: "Find tasks, plans, progress or ideas. Show cards, confirmMany or choose in chat.",
+  }).annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients),
+);

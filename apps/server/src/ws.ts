@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   AcpRegistryOperationError,
@@ -15,6 +16,7 @@ import {
 import {
   AuthAccessStreamError,
   AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
@@ -68,6 +70,7 @@ import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrat
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  isDelegatedAppThread,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
@@ -406,6 +409,11 @@ import * as TasteStore from "./vibeboss/TasteStore.ts";
 import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
+import { TaskCardError } from "@t3tools/contracts/vibebossTaskCards";
+import * as SuperAgentHost from "./vibeboss/superAgent/Host.ts";
+import * as SuperAgentRuntime from "./vibeboss/superAgent/Runtime.ts";
+import { Runtime as TaskCardRuntime } from "./vibeboss/taskCards/TaskCardRuntime.ts";
+import * as TaskCards from "./vibeboss/taskCards/TaskCards.ts";
 import * as VibeBossPlugins from "./vibeboss/plugins/Plugins.ts";
 import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
@@ -3508,6 +3516,7 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
 );
 
 const layerWsRpc = (
+  cards: Effect.Success<ReturnType<typeof TaskCards.make>>,
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
@@ -3835,10 +3844,12 @@ const layerWsRpc = (
         // VibeBoss: project memory lives in the project folder itself, not in a worktree.
         const deviceSync = yield* VibeBossSync.Runtime;
         const memoryRoot = (projectId: ProjectId) =>
-          projectService.getById(projectId).pipe(
-            Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
-            Effect.orElseSucceed(() => undefined),
-          );
+          isSuperAgent({ projectId })
+            ? Effect.undefined
+            : projectService.getById(projectId).pipe(
+                Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+                Effect.orElseSucceed(() => undefined),
+              );
         const withMemoryRoot = <A, E>(
           projectId: ProjectId,
           use: (
@@ -3911,7 +3922,39 @@ const layerWsRpc = (
         const imageGeneration = Option.getOrUndefined(yield* Effect.serviceOption(ImageGeneration));
 
         const secretResolver = yield* SecretResolver.SecretResolver;
+        const unavailableCardTarget = () =>
+          new TaskCardError({ code: "not_found", detail: "找不到任务所属会话或项目。" });
         const handlers = RemainingWsRpcGroup.of({
+          ...cards.agent.handlers,
+          ...TaskCards.connection(
+            cards.store,
+            {
+              canMerge: currentSession.scopes.includes(AuthSourceControlWriteScope),
+              lead: (id) =>
+                threadManagement.getThreadShell(id).pipe(
+                  Effect.mapError(unavailableCardTarget),
+                  Effect.flatMap((thread) =>
+                    !thread ||
+                    thread.deletedAt ||
+                    thread.archivedAt ||
+                    !thread.title.trim() ||
+                    isDelegatedAppThread(thread)
+                      ? Effect.fail(unavailableCardTarget())
+                      : Effect.succeed({ projectId: thread.projectId, title: thread.title }),
+                  ),
+                ),
+              projectTitle: (id) =>
+                projectService.getById(id).pipe(
+                  Effect.mapError(unavailableCardTarget),
+                  Effect.flatMap((project) =>
+                    Option.isSome(project)
+                      ? Effect.succeed(project.value.title)
+                      : Effect.fail(unavailableCardTarget()),
+                  ),
+                ),
+            },
+            cards.executor,
+          ),
           ...(deviceSync?.handlers ?? VibeBossSync.handlers),
           ...(yield* VibeBossPlugins.connection(currentSession.scopes)),
           [WS_METHODS.vibebossTasteList]: (input) =>
@@ -6027,6 +6070,10 @@ export const layer = Layer.unwrap(
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const pluginRuntime = yield* VibeBossPlugins.Runtime;
     const syncRuntime = yield* VibeBossSync.Runtime;
+    const cards =
+      Option.getOrUndefined(yield* Effect.serviceOption(TaskCardRuntime)) ??
+      (yield* TaskCards.make().pipe(Effect.orDie));
+    yield* SuperAgentRuntime.install(yield* SuperAgentHost.make(cards));
     const community = yield* CommunityPolicy.Runtime;
     const market = yield* SkillMarket.make;
     const planUsage = yield* VibeBossPlanUsage.make;
@@ -6039,6 +6086,7 @@ export const layer = Layer.unwrap(
             Layer.unwrap(
               Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
                 layerWsRpc(
+                  cards,
                   connection.session,
                   connection.clientAnalyticsProps,
                   serverBrowser,

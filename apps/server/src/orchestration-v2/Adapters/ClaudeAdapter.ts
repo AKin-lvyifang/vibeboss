@@ -347,7 +347,7 @@ import {
   type ClaudeBypassAvailability,
 } from "./ClaudeModeAvailability.ts";
 import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
-import { claudeAgentCliGuard } from "../../vibeboss/AgentCliGuard.ts";
+import { cardCliGuard, claudeAgentCliGuard, mergeMarker } from "../../vibeboss/AgentCliGuard.ts";
 import * as VibeBossClaudeEgress from "../../vibeboss/ClaudeEgress.ts";
 import { VIBEBOSS_CLAUDE_IN_CHROME_AUTO } from "../../vibeboss/ClaudeInChrome.ts";
 import { availableGuides } from "../../vibeboss/SkillMarketGuides.ts";
@@ -3194,9 +3194,11 @@ export function makeClaudeQueryOptions(input: {
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
   readonly onCompact?: HookCallback;
+  readonly cardGuard?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
+  readonly leadRules?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
   /**
@@ -3373,11 +3375,12 @@ export function makeClaudeQueryOptions(input: {
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
         ...launchAppendSystemPrompt,
+        ...(input.leadRules ? [input.leadRules] : []),
       ].join("\n\n"),
     },
     hooks: {
       // VibeBoss: other agents are reached through delegate_task, never their CLIs.
-      PreToolUse: [{ matcher: "Bash", hooks: [claudeAgentCliGuard] }],
+      PreToolUse: [{ matcher: "Bash", hooks: [input.cardGuard ?? claudeAgentCliGuard] }],
       ...(deviceInstructions || browserInstructions
         ? {
             SubagentStart: [
@@ -6786,6 +6789,7 @@ const claudeQueryLeftNoSession = (query: ClaudeLiveQueryContext) =>
 interface ClaudeLiveQueryContext {
   // What the process was opened with; a background compaction runs its copy the same way.
   readonly options: ClaudeAgentSdkQueryOptions;
+  readonly leadRules: string | undefined;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
   nativeThreadId: string;
@@ -7332,6 +7336,7 @@ function claudeProposedPlan(input: unknown): string | null {
 }
 
 export interface ClaudeAdapterOptions {
+  readonly cardStateDir?: string;
   readonly instanceId: ProviderInstanceId;
   readonly settings: ClaudeSettings;
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
@@ -17442,11 +17447,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 nativeThreadId,
                 (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [],
               ));
-            // The SDK fixes suggestions at launch. Resume with the new option only when no work
+            // The SDK fixes the system prompt and suggestions at launch. Resume only when no work
             // would be lost, and keep a warm query enabled across automated wakes while the setting is on.
             if (
-              existing.options.promptSuggestions !== promptSuggestions &&
-              (promptSuggestions || !promptSuggestionsSetting) &&
+              (existing.leadRules !== turnInput.leadRules ||
+                (existing.options.promptSuggestions !== promptSuggestions &&
+                  (promptSuggestions || !promptSuggestionsSetting))) &&
               !keepsWork &&
               !heldTurnNotificationsByNativeThread.has(nativeThreadId) &&
               !sessionCronsByNativeThread.has(nativeThreadId) &&
@@ -17683,7 +17689,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               },
             };
           };
+          const cardDir = adapterOptions.cardStateDir;
           const queryOptions = makeClaudeQueryOptions({
+            ...(cardDir
+              ? {
+                  cardGuard: cardCliGuard(() =>
+                    runPromise(fileSystem.exists(mergeMarker(cardDir, turnInput.threadId))),
+                  ),
+                }
+              : {}),
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
@@ -17737,6 +17751,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onCompact,
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
+            ...(turnInput.leadRules ? { leadRules: turnInput.leadRules } : {}),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
             claudeInChrome,
           });
@@ -17833,6 +17848,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           autoCompactThresholds.delete(nativeThreadId);
           const context: ClaudeLiveQueryContext = {
             options: queryOptions,
+            leadRules: turnInput.leadRules,
             runtimePolicy: turnInput.runtimePolicy,
             queryPolicy,
             nativeThreadId,
@@ -20775,6 +20791,7 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       settings: { ...config, enabled, binaryPath },
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
+      cardStateDir: serverConfig.stateDir,
       fileSystem,
       path,
       random,

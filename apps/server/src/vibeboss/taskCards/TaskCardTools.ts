@@ -1,0 +1,671 @@
+import type { EnvironmentId, ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import type {
+  TaskCardOpenInput,
+  TaskCardReadInput,
+  TaskCardUpdateInput,
+  TaskCardStep,
+  TaskCardRecord,
+  TaskCard,
+} from "@t3tools/contracts/vibebossTaskCards";
+import * as Effect from "effect/Effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { tokenize } from "../KnowledgeIndex.ts";
+import * as Model from "./TaskCardModel.ts";
+import type { Store } from "./TaskCardStore.ts";
+import { type Actions, type Ports, now, error } from "./TaskCardActions.ts";
+
+export type Caller = {
+  threadId: ThreadId;
+  projectId: ProjectId;
+  title: string;
+  role: "super" | "lead" | "member";
+  runId?: RunId;
+  lead?: Model.State["lead"];
+};
+type Binding = { card?: number | string | undefined; step?: string | undefined };
+type Assignment = {
+  taskId: string;
+  threadId?: ThreadId;
+  role?: string | undefined;
+  name?: string | undefined;
+  environmentId?: EnvironmentId | undefined;
+};
+const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const uuid = Effect.flatMap(SecureRandom.SecureRandom, (r) => r.uuidV4()).pipe(
+  Effect.provide(SecureRandom.layerWebCrypto),
+);
+const denied = () => error("forbidden", "Only the owning lead may modify this card.");
+const matches = (c: Model.State, id: string | number) => c.id === id || c.number === id;
+const live = (c: Model.State) => c.stage === "active" || c.stage === "waiting";
+const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
+function verified(sources: readonly Model.Source[], quote: string) {
+  const key = clean(quote);
+  return Array.from(key).length < 2 ? undefined : sources.find((s) => clean(s.text).includes(key));
+}
+function rank(cards: readonly Model.State[], query?: string) {
+  if (!query) return cards;
+  const words = new Set(tokenize(query).split(" ").filter(Boolean));
+  return cards
+    .map((c) => ({
+      c,
+      score: tokenize(c.title + " " + c.description)
+        .split(" ")
+        .filter((w) => words.has(w)).length,
+    }))
+    .filter((x) => x.score)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.c);
+}
+function details(c: Model.State) {
+  const card = Model.toCard(c);
+  return { ...card, askId: card.ask?.id ?? null };
+}
+function grant(
+  c: Model.State | undefined,
+  input: TaskCardOpenInput["allow"],
+  sources: readonly Model.Source[],
+  at: string,
+) {
+  const grants: Model.State["grants"][number][] = [];
+  for (const a of input ?? []) {
+    const m = verified(sources, a.quote);
+    if (!m) return error("forbidden", "No matching user message for approval.");
+    const { environmentId, threadId, messageId, runId } = m;
+    grants.push({
+      gate: a.gate,
+      scope: a.standing ? "standing" : "once",
+      quote: a.quote,
+      source: { environmentId, threadId, messageId, ...(runId ? { runId } : {}) },
+      at,
+      ...(!a.standing ? { heads: c ? Model.currentHeads(c) : [] } : {}),
+    });
+  }
+  return grants;
+}
+function stepRecord(c: TaskCard, old: Model.State, op: TaskCardUpdateInput, actions: Actions) {
+  const change = c.changes.length > old.changes.length ? c.changes.at(-1) : undefined;
+  const finished: { label: string; title: string; note?: string }[] = [];
+  const walk = (steps: readonly TaskCardStep[], prefix = "") =>
+    steps
+      .filter((s) => s.state !== "cut")
+      .forEach((s, i) => {
+        const label = prefix + (i + 1);
+        if (op.finish?.some((f) => f.step === s.id))
+          finished.push({ label, title: s.title, ...(s.note ? { note: s.note } : {}) });
+        if (s.children) walk(s.children, label + ".");
+      });
+  walk(c.steps);
+  return {
+    kind: "steps",
+    card: actions.recordCard(old),
+    ...(!old.steps.length && op.steps?.length ? { written: op.steps.length } : {}),
+    finished,
+    added: change?.added.length ?? 0,
+    removed: change?.removed.length ?? 0,
+  } satisfies TaskCardRecord["body"];
+}
+function apply(
+  c: Model.State,
+  i: TaskCardUpdateInput,
+  key: string,
+  at: string,
+): Model.State | ReturnType<typeof Model.invalid> {
+  const start = new Set(i.start ?? []),
+    finish = new Map(i.finish?.map((f) => [f.step, f]));
+  let invalid = false;
+  const update = (s: TaskCardStep): TaskCardStep => {
+    if (s.state === "cut" || s.state === "done") return s;
+    if (s.children?.length) return { ...s, children: s.children.map(update) };
+    const f = finish.get(s.id);
+    if (f) {
+      if (s.gate === "merge" || (s.gate && Model.needsAnswer(c, s.gate, s))) invalid = true;
+      finish.delete(s.id);
+      return { ...s, state: "done", doneAt: at, ...(f.note ? { note: f.note } : {}) };
+    }
+    if (start.delete(s.id)) return { ...s, state: "doing" };
+    return s;
+  };
+  const steps = i.start || i.finish ? c.steps.map(update) : c.steps;
+  if (start.size || finish.size || invalid)
+    return Model.invalid("Step is missing, completed, or needs a confirmed action.");
+  const qa = i.qa
+    ? {
+        ...i.qa,
+        unverified: i.qa.unverified ?? [],
+        selfChecked: i.qa.selfChecked ?? false,
+        heads: Model.currentHeads(c),
+        at,
+        planVersion: c.planVersion,
+      }
+    : c.qa;
+  if (
+    i.qa?.selfChecked &&
+    (c.size !== "small" || (c.qa?.verdict === "failed" && i.qa.verdict === "passed"))
+  )
+    return Model.invalid("This card needs independent QA.");
+  const stage =
+    i.state === "running" || i.state === "error"
+      ? "active"
+      : (i.state ?? (i.progress?.state === "waiting" ? "waiting" : c.stage));
+  if (
+    i.state === "done" &&
+    Model.toCard({ ...c, steps }).stepsDone !== Model.toCard({ ...c, steps }).stepsTotal
+  )
+    return Model.invalid("Finish every remaining step first.");
+  let ask = c.ask;
+  if (i.ask)
+    ask = {
+      id: key,
+      gate: i.ask.gate ?? "question",
+      question: i.ask.question,
+      askedAt: at,
+      options: (i.ask.options ?? []).map((label, n) => ({
+        id: "o" + n,
+        label,
+        role: label === i.ask?.recommended ? "primary" : "secondary",
+      })),
+      ...(i.ask.detail ? { detail: i.ask.detail } : {}),
+      ...(i.ask.recommended
+        ? { recommended: "o" + i.ask.options?.indexOf(i.ask.recommended) }
+        : {}),
+    };
+  else if (i.state === "error")
+    ask = {
+      id: key,
+      gate: "error",
+      question: i.reason ?? null,
+      askedAt: at,
+      options: [
+        { id: "retry", role: "primary" },
+        { id: "stop", role: "secondary" },
+      ],
+    };
+  else if (i.qa?.verdict === "needsUser")
+    ask = {
+      id: key,
+      gate: "check",
+      question: null,
+      askedAt: at,
+      unverified: qa?.unverified ?? [],
+      options: [
+        { id: "accept", role: "primary" },
+        { id: "rework", role: "secondary" },
+      ],
+    };
+  else if (stage === "done" || stage === "dropped" || i.state === "running") ask = null;
+  const note = i.progress?.note ?? i.reason;
+  const idea = c.idea
+    ? {
+        ...c.idea,
+        ...(!c.idea.priorityPinned && i.priority
+          ? {
+              priority: i.priority,
+              ...(i.priorityReason ? { priorityReason: i.priorityReason } : {}),
+            }
+          : {}),
+        ...(i.findings ? { findings: i.findings } : {}),
+      }
+    : null;
+  return {
+    ...(i.progress || i.finish ? Struct.omit(c, ["unrecorded"]) : c),
+    steps,
+    ask,
+    qa,
+    stage,
+    idea,
+    ...(note ? { reason: note } : {}),
+    waiting:
+      stage === "waiting"
+        ? { reason: "blocked", autoStart: false, ...(note ? { note } : {}) }
+        : null,
+    title: i.title ?? c.title,
+    description: i.description ?? c.description,
+    kind: i.kind ?? c.kind,
+    followed: i.follow ?? c.followed,
+    report: i.report ?? c.report,
+    finishedAt: stage === "done" ? (c.finishedAt ?? at) : null,
+    unread: c.unread || !!ask || stage === "done",
+    reworkCount: c.reworkCount + (i.qa?.verdict === "failed" ? 1 : 0),
+    reworking:
+      stage === "done" || stage === "dropped"
+        ? false
+        : i.qa
+          ? i.qa.verdict !== "passed" && (i.qa.verdict === "failed" || !!c.reworking)
+          : !!c.reworking,
+  };
+}
+
+export function make(store: Store, actions: Actions, io: Ports) {
+  const lock = KeyedLock.makeUnsafe<string>();
+  const mine = (p: Caller) =>
+    store
+      .list(p.role === "super" ? undefined : p.threadId, true)
+      .pipe(
+        Effect.map((cards) =>
+          cards.filter(
+            (c) =>
+              p.role === "super" ||
+              (p.role === "member" && c.roles.some((r) => r.threadId === p.threadId)) ||
+              (p.role === "lead" && c.leadThreadId === p.threadId),
+          ),
+        ),
+      );
+  const resolve = Effect.fn("TaskCardTools.resolve")(function* (
+    p: Caller,
+    input: Binding,
+    child?: ThreadId,
+  ) {
+    const cards = (yield* mine(p)).filter(live);
+    const prior = child ? cards.find((c) => c.roles.some((r) => r.threadId === child)) : undefined;
+    const c =
+      input.card !== undefined
+        ? cards.find((c) => matches(c, input.card!))
+        : cards.length === 1
+          ? cards[0]
+          : undefined;
+    if (!c && (input.card !== undefined || input.step || cards.length > 1))
+      return yield* error(
+        "needs_answer",
+        "Specify card and step. Open cards: " + cards.map((x) => "#" + x.number).join(", "),
+      );
+    const step =
+      input.step ??
+      (prior && prior.id === c?.id
+        ? prior.roles.findLast((r) => r.threadId === child)?.stepId
+        : undefined);
+    if (
+      step &&
+      !c?.steps
+        .flatMap((s) => (s.state === "cut" ? [] : [s, ...(s.children ?? [])]))
+        .some((s) => s.id === step && s.state !== "cut" && s.state !== "done")
+    )
+      return yield* Model.invalid("Choose a remaining step.");
+    return { card: c?.id, step };
+  });
+  const automatic = (p: Caller, role?: string) =>
+    lock.withLock(
+      p.threadId,
+      Effect.gen(function* () {
+        if (p.role !== "lead") return;
+        const current = yield* store.thread(p.threadId);
+        if (
+          current.cardIds.length ||
+          current.choice !== "undecided" ||
+          role === "review" ||
+          role === "research"
+        )
+          return;
+        if ((yield* store.settings).directCards === "ask") {
+          yield* store.choose(p.threadId, "asking");
+          yield* actions.show(p.threadId, "want:" + p.threadId, {
+            kind: "wantCard",
+            state: "asking",
+          });
+          return;
+        }
+        const project = (yield* io.projects).find((x) => x.id === p.projectId);
+        const title = p.title.trim().slice(0, 300) || "Task";
+        const c = yield* store.create(
+          {
+            id: yield* uuid,
+            projectId: p.projectId,
+            projectTitle: project?.title ?? "",
+            leadThreadId: p.threadId,
+            stage: "active",
+            origin: "lead",
+            kind: "improve",
+            size: "small",
+            provisional: true,
+            title,
+            description: title,
+            ...(p.runId ? { meta: { lastRun: p.runId } } : {}),
+          },
+          "auto:" + p.threadId,
+        );
+        yield* actions.show(
+          p.threadId,
+          "auto:" + c.id,
+          { kind: "cards", cards: [actions.recordCard(c)] },
+          c.id,
+        );
+        return c;
+      }),
+    );
+  const attach = Effect.fn("TaskCardTools.attach")(function* (
+    p: Caller,
+    input: Binding,
+    task: Assignment,
+  ) {
+    if (p.role !== "lead") return;
+    const prior = yield* store.owner(task.taskId);
+    if (prior) return yield* store.get(prior.id);
+    const binding = yield* resolve(p, input, task.threadId);
+    const c = binding.card ? yield* store.get(binding.card) : yield* automatic(p, task.role);
+    const role = {
+      name: task.name ?? task.role ?? "member",
+      taskId: task.taskId,
+      state: "running" as const,
+      ...(task.threadId ? { threadId: task.threadId } : {}),
+      ...(binding.step ? { stepId: binding.step } : {}),
+    };
+    if (!c) {
+      yield* store.defer(p.threadId, { role, environmentId: task.environmentId });
+      return;
+    }
+    const id = c.id;
+    return yield* store.change(
+      { kind: "bind", input: { id, clientRequestId: "bind:" + task.taskId } },
+      (s) => ({
+        ...s,
+        lead: { ...s.lead, ...p.lead, running: true },
+        meta: {
+          ...s.meta,
+          ...(p.runId ? { lastRun: p.runId } : {}),
+          ...(task.environmentId
+            ? { remote: { ...s.meta?.remote, [task.taskId]: task.environmentId } }
+            : {}),
+        },
+        roles: [...s.roles, role],
+      }),
+    );
+  });
+  const open = Effect.fn("TaskCardTools.open")(function* (p: Caller, i: TaskCardOpenInput) {
+    if (p.role === "member") return yield* denied();
+    const projects = yield* io.projects;
+    const project =
+      p.role === "lead"
+        ? projects.find((x) => x.id === p.projectId)
+        : projects.find((x) => x.title === i.project || x.id === i.project);
+    if (!project && (!i.idea || i.project))
+      return yield* error(
+        "not_found",
+        "Use t3_project_create first. Projects: " + projects.map((x) => x.title).join(", "),
+      );
+    const key = i.clientRequestId ?? (yield* uuid);
+    const requestId = "open:" + p.threadId + ":" + key;
+    const old = yield* store.receipt(requestId);
+    if (!old && i.notSameAs === undefined) {
+      const similar = rank(
+        (yield* mine(p)).filter(
+          (c) => c.projectId === project?.id && !["done", "dropped"].includes(c.stage),
+        ),
+        i.title,
+      ).slice(0, 4);
+      if (similar.length) return { similar: true, cards: similar.map(details) };
+    }
+    const sources = (yield* io.origin(p.threadId)).messages;
+    const at = yield* now;
+    const grants = grant(
+      undefined,
+      i.allow,
+      i.allow ? (yield* io.origin(p.threadId, true)).messages : sources,
+      at,
+    );
+    if (!Array.isArray(grants)) return yield* grants;
+    const source = sources.at(-1);
+    const lead = p.role === "lead";
+    const c = yield* store.create(
+      {
+        id: yield* uuid,
+        stage: i.idea ? "idea" : lead ? "active" : "draft",
+        origin: lead ? "lead" : "superAgent",
+        leadThreadId: lead ? p.threadId : null,
+        projectId: project?.id ?? null,
+        projectTitle: project?.title ?? "",
+        title: i.title,
+        description: i.description,
+        kind: i.kind,
+        size: i.size,
+        ...(i.gates ? { plannedGates: i.gates } : {}),
+        grants: old?.grants ?? grants,
+        meta: old?.meta ?? { sources, ...(p.runId ? { lastRun: p.runId } : {}) },
+        ...(source ? { quote: source.text.slice(0, 6000) } : {}),
+        ...(i.idea
+          ? {
+              idea: old?.idea ?? {
+                priority: i.priority ?? "medium",
+                priorityPinned: false,
+                findings: i.findings ?? [],
+                mentionedAt: at,
+                ...(i.priorityReason ? { priorityReason: i.priorityReason } : {}),
+              },
+            }
+          : {}),
+      },
+      requestId,
+      grants.length ? "user" : "agent",
+    );
+    let latest = yield* store.get(c.id);
+    if (!old)
+      yield* actions.show(
+        p.threadId,
+        "new:" + c.id,
+        { kind: "cards", cards: [actions.recordCard(c)], planVersion: c.planVersion },
+        c.id,
+      );
+    if (
+      !lead &&
+      !i.confirmFirst &&
+      latest.stage === "draft" &&
+      !Model.needsAnswer(latest, "dispatch")
+    )
+      latest = yield* actions.dispatch(latest, "dispatch:" + c.id);
+    return { similar: false, cards: [details(latest)] };
+  });
+
+  const update = Effect.fn("TaskCardTools.update")(function* (p: Caller, i: TaskCardUpdateInput) {
+    if (p.role === "member") return yield* denied();
+    if (i.qa && io.refresh && p.role === "lead") yield* io.refresh(p.threadId);
+    const owned = yield* mine(p);
+    const id = i.card ?? (yield* resolve(p, {})).card;
+    const c = id !== undefined ? owned.find((x) => matches(x, id)) : undefined;
+    if (!c) return yield* denied();
+    if (p.role === "super") {
+      const allowed = [
+        "card",
+        "expectedRevision",
+        "clientRequestId",
+        "answer",
+        "tell",
+        "send",
+        "allow",
+        "revoke",
+        "follow",
+      ];
+      if (c.stage === "idea" || c.stage === "draft")
+        allowed.push(
+          "title",
+          "description",
+          "kind",
+          "size",
+          "priority",
+          "priorityReason",
+          "findings",
+        );
+      if (Object.keys(i).some((k) => !allowed.includes(k))) return yield* denied();
+    }
+    if ((i.steps || i.size) && i.expectedRevision !== c.revision)
+      return yield* error("conflict", "Read the latest card first: " + encode(details(c)));
+    if (i.steps && !i.size) return yield* Model.invalid("Send size with the plan.");
+    const key = i.clientRequestId ?? (yield* uuid);
+    const origin = yield* io.origin(p.threadId, !!(i.allow || i.answer?.quote || i.tell));
+    const sources = [...origin.messages, ...(c.meta?.sources ?? [])];
+    const grants = grant(c, i.allow, sources, yield* now);
+    if (!Array.isArray(grants)) return yield* grants;
+    const source = i.answer?.quote
+      ? verified(sources, i.answer.quote)
+      : i.tell
+        ? verified(sources, i.tell)
+        : undefined;
+    if (i.answer?.quote && !source)
+      return yield* error("forbidden", "The quoted answer is missing.");
+    const by = source || grants.length ? "user" : "agent";
+    if (i.answer) {
+      if (!c.ask || c.ask.id !== i.answer.askId)
+        return yield* error("conflict", "The question has expired");
+      if (!source && ["merge", "ship"].includes(c.ask.gate)) return yield* denied();
+      if (!source)
+        yield* actions.show(
+          p.threadId,
+          "answered:" + key,
+          {
+            kind: "answered",
+            card: actions.recordCard(c),
+            question: c.ask.question ?? c.title,
+            answer: i.answer.text,
+          },
+          c.id,
+        );
+      return {
+        cards: [
+          {
+            ...(yield* actions.card({
+              kind: "answer",
+              cardId: c.id,
+              by,
+              requestId: key,
+              input: { ...i.answer, source },
+            })),
+            askId: null,
+          },
+        ],
+      };
+    }
+    if (i.tell) {
+      const result = yield* Effect.result(actions.forward(c, "forward:" + key, i.tell, source));
+      yield* actions.show(
+        p.threadId,
+        key,
+        {
+          kind: "forward",
+          card: actions.recordCard(c),
+          text: i.tell,
+          state: result._tag === "Success" ? "sent" : "undelivered",
+        },
+        c.id,
+      );
+      if (result._tag === "Failure") return yield* result.failure;
+      return { cards: [details(result.success)] };
+    }
+    if (i.send) return { cards: [details(yield* actions.dispatch(c, key))] };
+    if (
+      io.cancelMerge &&
+      (i.steps ||
+        i.size ||
+        i.revoke?.includes("merge") ||
+        i.state === "waiting" ||
+        i.state === "dropped")
+    )
+      yield* io.cancelMerge(c);
+    const settings = yield* store.settings;
+    const versions = i.ask?.gate === "pick" && io.versions ? yield* io.versions(p.threadId) : [];
+    const quote = origin.messages.at(-1)?.text.slice(0, 6000);
+    const updated = yield* store.change(
+      {
+        kind: "update",
+        by,
+        replanned: !!i.steps,
+        ...(quote ? { verifiedQuote: quote } : {}),
+        input: {
+          ...Struct.omit(i, ["expectedRevision"]),
+          id: c.id,
+          clientRequestId: "update:" + key,
+          ...(i.steps || i.size ? { expectedRevision: c.revision } : {}),
+        },
+      },
+      (s, at) => {
+        const next = i.steps
+          ? Model.replan(
+              s,
+              {
+                steps: i.steps,
+                size: i.size ?? s.size,
+                ...(i.cutReason ? { cutReason: i.cutReason } : {}),
+                ...(quote ? { quote } : {}),
+              },
+              settings,
+              at,
+            )
+          : i.size
+            ? Model.resize(s, i.size, settings)
+            : s;
+        if (Model.isError(next)) return next;
+        const changed = apply(
+          {
+            ...next,
+            grants: [
+              ...next.grants.filter(
+                (g) => !i.revoke?.includes(g.gate) && !grants.some((n) => n.gate === g.gate),
+              ),
+              ...grants,
+            ],
+          },
+          i,
+          key,
+          at,
+        );
+        if (Model.isError(changed)) return changed;
+        return {
+          ...changed,
+          ...(p.role === "lead"
+            ? { lead: { ...changed.lead, ...p.lead, running: changed.stage === "active" } }
+            : {}),
+          meta: { ...changed.meta, ...(p.runId && p.role === "lead" ? { lastRun: p.runId } : {}) },
+          ...(changed.ask && versions.length
+            ? { ask: { ...changed.ask, demoVersions: versions } }
+            : {}),
+        };
+      },
+    );
+    const card = details(updated);
+    if (i.steps || i.finish || i.start)
+      yield* actions.show(p.threadId, "step:" + key, stepRecord(card, c, i, actions), c.id);
+    yield* actions.notify(updated);
+    return { cards: [card] };
+  });
+  const read = Effect.fn("TaskCardTools.read")(function* (p: Caller, i: TaskCardReadInput) {
+    const all = yield* mine(p);
+    const ids = i.cards ?? (i.card !== undefined ? [i.card] : []);
+    const cards = rank(
+      all.filter((c) => {
+        if (ids.length) return ids.some((id) => matches(c, id));
+        switch (i.status) {
+          case "needsUser":
+            return ["error", "check", "approve", "confirm", "conflict"].includes(
+              Model.toCard(c).status,
+            );
+          case "all":
+            return true;
+          case "done":
+            return c.stage === "done";
+          case "ideas":
+            return c.stage === "idea";
+          default:
+            return live(c) || c.stage === "draft";
+        }
+      }),
+      i.query,
+    ).slice(0, 20);
+    if (ids.length && !cards.length) return yield* denied();
+    if (i.show && cards.length) {
+      const refs = cards.map(actions.recordCard);
+      const body =
+        i.show === "choose"
+          ? {
+              kind: i.show,
+              cards: refs,
+              question: i.tell?.slice(0, 300) ?? i.query ?? "?",
+              allowNew: true,
+              picked: null,
+            }
+          : { kind: i.show, cards: refs };
+      yield* actions.show(p.threadId, yield* uuid, body, cards[0]!.id);
+    }
+    return { cards: cards.map(details) };
+  });
+  return { open, update, read, automatic, resolve, attach };
+}
+export type Api = ReturnType<typeof make>;

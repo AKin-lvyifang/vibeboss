@@ -1,3 +1,4 @@
+import { superAgentProjectId } from "@t3tools/contracts/vibebossSuperAgent";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   type PlanId,
@@ -15153,6 +15154,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               (SELECT MIN(updated_at) FROM orchestration_v2_projection_threads WHERE project_id = ${projectId})
               AND (SELECT MAX(updated_at) FROM orchestration_v2_projection_threads WHERE project_id = ${projectId})`;
       const filters = sql`
+          AND t.project_id != ${superAgentProjectId}
           AND ${indexedField("$.lineage.sideChat")} IS NOT 1
           AND ${indexedField("$.lineage.workflowStep")} IS NOT 1
           ${

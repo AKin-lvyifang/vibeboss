@@ -1,3 +1,5 @@
+import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
+import { superAgentSpawn } from "./AcpSessionRuntime.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { McpServerName } from "@t3tools/contracts/agentTools";
@@ -96,4 +98,16 @@ describe("acpUnnamedTextEndsInsideCode", () => {
     expect(acpUnnamedTextEndsInsideCode("Checking")).toBe(false);
     expect(acpUnnamedTextEndsInsideCode("")).toBe(false);
   });
+});
+
+it("isolates the cxb memory flag to the Super Agent process", () => {
+  const spawn = { command: "/bin/cxb", args: ["acp"] };
+  expect(superAgentSpawn(spawn, superAgentThreadId).args).toEqual(["acp", "--no-memory"]);
+  expect(superAgentSpawn(spawn, "ordinary")).toBe(spawn);
+  expect(
+    superAgentSpawn({ command: "node", args: ["C:/bin/cxb.cjs", "acp"] }, superAgentThreadId).args,
+  ).toContain("--no-memory");
+  expect(superAgentSpawn({ command: "other", args: ["acp"] }, superAgentThreadId).args).toEqual([
+    "acp",
+  ]);
 });
