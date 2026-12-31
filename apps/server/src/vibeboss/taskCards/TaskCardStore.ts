@@ -52,8 +52,10 @@ const parse = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const state = (r: Body) => parse(r.body) as Model.State;
 const failure = (error: unknown) =>
   Model.isError(error) ? error : new TaskCardError({ code: "failed", detail: "任务卡读写失败。" });
-const conflict = () =>
-  new TaskCardError({ code: "conflict", detail: "任务卡已更新，请刷新后重试。" });
+const revisionChanged = "任务卡已更新，请刷新后重试。";
+const conflict = () => new TaskCardError({ code: "conflict", detail: revisionChanged });
+export const isRevisionConflict = (e: TaskCardError) =>
+  e.code === "conflict" && e.detail === revisionChanged;
 const missing = () => new TaskCardError({ code: "not_found", detail: "找不到任务卡。" });
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 const toSummary = (s: Model.State) => Model.summary(Model.toCard(s));

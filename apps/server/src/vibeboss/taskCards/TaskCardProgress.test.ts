@@ -149,15 +149,18 @@ it.effect("keeps the latest assignment per step on the card and counts every del
     yield* bind("a2", "核查两条线路");
     const follow = yield* card;
     expect(follow.roles).toMatchObject([
-      { ...row, brief: "核查两条线路", taskId: "a2", state: "running" },
+      { ...agent, name: "backend", brief: "核查两条线路", taskId: "a2", state: "running" },
     ]);
+    expect([follow.roles[0]?.planDone, follow.roles[0]?.planTotal]).toEqual([undefined, undefined]);
     expect(Model.summary(follow).working.filter((w) => !w.lead)).toEqual([
       { name: "backend", doing: "核查两条线路" },
     ]);
     yield* f.task("a1", "completed");
     expect((yield* card).roles[0]?.state).toBe("running");
     yield* f.task("a2", "completed");
-    expect((yield* card).roles).toMatchObject([{ ...row, brief: "核查两条线路", state: "done" }]);
+    expect((yield* card).roles).toMatchObject([
+      { ...agent, name: "backend", brief: "核查两条线路", state: "done" },
+    ]);
     expect(Model.summary(yield* card).working.some((w) => w.name === "backend")).toBe(false);
     yield* f.api.attach(caller, { step: "s1" }, { name: "联调: 复查", taskId: "b" });
     expect((yield* card).roles[1]).toMatchObject({ name: "联调: 复查", brief: "复查" });

@@ -15,7 +15,7 @@ const qa: TaskCardQa = {
   selfChecked: false,
   verdict: "passed",
   unverified: [],
-  heads,
+  commits: ["one"],
   planVersion: 1,
 };
 const base = () =>
@@ -183,7 +183,12 @@ it("blocks unfinished prerequisites, missing or failed QA and self-checks beyond
 it("matches every tested repo and commit and the current plan before considering authorization", () => {
   const card = planned();
   expect(Model.mergeBlock(card, [{ ...heads[0]!, headSha: "two" }])).toBe("qa_heads");
-  expect(Model.mergeBlock(card, [{ ...heads[0]!, repository: "another/app" }])).toBe("qa_heads");
+  expect(
+    Model.mergeBlock(card, [
+      ...heads,
+      { ...heads[0]!, repository: "another/app", headSha: "unverified" },
+    ]),
+  ).toBe("qa_heads");
   expect(Model.mergeBlock({ ...card, planVersion: 2 }, heads)).toBe("qa_plan");
   expect(Model.mergeBlock({ ...card, grants: [] }, heads)).toBe("authorization");
   expect(Model.mergeBlock(card, heads)).toBeNull();
@@ -194,14 +199,14 @@ it("expires once on push, retains standing through re-plans until the card grows
   const newer = [{ ...heads[0]!, headSha: "two" }];
   const once = { ...grant, scope: "once" as const, heads };
   expect(Model.mergeBlock({ ...card, grants: [once] }, heads)).toBeNull();
-  expect(Model.mergeBlock({ ...card, qa: { ...qa, heads: newer }, grants: [once] }, newer)).toBe(
-    "authorization",
-  );
+  expect(
+    Model.mergeBlock({ ...card, qa: { ...qa, commits: ["two"] }, grants: [once] }, newer),
+  ).toBe("authorization");
   const updated = valid(
     Model.replan(card, { size: "medium", steps: [card.steps[1]!] }, defaults, at),
   );
   expect(
-    Model.mergeBlock({ ...updated, qa: { ...qa, planVersion: 2, heads: newer } }, newer),
+    Model.mergeBlock({ ...updated, qa: { ...qa, planVersion: 2, commits: ["two"] } }, newer),
   ).toBeNull();
   const large = valid(
     Model.replan(updated, { size: "large", steps: [card.steps[1]!] }, defaults, at),
@@ -257,8 +262,13 @@ it("requires a real confirmation on provisional work and can proceed after that 
 });
 it("prevents a size-only edit from reusing a previous test or a stale approval", () => {
   const card = planned();
-  const large = Model.resize(card, "large", defaults);
+  const large = Model.resize(card, "large", defaults, at);
   expect(large.qa).toBeNull();
+  const moved = Model.resize(card, card.size, defaults, at, ProjectId.make("other"));
+  for (const changed of [moved, large]) {
+    expect(changed.grants).toEqual([]);
+    expect(changed.meta?.revokedAt).toMatchObject({ merge: at, ship: at });
+  }
   expect(Model.mergeBlock(large, heads)).toBe("qa");
 });
 
@@ -315,7 +325,10 @@ it("puts conflict ahead of the old merge prompt and shows resolving without stal
 });
 it("only lists the gates planned for the task, even when the matrix has more", () => {
   expect(Model.toCard(base()).gates.map((g) => g.gate)).toEqual(["merge"]);
-  expect(Model.toCard(Model.resize(base(), "large", defaults)).asksAt).toEqual(["plan", "merge"]);
+  expect(Model.toCard(Model.resize(base(), "large", defaults, at)).asksAt).toEqual([
+    "plan",
+    "merge",
+  ]);
   expect(Model.toCard({ ...base(), kind: "doc" }).gates).toEqual([]);
   expect(Model.toCard({ ...base(), plannedGates: ["pick", "ship"] }).asksAt).toEqual([
     "pick",
@@ -382,7 +395,7 @@ it("covers individual PRs in a larger QA and permission set", () => {
   const both = [...heads, { ...heads[0]!, number: 2 }];
   const c = {
     ...planned(),
-    qa: { ...qa, heads: both },
+    qa: { ...qa, commits: ["one"] },
     grants: [{ ...grant, scope: "once" as const, heads: both }],
   };
   expect(Model.mergeBlock(c, heads)).toBeNull();

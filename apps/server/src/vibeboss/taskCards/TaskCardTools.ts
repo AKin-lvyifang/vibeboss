@@ -9,6 +9,7 @@ import type {
   TaskCard,
 } from "@t3tools/contracts/vibebossTaskCards";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
@@ -168,12 +169,18 @@ function apply(
   const steps = i.start || i.finish ? c.steps.map(update) : c.steps;
   if (start.size || finish.size || invalid)
     return Model.invalid("步骤不存在、已结束或需要确认。可用 allow 引用用户刚才的回答。");
+  if (
+    i.qa &&
+    !i.qa.commits?.length &&
+    c.pullRequests.some((p) => p.state !== "closed" && p.state !== "merged")
+  )
+    return Model.invalid("有打开的 PR，请用 qa.commits 填写 QA 报告里实际验过的提交号。");
   const qa = i.qa
     ? {
         ...i.qa,
         unverified: i.qa.unverified ?? [],
         selfChecked: i.qa.selfChecked ?? false,
-        heads: Model.currentHeads(c),
+        commits: i.qa.commits ?? [],
         at,
         planVersion: c.planVersion,
       }
@@ -271,7 +278,10 @@ function apply(
       ],
     };
   else if (stage === "done" || stage === "dropped" || i.state === "running") ask = null;
-  const note = i.progress?.note ?? i.reason;
+  const note =
+    i.qa?.verdict === "passed" && !Model.tested(i.qa.commits ?? [], Model.currentHeads(c))
+      ? Model.qaMismatch
+      : (i.progress?.note ?? i.reason);
   const idea = c.idea
     ? {
         ...c.idea,
@@ -438,7 +448,9 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const title = previous?.title ?? task.name?.trim();
     const brief = task.brief?.trim() || title?.match(/[:：](.*)/u)?.[1]?.trim();
     const role: Model.Member = {
-      ...(previous ? Struct.omit(previous, ["stepId", "notPicked", "brief"]) : {}),
+      ...(previous
+        ? Struct.omit(previous, ["stepId", "notPicked", "brief", "planDone", "planTotal"])
+        : {}),
       name: previous?.name ?? namedMember(title) ?? title ?? task.role ?? "member",
       ...(title ? { title } : {}),
       ...(brief ? { brief } : {}),
@@ -569,11 +581,14 @@ export function make(store: Store, actions: Actions, io: Ports) {
 
   const update = Effect.fn("TaskCardTools.update")(function* (p: Caller, i: TaskCardUpdateInput) {
     if (p.role === "member") return yield* denied();
-    if (i.qa && io.refresh && p.role === "lead") yield* io.refresh(p.threadId);
     const owned = yield* mine(p);
     const id = i.card ?? (yield* resolve(p, {})).card;
-    const c = id !== undefined ? owned.find((x) => matches(x, id)) : undefined;
-    if (!c) return yield* denied();
+    const before = id !== undefined ? owned.find((x) => matches(x, id)) : undefined;
+    if (!before) return yield* denied();
+    const c =
+      i.qa && io.refresh && p.role === "lead"
+        ? yield* io.refresh(p.threadId).pipe(Effect.andThen(store.get(before.id)))
+        : before;
     if (p.role === "super") {
       const allowed = [
         "card",
@@ -601,7 +616,14 @@ export function make(store: Store, actions: Actions, io: Ports) {
     }
     if (i.rework && (p.role !== "super" || !i.tell))
       return yield* Model.invalid("rework 需要由 Super Agent 随 tell 一起提交。");
-    if ((i.steps || i.size) && i.expectedRevision !== c.revision)
+    // A QA refresh can advance the revision on its own. Preserve the guard for concurrent edits.
+    const withoutPrSync = (s: Model.State) =>
+      Struct.omit(s, ["pullRequests", "revision", "updatedAt"]);
+    if (
+      (i.steps || i.size) &&
+      (i.expectedRevision !== before.revision ||
+        (before.revision !== c.revision && !Equal.equals(withoutPrSync(before), withoutPrSync(c))))
+    )
       return yield* error("conflict", "Read the latest card first: " + encode(details(c)));
     if (i.steps && !i.size) return yield* Model.invalid("Send size with the plan.");
     const key = i.clientRequestId ?? (yield* uuid);
@@ -705,7 +727,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
                   at,
                 )
               : i.size
-                ? Model.resize(s, i.size, settings)
+                ? Model.resize(s, i.size, settings, at)
                 : s;
             if (Model.isError(next)) return next;
             for (const gate of i.revoke ?? []) {
@@ -820,13 +842,16 @@ export function make(store: Store, actions: Actions, io: Ports) {
         updated.id,
       );
       if (result._tag === "Failure") return yield* result.failure;
-      return { cards: [details(result.success)] };
+      return {
+        cards: [details(patch ? yield* actions.settlePending(result.success) : result.success)],
+      };
     }
     if (i.send && Model.needsAnswer(updated, "dispatch"))
       return yield* error("needs_answer", "请先引用用户同意派出的原话。");
     if (i.send) return { cards: [details(yield* actions.dispatch(updated, key))] };
-    yield* actions.notify(updated);
-    return { cards: [card] };
+    const settled = patch ? yield* actions.settlePending(updated) : updated;
+    yield* actions.notify(settled);
+    return { cards: [details(settled)] };
   });
   const read = Effect.fn("TaskCardTools.read")(function* (p: Caller, i: TaskCardReadInput) {
     const all = yield* mine(p);

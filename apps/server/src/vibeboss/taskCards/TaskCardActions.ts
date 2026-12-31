@@ -117,6 +117,7 @@ export interface Ports {
     excludeAuthor?: string,
   ) => Result<readonly TaskCardDemoVersion[]>;
   cancelMerge?: (card: Model.State) => Result<void>;
+  settlePending?: (card: Model.State) => Result<Model.State>;
   recoverFile?: (id: string) => Result<unknown>;
   refresh?: (threadId: ThreadId) => Result<void>;
   pr?: (card: Model.State, op: Store.Operation) => Result<TaskCard>;
@@ -463,7 +464,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
   ) {
     if (!c.leadThreadId) return yield* Model.invalid("任务尚未派出。");
     const reopen = rework && c.stage === "done";
-    if (reopen) yield* prepareRework(c);
+    if (rework && (c.stage === "active" || reopen)) yield* prepareRework(c);
     const body: Message = {
       id,
       threadId: c.leadThreadId,
@@ -492,8 +493,11 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         delivery: { id, target: "message", body },
       },
       (s, at) => {
-        if (s.stage === "done" && !reopen) return s;
-        const next = reopen ? Model.rework(s, at) : s;
+        if (!rework && !s.undelivered) return s;
+        const next =
+          rework && (s.stage === "active" || reopen)
+            ? Model.rework(s, at, s.stage === "active")
+            : s;
         return {
           ...Struct.omit(next, ["undelivered"]),
           meta: { ...next.meta, sources: Model.sources(next.meta?.sources, messages) },
@@ -503,6 +507,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     yield* delivery(id);
     return updated;
   });
+  const settlePending = (c: Model.State) =>
+    c.meta?.pendingMerges?.length && io.settlePending ? io.settlePending(c) : Effect.succeed(c);
   const execute = Effect.fn("TaskCardActions.execute")(function* (op: Store.Operation) {
     const { cardId, kind, requestId: key } = op;
     if (!cardId) return yield* Model.invalid("Missing card");
@@ -855,7 +861,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         .pipe(
           Effect.catch((cause) => Effect.logWarning("Could not stop unselected Demo tasks", cause)),
         );
-    return Model.toCard(updated);
+    return Model.toCard(yield* settlePending(updated));
   });
 
   const record = Effect.fn("TaskCardActions.record")(function* (op: Store.Operation) {
@@ -1053,10 +1059,14 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       );
     }
     for (const card of yield* store.list(undefined))
-      yield* reconcile(card).pipe(Effect.catchCause(Effect.logWarning));
+      yield* settlePending(card).pipe(
+        Effect.flatMap(reconcile),
+        Effect.catchCause(Effect.logWarning),
+      );
   });
   return {
     nativeQuestion,
+    settlePending,
     versions: io.versions,
     cancelMerge: (c: Model.State) => io.cancelMerge?.(c) ?? Effect.void,
     scheduleAsk,

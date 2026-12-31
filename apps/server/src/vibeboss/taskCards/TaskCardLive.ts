@@ -358,7 +358,10 @@ const make = Effect.gen(function* () {
       });
   }, Effect.mapError(failed));
   const prs = yield* PullRequestService;
-  const refresh = Effect.fn("TaskCardLive.prRefresh")(function* (threadId: ThreadId) {
+  const refresh = Effect.fn("TaskCardLive.prRefresh")(function* (
+    threadId: ThreadId,
+    settle = true,
+  ) {
     const t = yield* shell(threadId);
     for (const link of visibleThreadPullRequests(t.pullRequests ?? [])) {
       yield* merge.sync(
@@ -372,6 +375,7 @@ const make = Effect.gen(function* () {
         link.snapshot?.state === "closed" ? "closed" : link.snapshot?.state === "merged",
         undefined,
         link.source,
+        settle,
       );
     }
   });
@@ -394,7 +398,8 @@ const make = Effect.gen(function* () {
     recoverFile: files.deliver,
     pr: (c, op) => merge.pr(c, op),
     cancelMerge: (c) => merge.cancelMerge(c),
-    refresh,
+    settlePending: (c) => merge.settlePending(c),
+    refresh: (threadId) => refresh(threadId, false),
     environmentId,
     prepare,
     send,
@@ -568,13 +573,15 @@ const make = Effect.gen(function* () {
     if (event.type === "runtime-request.updated" && event.payload.status !== "pending") {
       for (const c of yield* store.list(event.threadId)) {
         if (c.ask?.id === event.payload.id)
-          yield* store.change({ kind: "answered", input: { id: c.id } }, (s, at) =>
-            s.ask?.gate === "approve" &&
-            event.payload.decision === "decline" &&
-            Model.currentStep(s.steps)?.gate === "ship"
-              ? Model.holdShip(s, at)
-              : { ...s, ask: null },
-          );
+          yield* store
+            .change({ kind: "answered", input: { id: c.id } }, (s, at) =>
+              s.ask?.gate === "approve" &&
+              event.payload.decision === "decline" &&
+              Model.currentStep(s.steps)?.gate === "ship"
+                ? Model.holdShip(s, at)
+                : { ...s, ask: null },
+            )
+            .pipe(Effect.flatMap(executor.settlePending));
       }
     }
     yield* progress.observe(event);

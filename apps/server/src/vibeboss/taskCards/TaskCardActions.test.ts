@@ -1290,7 +1290,7 @@ it.effect(
           at,
           planVersion: s.planVersion,
           verdict: "passed",
-          heads: [],
+          commits: [],
           selfChecked: false,
           unverified: [],
         },

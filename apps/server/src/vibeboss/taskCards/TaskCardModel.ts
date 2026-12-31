@@ -14,7 +14,6 @@ import {
   type TaskCardGate,
   type TaskCardGrant,
   type TaskCardPullRequest,
-  type TaskCardQa,
   type TaskCardRole,
   type TaskCardSettings,
   type TaskCardSettingsPatch,
@@ -27,7 +26,15 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Struct from "effect/Struct";
 
-export type Heads = TaskCardQa["heads"];
+export type Heads = readonly (Pick<TaskCardPullRequest, "host" | "repository" | "number"> & {
+  headSha: string;
+})[];
+export const matches = (actual: string, expected: string) =>
+  actual === expected ||
+  (/^[a-f0-9]{7,}$/iu.test(expected) && actual.toLowerCase().startsWith(expected.toLowerCase()));
+export const qaMismatch = "QA 验过的提交与当前提交不符，请重新验收。";
+export const tested = (commits: readonly string[], heads: Heads) =>
+  heads.every((h) => commits.some((commit) => matches(h.headSha, commit)));
 type Grant = TaskCardGrant & { heads?: Heads; source?: typeof TaskCardUserMessageRef.Type };
 type Derived =
   | "status"
@@ -301,24 +308,31 @@ function expire(s: State, at: string, gates: readonly TaskCardGate[]): State {
   const revokedAt = { ...s.meta?.revokedAt };
   for (const gate of gates) revokedAt[gate] = at;
   const meta = { ...s.meta, revokedAt };
-  if (gates.includes("merge")) delete meta.pendingMerges;
+  if (gates.includes("merge")) {
+    delete meta.pendingMerges;
+    delete meta.merge;
+  }
   return { ...s, meta };
 }
-export function rework(s: State, at: string): State {
+export function rework(s: State, at: string, activeRequest = false): State {
   s = expire(s, at, TASK_CARD_GATES);
+  const next = {
+    ...s,
+    qa: null,
+    reworking: true,
+    reworkCount: s.reworkCount + 1,
+    grants: s.grants.filter((g) => g.scope === "standing"),
+  };
+  if (activeRequest) return { ...next, ask: s.ask?.gate === "merge" ? null : s.ask };
   return {
-    ...Struct.omit(s, ["undo", "reason"]),
+    ...Struct.omit(next, ["undo", "reason"]),
     stage: "active",
     settledAt: null,
     finishedAt: null,
-    reworking: true,
     ask: null,
     waiting: null,
-    qa: null,
     report: null,
-    reworkCount: s.reworkCount + 1,
-    grants: s.grants.filter((g) => g.scope === "standing"),
-    meta: Struct.omit(s.meta ?? {}, ["merge", "scheduledAsk", "landed", "reportAsked", "wake"]),
+    meta: Struct.omit(s.meta ?? {}, ["scheduledAsk", "landed", "reportAsked", "wake"]),
   };
 }
 export const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
@@ -378,12 +392,8 @@ function visibleGates(card: State, steps: readonly TaskCardStep[]) {
 export const canContinue = (c: State) =>
   c.waiting?.reason === "paused" || c.waiting?.reason === "blocked";
 export function normalize(card: State): State {
-  if (
-    card.meta?.pendingMerges?.length &&
-    (card.stage !== "active" ||
-      card.qa?.verdict !== "passed" ||
-      card.qa.planVersion !== card.planVersion)
-  )
+  if (card.qa && !card.qa.commits) card = { ...card, qa: { ...card.qa, commits: [] } };
+  if (card.meta?.pendingMerges?.length && (card.stage !== "active" || !card.qa))
     card = { ...card, meta: Struct.omit(card.meta, ["pendingMerges"]) };
   const stale =
     card.ask?.gate === "merge" &&
@@ -561,9 +571,12 @@ export function resize(
   card: State,
   size: TaskCardSize,
   settings: TaskCardSettings,
+  at: string,
   projectId = card.projectId,
 ): State {
   if (size === card.size && projectId === card.projectId && !card.provisional) return card;
+  const reset = projectId !== card.projectId || (size === "large" && card.size !== "large");
+  if (reset) card = expire(card, at, ["merge", "ship"]);
   const gates = stamp(settings, projectId, size, card.gates);
   const restamp = (s: TaskCardStep): TaskCardStep => {
     const ask = s.gate ? (gates.find((g) => g.gate === s.gate)?.ask ?? true) : false;
@@ -575,16 +588,14 @@ export function resize(
   };
   return {
     ...card,
+    meta: Struct.omit(card.meta ?? {}, ["pendingMerges", "merge"]),
     projectId,
     size,
     gates,
     steps: card.steps.map(restamp),
     qa: null,
     ask: null,
-    grants:
-      projectId !== card.projectId || (size === "large" && card.size !== "large")
-        ? []
-        : card.grants.filter((g) => g.scope === "standing"),
+    grants: reset ? [] : card.grants.filter((g) => g.scope === "standing"),
   };
 }
 
@@ -599,7 +610,7 @@ export function replan(
   settings: TaskCardSettings,
   at: string,
 ): State | TaskCardError {
-  const next = resize(card, input.size, settings);
+  const next = resize(card, input.size, settings, at);
   const previous = next.steps.map(phase);
   let serial = Math.max(
     0,
@@ -669,7 +680,7 @@ export function replan(
   if (isError(steps)) return steps;
   return {
     ...Struct.omit(next, ["undo"]),
-    meta: Struct.omit(next.meta ?? {}, ["reportAsked", "landed"]),
+    meta: Struct.omit(next.meta ?? {}, ["reportAsked", "landed", "pendingMerges", "merge"]),
     steps,
     ask: null,
     qa: null,
@@ -740,7 +751,7 @@ export function mergeBlock(card: State | "asking" | "ambiguous" | null, heads: H
   const qa = card.qa;
   if (!qa || qa.verdict !== "passed" || (qa.selfChecked && card.size !== "small")) return "qa";
   if (qa.planVersion !== card.planVersion) return "qa_plan";
-  if (!covers(qa.heads, heads)) return "qa_heads";
+  if (!tested(qa.commits ?? [], heads)) return "qa_heads";
   return needsAnswer(card, "merge", merge, heads) ? "authorization" : null;
 }
 
@@ -784,7 +795,7 @@ export function move(card: State, to: Move, at: string, reason?: string): State 
       return withUndo(
         card,
         {
-          ...next,
+          ...expire(next, at, ["merge", "ship"]),
           stage: "idea",
           waiting: null,
           ask: null,
