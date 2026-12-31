@@ -1,5 +1,6 @@
 import { it, expect } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Tools from "./TaskCardTools.ts";
+import { EnvironmentId, ProjectId, ThreadId, MessageId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestActionInput } from "@t3tools/contracts/pullRequest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -390,6 +391,36 @@ it.effect("closes reported work when the last PR closes", () =>
   }).pipe(Effect.provide(db)),
 );
 
+const superId = ThreadId.make("super");
+const fakeTools = (f: Effect.Success<typeof make>, current: () => string) =>
+  Effect.gen(function* () {
+    const env = EnvironmentId.make("local");
+
+    const io: Actions.Ports = {
+      environmentId: env,
+      projects: Effect.succeed([]),
+      origin: () =>
+        Effect.succeed({
+          messages: [
+            {
+              threadId: superId,
+              environmentId: env,
+              messageId: MessageId.make(current()),
+              text: current(),
+              attachments: [],
+            },
+          ],
+        }),
+      send: f.ports.send,
+      superThread: Effect.succeed(null),
+      prepare: () => Effect.die("unexpected"),
+      stop: () => Effect.void,
+      record: () => Effect.void,
+      pr: f.api.pr,
+      cancelMerge: f.api.cancelMerge,
+    };
+    return Tools.make(f.store, yield* Actions.make(f.store, io), io);
+  });
 const click = (f: Effect.Success<typeof make>, id = "a", requestId = "click") =>
   Effect.gen(function* () {
     const c = yield* f.store.get(id);
@@ -408,24 +439,28 @@ const click = (f: Effect.Success<typeof make>, id = "a", requestId = "click") =>
 it.effect("separates two cards, ignores unrelated links, and rejects an ambiguous merge", () =>
   Effect.gen(function* () {
     const f = yield* make;
-    yield* f.init;
-    yield* f.store.create({ ...f.seed, id: "b" });
+    const tools = yield* fakeTools(f, () => "分开验收");
+    const owner = { role: "lead" as const, threadId, projectId, title: "Lead" };
+    for (const id of ["a", "b"]) yield* f.store.create({ ...f.seed, id });
+    yield* f.api.sync(threadId, ref, false, 1);
     const second = { ...ref, number: 4 };
     yield* f.api.sync(threadId, second, false, 2);
     yield* f.api.sync(threadId, { ...ref, number: 5 });
     yield* Effect.flip(f.api.before(threadId, { ...f.request, number: 5 }));
     yield* Effect.flip(f.api.before(threadId, { ...f.request, card: 2 }));
-    yield* f.store.change({ kind: "qa", input: { id: "b" } }, (s, at) => ({
-      ...s,
-      qa: {
-        at,
-        heads: Model.currentHeads(s),
-        verdict: "passed",
-        selfChecked: true,
-        unverified: [],
-        planVersion: s.planVersion,
-      },
-    }));
+    for (const [id, card] of [
+      ["a", 1],
+      ["b", 2],
+    ] as const) {
+      const current = yield* f.store.get(id);
+      yield* tools.update(owner, {
+        card,
+        expectedRevision: current.revision,
+        size: "small",
+        steps: [{ title: "合并", gate: "merge" }],
+        qa: { verdict: "passed" },
+      });
+    }
     for (const [id, card, number, expectedHeadSha] of [
       ["a", 1, 2, "a"],
       ["b", 2, 4, "b"],
@@ -438,6 +473,9 @@ it.effect("separates two cards, ignores unrelated links, and rejects an ambiguou
         )).code,
       ).toBe("needs_answer");
       yield* click(f, id, "click" + id);
+      yield* f.api.sync(threadId, { ...ref, number }, true);
+      expect((yield* f.store.get(id)).stage).toBe("done");
+      if (id === "a") expect((yield* f.store.get("b")).stage).toBe("active");
     }
     expect(f.actions.map((a) => a.number)).toEqual([2, 4]);
   }).pipe(Effect.provide(db)),
@@ -531,39 +569,12 @@ it.effect("permits offline changes only when no merge may be pending", () =>
   }).pipe(Effect.provide(db)),
 );
 
-import * as Tools from "./TaskCardTools.ts";
-import { MessageId } from "@t3tools/contracts/baseSchemas";
 it.effect("uses the quoted Super Agent decision, reopens on feedback and guards the next PR", () =>
   Effect.gen(function* () {
     const f = yield* make;
     yield* f.init;
-    const superId = ThreadId.make("super");
-    const env = EnvironmentId.make("local");
     let text = "合并吧";
-    const io: Actions.Ports = {
-      environmentId: env,
-      projects: Effect.succeed([]),
-      origin: () =>
-        Effect.succeed({
-          messages: [
-            {
-              threadId: superId,
-              environmentId: env,
-              messageId: MessageId.make(text),
-              text,
-              attachments: [],
-            },
-          ],
-        }),
-      send: f.ports.send,
-      superThread: Effect.succeed(null),
-      prepare: () => Effect.die("unexpected"),
-      stop: () => Effect.void,
-      record: () => Effect.void,
-      pr: f.api.pr,
-      cancelMerge: f.api.cancelMerge,
-    };
-    const api = Tools.make(f.store, yield* Actions.make(f.store, io), io);
+    const api = yield* fakeTools(f, () => text);
     const me = { threadId: superId, projectId, role: "super" as const, title: "Inbox" };
     yield* Effect.flip(f.api.before(threadId, f.request));
     const askId = (yield* f.store.get("a")).ask!.id;

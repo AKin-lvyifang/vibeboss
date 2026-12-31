@@ -57,6 +57,10 @@ const conflict = () =>
 const missing = () => new TaskCardError({ code: "not_found", detail: "找不到任务卡。" });
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 const toSummary = (s: Model.State) => Model.summary(Model.toCard(s));
+// File, PR and worker refreshes can advance the revision during the undo window.
+const matchesRevision = (card: Model.State, kind: string, revision: number) =>
+  card.revision === revision ||
+  (kind === "undo" && card.undo && card.undo.previous.revision + 1 === revision);
 const visible = (s: Model.State) => !s.removed;
 
 export const make = Effect.gen(function* () {
@@ -356,7 +360,10 @@ export const make = Effect.gen(function* () {
         const receipt = requestId ? yield* previous(requestId, fingerprint) : undefined;
         if (receipt) return { card: parse(receipt.result!) as Model.State };
         const current = yield* read(input.id, kind === "restoreIdea");
-        if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision)
+        if (
+          input.expectedRevision !== undefined &&
+          !matchesRevision(current, kind, input.expectedRevision)
+        )
           return yield* conflict();
         if (kind === "markRead" && !current.unread) return { card: current };
         const at = yield* now;
@@ -435,10 +442,11 @@ export const make = Effect.gen(function* () {
         const at = yield* now;
         if (op.cardId && expectedRevision !== undefined) {
           const current = yield* read(op.cardId);
-          if (current.revision !== expectedRevision) return yield* conflict();
+          if (!matchesRevision(current, op.kind, expectedRevision)) return yield* conflict();
           const error = validate?.(current);
           if (error) return yield* error;
-          if (!unavailable) yield* write(current, current, at);
+          // Rework checks the conversation first and commits the edit and message together.
+          if (!unavailable && op.kind !== "rework") yield* write(current, current, at);
         }
         const status = unavailable ? "failed" : "pending";
         yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,request_id,fingerprint,state,result,body)
@@ -601,6 +609,11 @@ export const make = Effect.gen(function* () {
     receipt,
     get: read,
     list,
+    byNumber: (number: number) =>
+      sql<Body>`SELECT body FROM vibeboss_task_cards WHERE number=${number}`.pipe(
+        Effect.map((rows) => (rows[0] ? state(rows[0]) : undefined)),
+        Effect.mapError(failure),
+      ),
     owner,
     queue,
     take,

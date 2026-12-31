@@ -86,35 +86,11 @@ export const layer = McpToolAccess.toLayer(
           }
           const known = ProjectMemory.classifyPath(input.path);
           if (runtime && typeof known !== "string" && known.kind === "task") {
-            const p = yield* runtime.caller(by.threadId).pipe(invalid);
-            const existing = (yield* runtime.store.list(by.threadId).pipe(invalid)).find(
-              (s) => s.meta?.taskFile?.path === known.path && s.leadThreadId === by.threadId,
-            );
-            const bind = existing
-              ? { card: existing.id }
-              : yield* runtime.tools.resolve(p, input).pipe(invalid);
-            const save = Effect.fnUntraced(function* (id: string) {
-              const c = yield* runtime.store.get(id).pipe(invalid);
-              const key = yield* runtime.files.stage(c, by.root, input).pipe(invalid);
-              const result = yield* runtime.files.deliver(key).pipe(invalid);
-              if (!result) return yield* refuse("请重新读取任务文件。");
-              yield* ProjectMemory.markWritten(by.root, by.threadId).pipe(
-                Effect.mapError(() => refuse("任务文件已保存。")),
-              );
-              return result;
-            });
-            if (bind.card) return yield* save(bind.card);
-            const written = yield* ProjectMemory.writeFile(by.root, input, by).pipe(invalid);
-            if (input.state === "进行中") {
-              const c = yield* runtime.tools.automatic(p).pipe(invalid);
-              if (c) {
-                const key = yield* runtime.files
-                  .stage(c, by.root, { path: written.path })
-                  .pipe(invalid);
-                return (yield* runtime.files.deliver(key).pipe(invalid)) ?? written;
-              }
-            }
-            return written;
+            return yield* runtime.files
+              .write(by, { ...input, path: known.path }, () =>
+                runtime.caller(by.threadId).pipe(Effect.flatMap((p) => runtime.tools.automatic(p))),
+              )
+              .pipe(invalid);
           }
           const { path, version } = yield* ProjectMemory.writeFile(by.root, input, by).pipe(
             invalid,

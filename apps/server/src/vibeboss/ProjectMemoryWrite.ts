@@ -7,6 +7,7 @@ import {
   MAX_SUMMARY,
   specIntro,
   taskStates,
+  taskCardLine,
   withHeader,
 } from "./ProjectMemoryText.ts";
 import { appendMarkdown } from "./VibeBossProposalFile.ts";
@@ -87,8 +88,13 @@ export function agentContent(
       return "请提供 oldText 和 newText，或提供 content 和 expectedVersion。";
   }
   if (next === null) return "请填写文件内容。";
-  if (kind === "task")
+  if (kind === "task") {
+    // A normal edit from another conversation must not remove the owning card.
+    const marker = before?.match(taskCardLine)?.[0];
+    if (marker && !next.includes(marker))
+      next = next.replace(taskCardLine, "").trimEnd() + "\n\n" + marker + "\n";
     return { content: withHeader(next, title, kind, `进度：${state}｜${summary}`) };
+  }
   if (kind === "spec") {
     if (intro !== undefined) return { content: withHeader(next, title, kind, "介绍：" + intro) };
     return lineError("规范介绍", "intro", specIntro(next).intro, MAX_INTRO) ?? { content: next };

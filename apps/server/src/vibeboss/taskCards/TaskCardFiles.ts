@@ -1,12 +1,12 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type { ServerConfig } from "../../config.ts";
 import * as Memory from "../ProjectMemory.ts";
-import { taskCardLine, MAX_SUMMARY } from "../ProjectMemoryText.ts";
+import { taskCardLine, taskProgress, MAX_SUMMARY } from "../ProjectMemoryText.ts";
 import { agentContent, type AgentWrite } from "../ProjectMemoryWrite.ts";
-import { error } from "./TaskCardActions.ts";
+import { error, type Result } from "./TaskCardActions.ts";
 import * as Model from "./TaskCardModel.ts";
 import type { Store } from "./TaskCardStore.ts";
 
@@ -26,13 +26,21 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
   environmentId: EnvironmentId,
 ) {
   const ctx = yield* Effect.context<FileSystem.FileSystem | Path.Path | ServerConfig>();
+  const markerOf = (number: number) =>
+    "<!-- vibeboss-task-card " + environmentId + " #" + number + " -->";
   const stage = Effect.fn("TaskCardFiles.stage")(
-    function* (s: Model.State, root: string, input: AgentWrite, refresh = false) {
+    function* (
+      s: Model.State,
+      root: string,
+      input: AgentWrite,
+      refresh = false,
+      previousMarker?: string,
+    ) {
       const known = Memory.classifyPath(input.path);
       if (typeof known === "string" || known.kind !== "task")
         return yield* Model.invalid("请指定任务文件。");
       const path = known.path;
-      const marker = "<!-- vibeboss-task-card " + environmentId + " #" + s.number + " -->";
+      const marker = markerOf(s.number);
       yield* Memory.ensure(root, "任务卡", "system");
       const folder = yield* Memory.folderOf(root);
       const bound = s.meta?.taskFile;
@@ -42,20 +50,24 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
       const before = yield* Memory.readOptional(folder, source);
       const existing = before?.match(taskCardLine)?.[0];
       if (refresh && existing !== marker) return "";
-      if (existing && existing !== marker)
+      if (existing && existing !== marker && existing !== previousMarker)
         return yield* error("conflict", "文件属于另一张任务卡。");
+      const progress = input.summary?.trim();
+      const pause = input.state === "暂停" && s.stage === "active";
       const c = Model.toCard(s);
       const state =
         s.stage === "done"
           ? "等实测"
-          : s.stage === "dropped" || s.stage === "waiting" || s.stage === "idea"
+          : pause || s.stage === "dropped" || s.stage === "waiting" || s.stage === "idea"
             ? "暂停"
             : s.ask || c.status === "error" || c.status === "conflict"
               ? "等你定"
               : "进行中";
-      const summary = Array.from((c.statusLine || c.title).replace(/\s+/gu, " ").trim())
-        .slice(0, MAX_SUMMARY)
-        .join("");
+      const summary =
+        progress ||
+        Array.from((c.statusLine || c.title).replace(/\s+/gu, " ").trim())
+          .slice(0, MAX_SUMMARY)
+          .join("");
       const version = versionOf(before);
       const result = agentContent("task", path.slice(6, -3), before, version, {
         ...input,
@@ -97,6 +109,19 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
         },
         (old) => ({
           ...old,
+          ...(progress ? { reason: progress } : {}),
+          ...(pause
+            ? {
+                stage: "waiting",
+                waiting: {
+                  reason: "paused",
+                  autoStart: false,
+                  ...(progress ? { note: progress } : {}),
+                },
+              }
+            : old.waiting && progress
+              ? { waiting: { ...old.waiting, note: progress } }
+              : {}),
           meta: {
             ...old.meta,
             taskFile: {
@@ -170,5 +195,71 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
     const key = yield* stage(s, file.root, { path: file.path }, true);
     if (key) yield* deliver(key);
   });
-  return { stage, deliver, refresh };
+  const write = Effect.fn("TaskCardFiles.write")(
+    function* (
+      by: Memory.MemoryWriter & { root: string; threadId: ThreadId },
+      input: AgentWrite,
+      automatic: () => Result<Model.State | void>,
+    ) {
+      const { root, threadId } = by;
+      const before = yield* Memory.readOptional(yield* Memory.folderOf(root), input.path);
+      const marker = before?.match(taskCardLine)?.[0];
+      const cards = (yield* store.list(threadId)).filter((c) => c.leadThreadId === threadId);
+      const active = cards.filter((c) => c.stage === "active" || c.stage === "waiting");
+      const selected = cards.find((c) => c.number === input.card || c.id === input.card);
+      if (input.card !== undefined && !selected)
+        return yield* Model.invalid("请指定本会话的任务卡。");
+      const linked = active.find((c) =>
+        marker ? marker === markerOf(c.number) : c.meta?.taskFile?.path === input.path,
+      );
+      const only =
+        active.length === 1 &&
+        !active[0]?.meta?.taskFile &&
+        (!input.state || input.state === "进行中")
+          ? active[0]
+          : undefined;
+      const candidate = selected ?? linked ?? only;
+      const number = Number(marker?.match(/#(\d+) -->$/u)?.[1]);
+      const sameOwner = candidate && marker === markerOf(candidate.number);
+      const previous =
+        !sameOwner && marker === markerOf(number) ? yield* store.byNumber(number) : undefined;
+      const canBind =
+        !marker || sameOwner || previous?.stage === "done" || previous?.stage === "dropped";
+      if (canBind && candidate && active.includes(candidate)) {
+        const result = yield* deliver(yield* stage(candidate, root, input, false, marker));
+        if (!result) return yield* error("failed", "请重新读取任务文件。");
+        yield* Memory.markWritten(root, threadId).pipe(Effect.catchCause(Effect.logWarning));
+        return result;
+      }
+      const progress = marker && before ? taskProgress(before) : undefined;
+      const written = yield* Memory.writeFile(
+        root,
+        progress
+          ? {
+              ...input,
+              state: input.state ?? progress.state ?? "进行中",
+              summary: input.summary ?? progress.summary,
+            }
+          : input,
+        by,
+      );
+      if (!canBind || selected || active.length || input.state !== "进行中") return written;
+      // Registration is best effort. The original, version-checked write is already durable.
+      return yield* Effect.gen(function* () {
+        const c = yield* automatic();
+        if (!c) return written;
+        const key = yield* stage(
+          c,
+          root,
+          { path: written.path, ...(input.summary ? { summary: input.summary } : {}) },
+          false,
+          marker,
+        );
+        return (yield* deliver(key)) ?? written;
+      }).pipe(Effect.catchCause((cause) => Effect.logWarning(cause).pipe(Effect.as(written))));
+    },
+    Effect.provide(ctx),
+    Effect.mapError(failed),
+  );
+  return { stage, deliver, refresh, write };
 });

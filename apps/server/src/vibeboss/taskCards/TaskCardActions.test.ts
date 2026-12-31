@@ -920,3 +920,82 @@ it.effect("notifies for grouped questions without permitting a proxy answer", ()
     expect(sent).toHaveLength(1);
   }).pipe(Effect.provide(db)),
 );
+
+it.effect("refuses rework before changing a card when its conversation is archived", () =>
+  Effect.gen(function* () {
+    const { io, store, ops } = yield* fixture;
+    const before = yield* store.create({ ...active, stage: "done" });
+    io.running = () => Effect.fail(Actions.error("undelivered", "archived"));
+    yield* Effect.flip(
+      ops.card({ kind: "rework", requestId: "again", cardId: "a", input: { text: "修改" } }),
+    );
+    expect(yield* store.get("a")).toEqual(before);
+    expect((yield* store.recover()).deliveries).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("keeps the stopped workers and the latest lead on undo", () =>
+  Effect.gen(function* () {
+    const { api, store, ops } = yield* fixture;
+    yield* store.create(active);
+    yield* api.attach(owner, {}, { taskId: "one" });
+    yield* ops.card({ kind: "later", requestId: "stop", cardId: "a", input: {} });
+    yield* store.change({ kind: "role", input: { id: "a" } }, (s) => ({
+      ...s,
+      lead: { running: false },
+    }));
+    yield* ops.card({ kind: "undo", requestId: "undo", cardId: "a", input: {} });
+    expect(yield* store.get("a")).toMatchObject({
+      roles: [{ state: "stopped" }],
+      lead: { running: false },
+    });
+  }).pipe(Effect.provide(db)),
+);
+it.effect("resumes only a paused or blocked task and clears stale status lines on progress", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create(active);
+    yield* api.update(owner, {
+      size: "small",
+      expectedRevision: 1,
+      steps: [{ title: "开发" }, { title: "验收" }],
+      progress: { state: "waiting", note: "旧备注" },
+    });
+    const result = yield* api.update(owner, { start: ["s1"] });
+    expect(result.cards[0]).toMatchObject({ status: "running", statusLine: "开发" });
+    yield* api.update(owner, { state: "waiting", reason: "缺反馈" });
+    yield* api.attach(owner, {}, { taskId: "unfinished" });
+    expect((yield* store.get("a")).stage).toBe("active");
+    yield* store.change({ kind: "hold", input: { id: "a" } }, (s) => ({
+      ...s,
+      stage: "waiting",
+      waiting: { reason: "hold", gate: "merge", autoStart: false, note: "先不合" },
+    }));
+    yield* api.update(owner, { qa: { verdict: "passed" } });
+    expect((yield* store.get("a")).waiting).toMatchObject({
+      reason: "hold",
+      gate: "merge",
+      note: "先不合",
+    });
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("reconciles persisted workers and lead with actual runtime on restart", () =>
+  Effect.gen(function* () {
+    const { api, io, store, ops } = yield* fixture;
+    yield* store.create(active);
+    for (const taskId of ["one", "two", "three"]) yield* api.attach(owner, {}, { taskId });
+    io.activity = () =>
+      Effect.succeed({
+        running: false,
+        workers: new Map([
+          ["one", "done"],
+          ["two", "stopped"],
+          ["three", "running"],
+        ] as const),
+      });
+    yield* ops.recover(yield* store.recover());
+    const c = yield* store.get("a");
+    expect(c.lead?.running).toBe(false);
+    expect(c.roles.map((r) => r.state)).toEqual(["done", "stopped", "running"]);
+  }).pipe(Effect.provide(db)),
+);

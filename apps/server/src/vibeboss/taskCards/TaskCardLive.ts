@@ -401,6 +401,24 @@ const make = Effect.gen(function* () {
     record,
     stop,
     running: (threadId) => shell(threadId).pipe(Effect.map((t) => t.activeRunId ?? null)),
+    activity: Effect.fn("TaskCardLive.activity")(function* (
+      threadId: ThreadId,
+      ids: readonly string[],
+    ) {
+      const t = yield* threads.getThreadShell(threadId);
+      const subagents =
+        t && ids.length
+          ? (yield* threads.getThreadRecords(threadId, ["subagents"], {
+              subagentIds: ids.map((id) => NodeId.make(id)),
+            })).subagents
+          : [];
+      return {
+        running: !!t?.activeRunId && !t.archivedAt && !t.deletedAt,
+        workers: new Map(
+          subagents.map((task) => [task.id, Progress.workerState(task.status)] as const),
+        ),
+      };
+    }, Effect.mapError(failed)),
     superThread: host,
     projects: projects.listShells().pipe(Effect.mapError(failed)),
     versions: (threadId, cardId) =>
@@ -574,8 +592,6 @@ const make = Effect.gen(function* () {
       Effect.catchCause(Effect.logWarning),
       Effect.forkScoped,
     );
-  for (const card of yield* store.list(undefined).pipe(Effect.orElseSucceed(() => [])))
-    yield* executor.scheduleAsk(card);
   const updates = yield* PubSub.subscribe(store.changes);
   yield* Stream.fromSubscription(updates).pipe(
     Stream.runForEach((event) =>
