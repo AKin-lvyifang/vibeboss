@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { taskCardRecordText } from "@t3tools/contracts/vibebossTaskCards";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
@@ -4595,6 +4596,7 @@ const make = Effect.gen(function* () {
         const maySnooze = ({ snoozedUntil }: ActiveThreadListEntry) =>
           snoozedUntil != null && DateTime.toEpochMillis(snoozedUntil) > nowMs;
         const candidates = listing
+          .filter((t) => !isSuperAgent({ threadId: t.id }))
           .filter(
             (thread) =>
               input.settled === undefined || threadSettlement(thread).settled === input.settled,
