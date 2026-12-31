@@ -1,0 +1,534 @@
+import * as Schema from "effect/Schema";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import {
+  TASK_CARD_GATES,
+  TaskCardError,
+  type TaskCard,
+  type TaskCardActivity,
+  type TaskCardDraftStep,
+  type TaskCardGate,
+  type TaskCardGrant,
+  type TaskCardPullRequest,
+  type TaskCardQa,
+  type TaskCardSettings,
+  type TaskCardSettingsPatch,
+  type TaskCardSize,
+  type TaskCardStatus,
+  type TaskCardStep,
+  type TaskCardSummary,
+  type TaskCardUserMessageRef,
+} from "@t3tools/contracts/vibebossTaskCards";
+import * as DateTime from "effect/DateTime";
+import * as Struct from "effect/Struct";
+
+export type Heads = TaskCardQa["heads"];
+type Grant = TaskCardGrant & { heads?: Heads; source?: typeof TaskCardUserMessageRef.Type };
+type Derived =
+  | "status"
+  | "activity"
+  | "statusLine"
+  | "stepsDone"
+  | "stepsTotal"
+  | "asksAt"
+  | "pullRequest"
+  | "pullRequestCount"
+  | "grants"
+  | "undoableUntil";
+export type State = Omit<TaskCard, Derived> & {
+  stage: "idea" | "draft" | "active" | "waiting" | "done" | "dropped";
+  grants: readonly Grant[];
+  reason?: string;
+  reworking?: boolean;
+  removed?: boolean;
+  undo?: { until: string; previous: Omit<State, "undo">; deliveryId?: string };
+};
+export type Seed = Pick<
+  State,
+  | "id"
+  | "number"
+  | "projectId"
+  | "projectTitle"
+  | "title"
+  | "description"
+  | "kind"
+  | "size"
+  | "origin"
+  | "stage"
+> &
+  Partial<Pick<State, "leadThreadId" | "quote" | "idea" | "provisional" | "followed">> & {
+    at: string;
+  };
+export const invalid = (detail: string) => new TaskCardError({ code: "invalid_action", detail });
+
+export function patchSettings(
+  settings: TaskCardSettings,
+  patch: TaskCardSettingsPatch,
+): TaskCardSettings {
+  if (patch.kind === "directCards") return { ...settings, directCards: patch.directCards };
+  if (patch.kind === "retries") return { ...settings, retries: patch.retries };
+  const others = settings.projects.filter((p) => p.projectId !== patch.projectId);
+  if (patch.kind === "resetProject") return { ...settings, projects: others };
+  const { gate, size, ask, projectId } = patch;
+  const gates =
+    projectId === null
+      ? { ...settings.gates, [gate]: { ...settings.gates[gate], [size]: ask } }
+      : settings.gates;
+  const projects = [...others];
+  if (projectId !== null) {
+    const cells =
+      settings.projects
+        .find((p) => p.projectId === projectId)
+        ?.cells.filter((c) => c.gate !== gate || c.size !== size) ?? [];
+    projects.push({ projectId, cells: [...cells, { gate, size, ask }] });
+  }
+  return {
+    ...settings,
+    gates,
+    projects: projects.flatMap((p) => {
+      const cells = p.cells.filter((c) => gates[c.gate][c.size] !== c.ask);
+      return cells.length ? [{ ...p, cells }] : [];
+    }),
+  };
+}
+
+function stamp(
+  settings: TaskCardSettings,
+  projectId: ProjectId | null,
+  size: TaskCardSize,
+  previous: State["gates"] = [],
+) {
+  const cells = settings.projects.find((p) => p.projectId === projectId)?.cells;
+  return TASK_CARD_GATES.flatMap((gate) => {
+    const pinned = previous.find((g) => g.gate === gate && g.pinned);
+    if (pinned) return [pinned];
+    const ask =
+      cells?.find((c) => c.gate === gate && c.size === size)?.ask ?? settings.gates[gate][size];
+    return ask === null ? [] : [{ gate, ask, pinned: false }];
+  });
+}
+export function create(input: Seed, settings: TaskCardSettings): State {
+  const { at, ...seed } = input;
+  return {
+    leadThreadId: null,
+    idea: null,
+    provisional: false,
+    followed: seed.origin === "superAgent",
+    ...seed,
+    gates: stamp(settings, seed.projectId, seed.size),
+    steps: [],
+    changes: [],
+    grants: [],
+    roles: [],
+    picks: [],
+    pullRequests: [],
+    planVersion: 1,
+    revision: 1,
+    qa: null,
+    report: null,
+    ask: null,
+    waiting: null,
+    lead: null,
+    unread: false,
+    reworkCount: 0,
+    settledAt: null,
+    startedAt: seed.stage === "active" ? at : null,
+    finishedAt: null,
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+
+export const isError = Schema.is(TaskCardError);
+const pending = (step: TaskCardStep) => step.state !== "done" && step.state !== "cut";
+function phase(step: TaskCardStep): TaskCardStep {
+  if (!step.children?.length || !pending(step)) return step;
+  const remaining = step.children.filter((s) => s.state !== "cut");
+  const state = !remaining.length
+    ? "cut"
+    : remaining.every((s) => s.state === "done")
+      ? "done"
+      : remaining.some((s) => s.state === "failed")
+        ? "failed"
+        : remaining.some((s) => s.state !== "todo")
+          ? "doing"
+          : step.state;
+  return { ...step, state };
+}
+export function currentStep(steps: readonly TaskCardStep[]) {
+  const open = steps.map(phase).filter(pending);
+  const step = open.find((s) => s.state === "doing") ?? open[0];
+  return step?.children?.find((s) => s.state === "doing") ?? step?.children?.find(pending) ?? step;
+}
+const allSteps = (steps: readonly TaskCardStep[]): TaskCardStep[] =>
+  steps.flatMap((s) => (s.state === "cut" ? [] : [s, ...(s.children ?? [])]));
+
+function sameHeads(a: Heads, b: Heads) {
+  const keys = (list: Heads) =>
+    new Set(list.map((h) => [h.host, h.repository, h.number, h.headSha].join("\n")));
+  const expected = keys(a);
+  return (
+    a.length > 0 &&
+    a.length === b.length &&
+    expected.size === a.length &&
+    keys(b).size === b.length &&
+    [...keys(b)].every((key) => expected.has(key))
+  );
+}
+function granted(card: State, gate: TaskCardGate, heads: Heads) {
+  return card.grants.some(
+    (g) => g.gate === gate && (g.scope === "standing" || sameHeads(g.heads ?? [], heads)),
+  );
+}
+function currentHeads(card: State): Heads {
+  const prs = card.pullRequests.filter((pr) => pr.state !== "closed" && pr.state !== "merged");
+  if (prs.some((pr) => !pr.headSha)) return [];
+  return prs.map((pr) => ({ ...pr, headSha: pr.headSha ?? "" }));
+}
+export function needsAnswer(
+  card: State,
+  gate: TaskCardGate,
+  step?: TaskCardStep,
+  heads = currentHeads(card),
+) {
+  if (gate === "merge" && card.provisional) return true;
+  if (granted(card, gate, heads) || (gate === "conflict" && granted(card, "merge", heads)))
+    return false;
+  return step?.ask ?? card.gates.find((g) => g.gate === gate)?.ask ?? true;
+}
+function asksAt(card: State, steps: readonly TaskCardStep[]) {
+  if (card.stage === "done" || card.stage === "dropped") return [];
+  const all = allSteps(steps);
+  return TASK_CARD_GATES.filter((gate) => {
+    if (gate === "dispatch" && (card.startedAt || card.leadThreadId)) return false;
+    const matches = all.filter((s) => s.gate === gate);
+    if (matches.length) return matches.some((s) => pending(s) && needsAnswer(card, gate, s));
+    if (steps.length && gate !== "dispatch" && gate !== "conflict" && gate !== "merge")
+      return false;
+    return card.gates.some((g) => g.gate === gate) && needsAnswer(card, gate);
+  });
+}
+
+function status(card: State, step?: TaskCardStep): TaskCardStatus {
+  if (card.stage !== "active") return card.stage;
+  if (card.undelivered || card.ask?.gate === "error") return "error";
+  if (card.ask) {
+    switch (card.ask.gate) {
+      case "approve":
+      case "conflict":
+      case "check":
+        return card.ask.gate;
+      default:
+        return "confirm";
+    }
+  }
+  if (card.pullRequests.some((pr) => pr.state === "conflict")) return "conflict";
+  if (
+    card.pullRequests.some((pr) => pr.state === "checksFailed") ||
+    (step?.state === "failed" && !card.reworking && card.qa?.verdict !== "failed")
+  )
+    return "error";
+  if (card.qa?.verdict === "needsUser") return "check";
+  return "running";
+}
+function activity(card: State): TaskCardActivity | undefined {
+  if (card.pullRequests.some((p) => p.state === "resolving")) return "resolving";
+  if (card.pullRequests.some((p) => p.state === "merging")) return "merging";
+  if (card.reworking || card.qa?.verdict === "failed") return "reworking";
+  return undefined;
+}
+function statusLine(
+  card: State,
+  state: TaskCardStatus,
+  step?: TaskCardStep,
+  action?: TaskCardActivity,
+) {
+  switch (state) {
+    case "idea":
+    case "draft":
+      return card.description;
+    case "done":
+      return card.report?.outcome ?? "已完成";
+    case "dropped":
+      return card.reason ?? "已取消";
+    case "waiting":
+      return card.waiting?.note ?? "等待继续";
+    case "error":
+      return card.undelivered ?? card.ask?.question ?? card.reason ?? "需要处理异常";
+    case "conflict":
+      return card.ask?.question ?? "需要解决合并冲突";
+    case "approve":
+      return card.ask?.question ?? "等待批准";
+    case "check":
+      return card.ask?.question ?? "等待验收";
+    case "confirm":
+      return card.ask?.question ?? "等待确认";
+    case "running":
+      if (action === "resolving") return "正在解决冲突";
+      if (action === "merging") return "正在合并";
+      return (
+        card.unrecorded ??
+        card.reason ??
+        step?.title ??
+        (action === "reworking" ? "正在返工" : "正在处理")
+      );
+  }
+}
+function primaryPr(prs: readonly TaskCardPullRequest[]) {
+  return (
+    prs.find((p) => p.state === "conflict") ??
+    prs.find((p) => p.state === "checksFailed") ??
+    prs.find((p) => p.state !== "closed" && p.state !== "merged") ??
+    prs[0] ??
+    null
+  );
+}
+export function toCard(card: State): TaskCard {
+  const {
+    stage: _stage,
+    undo,
+    grants,
+    reason: _reason,
+    reworking: _reworking,
+    removed: _removed,
+    ...rest
+  } = card;
+  const steps = card.steps.map(phase);
+  const current = currentStep(steps);
+  const state = status(card, current);
+  const action = state === "running" ? activity(card) : undefined;
+  return {
+    ...rest,
+    steps,
+    status: state,
+    ...(action ? { activity: action } : {}),
+    statusLine: statusLine(card, state, current, action),
+    stepsDone: steps.filter((s) => s.state === "done").length,
+    stepsTotal: steps.filter((s) => s.state !== "cut").length,
+    asksAt: asksAt(card, steps),
+    pullRequest: primaryPr(card.pullRequests),
+    pullRequestCount: card.pullRequests.length,
+    grants: grants.map(({ gate, scope, quote, at }) => ({ gate, scope, quote, at })),
+    ...(undo ? { undoableUntil: undo.until } : {}),
+  };
+}
+export const summary = (card: TaskCard): TaskCardSummary =>
+  Struct.omit(card, [
+    "description",
+    "steps",
+    "gates",
+    "changes",
+    "qa",
+    "report",
+    "picks",
+    "grants",
+    "roles",
+    "lead",
+    "pullRequests",
+    "reworkCount",
+    "undelivered",
+    "unrecorded",
+    "undoableUntil",
+  ]);
+
+export function resize(
+  card: State,
+  size: TaskCardSize,
+  settings: TaskCardSettings,
+  projectId = card.projectId,
+): State {
+  if (size === card.size && projectId === card.projectId && !card.provisional) return card;
+  const gates = stamp(settings, projectId, size, card.gates);
+  const restamp = (s: TaskCardStep): TaskCardStep => {
+    const ask = s.gate ? (gates.find((g) => g.gate === s.gate)?.ask ?? true) : false;
+    return {
+      ...s,
+      ...(s.askPinned || !pending(s) ? {} : { ask }),
+      ...(s.children ? { children: s.children.map(restamp) } : {}),
+    };
+  };
+  return {
+    ...card,
+    projectId,
+    size,
+    gates,
+    steps: card.steps.map(restamp),
+    grants: size === "large" && card.size !== "large" ? [] : card.grants,
+  };
+}
+
+export function replan(
+  card: State,
+  input: {
+    size: TaskCardSize;
+    steps: readonly TaskCardDraftStep[];
+    cutReason?: string;
+    quote?: string;
+  },
+  settings: TaskCardSettings,
+  at: string,
+): State | TaskCardError {
+  const next = resize(card, input.size, settings);
+  const previous = next.steps.map(phase);
+  let serial = Math.max(
+    0,
+    ...previous.flatMap((s) => [s, ...(s.children ?? [])]).map((s) => Number(s.id.slice(1)) || 0),
+  );
+  const removed: string[] = [],
+    added: string[] = [];
+  const revise = (
+    old: readonly TaskCardStep[],
+    drafts: readonly TaskCardDraftStep[],
+  ): TaskCardStep[] | TaskCardError => {
+    const keep = new Set(drafts.flatMap((s) => (s.id ? [s.id] : [])));
+    const remaining = new Map(old.filter(pending).map((s) => [s.id, s]));
+    const retained = old.map((s) => {
+      if (!pending(s) || keep.has(s.id)) return s;
+      removed.push(s.title);
+      return { ...s, state: "cut" as const, cutReason: input.cutReason ?? "方案已调整" };
+    });
+    const steps = retained.filter((s) => !pending(s));
+    for (const draft of drafts) {
+      const prior = draft.id ? remaining.get(draft.id) : undefined;
+      if (draft.id && !prior) return invalid("步骤已完成、已取消或不属于当前阶段。");
+      if (prior) remaining.delete(prior.id);
+      const id = prior?.id ?? "s" + ++serial;
+      if (!prior) added.push(draft.title);
+      const gate = draft.gate ?? prior?.gate;
+      if (prior && gate !== prior.gate) return invalid("步骤类型发生变化，请创建新步骤。");
+      const ask =
+        prior?.ask ?? (gate ? (next.gates.find((g) => g.gate === gate)?.ask ?? true) : false);
+      const step: TaskCardStep = {
+        ...prior,
+        id,
+        title: draft.title,
+        ask,
+        state: prior?.state ?? "todo",
+        ...(gate ? { gate } : {}),
+      };
+      if (prior?.children || draft.children?.length) {
+        const children = revise(prior?.children ?? [], draft.children ?? []);
+        if (isError(children)) return children;
+        steps.push(phase({ ...step, children }));
+      } else steps.push(step);
+    }
+    return steps;
+  };
+  const steps = revise(previous, input.steps);
+  if (isError(steps)) return steps;
+  return {
+    ...Struct.omit(next, ["undo"]),
+    steps,
+    ask: null,
+    qa: null,
+    provisional: false,
+    planVersion: card.steps.length ? card.planVersion + 1 : card.planVersion,
+    grants: next.grants.filter((g) => g.scope === "standing"),
+    changes: card.steps.length
+      ? [...card.changes, { added, removed, at, quote: input.quote ?? null }]
+      : card.changes,
+  };
+}
+
+export function setAsk(
+  card: State,
+  target: { stepId: string } | { gate: TaskCardGate },
+  ask: boolean,
+): State | TaskCardError {
+  let found = false;
+  const pin = (step: TaskCardStep): TaskCardStep => {
+    if (!pending(step)) return step;
+    const match = "stepId" in target ? target.stepId === step.id : target.gate === step.gate;
+    if (match) found = true;
+    return {
+      ...step,
+      ...(match ? { ask, askPinned: true as const } : {}),
+      ...(step.children ? { children: step.children.map(pin) } : {}),
+    };
+  };
+  const gates = card.gates.map((g) => {
+    if (!("gate" in target) || g.gate !== target.gate) return g;
+    found = true;
+    return { ...g, ask, pinned: true };
+  });
+  const steps = card.steps.map(pin);
+  return found ? { ...card, gates, steps } : invalid("这一步已结束或不存在。");
+}
+
+export function mergeBlock(card: State | "asking" | "ambiguous" | null, heads: Heads | null) {
+  if (!card || typeof card === "string") return card;
+  if (card.stage !== "active") return "inactive";
+  if (!heads?.length || heads.some((h) => !h.headSha)) return "unknown_heads";
+  const steps = allSteps(card.steps.map(phase)).filter((s) => s.state !== "cut");
+  const merge = steps.find((s) => s.gate === "merge" && pending(s));
+  if (
+    (merge ? steps.slice(0, steps.indexOf(merge)) : steps).some(
+      (s) => pending(s) && !s.children?.length,
+    )
+  )
+    return "steps";
+  const qa = card.qa;
+  if (!qa || qa.verdict !== "passed" || (qa.selfChecked && card.size !== "small")) return "qa";
+  if (qa.planVersion !== card.planVersion) return "qa_plan";
+  if (!sameHeads(qa.heads, heads)) return "qa_heads";
+  return needsAnswer(card, "merge", merge, heads) ? "authorization" : null;
+}
+
+export type Move = "later" | "start" | "resume" | "recall" | "drop" | "restore";
+export function withUndo(card: State, next: State, at: string, deliveryId?: string): State {
+  const until = DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(at), { seconds: 15 }));
+  return {
+    ...next,
+    undo: { previous: Struct.omit(card, ["undo"]), until, ...(deliveryId ? { deliveryId } : {}) },
+  };
+}
+export function move(card: State, to: Move, at: string, reason?: string): State | TaskCardError {
+  const next = Struct.omit(card, ["undo", "reason"]);
+  switch (to) {
+    case "later": {
+      if (card.stage === "done" || card.stage === "dropped")
+        return invalid("已结束的任务不能暂停。");
+      const queued = card.stage === "idea" || card.stage === "draft";
+      return withUndo(
+        card,
+        {
+          ...next,
+          stage: "waiting",
+          waiting: {
+            reason: queued ? "queued" : "paused",
+            note: reason ?? (queued ? "有空再做" : "已暂停"),
+            autoStart: queued,
+          },
+        },
+        at,
+      );
+    }
+    case "resume":
+    case "start":
+      if (card.stage !== "waiting") return invalid("任务没有在等待。");
+      return { ...next, stage: "active", waiting: null, startedAt: card.startedAt ?? at };
+    case "recall":
+      if (!card.idea || card.startedAt || card.stage !== "waiting")
+        return invalid("只有尚未开工的想法可以放回。");
+      return withUndo(card, { ...next, stage: "idea", waiting: null }, at);
+    case "drop":
+      if (card.stage === "done" || card.stage === "dropped") return invalid("任务已结束。");
+      return withUndo(
+        card,
+        { ...next, stage: "dropped", waiting: null, ask: null, ...(reason ? { reason } : {}) },
+        at,
+      );
+    case "restore":
+      if (card.stage !== "dropped") return invalid("只能恢复已取消的任务。");
+      return { ...next, stage: "waiting", waiting: { reason: "user", autoStart: false } };
+  }
+}
+export function undo(card: State, at: string): State | TaskCardError {
+  if (!card.undo || card.undo.until <= at) return invalid("已超过可撤回时间。");
+  return {
+    ...card.undo.previous,
+    revision: card.revision,
+    updatedAt: at,
+    unread: card.unread,
+    followed: card.followed,
+  };
+}
