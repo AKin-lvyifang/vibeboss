@@ -140,8 +140,7 @@ export const make = Effect.gen(function* () {
     preview?: readonly Files.Package[],
   ) {
     const targets = (yield* catalog).members(skill, lark);
-    const all =
-      skill?.via === "lark-cli" || !skill ? yield* files.originals(kind, id, targets) : targets;
+    const all = skill?.via === "zip" ? targets : yield* files.originals(kind, id, targets);
     const locations = yield* Effect.forEach(all, (m) => files.locate(kind, id, m), {
       concurrency: 4,
     });
@@ -250,7 +249,8 @@ export const make = Effect.gen(function* () {
     archives: readonly Files.Package[] = [],
   ) {
     const { id } = input;
-    return yield* Effect.forEach(input.kinds, (kind) =>
+    let retired = false;
+    const results = yield* Effect.forEach(input.kinds, (kind) =>
       Effect.gen(function* () {
         let changed = false,
           savedCount = 0;
@@ -269,10 +269,13 @@ export const make = Effect.gen(function* () {
                   backupPath = plan.backupPath;
                 }
               }
-              if (skill.via === "lark-cli") {
+              if (skill.via !== "zip") {
                 for (const old of yield* files.originals(kind, id, [])) {
                   if (archives.some((pkg) => pkg.folder === old.folder)) continue;
-                  changed = (yield* files.remove(kind, id, old, at)) || changed;
+                  if (yield* files.remove(kind, id, old, at)) {
+                    changed = true;
+                    retired = true;
+                  }
                 }
               }
             } else {
@@ -312,6 +315,7 @@ export const make = Effect.gen(function* () {
         } satisfies MarketAgentResult;
       }),
     );
+    return { results, retired };
   });
   const install = Effect.fn("SkillMarket.install")(function* (input: MarketInstallInput) {
     if (isBuiltin(input.id)) return yield* missing;
@@ -343,12 +347,13 @@ export const make = Effect.gen(function* () {
           if (before.some((s) => s.state === "installed" || s.state === "outdated"))
             yield* policy.rememberDownload(selected.item);
         }
-        const results = yield* change(input, ready.skill, "install", yield* now, prepared);
+        const at = yield* now;
+        const { results, retired } = yield* change(input, ready.skill, "install", at, prepared);
         if (policy && results.some((r) => r.changed && !r.failure && r.state === "installed")) {
           yield* policy.recordDownload(selected.item);
           yield* policy.setManaged("skill", true);
         }
-        return { id: input.id, results };
+        return { id: input.id, results, ...(retired ? { at } : {}) };
       }),
     );
   });
@@ -361,7 +366,7 @@ export const make = Effect.gen(function* () {
     const skill = cache?.index.skills.find((item) => item.id === id);
     if (policy && "at" in input) yield* policy.snapshot(true);
     const at = "at" in input ? input.at : yield* now;
-    const results = yield* change(input, skill, "at" in input ? "undo" : "remove", at);
+    const { results } = yield* change(input, skill, "at" in input ? "undo" : "remove", at);
     if (policy && results.some((r) => r.changed)) {
       yield* policy.rememberDownload("skill:" + id);
       yield* policy.rescan;

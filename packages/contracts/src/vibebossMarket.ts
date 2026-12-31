@@ -200,6 +200,8 @@ export const MarketAgentResult = Schema.Struct({
 export type MarketAgentResult = typeof MarketAgentResult.Type;
 export const MarketInstallResult = Schema.Struct({
   id: MarketId,
+  // A bundle update may move retired members to the same backups as an uninstall.
+  at: Schema.optionalKey(IsoDateTime),
   results: Schema.NonEmptyArray(MarketAgentResult),
 });
 export type MarketInstallResult = typeof MarketInstallResult.Type;
