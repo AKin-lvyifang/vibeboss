@@ -167,3 +167,67 @@ it.live(
       });
     }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
 );
+
+it.live("pins the original skill license, falling back only to the same commit's root", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "market-license-" });
+    const repo = path.join(root, "catalog");
+    const upstream = path.join(root, "source");
+    const output = path.join(root, "out");
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const git = (cwd: string, ...args: string[]) =>
+      spawner.string(
+        ChildProcess.make(
+          "git",
+          ["-c", "user.name=Example", "-c", "user.email=example@example.invalid", ...args],
+          { cwd, env: { HOME: root } },
+        ),
+      );
+    const commit = Effect.fn("Test.marketRevision")(function* (cwd: string) {
+      yield* git(cwd, "add", ".");
+      yield* git(cwd, "commit", "-qm", "fixture");
+      return (yield* git(cwd, "rev-parse", "HEAD")).trim();
+    });
+    yield* fs.makeDirectory(path.join(upstream, "example"), { recursive: true });
+    yield* git(upstream, "init", "-q");
+    yield* fs.writeFile(path.join(upstream, "example/SKILL.md"), main);
+    const missing = yield* commit(upstream);
+    yield* fs.writeFileString(path.join(upstream, "License.md"), "root\r\n");
+    const inherited = yield* commit(upstream);
+    yield* fs.writeFileString(path.join(upstream, "example/LICENSE.txt"), "skill\n");
+    const own = yield* commit(upstream);
+    yield* git(upstream, "clone", "-q", "--bare", ".", path.join(root, "demo/source.git"));
+    yield* fs.makeDirectory(repo);
+    yield* git(repo, "init", "-q");
+    const pack = Effect.fn("Test.packRevision")(function* (revision: string) {
+      const from = {
+        repo: "demo/source",
+        path: "example",
+        commit: revision,
+        reviewedAt: "2026-12-31",
+      };
+      const skills = [{ ...catalog.skills[0], label: "verified", from }];
+      yield* fs.writeFileString(
+        path.join(repo, "catalog.json"),
+        yield* encodeCatalog({ ...catalog, skills }),
+      );
+      yield* commit(repo);
+      const { index } = yield* buildMarket({ repo, output, cache: root });
+      const entry = index.skills[0]!;
+      assert(entry.via === "zip");
+      const bytes = yield* fs.readFile(
+        path.join(output, "packages/example", entry.package.sha256 + ".zip"),
+      );
+      const zip = yield* Effect.promise(() => JSZip.loadAsync(bytes));
+      const licenses = zip.file(/^license(?:\.txt|\.md)?$/iu);
+      assert.lengthOf(licenses, 1);
+      const file = licenses[0]!;
+      return [file.name, yield* Effect.promise(() => file.async("string"))];
+    });
+    assert.include(String(yield* Effect.flip(pack(missing))), "missing license file");
+    assert.deepEqual(yield* pack(inherited), ["LICENSE", "root\r\n"]);
+    assert.deepEqual(yield* pack(own), ["LICENSE.txt", "skill\n"]);
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
+);
