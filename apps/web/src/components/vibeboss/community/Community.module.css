@@ -15,7 +15,6 @@
 .example,
 .popHead,
 .popFoot,
-.agents,
 .toolbar,
 .categories,
 .pager,
@@ -138,7 +137,6 @@
 }
 .categories,
 .message,
-.agents,
 .popFoot {
   flex-wrap: wrap;
 }
@@ -619,8 +617,7 @@
   font-size: 13px;
   line-height: 19px;
 }
-.meta dt,
-.agents small {
+.meta dt {
   color: var(--muted-foreground);
 }
 .meta dd {
@@ -631,18 +628,6 @@
 .meta .jump {
   min-height: 0;
   display: inline;
-}
-.agents {
-  gap: 8px 20px;
-}
-.agents label {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 32px;
-}
-.agents label:has(:disabled) {
-  color: var(--muted-foreground);
 }
 .code {
   white-space: pre-wrap;
@@ -868,9 +853,6 @@
   }
   .popHead {
     gap: 8px;
-  }
-  .agents {
-    gap: 8px 14px;
   }
   .popBody .row {
     display: grid;

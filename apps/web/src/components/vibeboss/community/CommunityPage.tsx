@@ -102,7 +102,7 @@ function Community({ environmentId }: { environmentId: EnvironmentId }) {
       ) : null}
       {!api.agents.length ? (
         <div className={css.message}>
-          <Warning>{gt`Add Claude, Codex or Antigravity first.`}</Warning>
+          <Warning>{gt`Enable an agent first.`}</Warning>
           <button
             type="button"
             className={css.jump}

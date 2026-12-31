@@ -1,12 +1,12 @@
 import { useStableCallback } from "../../../hooks/useStableCallback";
 import { Dialog as Primitive } from "@animate-ui/react/primitives/base-ui/dialog";
-import type { VibeBossAgentKind } from "@t3tools/contracts/vibeboss";
+import type { MarketTargetKind } from "@t3tools/contracts/vibeboss";
 import type {
   MarketInstallState,
   MarketSkill,
   MarketText,
 } from "@t3tools/contracts/vibebossMarket";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import {
   ArrowLeftIcon,
   CopyIcon,
@@ -24,7 +24,7 @@ import { usePortalContainer } from "../../ui/portal-container";
 import { toastManager } from "../../ui/toast";
 import { ProviderIcon } from "../VibeBossShared";
 import { SkillRow, Source } from "./Catalog";
-import { agentName, kindsOf } from "./community";
+import { kindsOf, skillState, syncedTarget } from "./community";
 import type { Community } from "./useCommunity";
 import { Reviews } from "./Reviews";
 import css from "./Community.module.css";
@@ -229,7 +229,7 @@ export function SkillAction({
 }: {
   skill: MarketSkill;
   store: Community;
-  selected?: readonly VibeBossAgentKind[];
+  selected?: readonly MarketTargetKind[];
 }) {
   const gt = useGT();
   const { api, busy, state, text, setPage, run, offline } = store;
@@ -237,6 +237,10 @@ export function SkillAction({
   const { installed, own, missing, outdated, disabled } = state(skill);
   const detail = selected !== undefined;
   const kinds = selected ?? kindsOf(missing);
+  const count = api.agents.reduce(
+    (n, group) => (group.kind && kinds.includes(group.kind) ? n + group.members.length : n),
+    0,
+  );
   const blocked = offline || !api.canWrite || (skill.via === "lark-cli" && !store.data?.larkCli);
   if (busy[id])
     return (
@@ -264,7 +268,7 @@ export function SkillAction({
         onClick={() => setPage({ mode: "update", id })}
       >{gt`Update`}</Button>
     );
-  if (installed.length)
+  if (installed.length && (!detail || !kinds.length))
     return (
       <Button
         size="sm"
@@ -274,18 +278,25 @@ export function SkillAction({
         }
       >{gt`Open`}</Button>
     );
-  if (!missing.length && own.length)
+  if (!detail && !missing.length && own.length)
     return <span className="text-xs text-muted-foreground">{gt`Already on this machine`}</span>;
   return (
     <Button
       size="sm"
       variant={detail ? "default" : "outline"}
       disabled={blocked || !kinds.length}
+      title={kinds.length ? gt`Install for ${{ agents: api.names(kinds) }}` : undefined}
       onClick={() => {
         if (!detail && (skill.label === "community" || own.length)) setPage({ mode: "detail", id });
         else void run(skill, "install", kinds);
       }}
-    >{gt`Install`}</Button>
+    >
+      {!detail
+        ? gt`Install`
+        : !count
+          ? gt`Select at least one`
+          : gt`${plural({ count }, { one: part`Install for ${{ count }} agent`, other: part`Install for ${{ count }} agents` })}`}
+    </Button>
   );
 }
 
@@ -377,7 +388,7 @@ function Changes({ skill, store, items }: { items: readonly MarketInstallState[]
         item.backupCount ? (
           <Warning
             key={item.kind}
-          >{gt`Modified files to back up for ${{ agent: agentName[item.kind] }}: ${{ count: item.backupCount }}`}</Warning>
+          >{gt`Modified files to back up for ${{ agent: store.api.names([item.kind]) }}: ${{ count: item.backupCount }}`}</Warning>
         ) : null,
       )}
     </Section>
@@ -393,9 +404,7 @@ function ConfirmUpdate({ skill, store }: SkillProps) {
     try {
       const result = await api.list({ previewId: skill.id }, signal);
       if (signal.aborted) return;
-      const items = (result.installs[skill.id] ?? []).filter(
-        (item) => item.state === "outdated" && api.agents.some((a) => a.kind === item.kind),
-      );
+      const items = skillState(skill, result, api.agents).outdated;
       if (!items.length || items.some((item) => item.backupCount === null))
         setError(gt`Refresh the skill list and try again.`);
       else setPreview(items);
@@ -438,7 +447,7 @@ function ConfirmUpdate({ skill, store }: SkillProps) {
       ) : preview ? (
         <>
           <Changes store={store} skill={skill} items={preview} />
-          <p>{gt`New threads in ${{ agents: preview.map((a) => agentName[a.kind]).join(", ") }} will use the new version.`}</p>
+          <p>{gt`New threads in ${{ agents: api.names(kindsOf(preview)) }} will use the new version.`}</p>
         </>
       ) : (
         gt`Loading…`
@@ -480,8 +489,10 @@ export function SkillDialog({ store, skill }: SkillProps) {
           </>
         }
       >
-        <p>{gt`Uninstall “${{ name }}” from ${{ agents: installed.map((a) => agentName[a.kind]).join(", ") }}?`}</p>
-        <Warning>{gt`This also uninstalls it on synced computers. You can undo it on this computer.`}</Warning>
+        <p>{gt`Uninstall “${{ name }}” from ${{ agents: api.names(kindsOf(installed)) }}?`}</p>
+        {installed.some((item) => syncedTarget(item.kind)) ? (
+          <Warning>{gt`This also uninstalls it on synced computers. You can undo it on this computer.`}</Warning>
+        ) : null}
         {own.length ? <p>{gt`Skills you added yourself are kept.`}</p> : null}
       </MarketDialog>
     );
@@ -502,8 +513,7 @@ export function SkillDialog({ store, skill }: SkillProps) {
               onClick={() => setPage({ mode: "remove", id })}
             >{gt`Uninstall`}</Button>
           ) : null}
-          <span className="flex-1" />
-          {notice[id] ? <span className="text-success-foreground">{notice[id]}</span> : null}
+          <span className="min-w-0 flex-1 text-success-foreground wrap-anywhere">{notice[id]}</span>
           <SkillAction store={store} skill={skill} selected={chosen} />
         </>
       }
@@ -516,7 +526,7 @@ export function SkillDialog({ store, skill }: SkillProps) {
           {disabled.map(({ kind, path }) =>
             path ? (
               <div key={kind} className="grid min-w-0 gap-1">
-                <p>{gt`Backup of your edited files for ${{ agent: agentName[kind] }}`}</p>
+                <p>{gt`Backup of your edited files for ${{ agent: api.names([kind]) }}`}</p>
                 <code className="min-w-0 text-xs wrap-anywhere">{path}</code>
                 {api.openBackup ? (
                   <button
@@ -574,30 +584,48 @@ export function SkillDialog({ store, skill }: SkillProps) {
         </div>
         <div>
           <Section title={gt`Install for`}>
-            {own.length ? (
-              <Warning>{gt`A skill with the same name already exists in ${{ agents: own.map((a) => agentName[a.kind]).join(", ") }}. Your files will be kept.`}</Warning>
-            ) : null}
-            {!targets.length ? <p>{gt`Add Claude, Codex or Antigravity first.`}</p> : null}
-            <div className={css.agents}>
-              {targets.map((item) => {
-                const { kind } = item;
-                const agent = api.agents.find((a) => a.kind === kind)!;
-                const done = item.state === "installed" || item.state === "outdated";
+            {!targets.length ? <p>{gt`Enable an agent first.`}</p> : null}
+            <div className="divide-y">
+              {targets.map(({ group, status }) => {
+                const { kind, members } = group;
+                const provider = api.config?.providers.find(
+                  (p) => p.instanceId === members[0]?.instanceIds[0],
+                );
+                const done = status === "installed" || status === "outdated";
+                const available = status === "missing" && !!kind && !store.busy[id] && api.canWrite;
+                const message =
+                  status === "missing"
+                    ? members.length > 1
+                      ? gt`Shared, installed together`
+                      : null
+                    : api.statusText(done ? "installed" : status);
                 return (
-                  <label key={kind}>
-                    <Checkbox
-                      checked={done || chosen.includes(kind)}
-                      disabled={item.state !== "missing" || !!store.busy[id] || !api.canWrite}
-                      onCheckedChange={(checked) =>
-                        setSelected((previous) =>
-                          checked ? [...previous, kind] : previous.filter((k) => k !== kind),
-                        )
-                      }
-                    />
-                    <ProviderIcon provider={agent.provider} />
-                    {agentName[kind]}
-                    {done || item.state === "own" ? (
-                      <small>{done ? gt`Installed` : gt`Already on this machine`}</small>
+                  <label
+                    key={group.key}
+                    className="flex min-w-0 items-start gap-2.5 py-2.5 cursor-pointer has-disabled:cursor-default has-disabled:text-muted-foreground"
+                  >
+                    <span className="flex h-5 shrink-0 items-center">
+                      <Checkbox
+                        checked={done || (!!kind && chosen.includes(kind))}
+                        disabled={!available}
+                        onCheckedChange={(checked) => {
+                          if (!available) return;
+                          setSelected((previous) =>
+                            checked ? [...previous, kind] : previous.filter((k) => k !== kind),
+                          );
+                        }}
+                      />
+                    </span>
+                    {provider ? (
+                      <span className="flex h-5 shrink-0 items-center">
+                        <ProviderIcon environmentId={api.environmentId} provider={provider} />
+                      </span>
+                    ) : null}
+                    <span className="min-w-0 flex-1 wrap-anywhere">{api.label(group)}</span>
+                    {message ? (
+                      <small className="max-w-2/5 text-right text-xs leading-5 text-muted-foreground">
+                        {message}
+                      </small>
                     ) : null}
                   </label>
                 );
@@ -605,21 +633,6 @@ export function SkillDialog({ store, skill }: SkillProps) {
             </div>
             {missing.length && !installed.length && !chosen.length ? (
               <Warning>{gt`Select at least one agent.`}</Warning>
-            ) : null}
-            {installed.length && chosen.length ? (
-              <div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    !api.canWrite ||
-                    store.offline ||
-                    !!store.busy[id] ||
-                    (lark && !store.data?.larkCli)
-                  }
-                  onClick={() => void run(skill, "install", chosen)}
-                >{gt`Install for more agents`}</Button>
-              </div>
             ) : null}
             {saved[id]?.map((result) =>
               result.backupPath ? (

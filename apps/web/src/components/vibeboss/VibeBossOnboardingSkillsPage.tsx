@@ -1,19 +1,19 @@
 /* oxlint-disable shadcn/no-unknown-classes -- Classes are scoped in VibeBossOnboardingActions.css, which mirrors the approved demo's action pages. */
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { VibeBossAgentKind } from "@t3tools/contracts/vibeboss";
+import type { MarketTargetKind } from "@t3tools/contracts/vibeboss";
 import type { MarketListResult, MarketSkill } from "@t3tools/contracts/vibebossMarket";
 import { T, useGT } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { installRestriction } from "./community/installRestriction";
 import { Success, TaskSheet, useBusy, type ActionPageProps } from "./VibeBossOnboardingActions";
-import { useOnboardingProviders } from "./VibeBossOnboardingAgents";
+import { skillTarget } from "./community/community";
+import { useMarketAgents } from "./community/useMarketAgents";
 import {
   updateOnboardingDrafts,
   useOnboardingStore,
@@ -21,14 +21,7 @@ import {
 } from "./VibeBossOnboardingStore";
 
 const QUIET = { reportFailure: false, reportDefect: false } as const;
-const KIND_BY_DRIVER: Readonly<Record<string, VibeBossAgentKind>> = {
-  claudeAgent: "claude",
-  codex: "codex",
-  antigravity: "agy",
-};
-
 type GroupKey = OnboardingSkillGroupKey;
-const AGENT_LABEL = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
 const GROUPS: ReadonlyArray<GroupKey> = ["fdesign", "video", "doc", "lark"];
 
 const inGroup = (group: GroupKey, item: MarketSkill) => {
@@ -51,18 +44,13 @@ const settled = (state: string) => state === "installed" || state === "own";
 export function SkillsPage(props: ActionPageProps) {
   const gt = useGT();
   const { environmentId } = props;
-  const { providers } = useOnboardingProviders(environmentId);
-  const supported = useAtomValue(serverEnvironment.configValueAtom(environmentId), (config) =>
-    config === null ? null : config?.environment.capabilities.vibebossSkillMarket === true,
-  );
-  const cwd = useAtomValue(
-    serverEnvironment.configValueAtom(environmentId),
-    (config) => config?.cwd,
-  );
+  const { agents, config, label, names, statusText, refreshAgents } =
+    useMarketAgents(environmentId);
+  const supported =
+    config === null ? null : config?.environment.capabilities.vibebossSkillMarket === true;
   const canInstall = useAtomValue(vibeBossEnvironment.market.install.permissionAtom(environmentId));
   const canRead = useAtomValue(vibeBossEnvironment.market.list.permissionAtom(environmentId));
   const install = useAtomCommand(vibeBossEnvironment.market.install, QUIET);
-  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, QUIET);
   const [market, setMarket] = useState<MarketListResult | null>(null);
   const [attempt, retry] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
@@ -75,7 +63,7 @@ export function SkillsPage(props: ActionPageProps) {
         const reply = await runAtomCommand(
           appAtomRegistry,
           vibeBossEnvironment.market.list,
-          { environmentId, input },
+          { environmentId, input: { ...input, targetVersion: 2 } },
           { ...QUIET, signal: controller.signal },
         );
         if (controller.signal.aborted) return;
@@ -95,53 +83,44 @@ export function SkillsPage(props: ActionPageProps) {
   const picked: ReadonlySet<GroupKey> = new Set(storedPicked ?? GROUPS);
   const [error, setError] = useState<string | null>(null);
 
-  const kinds = [
-    ...new Set(
-      providers
-        .filter((provider) => provider.enabled && provider.installed)
-        .map((provider) => KIND_BY_DRIVER[provider.driver])
-        .filter((kind): kind is VibeBossAgentKind => kind !== undefined),
-    ),
-  ];
-  const items = (group: GroupKey) =>
-    market?.index.skills.filter((item) => inGroup(group, item)) ?? [];
-  const stateOf = (item: MarketSkill, kind: VibeBossAgentKind) =>
-    market?.installs[item.id]?.find((entry) => entry.kind === kind)?.state;
-  // Per agent: what this group still needs there. A same-named skill of the user's own counts as done.
-  const missingIn = (group: GroupKey, kind: VibeBossAgentKind) =>
-    items(group)
-      .filter((item) => !settled(stateOf(item, kind) ?? ""))
-      .map((item) => item.id);
-  const done = (group: GroupKey) =>
-    market !== null &&
-    kinds.length > 0 &&
-    items(group).length > 0 &&
-    kinds.every((kind) => missingIn(group, kind).length === 0);
-  const statusFor = (group: GroupKey, kind: VibeBossAgentKind) => {
-    const states = items(group).map((item) => stateOf(item, kind));
-    const own = states.includes("own");
-    const status = states.includes("outdated")
-      ? gt`Outdated`
-      : states.includes("missing")
-        ? gt`Not installed`
-        : gt`Installed`;
-    return (
-      <span key={kind}>
-        {AGENT_LABEL[kind]} · {status}
-        {own ? (
-          <>
-            {" "}
-            · <T>You already have a skill with this name; it is kept.</T>
-          </>
-        ) : null}
-      </span>
-    );
-  };
+  const hasTarget = agents.some((agent) => agent.kind !== null);
   const larkMissing = market?.larkCli === false;
-  const lark = items("lark")[0];
-  const blocked = (group: GroupKey) =>
-    !items(group).length || (group === "lark" && market?.larkCli !== true);
-  const chosen = GROUPS.filter((group) => picked.has(group) && !done(group) && !blocked(group));
+  const lark = market?.index.skills.find((item) => inGroup("lark", item));
+  const plans = GROUPS.map((group) => {
+    const targets = market
+      ? market.index.skills
+          .filter((item) => inGroup(group, item))
+          .map((item) => ({
+            item,
+            rows: agents.map((agent) => skillTarget(item, market, agent)),
+          }))
+      : [];
+    const queue = targets.flatMap(({ item, rows }) => {
+      const kinds = rows.flatMap(({ group: agent, status }) =>
+        agent.kind && (status === "missing" || status === "outdated") ? [agent.kind] : [],
+      );
+      return kinds.length ? [{ item, kinds }] : [];
+    });
+    const hasState = targets.some(({ rows }) => rows.some((row) => row.entry));
+    const done = hasState && !queue.length;
+    const blocked = !hasState || (group === "lark" && market?.larkCli !== true);
+    const statuses = agents.map((agent, i) => {
+      const states = targets.map(({ rows }) => rows[i]!.status);
+      const status =
+        states.find((s) => s === "outdated") ??
+        states.find((s) => s === "missing") ??
+        states.find((s) => s === "private" || s === "own") ??
+        states.find((s) => s === "installed") ??
+        states[0];
+      return status ? (
+        <span key={agent.key} className="min-w-0 wrap-anywhere">
+          {label(agent)} · {statusText(status)}
+        </span>
+      ) : null;
+    });
+    return { group, queue, done, blocked, statuses };
+  });
+  const chosen = plans.filter(({ group, done, blocked }) => picked.has(group) && !done && !blocked);
 
   const titles: Record<GroupKey, string> = {
     fdesign: gt`Fdesign series`,
@@ -162,8 +141,8 @@ export function SkillsPage(props: ActionPageProps) {
       async () => {
         setError(null);
         const failed: string[] = [];
-        const changed = new Set<VibeBossAgentKind>();
-        const queue = chosen.flatMap((group) => items(group));
+        const changed = new Set<MarketTargetKind>();
+        const queue = chosen.flatMap((plan) => plan.queue);
         const explain = (reason: unknown) =>
           reason === "offline"
             ? gt`The Developer Community is offline.`
@@ -174,8 +153,7 @@ export function SkillsPage(props: ActionPageProps) {
                 : reason === "write_failed"
                   ? gt`Could not write the skill files.`
                   : gt`The skills did not install. Try again.`;
-        const batch = async (item: MarketSkill) => {
-          const targets = kinds.filter((kind) => !settled(stateOf(item, kind) ?? ""));
+        const batch = async ({ item, kinds: targets }: (typeof queue)[number]) => {
           const [first, ...rest] = targets;
           if (!first) return;
           const result = await install({
@@ -191,7 +169,7 @@ export function SkillsPage(props: ActionPageProps) {
             failed.push(
               [
                 item.id,
-                ...targets.map((k) => AGENT_LABEL[k]),
+                names(targets),
                 installRestriction(problem, "skill", gt) ?? explain(reason),
               ].join(" · "),
             );
@@ -199,20 +177,13 @@ export function SkillsPage(props: ActionPageProps) {
           }
           for (const entry of result.value.results) {
             if (entry.changed) changed.add(entry.kind);
-            if (entry.failure || !settled(entry.state))
-              failed.push([item.id, AGENT_LABEL[entry.kind], explain(entry.failure)].join(" · "));
+            if (entry.failure || (!entry.codexPrivateOnly && !settled(entry.state)))
+              failed.push([item.id, names([entry.kind]), explain(entry.failure)].join(" · "));
           }
         };
         for (let offset = 0; offset < queue.length; offset += 4)
           await Promise.all(queue.slice(offset, offset + 4).map(batch));
-        for (const provider of providers) {
-          const kind = KIND_BY_DRIVER[provider.driver];
-          if (kind && changed.has(kind) && provider.enabled && provider.installed)
-            void refreshProviders({
-              environmentId,
-              input: { instanceId: provider.instanceId, cwd, fresh: true },
-            });
-        }
+        refreshAgents([...changed], config?.cwd);
         retry((n) => n + 1);
         if (failed.length) {
           setError(failed.join(" / "));
@@ -230,8 +201,8 @@ export function SkillsPage(props: ActionPageProps) {
     updateOnboardingDrafts({ skillsPicked: [...next] });
   };
 
-  const ready = supported === true && canInstall && canRead && kinds.length > 0;
-  const allDone = market !== null && GROUPS.every((group) => done(group));
+  const ready = supported === true && canInstall && canRead && hasTarget;
+  const allDone = market !== null && plans.every((plan) => plan.done);
   return (
     <TaskSheet
       chapter={4}
@@ -259,16 +230,14 @@ export function SkillsPage(props: ActionPageProps) {
       }
     >
       <div className="summary">
-        {GROUPS.map((group) => (
+        {plans.map(({ group, done, blocked, statuses }) => (
           <label key={group} className="row">
             <span className="grow skill">
               <strong>{titles[group]}</strong>
               {descriptions[group] ? gt`: ${{ description: descriptions[group] }}` : null}
-              {market && kinds.length > 0 && items(group).length > 0 ? (
-                <span className="agent-status">{kinds.map((kind) => statusFor(group, kind))}</span>
-              ) : null}
+              {market && agents.length ? <span className="agent-status">{statuses}</span> : null}
             </span>
-            {done(group) ? (
+            {done ? (
               <Success>
                 <T>Installed</T>
               </Success>
@@ -277,9 +246,9 @@ export function SkillsPage(props: ActionPageProps) {
                 type="checkbox"
                 name="skills"
                 aria-label={titles[group]}
-                checked={picked.has(group) && !blocked(group)}
+                checked={picked.has(group) && !blocked}
                 hidden={!canInstall}
-                disabled={!ready || blocked(group)}
+                disabled={!ready || blocked}
                 onChange={(event) => toggle(group, event.target.checked)}
               />
             )}
@@ -311,9 +280,9 @@ export function SkillsPage(props: ActionPageProps) {
           <T>The Feishu skill pack needs the Feishu CLI first: npm install -g @larksuite/cli</T>
         </p>
       ) : null}
-      {canInstall && kinds.length === 0 ? (
+      {canInstall && !hasTarget ? (
         <p className="stepnote">
-          <T>Install Claude, Codex or Antigravity first, then install skills for them.</T>
+          <T>Enable a supported agent first.</T>
         </p>
       ) : null}
       {canInstall ? null : (

@@ -1,4 +1,9 @@
-import type { VibeBossAgentKind as Kind, VibeBossDelistedSkill } from "@t3tools/contracts/vibeboss";
+import {
+  MarketTargetKind as Kind,
+  type MarketDelistedSkill,
+  VibeBossAgentKind,
+} from "@t3tools/contracts/vibeboss";
+import { marketAgentGroups } from "@t3tools/shared/VibeBossMarketTargets";
 import {
   MarketBuiltinId,
   MarketError,
@@ -24,6 +29,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as Policy from "./CommunityPolicy.ts";
 import { json } from "./SyncStore.ts";
 import * as Files from "./SkillMarketFiles.ts";
@@ -34,7 +40,7 @@ import { now } from "./SyncStore.ts";
 export class SkillMarket extends Context.Service<
   SkillMarket,
   {
-    readonly delistedSkills: Effect.Effect<readonly VibeBossDelistedSkill[]>;
+    readonly delistedSkills: Effect.Effect<readonly MarketDelistedSkill[]>;
     readonly list: (input: MarketListInput) => Effect.Effect<MarketListResult, MarketError>;
     readonly read: (input: MarketReadInput) => Effect.Effect<MarketReadResult, MarketError>;
     readonly install: (
@@ -47,7 +53,8 @@ export class SkillMarket extends Context.Service<
   }
 >()("t3/vibeboss/SkillMarket") {}
 
-const kinds = ["claude", "codex", "agy"] as const;
+const allowsTarget = (skill: MarketSkill, kind: Kind) =>
+  !skill.agents || skill.agents.some((allowed) => allowed === kind);
 const missing = new MarketError({ reason: "not_found" });
 const isMarketError = Schema.is(MarketError);
 const isBuiltin = Schema.is(MarketBuiltinId);
@@ -99,18 +106,23 @@ export const make = Effect.gen(function* () {
     return { item: "skill:" + skill.id, version, digest: hash };
   });
   if (policy) {
-    const drivers = { claude: "claudeAgent", codex: "codex", agy: "antigravity" };
+    const settings = Option.getOrUndefined(
+      yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+    );
     yield* policy.changes.pipe(
       Stream.runForEach((snapshot) =>
         Effect.gen(function* () {
           const affected = yield* exclusive(files.enforce(snapshot));
           if (!affected.size || !registry) return;
-          for (const provider of yield* registry.getProviders) {
-            if (
-              !provider.enabled ||
-              ![...affected].some((kind) => drivers[kind] === provider.driver)
-            )
-              continue;
+          const providers = yield* registry.getProviders;
+          const instances = settings ? (yield* settings.getSettings).providerInstances : {};
+          const refresh = new Set(
+            marketAgentGroups(providers, instances)
+              .filter((group) => group.kind && affected.has(group.kind))
+              .flatMap((group) => group.members.flatMap((member) => member.instanceIds)),
+          );
+          for (const provider of providers) {
+            if (!refresh.has(provider.instanceId)) continue;
             yield* registry.refreshInstance(provider.instanceId);
             for (const { cwd } of provider.workspaceSnapshots ?? [])
               yield* registry.refreshWorkspaceSnapshot({
@@ -158,15 +170,19 @@ export const make = Effect.gen(function* () {
             : "installed";
     const marker = managed[0]?.marker;
     const version = marker?.displayVersion ?? marker?.version;
-    const backupCount = preview
-      ? (yield* Effect.forEach(preview, (pkg) => files.plan(kind, id, pkg, "preview"))).reduce(
-          (n, plan) => n + (plan?.saved.length ?? 0),
-          0,
-        )
-      : null;
+    const codexPrivateOnly =
+      kind === "codex" && locations.some((loc, i) => i < targets.length && loc.index === 1);
+    const backupCount =
+      preview && !codexPrivateOnly
+        ? (yield* Effect.forEach(preview, (pkg) => files.plan(kind, id, pkg, "preview"))).reduce(
+            (n, plan) => n + (plan?.saved.length ?? 0),
+            0,
+          )
+        : null;
     return {
       kind,
       state,
+      ...(codexPrivateOnly ? { codexPrivateOnly: true } : {}),
       backupCount,
       ...(policy && state === "missing" ? yield* files.notice(kind, id) : undefined),
       ...(version ? { installedVersion: version } : {}),
@@ -195,23 +211,27 @@ export const make = Effect.gen(function* () {
     const preview = input.previewId ? yield* prepare(input.previewId) : null;
     const latest = preview ? ((yield* packages.snapshot(false, true)).cache ?? cache) : cache;
     const installs: Record<string, MarketInstallState[]> = Object.create(null);
+    const kinds = input.targetVersion === 2 ? Kind.literals : VibeBossAgentKind.literals;
     yield* Effect.forEach(
       latest.index.skills,
       (skill) =>
         Effect.gen(function* () {
-          installs[skill.id] = yield* Effect.forEach(skill.agents ?? kinds, (kind) =>
-            status(
-              kind,
-              skill.id,
-              skill,
-              skill.id === input.previewId ? preview?.files : undefined,
-            ),
+          installs[skill.id] = yield* Effect.forEach(
+            kinds.filter((kind) => allowsTarget(skill, kind)),
+            (kind) =>
+              status(
+                kind,
+                skill.id,
+                skill,
+                skill.id === input.previewId ? preview?.files : undefined,
+              ),
           );
         }),
       { concurrency: 6, discard: true },
     );
     return {
       index: latest.index,
+      ...(input.targetVersion === 2 ? { targetVersion: 2 as const } : {}),
       checkedAt: latest.checkedAt,
       offline,
       larkCli: input.refresh || lark ? !!lark : null,
@@ -258,7 +278,9 @@ export const make = Effect.gen(function* () {
         const result = yield* Effect.result(
           Effect.gen(function* () {
             if (operation === "install") {
-              if (!skill || (skill.agents && !skill.agents.includes(kind))) return yield* missing;
+              if (!skill || !allowsTarget(skill, kind)) return yield* missing;
+              // Sync identifies both directories by the same skill name. Don't install a partial bundle across them.
+              if (kind === "codex" && (yield* status(kind, id, skill)).codexPrivateOnly) return;
               const plans = yield* Effect.forEach(archives, (pkg) => files.plan(kind, id, pkg, at));
               for (const plan of plans) {
                 if (!plan) continue;
@@ -324,11 +346,18 @@ export const make = Effect.gen(function* () {
     const { cache, offline } = localIndex.offline ? yield* packages.snapshot(true) : localIndex;
     if (offline) return yield* new MarketError({ reason: "offline" });
     const item = cache?.index.skills.find((s) => s.id === input.id);
-    if (!item || (item.agents && input.kinds.every((kind) => !item.agents?.includes(kind))))
-      return yield* missing;
+    if (!item || !input.kinds.some((kind) => allowsTarget(item, kind))) return yield* missing;
     const target = yield* targetOf(item);
     const initial = policy && (yield* policy.lookup(target, true)).entry;
     if (initial) return yield* new MarketError(Policy.installFailure(initial));
+    if (input.kinds.length === 1 && input.kinds[0] === "codex") {
+      const current = yield* status("codex", item.id, item);
+      if (current.codexPrivateOnly)
+        return {
+          id: item.id,
+          results: [{ ...current, changed: false, savedCount: 0 }],
+        } satisfies MarketInstallResult;
+    }
     const ready = yield* prepare(input.id);
     const selected = yield* targetOf(ready.skill);
     const prepared = ready.files.map((pkg) =>
@@ -341,7 +370,7 @@ export const make = Effect.gen(function* () {
         if (policy) {
           const current = (yield* policy.lookup(selected)).entry;
           if (current) return yield* new MarketError(Policy.installFailure(current));
-          const before = yield* Effect.forEach(kinds, (kind) =>
+          const before = yield* Effect.forEach(Kind.literals, (kind) =>
             status(kind, input.id, ready.skill),
           );
           if (before.some((s) => s.state === "installed" || s.state === "outdated"))

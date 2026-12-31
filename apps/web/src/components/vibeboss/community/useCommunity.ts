@@ -1,6 +1,6 @@
 import { useStableCallback } from "../../../hooks/useStableCallback";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { VibeBossAgentKind } from "@t3tools/contracts/vibeboss";
+import type { MarketTargetKind } from "@t3tools/contracts/vibeboss";
 import type {
   MarketAgentResult,
   MarketListResult,
@@ -10,7 +10,7 @@ import { useGT } from "gt-react";
 import { usePluginText } from "../plugins/usePlugins";
 import { useEffect, useRef, useState } from "react";
 import { toastManager } from "../../ui/toast";
-import { agentName, kindsOf, mergeChanges, skillState, type Page } from "./community";
+import { kindsOf, mergeChanges, skillState, type Page } from "./community";
 import { installRestriction } from "./installRestriction";
 import { useCommunityApi } from "./useCommunityApi";
 
@@ -85,11 +85,11 @@ export function useCommunity(environmentId: EnvironmentId) {
   const run = async (
     skill: MarketSkill,
     operation: Operation,
-    kinds: readonly VibeBossAgentKind[],
+    kinds: readonly MarketTargetKind[],
     at?: string,
   ) => {
     const { id } = skill;
-    const [first, ...rest] = kinds;
+    const [first, ...rest] = new Set(kinds);
     if (!first || busy[id] || !api.canWrite) return;
     const input = { id, kinds: [first, ...rest] as const };
     setBusy((current) => ({ ...current, [id]: operation }));
@@ -105,20 +105,21 @@ export function useCommunity(environmentId: EnvironmentId) {
       api.refresh(result.results);
       const changed = result.results.filter((r) => r.changed && !r.failure);
       const failed = result.results.flatMap((r) =>
-        r.failure ? [`${agentName[r.kind]} · ${failureMessage(r.failure)}`] : [],
+        r.failure ? [`${api.names([r.kind])} · ${failureMessage(r.failure)}`] : [],
       );
       const name = text(skill.name);
       if (changed.length) {
         const backups = changed.filter((r) => r.savedCount && r.backupPath);
         setSaved((current) => ({ ...current, [id]: backups }));
+        const agents = api.names(kindsOf(changed));
         const message =
           operation === "remove"
-            ? gt`Removed “${{ name }}”.`
+            ? gt`Removed “${{ name }}” from ${{ agents }}.`
             : operation === "undo"
-              ? gt`Restored “${{ name }}”.`
+              ? gt`Restored “${{ name }}” for ${{ agents }}.`
               : operation === "update"
-                ? gt`Updated. Available in new threads.`
-                : gt`Installed. Available in new threads.`;
+                ? gt`Updated for ${{ agents }}. Available in new threads.`
+                : gt`Installed for ${{ agents }}. Available in new threads.`;
         setNotice((current) => ({ ...current, [id]: operation === "remove" ? "" : message }));
         const removedAt = operation === "undo" ? undefined : result.at;
         if (removedAt) {
@@ -143,7 +144,10 @@ export function useCommunity(environmentId: EnvironmentId) {
     };
     return applyChange()
       .catch((error: unknown) => {
-        toastManager.add({ type: "error", title: failureMessage(error) });
+        toastManager.add({
+          type: "error",
+          title: `${api.names(input.kinds)} · ${failureMessage(error)}`,
+        });
       })
       .finally(() => {
         setBusy((current) => {

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { VibeBossDelistedSkill } from "@t3tools/contracts/vibeboss";
+import type { MarketDelistedSkill } from "@t3tools/contracts/vibeboss";
 import type { PluginInstalled } from "@t3tools/contracts/vibebossPlugins";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -15,7 +15,7 @@ import { toastManager } from "../ui/toast";
 import { Source } from "./community/Catalog";
 import { InstalledPluginDetails, RemovePluginDialog } from "./community/PluginDialog";
 import { MarketDialog, Warning } from "./community/SkillDialog";
-import { agentName } from "./community/community";
+import { syncedTarget } from "./community/community";
 import { useRemovePlugin } from "./community/useCommunityPlugins";
 import { usePluginActivation } from "./plugins/PluginActivation";
 import { PluginIcon } from "./plugins/PluginNavigation";
@@ -141,10 +141,12 @@ export function InstalledPlugins({
 export function DelistedSkillAction({
   environmentId,
   skill,
+  agents,
   refresh,
 }: {
   environmentId: EnvironmentId;
-  skill: VibeBossDelistedSkill;
+  skill: MarketDelistedSkill;
+  agents: string;
   refresh: () => void;
 }) {
   const gt = useGT();
@@ -153,8 +155,8 @@ export function DelistedSkillAction({
   const [busy, setBusy] = useState(false);
   const market = vibeBossEnvironment.market;
   const canRemove = useAtomValue(market.remove.permissionAtom(environmentId));
-  const remove = useAtomCommand(market.remove);
-  const undo = useAtomCommand(market.undoRemove);
+  const remove = useAtomCommand(market.remove, { reportFailure: false });
+  const undo = useAtomCommand(market.undoRemove, { reportFailure: false });
   const change = async (at?: string) => {
     if (busy) return;
     const input = { id: name, kinds: [kind] as const };
@@ -163,19 +165,26 @@ export function DelistedSkillAction({
       const result = at
         ? await undo({ environmentId, input: { ...input, at } })
         : await remove({ environmentId, input });
-      refresh();
-      if (result._tag !== "Success") return;
-      const item = result.value.results[0];
-      if (item.failure || !item.changed) {
-        toastManager.add({ type: "error", title: gt`Something went wrong. Please try again.` });
+      if (
+        result._tag !== "Success" ||
+        result.value.results[0].failure ||
+        !result.value.results[0].changed
+      ) {
+        toastManager.add({
+          type: "error",
+          title: `${agents} · ${gt`Something went wrong. Please try again.`}`,
+        });
         return;
       }
+      refresh();
       setConfirm(false);
       const when =
         "at" in result.value && typeof result.value.at === "string" ? result.value.at : undefined;
       const toastId = toastManager.add({
         type: "success",
-        title: at ? gt`Restored “${{ name }}”.` : gt`Removed “${{ name }}”.`,
+        title: at
+          ? gt`Restored “${{ name }}” for ${{ agents }}.`
+          : gt`Removed “${{ name }}” from ${{ agents }}.`,
         ...(!at && when
           ? {
               actionProps: {
@@ -221,9 +230,11 @@ export function DelistedSkillAction({
             </>
           }
         >
-          <p>{gt`Uninstall “${{ name }}” from ${{ agents: agentName[kind] }}?`}</p>
+          <p>{gt`Uninstall “${{ name }}” from ${{ agents }}?`}</p>
           {folders.length > 1 ? <p>{folders.join(", ")}</p> : null}
-          <Warning>{gt`This also uninstalls it on synced computers. You can undo it on this computer.`}</Warning>
+          {syncedTarget(kind) ? (
+            <Warning>{gt`This also uninstalls it on synced computers. You can undo it on this computer.`}</Warning>
+          ) : null}
         </MarketDialog>
       ) : null}
     </>
