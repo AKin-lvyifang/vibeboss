@@ -218,7 +218,11 @@ function Details(props: {
         </div>
       </ScrollArea>
       <div className={css.dialogFoot}>
-        <span className={css.saying} data-question={asks || undefined} dir="auto">
+        <span
+          className={css.saying}
+          data-question={(asks && status !== "check") || undefined}
+          dir="auto"
+        >
           {asks
             ? taskCardQuestionText(card, m)
             : taskCardStatusText(card, { resolve: m, formatWhen: host.formatWhen })}

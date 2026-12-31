@@ -161,8 +161,8 @@ export interface TaskCardTextOptions {
 }
 
 function runningText(card: TaskCardSummary, resolve: M): string {
-  if (card.activity === "merging") return resolve(msg("Merging"));
   const [first, ...others] = card.working;
+  if (card.activity === "merging" && first?.doing === undefined) return resolve(msg("Merging"));
   const nameOf = (member: TaskCardSummary["working"][number]) =>
     member.lead === true ? resolve(msg("Project lead")) : member.name;
   const own =
@@ -352,7 +352,10 @@ export function taskCardNote(
       unverified: null,
     };
   }
-  if (ask?.gate !== "merge") return note(null);
+  // Going live is judged like a merge while its pull request is still open.
+  if (ask?.gate !== "merge" && !(ask?.gate === "ship" && pullRequest?.state === "open")) {
+    return note(null);
+  }
   const changed = pullRequest?.changedFiles ?? null;
   const change =
     changed === null
