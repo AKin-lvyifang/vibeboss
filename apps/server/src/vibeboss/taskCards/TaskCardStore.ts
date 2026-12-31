@@ -72,6 +72,23 @@ export const make = Effect.gen(function* () {
     return card;
   }, Effect.mapError(failure));
 
+  const list = Effect.fn("TaskCardStore.list")(function* (
+    threadId: ThreadId | undefined,
+    includeSettled = false,
+  ) {
+    const rows = threadId
+      ? yield* sql<Body>`SELECT body FROM vibeboss_task_cards WHERE id IN (SELECT card_id FROM vibeboss_task_card_threads WHERE thread_id=${threadId}) ORDER BY number DESC`
+      : yield* sql<Body>`SELECT body FROM vibeboss_task_cards WHERE (${includeSettled ? 1 : 0}=1 OR settled_at IS NULL) ORDER BY updated_at DESC,number DESC`;
+    return rows.map(state).filter(visible);
+  }, Effect.mapError(failure));
+  const owner = (taskId: string) =>
+    sql<{
+      id: string;
+      step: string | null;
+    }>`SELECT card_id AS id,step_id AS step FROM vibeboss_task_card_threads WHERE task_id=${taskId}`.pipe(
+      Effect.map((rows) => rows[0]),
+      Effect.mapError(failure),
+    );
   const settings = Effect.gen(function* () {
     const rows = yield* sql<
       Body & { scope: string }
@@ -204,6 +221,17 @@ export const make = Effect.gen(function* () {
       WHERE id=${card.id} AND revision=${old.revision} RETURNING id`;
     if (!updated.length) return yield* conflict();
     if (old.leadThreadId !== card.leadThreadId) yield* bindLead(card);
+    if (card.roles !== old.roles) {
+      for (const role of card.roles) {
+        if (!role.taskId) continue;
+        const binding =
+          yield* sql`INSERT INTO vibeboss_task_card_threads(task_id,card_id,thread_id,environment_id,step_id,role,ended_at,created_at)
+          VALUES(${role.taskId},${card.id},${role.threadId ?? null},${card.meta?.remote?.[role.taskId] ?? null},${role.stepId ?? null},${role.name},${role.state === "running" ? null : at},${at})
+          ON CONFLICT(task_id) DO UPDATE SET ended_at=excluded.ended_at, thread_id=COALESCE(excluded.thread_id,thread_id)
+          WHERE card_id=excluded.card_id RETURNING task_id`;
+        if (!binding.length) return yield* conflict();
+      }
+    }
     if (card.stage === "done" && old.stage !== "done") {
       yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${at},'done','done',${json({ size: card.size, by: change?.by ?? "server" })})`;
     }
@@ -275,7 +303,8 @@ export const make = Effect.gen(function* () {
           yield* sql`UPDATE vibeboss_task_card_log SET state='failed',result=${json({ code: "conflict", detail: "操作已撤回。" })}
             WHERE card_id=${current.id} AND state='pending' AND json_extract(body,'$.deliveryId')=${current.undo.deliveryId}`;
         }
-        const keepUndo = kind === "follow" || kind === "markRead";
+        const keepUndo =
+          kind === "follow" || kind === "markRead" || kind === "role" || kind === "delivery";
         const next =
           !keepUndo && result.undo === current.undo ? Struct.omit(result, ["undo"]) : result;
         const card = yield* write(current, next, at, cmd);
@@ -370,6 +399,25 @@ export const make = Effect.gen(function* () {
       deliveries: rows.map((r) => ({ ...r, body: parse(r.body) })),
     };
   }, Effect.mapError(failure));
+  const queue = (cardId: string, d: Delivery) =>
+    transaction(
+      Effect.gen(function* () {
+        yield* sql`INSERT OR IGNORE INTO vibeboss_task_card_outbox(id,card_id,target,body,not_before,created_at)
+    VALUES(${d.id},${cardId},${d.target},${json(d.body)},${d.notBefore ?? (yield* now)},${yield* now})`;
+      }),
+    );
+  const take = (id: string) =>
+    sql<
+      Body & { cardId: string; target: string }
+    >`UPDATE vibeboss_task_card_outbox SET attempts=attempts+1 WHERE id=${id} RETURNING card_id AS cardId,target,body`.pipe(
+      Effect.map((rows) => (rows[0] ? { ...rows[0], id, body: parse(rows[0].body) } : undefined)),
+      Effect.mapError(failure),
+    );
+  const cancel = (id: string) =>
+    sql`DELETE FROM vibeboss_task_card_outbox WHERE id=${id} AND attempts=0 RETURNING id`.pipe(
+      Effect.map((r) => r.length > 0),
+      Effect.mapError(failure),
+    );
   const attempt = (id: string) =>
     sql`UPDATE vibeboss_task_card_outbox SET attempts=attempts+1 WHERE id=${id} RETURNING id`.pipe(
       Effect.map((rows) => rows.length === 1),
@@ -381,6 +429,13 @@ export const make = Effect.gen(function* () {
       Effect.mapError(failure),
     );
 
+  const receipt = (id: string) =>
+    sql<{
+      result: string;
+    }>`SELECT result FROM vibeboss_task_card_log WHERE request_id=${id} AND state='done' AND result IS NOT NULL`.pipe(
+      Effect.map((r) => (r[0] ? (parse(r[0].result) as Model.State) : undefined)),
+      Effect.mapError(failure),
+    );
   const clean = Effect.gen(function* () {
     const cutoff = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 90 }));
     yield* sql`DELETE FROM vibeboss_task_card_log WHERE at<${cutoff} AND state='done' AND kind NOT IN ('done','rework','touch','dispatch')`;
@@ -458,7 +513,13 @@ export const make = Effect.gen(function* () {
     );
   return {
     create,
+    receipt,
     get: read,
+    list,
+    owner,
+    queue,
+    take,
+    cancel,
     thread,
     choose,
     settings,

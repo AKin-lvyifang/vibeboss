@@ -110,6 +110,7 @@ export class RemoteDelegation extends Context.Service<
     readonly delegate: (
       scope: ThreadScope,
       input: OrchestratorMcpDelegateTaskInput & {
+        readonly taskCard?: number | null;
         readonly target: NonNullable<OrchestratorMcpDelegateTaskInput["target"]> & {
           readonly environmentId: EnvironmentId;
         };
@@ -400,6 +401,7 @@ const make = Effect.gen(function* () {
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {
+            ...(input.taskCard !== undefined ? { taskCard: input.taskCard } : {}),
             environmentId: hereId,
             threadId: parent.thread.id,
             title: parent.thread.title,

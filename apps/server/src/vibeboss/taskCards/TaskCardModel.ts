@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import type { ProjectId, RunId, ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   TASK_CARD_GATES,
   TaskCardError,
@@ -36,10 +37,23 @@ type Derived =
   | "pullRequestCount"
   | "grants"
   | "undoableUntil";
+export type Source = typeof TaskCardUserMessageRef.Type & {
+  text: string;
+  attachments: OrchestrationV2ConversationMessage["attachments"];
+};
+export type Meta = {
+  sources?: readonly Source[];
+  dispatches?: number;
+  lastRun?: RunId;
+  remote?: Record<string, EnvironmentId>;
+  runtime?: { requestId: string; questionId?: string; threadId: ThreadId };
+  taskFile?: string;
+};
 export type State = Omit<TaskCard, Derived> & {
   stage: "idea" | "draft" | "active" | "waiting" | "done" | "dropped";
   grants: readonly Grant[];
   plannedGates?: readonly TaskCardGate[];
+  meta?: Meta;
   reason?: string;
   reworking?: boolean;
   removed?: boolean;
@@ -59,7 +73,17 @@ export type Seed = Pick<
   | "stage"
 > &
   Partial<
-    Pick<State, "leadThreadId" | "quote" | "idea" | "provisional" | "followed" | "plannedGates">
+    Pick<
+      State,
+      | "leadThreadId"
+      | "quote"
+      | "idea"
+      | "provisional"
+      | "followed"
+      | "plannedGates"
+      | "meta"
+      | "grants"
+    >
   > & {
     at: string;
   };
@@ -126,7 +150,7 @@ export function create(input: Seed, settings: TaskCardSettings): State {
     gates: stamp(settings, seed.projectId, seed.size),
     steps: [],
     changes: [],
-    grants: [],
+    grants: seed.grants ?? [],
     roles: [],
     picks: [],
     pullRequests: [],
@@ -185,10 +209,14 @@ function sameHeads(a: Heads, b: Heads) {
 }
 function granted(card: State, gate: TaskCardGate, heads: Heads) {
   return card.grants.some(
-    (g) => g.gate === gate && (g.scope === "standing" || sameHeads(g.heads ?? [], heads)),
+    (g) =>
+      g.gate === gate &&
+      (g.scope === "standing" ||
+        (gate !== "merge" && gate !== "ship" && !heads.length && !g.heads?.length) ||
+        sameHeads(g.heads ?? [], heads)),
   );
 }
-function currentHeads(card: State): Heads {
+export function currentHeads(card: State): Heads {
   const prs = card.pullRequests.filter((pr) => pr.state !== "closed" && pr.state !== "merged");
   if (prs.some((pr) => !pr.headSha)) return [];
   return prs.map((pr) => ({ ...pr, headSha: pr.headSha ?? "" }));
@@ -301,6 +329,7 @@ export function toCard(input: State): TaskCard {
   const {
     stage: _stage,
     plannedGates: _planned,
+    meta: _meta,
     undo,
     grants,
     reason: _reason,
@@ -581,9 +610,26 @@ export function move(card: State, to: Move, at: string, reason?: string): State 
         return invalid("未派出的任务请先开始。");
       return { ...next, stage: "active", waiting: null, startedAt: card.startedAt ?? at };
     case "recall":
-      if (!card.idea || card.startedAt || card.stage !== "waiting")
-        return invalid("只有尚未开工的想法可以放回。");
-      return withUndo(card, { ...next, stage: "idea", waiting: null }, at);
+      if (card.stage !== "active" && card.stage !== "waiting") return invalid("这张卡不能撤回。");
+      return withUndo(
+        card,
+        {
+          ...next,
+          stage: "idea",
+          waiting: null,
+          ask: null,
+          qa: null,
+          grants: [],
+          reworking: false,
+          idea: card.idea ?? {
+            priority: "medium",
+            priorityPinned: false,
+            findings: [],
+            mentionedAt: at,
+          },
+        },
+        at,
+      );
     case "drop":
       if (card.stage === "done" || card.stage === "dropped") return invalid("任务已结束。");
       return withUndo(

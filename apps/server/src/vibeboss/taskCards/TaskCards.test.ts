@@ -22,6 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
 import * as Agent from "../superAgent/SuperAgent.ts";
 import * as Store from "./TaskCardStore.ts";
+import { layerMemory } from "../../persistence/Sqlite.ts";
 import * as Cards from "./TaskCards.ts";
 
 const db = NodeSqliteClient.layer({ filename: ":memory:" });
@@ -381,4 +382,15 @@ it.effect(
         ).toBe("forbidden");
       }
     }).pipe(Effect.provide(db)),
+);
+it.effect("reads task statistics through a connected client", () =>
+  Effect.gen(function* () {
+    const { store } = yield* Cards.make();
+    const rpc = Cards.connection(store, {
+      canMerge: false,
+      lead: () => Effect.succeed({ projectId, title: "Task" }),
+      projectTitle: () => Effect.succeed("Product"),
+    });
+    expect((yield* rpc[M.vibebossTaskCardsStats]({ days: 7, utcOffsetMinutes: 480 })).days).toBe(7);
+  }).pipe(Effect.provide(layerMemory)),
 );

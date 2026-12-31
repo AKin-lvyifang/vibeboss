@@ -124,6 +124,8 @@ import { TasteToolkit } from "./toolkits/taste/tools.ts";
 import * as TasteHandlers from "./toolkits/taste/handlers.ts";
 import { PersonalMemoryToolkit } from "./toolkits/personalMemory/tools.ts";
 import * as PersonalMemoryHandlers from "./toolkits/personalMemory/handlers.ts";
+import { toolkit as taskCardToolkit } from "./toolkits/taskCards/tools.ts";
+import * as TaskCardHandlers from "./toolkits/taskCards/handlers.ts";
 import { TodayToolkit } from "./toolkits/today/tools.ts";
 import * as TodayHandlers from "./toolkits/today/handlers.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
@@ -1990,6 +1992,7 @@ export const layerTools = Layer.mergeAll(
   toolkitRegistration(TasteToolkit, TasteHandlers.layer),
   layerPersonalMemoryToolkit,
   layerTodayToolkit,
+  servedToolkitRegistration(taskCardToolkit, TaskCardHandlers.layer),
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
