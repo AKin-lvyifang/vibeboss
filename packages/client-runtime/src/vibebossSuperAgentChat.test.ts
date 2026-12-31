@@ -1,0 +1,243 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  TaskCardRecord,
+  TaskCardRecordCard,
+  TaskCardSummary,
+} from "@t3tools/contracts/vibebossTaskCards";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  cardRecordParts,
+  forwardTargets,
+  leadThreadCard,
+  memoryCitationId,
+  recordActionInput,
+  taskCardPlaces,
+  taskThreadMessage,
+} from "./vibebossSuperAgentChat.ts";
+import { type TaskCardEntry, taskCardKey } from "./vibebossTaskCards.ts";
+
+const home = EnvironmentId.make("home");
+const thread = ThreadId.make("thread");
+const at = "2027-01-01T08:00:00.000Z";
+
+const entry = (id: string, over: Partial<TaskCardSummary> = {}): TaskCardEntry => ({
+  key: taskCardKey(home, id),
+  environmentId: home,
+  online: true,
+  card: {
+    id,
+    number: 1,
+    revision: 1,
+    projectId: null,
+    projectTitle: "VibeBoss",
+    title: id,
+    kind: "bug",
+    size: "medium",
+    status: "running",
+    statusLine: null,
+    working: [],
+    stepMarks: [],
+    reworkCount: 0,
+    ask: null,
+    waiting: null,
+    planVersion: 1,
+    provisional: false,
+    asksAt: [],
+    stepsDone: 0,
+    stepsTotal: 0,
+    pullRequest: null,
+    pullRequestCount: 0,
+    leadThreadId: null,
+    followed: false,
+    origin: "superAgent",
+    idea: null,
+    unread: false,
+    settledAt: null,
+    startedAt: null,
+    finishedAt: null,
+    createdAt: at,
+    updatedAt: at,
+    ...over,
+  },
+});
+const said = (id: string): TaskCardRecordCard => ({
+  environmentId: home,
+  id,
+  number: 1,
+  title: id,
+  kind: "bug",
+  size: "medium",
+});
+const record = (recordId: string, ids: ReadonlyArray<string>, planVersion?: number) =>
+  ({
+    recordId,
+    threadId: thread,
+    revision: 1,
+    body: {
+      kind: "cards",
+      cards: ids.map(said),
+      ...(planVersion === undefined ? {} : { planVersion }),
+    },
+  }) satisfies TaskCardRecord;
+const lookup = (entries: ReadonlyArray<TaskCardEntry>) => (card: TaskCardRecordCard) =>
+  entries.find((one) => one.key === taskCardKey(card.environmentId, card.id)) ?? null;
+
+describe("taskThreadMessage", () => {
+  it("finds the card a thread starts from, whatever its id contains", () => {
+    expect(taskThreadMessage("card:abc:1", "#3 …")).toEqual({ kind: "card", cardId: "abc" });
+    expect(taskThreadMessage("card:a:b:12", "")).toEqual({ kind: "card", cardId: "a:b" });
+  });
+
+  it("shows what the user said without the wrapping written for the lead", () => {
+    expect(taskThreadMessage("rework:k", "#3 返工：还是偏左", "user")).toEqual({
+      kind: "said",
+      text: "还是偏左",
+    });
+    expect(taskThreadMessage("answer:k", "#12 合并", "user")).toEqual({
+      kind: "said",
+      text: "合并",
+    });
+    expect(taskThreadMessage("comment:k", "#12 标题大一点", "user")).toEqual({
+      kind: "said",
+      text: "标题大一点",
+    });
+    expect(
+      taskThreadMessage("pr:k", "#12 请解决冲突，me/app #31。完成后重新验收。", "user"),
+    ).toEqual({
+      kind: "said",
+      text: "解决冲突",
+    });
+    expect(taskThreadMessage("forward:k", "#1 顺便改这个")).toEqual({
+      kind: "said",
+      text: "#1 顺便改这个",
+    });
+    expect(taskThreadMessage("withdraw:k", "刚才那句作废：标题大一点")).toEqual({
+      kind: "withdrawn",
+      text: "标题大一点",
+    });
+  });
+
+  it("keeps an answer an agent gave apart from the user's own", () => {
+    expect(taskThreadMessage("answer:k", "#12 合并", "agent")).toEqual({
+      kind: "answeredForUser",
+      text: "合并",
+    });
+    // Agents deliver these, but the words are the user's.
+    expect(taskThreadMessage("choice:k", "标题大一点", "agent")).toMatchObject({ kind: "said" });
+  });
+
+  it("leaves every other message alone", () => {
+    expect(taskThreadMessage("6f2c", "#3 返工：x")).toBeNull();
+    expect(taskThreadMessage("card:abc", "x")).toBeNull();
+    expect(taskThreadMessage("cardinal:abc:1", "x")).toBeNull();
+  });
+});
+
+describe("memoryCitationId", () => {
+  it("reads only memory links", () => {
+    expect(memoryCitationId("memory:m-12")).toBe("m-12");
+    expect(memoryCitationId("memory:%E8%AE%B0")).toBe("记");
+    expect(memoryCitationId("memory:")).toBeNull();
+    expect(memoryCitationId("memory:%E0%A4")).toBeNull();
+    expect(memoryCitationId("https://a.b/memory:1")).toBeNull();
+    expect(memoryCitationId(undefined)).toBeNull();
+  });
+});
+
+describe("cardRecordParts", () => {
+  it("draws the live card only where it was last mentioned", () => {
+    const first = record("r1", ["a"]);
+    const last = record("r2", ["a"]);
+    const places = taskCardPlaces([first, last]);
+    const find = lookup([entry("a")]);
+    expect(cardRecordParts(first, places, find)).toMatchObject([{ kind: "folded" }]);
+    expect(cardRecordParts(last, places, find)).toMatchObject([{ kind: "card" }]);
+  });
+
+  it("says a plan was replaced once the card has a newer version", () => {
+    const first = record("r1", ["a"], 1);
+    const places = taskCardPlaces([first, record("r2", ["a"], 2)]);
+    const find = lookup([entry("a", { status: "draft", planVersion: 2 })]);
+    expect(cardRecordParts(first, places, find)).toMatchObject([
+      { kind: "replaced", planVersion: 2 },
+    ]);
+  });
+
+  it("folds several drafts into one line once they were sent and shown again", () => {
+    const drafts = record("r1", ["a", "b"]);
+    const places = taskCardPlaces([drafts, record("r2", ["a"]), record("r3", ["b"])]);
+    const find = lookup([entry("a"), entry("b")]);
+    expect(cardRecordParts(drafts, places, find)).toMatchObject([
+      { kind: "sent", cards: [{ id: "a" }, { id: "b" }] },
+    ]);
+  });
+
+  it("sends several drafts with the button of the last one", () => {
+    const drafts = record("r1", ["a", "b", "c"]);
+    const find = lookup([
+      entry("a", { status: "draft" }),
+      entry("b"),
+      entry("c", { status: "draft" }),
+    ]);
+    const parts = cardRecordParts(drafts, taskCardPlaces([drafts]), find);
+    expect(parts.map((part) => part.kind === "card" && part.draft)).toEqual([
+      "waits",
+      null,
+      "sendsAll",
+    ]);
+  });
+
+  it("keeps the place of a card it knows nothing about yet", () => {
+    const only = record("r1", ["gone"]);
+    expect(cardRecordParts(only, taskCardPlaces([only]), lookup([]))).toMatchObject([
+      { kind: "card", entry: null },
+    ]);
+  });
+});
+
+it("offers up to four other tasks that are under way for a forwarded sentence", () => {
+  const entries = [
+    entry("now"),
+    entry("a"),
+    entry("done", { status: "done" }),
+    entry("b", { status: "check" }),
+    entry("c", { status: "waiting" }),
+    entry("d", { status: "confirm" }),
+    entry("e"),
+    entry("f"),
+  ];
+  expect(forwardTargets(entries, said("now")).map(({ card }) => card.id)).toEqual([
+    "a",
+    "b",
+    "d",
+    "e",
+  ]);
+});
+
+it("turns a click on a row into the request for that row", () => {
+  const row = record("r1", ["a"]);
+  expect(recordActionInput(row, { kind: "choose", card: said("a") }, "req")).toEqual({
+    threadId: thread,
+    recordId: "r1",
+    clientRequestId: "req",
+    action: { kind: "choose", card: { environmentId: home, id: "a" } },
+  });
+  expect(recordActionInput(row, { kind: "choose", card: null }, "req").action).toEqual({
+    kind: "choose",
+    card: null,
+  });
+  expect(recordActionInput(row, { kind: "withdraw" }, "req").action).toEqual({ kind: "withdraw" });
+});
+
+it("picks the card a lead's thread is about, the one that asks first", () => {
+  const entries = [
+    entry("old", { leadThreadId: thread, status: "done" }),
+    entry("busy", { leadThreadId: thread }),
+    entry("asks", { leadThreadId: thread, status: "confirm" }),
+    entry("elsewhere", { leadThreadId: ThreadId.make("other"), status: "confirm" }),
+  ];
+  const ref = { environmentId: home, threadId: thread };
+  expect(leadThreadCard(entries, ref)?.card.id).toBe("asks");
+  expect(leadThreadCard(entries, { ...ref, environmentId: EnvironmentId.make("work") })).toBeNull();
+});

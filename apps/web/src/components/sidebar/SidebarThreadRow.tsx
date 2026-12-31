@@ -176,6 +176,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { TaskWaitingMark, useTaskWaiting } from "../vibeboss/superAgent/TaskWaitingMark";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -1654,6 +1655,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     splitClass?.category === "attention" || (splitClass?.category === "unread" && !isWoke)
       ? splitClass.dotClass
       : null;
+  const taskWaits = useTaskWaiting(thread.environmentId, thread.id);
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
@@ -1672,6 +1674,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </span>
   ) : topStatus ? (
     <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+  ) : taskWaits !== null ? (
+    <TaskWaitingMark until={taskWaits} />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {

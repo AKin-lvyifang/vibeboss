@@ -45,6 +45,7 @@ import { LeadRulesHistoryAside, useLeadRulesHistory } from "./LeadRulesHistory";
 import { LeadRulesWorkflow, WorkflowNodeAside } from "./LeadRulesWorkflow";
 import { invalidMemberName, RolesSection } from "./RolesSection";
 import { FirstMessageNote, ruleAgents, TargetName } from "./RulesCardParts";
+import { useSuperAgentConfig } from "./superAgent/settings/useSuperAgentConfig";
 import { useRulesConfig } from "./useRulesConfig";
 import { isDeclarationDraft, useRulesOrganize } from "./useRulesOrganize";
 import { VibeBossPage } from "./VibeBossShared";
@@ -377,6 +378,7 @@ export function RolesRulesPage() {
   )?.homeDirectory;
   const agents = server === null ? [] : ruleAgents(server, homeDirectory);
   const agent = agents.find((item) => item.target.id === selectedTab) ?? null;
+  const superAgent = useSuperAgentConfig();
   const tab = selectedTab === COMMON_TAB || agent !== null ? selectedTab : LEAD_TAB;
   const lead = agents.find((item) => item.target.isLead) ?? null;
   const hasInvalidName =
@@ -488,7 +490,7 @@ export function RolesRulesPage() {
           <SectionHeading>
             <T>Roles</T>
           </SectionHeading>
-          <RolesSection config={config} update={update} />
+          <RolesSection superAgent={superAgent} config={config} update={update} />
         </section>
       )}
       {config === null ? null : (

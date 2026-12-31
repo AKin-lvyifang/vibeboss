@@ -73,6 +73,7 @@ import { useSearchableSetting } from "./settingsSearch";
 import { KnowledgeOverviewRow } from "./VibeBossKnowledgeOverviewRow";
 import { MemoryModelRows, useMemoryModelLabel } from "./VibeBossMemoryModelSettings";
 import { JudgeModelSettings, useJudgeModelLabel } from "./VibeBossTasteSettings";
+import { GlobalMemoryRow } from "../vibeboss/superAgent/settings/GlobalMemoryRow";
 
 export const MEMORY_TABS = ["overview", "personal", "taste", "project"] as const;
 export type MemoryTab = (typeof MEMORY_TABS)[number];
@@ -549,6 +550,7 @@ function OverviewTab(props: {
             </>,
           )}
         />
+        <GlobalMemoryRow />
         <KnowledgeOverviewRow
           environmentId={props.environmentId}
           readOnly={props.readOnly}

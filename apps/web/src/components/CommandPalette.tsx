@@ -90,6 +90,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  WaypointsIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -2050,6 +2051,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:super-agent",
+    searchTerms: ["super agent", "waypoints", "tasks", "dispatch"],
+    title: gt`Open Super Agent`,
+    icon: <WaypointsIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/super-agent" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

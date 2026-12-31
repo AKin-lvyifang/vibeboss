@@ -161,6 +161,10 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { SharedThreadsSettings } from "./SharedThreadsSettings";
 import { useAccessEnvironment } from "./useAccessEnvironment";
+import {
+  HostSettings,
+  SUPER_AGENT_HOST_SECTION,
+} from "../vibeboss/superAgent/settings/HostSettings";
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 const EMPTY_ADVERTISED_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
@@ -235,7 +239,7 @@ function AccessSettings() {
     );
   }
   // Search and links name a section. All but the clients belong to one environment.
-  const everyClient = target === ALL_CLIENTS_SECTION_ID;
+  const everyClient = target === ALL_CLIENTS_SECTION_ID || target === SUPER_AGENT_HOST_SECTION;
   const needsEnvironment =
     target !== "" &&
     !everyClient &&
@@ -272,6 +276,7 @@ function AccessSettings() {
         several && machine === null ? CLIENTS_FALLBACKS : ENVIRONMENT_FALLBACKS
       }
     >
+      {machine === null || !several ? <HostSettings /> : null}
       {several && machine === null ? (
         <>
           <AccessClientsSettings environmentId={null} {...links} />

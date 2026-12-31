@@ -1,0 +1,409 @@
+// Development only: the whole app on sample data, to compare its conversation with the approved design.
+// /dev/super-agent-chat.html?state=on_flat&theme=dark
+/// <reference types="vite-plus/client" />
+import "./super-agent-chat.gt";
+import "@fontsource-variable/inter";
+import "../src/index.css";
+
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import {
+  DEFAULT_SUPER_AGENT_AUTO_START,
+  type SuperAgentState,
+  superAgentLevel,
+  superAgentProjectId,
+  superAgentThreadId,
+} from "@t3tools/contracts/vibebossSuperAgent";
+import {
+  DEFAULT_TASK_CARD_SETTINGS,
+  type TaskCard,
+  type TaskCardEvent,
+} from "@t3tools/contracts/vibebossTaskCards";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+  BearerConnectionTarget,
+  ConnectionTransientError,
+} from "@t3tools/client-runtime/connection";
+import { createMemoryHistory } from "@tanstack/react-router";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import { setLocale } from "gt-react";
+import { createRoot } from "react-dom/client";
+
+import * as Driver from "../../../packages/client-runtime/src/connection/driver";
+import {
+  answerRpc,
+  dispatchedCommands,
+  fakeDriver,
+  installFakeEnvironment,
+} from "../test/fakeEnvironment";
+import {
+  CHAT_STATES,
+  type ChatState,
+  chatThread,
+  HOME,
+  MODEL,
+  superAgentThread,
+  WORK,
+} from "./fixtures/superAgentChat";
+
+const query = new URLSearchParams(location.search);
+const name = query.get("state") ?? "";
+const state: ChatState | undefined = CHAT_STATES[name];
+const LABELS: Readonly<Record<string, readonly [string, string]>> = {
+  [WORK]: ["公司电脑", "laptop"],
+  [HOME]: ["主电脑", "desktop"],
+};
+
+/** Every request the page sent, for checking payloads against the contract. */
+const calls: Array<{
+  readonly method: string;
+  readonly computer: string;
+  readonly input: unknown;
+}> = [];
+Object.assign(window, { __calls: calls, __commands: dispatchedCommands });
+
+let homeIsOff = false;
+const homeWentOff = Deferred.makeUnsafe<never, ConnectionTransientError>();
+const unreachable = () =>
+  new ConnectionTransientError({ reason: "network", detail: "The computer did not answer." });
+Object.assign(window, {
+  __setOffline(off: boolean) {
+    homeIsOff = off;
+    if (off) Effect.runSync(Deferred.fail(homeWentOff, unreachable()));
+  },
+});
+const driver = {
+  ...fakeDriver,
+  connect: (entry: Parameters<typeof fakeDriver.connect>[0]) => {
+    const id = entry.target.environmentId;
+    if (id === HOME && homeIsOff) return Effect.fail(unreachable());
+    const [label, machine] = LABELS[id] ?? [id, "desktop"];
+    const named = <Config extends { readonly environment: object }>(config: Config) => ({
+      ...config,
+      environment: {
+        ...config.environment,
+        environmentId: id,
+        label,
+        platform: { os: "darwin", arch: "arm64", machine },
+      },
+    });
+    return fakeDriver.connect(entry).pipe(
+      Effect.map((lease) => ({
+        ...lease,
+        prepared: { ...lease.prepared, label },
+        session: {
+          ...lease.session,
+          initialConfig: lease.session.initialConfig.pipe(Effect.map(named)),
+          subscribeServerConfig: () =>
+            lease.session
+              .subscribeServerConfig()
+              .pipe(
+                Stream.map((event) =>
+                  event.type === "snapshot" ? { ...event, config: named(event.config) } : event,
+                ),
+              ),
+          ...(id === HOME ? { closed: Deferred.await(homeWentOff) } : {}),
+        },
+      })),
+    );
+  },
+};
+// A module cannot be replaced here as tests do, so its layer builds the sample one instead.
+Object.assign(Driver.layer, {
+  build: (Layer.succeed(Driver.ConnectionDriver, driver as never) as unknown as { build: unknown })
+    .build,
+});
+
+const answer = (method: string, reply: (input: never, id: EnvironmentId) => unknown) =>
+  void answerRpc(method, (input, id) => {
+    if (!method.toLowerCase().includes("subscribe")) {
+      calls.push({ method, computer: LABELS[id]?.[0] ?? id, input });
+    }
+    return reply(input, id);
+  });
+const live = <A,>(first: (id: EnvironmentId) => ReadonlyArray<A>) => {
+  const queues = new Map<string, Queue.Queue<A>>();
+  return {
+    push: (id: string, event: A) => {
+      const queue = queues.get(id);
+      if (queue) Effect.runSync(Queue.offer(queue, event));
+    },
+    subscribe: (_input: never, id: EnvironmentId) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const queue = yield* Queue.unbounded<A>();
+          yield* Queue.offerAll(queue, first(id));
+          queues.set(id, queue);
+          return Stream.fromQueue(queue);
+        }),
+      ),
+  };
+};
+
+function answerTaskCards({ cards = [], thread }: ChatState) {
+  const own = new Map(cards.map((placed) => [placed.card.id as string, placed]));
+  const events = live<TaskCardEvent>((id) => [
+    {
+      kind: "snapshot",
+      cards: cards.filter((placed) => placed.environmentId === id).map(({ card }) => card),
+      threads:
+        thread?.choice && id === WORK
+          ? [{ threadId: ThreadId.make(thread.id), cardIds: [], choice: thread.choice }]
+          : [],
+      settledBefore: null,
+    } as TaskCardEvent,
+  ]);
+  const change =
+    (over: (card: TaskCard, input: never) => Partial<TaskCard>) =>
+    (input: { readonly id: string }) =>
+      Effect.sync(() => {
+        const placed = own.get(input.id);
+        if (!placed) throw new Error(`No card ${input.id}`);
+        const card = {
+          ...placed.card,
+          ...over(placed.card, input as never),
+          revision: placed.card.revision + 1,
+        } as TaskCard;
+        own.set(input.id, { ...placed, card });
+        events.push(placed.environmentId, { kind: "changed", cards: [card] });
+        return card;
+      });
+  answer(WS_METHODS.vibebossTaskCardsSubscribe, events.subscribe);
+  answer(WS_METHODS.vibebossTaskCardsGet, ({ id }: { id: string }) =>
+    own.has(id) ? Effect.succeed(own.get(id)!.card) : Effect.never,
+  );
+  answer(WS_METHODS.vibebossTaskCardsSettings, () => Effect.succeed(DEFAULT_TASK_CARD_SETTINGS));
+  answer(
+    WS_METHODS.vibebossTaskCardsDispatch,
+    change(() => ({ status: "running", idea: null })),
+  );
+  answer(
+    WS_METHODS.vibebossTaskCardsAnswer,
+    change(() => ({ status: "running", ask: null })),
+  );
+  answer(
+    WS_METHODS.vibebossTaskCardsMove,
+    change((_card, { to }: { to: string }) =>
+      to === "recall" ? { status: "idea" } : { status: "running", waiting: null },
+    ),
+  );
+  answer(
+    WS_METHODS.vibebossTaskCardsPullRequest,
+    change(() => ({ activity: "merging" })),
+  );
+  answer(
+    WS_METHODS.vibebossTaskCardsFollow,
+    change((_card, { followed }: { followed: boolean }) => ({ followed })),
+  );
+  for (const method of ["Comment", "Rework", "SetAsk", "Undo", "SaveIdea"] as const) {
+    answer(
+      WS_METHODS[`vibebossTaskCards${method}`],
+      change(() => ({})),
+    );
+  }
+  answer(
+    WS_METHODS.vibebossTaskCardsMarkRead,
+    change(() => ({ unread: false })),
+  );
+  answer(WS_METHODS.vibebossTaskCardsActOnRecord, () => Effect.never);
+  answer(WS_METHODS.vibebossTaskCardsThreadChoice, () => Effect.never);
+}
+
+function answerSuperAgent({ handover, toolsMissing }: ChatState) {
+  let host = { environmentId: HOME as EnvironmentId, label: "主电脑" };
+  let modelSelection = MODEL as never;
+  const read = (id: EnvironmentId): SuperAgentState => ({
+    revision: 1,
+    host: {
+      ...host,
+      epoch: host.environmentId === HOME ? 1 : 2,
+      claimedAt: "2026-12-20T01:00:00.000Z",
+    },
+    projectId: id === host.environmentId ? superAgentProjectId : null,
+    threadId: id === host.environmentId ? superAgentThreadId : null,
+    modelSelection,
+    drivers: [
+      {
+        providerInstanceId: MODEL.instanceId,
+        driver: "claudeAgent",
+        label: "Claude",
+        available: true,
+      },
+    ],
+    robot: "crown",
+    robotChosen: true,
+    autoStart: DEFAULT_SUPER_AGENT_AUTO_START,
+    level: superAgentLevel([]),
+    ...(handover ? { handover: { to: "公司电脑", phase: handover } } : {}),
+    ...(toolsMissing ? { toolsMissing } : {}),
+  });
+  const events = live<SuperAgentState>((id) => [read(id)]);
+  const changed = (id: EnvironmentId) =>
+    Effect.sync(() => {
+      for (const each of [HOME, WORK]) events.push(each, read(each as EnvironmentId));
+      return read(id);
+    });
+  answer(WS_METHODS.vibebossSuperAgentSubscribe, events.subscribe);
+  answer(WS_METHODS.vibebossSuperAgentOpen, (_input, id) => changed(id));
+  answer(WS_METHODS.vibebossSuperAgentConfigure, (input: { modelSelection?: never }, id) => {
+    if (input.modelSelection) modelSelection = input.modelSelection;
+    return changed(id);
+  });
+  answer(WS_METHODS.vibebossSuperAgentClaimHost, (_input, id) => {
+    host = { environmentId: id, label: LABELS[id]?.[0] ?? id };
+    return changed(id);
+  });
+  answer(WS_METHODS.vibebossSuperAgentCitation, ({ id }: { id: string }) =>
+    Effect.succeed({
+      id,
+      text: id === "m1" ? "合并和发版要分开问我，别一起做了" : "攒几个改动再一起发版",
+      source: "VibeBoss",
+      at: "2026-12-20T01:00:00.000Z",
+    }),
+  );
+}
+
+const PROVIDER = {
+  instanceId: MODEL.instanceId,
+  driver: "claudeAgent",
+  enabled: true,
+  installed: true,
+  version: "1.0.0",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-12-23T01:00:00.000Z",
+  models: [
+    ["haiku", "Haiku 5.5"],
+    ["sonnet", "Sonnet 5.6"],
+    ["opus", "Opus 5.6"],
+  ].map(([slug, name]) => ({
+    slug,
+    name,
+    isCustom: false,
+    capabilities: {
+      optionDescriptors: [
+        {
+          id: "effort",
+          label: "Reasoning",
+          type: "select",
+          options: [
+            { id: "low", label: "Low" },
+            { id: "medium", label: "Medium" },
+            { id: "high", label: "High" },
+          ],
+        },
+      ],
+    },
+  })),
+};
+
+async function openState(chosen: ChatState) {
+  const { thread } = chosen;
+  const others = (chosen.cards ?? []).flatMap(({ card }) =>
+    card.leadThreadId && card.leadThreadId !== thread?.id
+      ? [chatThread(card.leadThreadId, card.title, [{ you: card.title }])]
+      : [],
+  );
+  installFakeEnvironment(
+    [
+      superAgentThread(chosen),
+      ...others,
+      ...(thread
+        ? [
+            chatThread(thread.id, thread.title, thread.said, {
+              running: chosen.running,
+              ...(thread.parent
+                ? {
+                    delegatedFrom: {
+                      environmentId: WORK,
+                      threadId: ThreadId.make(thread.parent),
+                      taskCard: { number: 17 },
+                    } as never,
+                  }
+                : {}),
+            }),
+          ]
+        : []),
+    ],
+    { acceptCommands: true, providers: [PROVIDER] },
+  );
+  answerTaskCards(chosen);
+  answerSuperAgent(chosen);
+
+  const [{ AppRoot }, { getRouter }, settings, { appAtomRegistry }, { environmentCatalog }, theme] =
+    await Promise.all([
+      import("../src/AppRoot"),
+      import("../src/router"),
+      import("../src/hooks/useSettings"),
+      import("../src/rpc/atomRegistry"),
+      import("../src/connection/catalog"),
+      import("../src/hooks/useTheme"),
+    ]);
+  settings.__setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  theme.refreshTheme();
+  await runAtomCommand(
+    appAtomRegistry,
+    environmentCatalog.register,
+    new BearerConnectionRegistration({
+      target: new BearerConnectionTarget({
+        environmentId: HOME as EnvironmentId,
+        label: "主电脑",
+        connectionId: "bearer:home",
+      }),
+      profile: new BearerConnectionProfile({
+        connectionId: "bearer:home",
+        environmentId: HOME as EnvironmentId,
+        label: "主电脑",
+        httpBaseUrl: "http://home.test",
+        wsBaseUrl: "ws://home.test",
+      }),
+      credential: new BearerConnectionCredential({ token: "token" }),
+    }),
+  );
+  const path = query.get("path") ?? (thread ? `/${WORK}/${thread.id}` : "/super-agent");
+  const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
+  Object.assign(window, { __router: router });
+  await router.load();
+  if (chosen.panel ?? query.has("panel")) {
+    const { useRightPanelStore } = await import("../src/rightPanelStore");
+    const threadId = thread ? ThreadId.make(thread.id) : superAgentThreadId;
+    const environmentId = thread ? WORK : (HOME as EnvironmentId);
+    useRightPanelStore.getState().open({ environmentId, threadId }, "super-workstation");
+  }
+  createRoot(document.getElementById("root")!).render(<AppRoot router={router} />);
+  if (chosen.offline) {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    (window as unknown as { __setOffline: (off: boolean) => void }).__setOffline(true);
+  }
+}
+
+localStorage.setItem("t3code:theme", query.get("theme") ?? "light");
+void setLocale(query.get("lang") ?? "zh").then(async () => {
+  if (state) {
+    await openState(state);
+    document.documentElement.dataset.ready = "true";
+    return;
+  }
+  createRoot(document.getElementById("root")!).render(
+    <ul className="h-dvh columns-3 overflow-auto p-6">
+      {Object.keys(CHAT_STATES).map((each) => (
+        <li key={each}>
+          <a className="hover:underline" href={`?state=${each}`}>
+            {each}
+          </a>
+        </li>
+      ))}
+    </ul>,
+  );
+});

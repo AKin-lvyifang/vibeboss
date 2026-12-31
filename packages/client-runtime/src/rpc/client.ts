@@ -77,6 +77,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.vibebossPluginsSubscribe
   | typeof WS_METHODS.vibebossSyncSubscribe
   | typeof WS_METHODS.vibebossDemoSubscribe
+  | typeof WS_METHODS.vibebossTaskCardsSubscribe
+  | typeof WS_METHODS.vibebossSuperAgentSubscribe
   | typeof WS_METHODS.scheduledTasksSubscribe
   | typeof WS_METHODS.homeWidgetsSubscribe
   | typeof WS_METHODS.workflowsSubscribe
