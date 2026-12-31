@@ -33,6 +33,19 @@ function RoleState(props: {
   }
 }
 
+/** The server sets `notPicked` once the user settled on another member's design. */
+const isNotPicked = (role: TaskCardRole & { readonly notPicked?: true }) => role.notPicked === true;
+
+function RoleEnd(props: { readonly role: TaskCardRole; readonly tone?: "info" | "current" }) {
+  return isNotPicked(props.role) ? (
+    <em className={css.hint}>
+      <T context="a design the user did not choose">Not picked</T>
+    </em>
+  ) : (
+    <RoleState state={props.role.state} {...(props.tone && { tone: props.tone })} />
+  );
+}
+
 const leadRuns = (card: TaskCard) =>
   card.lead?.running === true && !card.roles.some((role) => role.state === "running");
 
@@ -57,16 +70,24 @@ function ThreadRow(props: {
   );
 }
 
+function useRoleLabel() {
+  const gt = useGT();
+  return ({ brief, name }: TaskCardRole) =>
+    brief === undefined
+      ? gt`Open the thread of ${{ name }}`
+      : gt`Open the thread of ${{ name }}: ${{ brief }}`;
+}
+
 function RoleNode(props: { readonly entry: TaskCardEntry; readonly role: TaskCardRole }) {
   const { entry, role } = props;
-  const gt = useGT();
+  const roleLabel = useRoleLabel();
   const host = useTaskCardHost();
   const { brief, name, planDone, planTotal, threadId } = role;
   return (
     <li>
       <ThreadRow
         className={css.node!}
-        label={gt`Open the thread of ${{ name }}`}
+        label={roleLabel(role)}
         onOpen={threadId === undefined ? null : () => host.openThread(entry, threadId)}
       >
         <span className={css.agent}>{host.agentIcon(entry, role)}</span>
@@ -75,14 +96,18 @@ function RoleNode(props: { readonly entry: TaskCardEntry; readonly role: TaskCar
           {brief !== undefined && <small dir="auto">{brief}</small>}
         </span>
         <span className={css.nodeEnd}>
-          {role.state === "running" && planTotal !== undefined && planTotal > 0 && (
-            <small className="tabular-nums">
-              <T>
-                Own steps <Var name="done">{planDone ?? 0}</Var>/<Var name="total">{planTotal}</Var>
-              </T>
-            </small>
-          )}
-          <RoleState state={role.state} />
+          {role.state === "running" &&
+            !isNotPicked(role) &&
+            planTotal !== undefined &&
+            planTotal > 0 && (
+              <small className="tabular-nums">
+                <T>
+                  Own steps <Var name="done">{planDone ?? 0}</Var>/
+                  <Var name="total">{planTotal}</Var>
+                </T>
+              </small>
+            )}
+          <RoleEnd role={role} />
         </span>
       </ThreadRow>
     </li>
@@ -237,6 +262,7 @@ export function TaskTree(props: { readonly entry: TaskCardEntry; readonly card: 
 /** The same people as one flat list, for the details, where the steps are already spelled out. */
 export function TaskTeam(props: { readonly entry: TaskCardEntry; readonly card: TaskCard }) {
   const { entry, card } = props;
+  const roleLabel = useRoleLabel();
   const gt = useGT();
   const host = useTaskCardHost();
   const { lead, leadThreadId } = card;
@@ -272,7 +298,7 @@ export function TaskTeam(props: { readonly entry: TaskCardEntry; readonly card: 
           key={role.taskId ?? role.threadId ?? index}
           type="button"
           disabled={role.threadId === undefined}
-          aria-label={gt`Open the thread of ${{ name: role.name }}`}
+          aria-label={roleLabel(role)}
           onClick={() => role.threadId !== undefined && host.openThread(entry, role.threadId)}
         >
           <span className={css.agent}>{host.agentIcon(entry, role)}</span>
@@ -281,7 +307,7 @@ export function TaskTeam(props: { readonly entry: TaskCardEntry; readonly card: 
             {role.brief !== undefined && <small dir="auto">{role.brief}</small>}
           </span>
           <span className={css.nodeEnd}>
-            <RoleState state={role.state} tone="current" />
+            <RoleEnd role={role} tone="current" />
           </span>
         </button>
       ))}

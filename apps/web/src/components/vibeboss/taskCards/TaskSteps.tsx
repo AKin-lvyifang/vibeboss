@@ -80,7 +80,7 @@ function AskToggle(props: {
       className={cn(css.toggle, ask && "min-w-[70px]")}
       data-tone={ask ? "ask" : undefined}
       aria-pressed={ask}
-      aria-label={`${label}: ${word}`}
+      aria-label={gt`${{ step: label }}: ${{ setting: word }}`}
       disabled={!online || host.isBusy(entry) || !host.may(entry, "setAsk")}
       onClick={() => host.run(entry, { kind: "setAsk", target, ask: !ask })}
     >

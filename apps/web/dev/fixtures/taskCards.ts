@@ -1,5 +1,10 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { TaskCard, TaskCardAsk, TaskCardKind } from "@t3tools/contracts/vibebossTaskCards";
+import type {
+  TaskCard,
+  TaskCardAsk,
+  TaskCardKind,
+  TaskCardRole,
+} from "@t3tools/contracts/vibebossTaskCards";
 import type {
   TaskCardLevel,
   TaskCardQuestion,
@@ -99,7 +104,10 @@ const openQuestions = (over: Partial<Loose<TaskCard>>) =>
       : "没有");
 const card = (
   machine: Machine,
-  over: Partial<Omit<Loose<TaskCard>, "id">> & { readonly id: string },
+  over: Partial<Omit<Loose<TaskCard>, "id" | "roles">> & {
+    readonly id: string;
+    readonly roles?: ReadonlyArray<Loose<TaskCardRole> & { readonly notPicked?: true }>;
+  },
 ): SampleCard => ({
   machine,
   card: {
@@ -5357,6 +5365,120 @@ const CARDS = {
     ],
     lead: LEAD_RUNNING,
   }),
+  picked1: card("home", {
+    number: 17,
+    id: "k1",
+    projectTitle: "VibeBoss",
+    title: "技能页重做，按用途找",
+    kind: "feature",
+    size: "large",
+    status: "running",
+    working: [{ name: "", lead: true, doing: "列表按用途分组" }],
+    asksAt: ["merge"],
+    stepsDone: 2,
+    stepsTotal: 4,
+    updatedAt: "2026-12-23T01:08:00.000Z",
+    description: "技能按用途分组，搜索也认用途。只记得技能能做什么，也能很快找到。",
+    steps: [
+      {
+        id: "s1",
+        title: "方案",
+        state: "done",
+        ask: false,
+        children: [
+          {
+            id: "s1.1",
+            title: "梳理 86 个技能的用途",
+            state: "done",
+            ask: false,
+            note: "分成 7 组",
+          },
+          {
+            id: "s1.2",
+            title: "写一页方案",
+            state: "done",
+            ask: false,
+            note: "一页，写在 方案.md",
+          },
+          {
+            id: "s1.3",
+            title: "确认方案",
+            state: "done",
+            gate: "plan",
+            ask: true,
+            note: "按这个方案做",
+          },
+        ],
+      },
+      {
+        id: "s2",
+        title: "设计稿",
+        state: "done",
+        ask: false,
+        children: [
+          { id: "s2.1", title: "三家各出一稿", state: "done", ask: false },
+          { id: "s2.2", title: "选定一稿", state: "done", gate: "pick", ask: true },
+        ],
+      },
+      {
+        id: "s3",
+        title: "开发",
+        state: "todo",
+        ask: false,
+        children: [
+          { id: "s3.1", title: "列表按用途分组", state: "doing", ask: false },
+          { id: "s3.2", title: "搜索能认用途", state: "todo", ask: false },
+          { id: "s3.3", title: "最近用过的放最前", state: "todo", ask: false },
+        ],
+      },
+      {
+        id: "s4",
+        title: "验收",
+        state: "todo",
+        ask: false,
+        children: [
+          {
+            id: "s4.1",
+            title: "5 个常用技能都在 10 秒内找到",
+            state: "todo",
+            gate: "check",
+            ask: false,
+          },
+          { id: "s4.2", title: "提好 PR", state: "todo", ask: false },
+          { id: "s4.3", title: "合并", state: "todo", gate: "merge", ask: true },
+        ],
+      },
+    ],
+    roles: [
+      {
+        name: "项目主控",
+        driver: "claudeAgent",
+        state: "stopped",
+        notPicked: true,
+        brief: "第 1 稿",
+        stepId: "s2.1",
+        threadId: "k1-0",
+      },
+      {
+        name: "gpt-designer",
+        driver: "codex",
+        state: "done",
+        brief: "第 2 稿",
+        stepId: "s2.1",
+        threadId: "k1-1",
+      },
+      {
+        name: "front-designer",
+        driver: "antigravity",
+        state: "stopped",
+        notPicked: true,
+        brief: "第 3 稿",
+        stepId: "s2.1",
+        threadId: "k1-2",
+      },
+    ],
+    lead: LEAD_RUNNING,
+  }),
 } satisfies Record<string, SampleCard>;
 
 export interface TaskCardState {
@@ -6131,5 +6253,11 @@ export const TASK_CARD_STATES: Readonly<Record<string, TaskCardState>> = {
     cards: ["k133"],
     offline: "home",
     details: { key: "home:k1", report: false },
+  },
+  /** Not in the demo: what the other designs say once one is chosen. */
+  "卡-没采用的稿": {
+    now: "2026-12-23T01:20:00.000Z",
+    cards: ["picked1"],
+    levels: { "home:k1": 2 },
   },
 };

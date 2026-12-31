@@ -207,11 +207,11 @@ function Sample({ state }: { readonly state: TaskCardState }) {
   });
   return (
     <TaskCardScope source={source}>
+      <TaskCardNoticeBar over="main" />
       <main
         className="relative min-w-0 flex-1 scrollbar-gutter-both overflow-auto bg-background p-4 max-sm:hidden data-shown:block data-shown:p-3"
         data-shown={view === "chat" || view === "bar" ? "" : undefined}
       >
-        <TaskCardNoticeBar />
         <div className="mx-auto flex flex-col gap-2" style={{ maxWidth: width }}>
           {view === "chat" &&
             shown.map((entry) => (

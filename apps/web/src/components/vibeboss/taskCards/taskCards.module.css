@@ -1799,6 +1799,9 @@ button.node {
   }
 }
 @media (max-width: 767px) {
+  .noticeBar {
+    bottom: 150px;
+  }
   .card .head {
     height: 74px;
     padding: 11px 12px;
