@@ -17,6 +17,10 @@ import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
 declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
 
+ipcRenderer.on(IpcChannels.VIBEBOSS_ACCOUNT_CHANGED_CHANNEL, () => {
+  window.dispatchEvent(new Event("vibeboss:account-changed"));
+});
+
 // VibeBoss: every window answers the context-menu query, so main never waits on one without handlers.
 let contextMenuExtraHandlers:
   | Parameters<NonNullable<DesktopBridge["setVibeBossContextMenuExtra"]>>[0]

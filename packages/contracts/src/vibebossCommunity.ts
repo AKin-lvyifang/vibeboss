@@ -2,6 +2,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { NonNegativeInt, PositiveInt } from "./baseSchemas.ts";
+import { VibeBossProfile } from "./vibebossMobileAccess.ts";
 
 export const CommunityItem = Schema.String.check(
   Schema.isPattern(/^(?:skill|plugin):[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/u),
@@ -25,6 +26,9 @@ export type CommunityStats = typeof CommunityStats.Type;
 export const CommunityReview = Schema.Struct({
   id: PositiveInt,
   alias: Schema.String,
+  anonymous: Schema.optionalKey(Schema.Boolean),
+  avatarUrl: Schema.optionalKey(VibeBossProfile.fields.avatarUrl),
+  color: Schema.optionalKey(VibeBossProfile.fields.color),
   stars: Stars,
   text: Schema.String,
   updated: NonNegativeInt,
@@ -100,6 +104,7 @@ export const CommunityCommand = Schema.Union([
     item: CommunityItem,
     stars: Stars,
     text: boundedText(300),
+    anonymous: Schema.optionalKey(Schema.Boolean),
     expectedRevision: NonNegativeInt,
   }),
   Schema.Struct({
@@ -116,12 +121,27 @@ export const CommunityCommand = Schema.Union([
   Schema.Struct({ ...report, targetType: Schema.Literal("item"), revision: Digest }),
 ]);
 export type CommunityCommand = typeof CommunityCommand.Type;
+const profile = Schema.Literal("profile");
+export const DesktopCommunityCommand = Schema.Union([
+  CommunityCommand,
+  Schema.Struct({ type: profile, action: Schema.Literal("nickname"), nickname: Schema.String }),
+  Schema.Struct({ type: profile, action: Schema.Literal("avatar"), png: Schema.Uint8Array }),
+  Schema.Struct({ type: profile, action: Schema.Literal("reset") }),
+]);
+export type DesktopCommunityCommand = typeof DesktopCommunityCommand.Type;
+export const CommunityInputError = Schema.Literals([
+  "NICKNAME_INVALID",
+  "NICKNAME_REQUIRED",
+  "AVATAR_INVALID",
+  "BODY_TOO_LARGE",
+]);
 const Mine = {
   review: Schema.NullOr(CommunityReview),
   revision: NonNegativeInt,
   hidden: Schema.Boolean,
 };
 export const CommunityReply = Schema.Union([
+  Schema.Struct({ type: profile, profile: VibeBossProfile }),
   Schema.Struct({
     type: Schema.Literal("mine"),
     ...Mine,
@@ -135,6 +155,7 @@ export const CommunityReply = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("error"),
+    code: Schema.optionalKey(CommunityInputError),
     reason: Schema.Literals([
       "offline",
       "login",

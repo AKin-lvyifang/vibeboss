@@ -1,5 +1,5 @@
 import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
-import type { CommunityCommand, CommunityReply } from "@t3tools/contracts/vibebossCommunity";
+import type { DesktopCommunityCommand, CommunityReply } from "@t3tools/contracts/vibebossCommunity";
 import type {
   VibeBossMobileAccessCommand,
   VibeBossMobileAccessState,
@@ -32,6 +32,8 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { VIBEBOSS_ACCOUNT_CHANGED_CHANNEL } from "../ipc/channels.ts";
 import { makeIngressClient } from "./FreeTunnelClient.ts";
 import { resolveFreeTunnelEdges } from "./FreeTunnelEdges.ts";
 import { canEncrypt, makeLease, supervise } from "./FreeTunnelLease.ts";
@@ -57,7 +59,7 @@ const PUBLIC_PROBE_OUTAGE_LIMIT = Duration.toMillis("2 minutes");
 export class MobileAccess extends Context.Service<
   MobileAccess,
   {
-    readonly community: (input: CommunityCommand) => Effect.Effect<CommunityReply>;
+    readonly community: (input: DesktopCommunityCommand) => Effect.Effect<CommunityReply>;
     readonly backendChanged: (url: URL | null, secret?: string) => Effect.Effect<void>;
     readonly execute: (
       command: VibeBossMobileAccessCommand,
@@ -330,7 +332,17 @@ const make = Effect.gen(function* () {
   };
   const free = yield* makeLease({ stateDir, packaged: isPackaged, run, set, recheck: notify });
   const onSignOut = Effect.suspend(() => (saved?.enabled ? Effect.void : set("off")));
-  const account = yield* makeAccount(stateDir, platform, free, changes, allowed, onSignOut);
+  const windows = yield* ElectronWindow.ElectronWindow;
+  const accountChanged = windows.sendAll(VIBEBOSS_ACCOUNT_CHANGED_CHANNEL).pipe(Effect.ignoreCause);
+  const account = yield* makeAccount(
+    stateDir,
+    platform,
+    free,
+    changes,
+    allowed,
+    onSignOut,
+    accountChanged,
+  );
   const stopManaged = Effect.gen(function* () {
     if (!free.snapshot().enabled) return;
     yield* account.halt;
