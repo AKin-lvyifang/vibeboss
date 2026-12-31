@@ -765,6 +765,27 @@ it("checks that a generated question excludes the exception instead of silently 
   expect(evaluateQuestion("Will you make slides, excluding printed handouts?")).toBe(true);
 });
 
+it("requires a batch envelope and checks the evidence against each numbered message", () => {
+  const skip = cases.find((c) => c.id === "one-off-edit")!;
+  expect(skip.passes('{"results":[]}')).toBe(true);
+  expect(skip.passes('{"kind":"skip"}')).toBe(false);
+  const batch = cases.find((c) => c.id === "two-exceptions")!;
+  const merge = (n: number, exception: string) => ({
+    n,
+    kind: "merge",
+    id: "cards",
+    quote: exception + "除外",
+    exception,
+  });
+  const first = merge(1, "用户明确要求子卡片时"),
+    last = merge(3, "打印预览时");
+  const grade = (...results: object[]) => batch.passes(JSON.stringify({ results }));
+  expect(grade(first, last)).toBe(true);
+  expect(grade(first)).toBe(false);
+  expect(grade(first, { ...last, n: 1 })).toBe(false);
+  expect(grade(first, { ...last, quote: first.quote })).toBe(false);
+});
+
 it("rejects a fabricated reversal scope and a link justified only by category", () => {
   const reversal = cases.find((c) => c.id === "lasting-reversal")!;
   const answer = {
@@ -774,10 +795,12 @@ it("rejects a fabricated reversal scope and a link justified only by category", 
     id: "cards",
     fields: { scene: "ui", recallWhen: "设计卡片" },
   };
-  expect(reversal.passes(JSON.stringify(answer))).toBe(true);
+  expect(reversal.passes(JSON.stringify({ results: [{ n: 1, ...answer }] }))).toBe(true);
   expect(
     reversal.passes(
-      JSON.stringify({ ...answer, fields: { scene: "ui", recallWhen: "改分页逻辑" } }),
+      JSON.stringify({
+        results: [{ n: 1, ...answer, fields: { scene: "ui", recallWhen: "改分页逻辑" } }],
+      }),
     ),
   ).toBe(false);
   const related = cases.find((c) => c.id === "related-not-category")!;

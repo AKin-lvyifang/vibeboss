@@ -147,7 +147,9 @@ it.effect(
         Effect.succeed("broken json"),
         Effect.succeed("{}"),
       ]) {
-        yield* classifyPending(db, () => reply, 0, "unused");
+        expect((yield* Effect.result(classifyPending(db, () => reply, 0, "unused")))._tag).toBe(
+          "Failure",
+        );
         expect(yield* Store.pendingScenes(db, 0)).toHaveLength(1);
       }
       yield* classifyPending(
