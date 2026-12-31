@@ -649,6 +649,68 @@ it.effect("keeps onboardingPending when saving memory-only config before team in
   ),
 );
 
+it("keeps the complete lead section together, including the personal memory instructions", () => {
+  const section = Rules.renderLeadRules(config, providers);
+  assert.include(section, "派活一律调用 delegate_task");
+  assert.include(section, "@worker（派给 Codex）");
+  assert.include(section, "职责：维护订单服务");
+  assert.include(section, Rules.PERSONAL_MEMORY_RULE);
+  assert.equal(renderRuleFile(config, "claude", true, providers).split(section).length, 2);
+  assert.equal(
+    Rules.renderLeadRules({ ...config, leadRules: "" }, providers),
+    Rules.PERSONAL_MEMORY_RULE,
+  );
+});
+
+it.effect(
+  "migrates managed lead files at startup only when enabled and leaves external edits for confirmation",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const paths = yield* Rules.resolvePaths;
+        assert.isTrue(paths.previewOnly);
+        const registry = yield* Providers.ProviderRegistry;
+        const agents = [providers[0]!, providers[1]!];
+        const start = () =>
+          RuleFileStartup.start().pipe(
+            Effect.provideService(Providers.ProviderRegistry, {
+              ...registry,
+              getProviders: Effect.succeed(agents),
+            }),
+            Effect.scoped,
+          );
+        yield* Rules.saveConfig(
+          { ...config, sharedRules: "Personal fact", commonRules: "Show the total" },
+          agents,
+        );
+        const file = paths.target("claude");
+        const other = paths.target("codex");
+        const edited = (yield* fs.readFileString(other)) + "User edit";
+        yield* fs.writeFileString(other, edited);
+        yield* start();
+        assert.include(yield* fs.readFileString(file), "## 主控规则");
+        yield* Effect.gen(function* () {
+          yield* start();
+          const text = yield* fs.readFileString(file);
+          assert.include(text, "Personal fact\n\nShow the total");
+          assert.include(text, config.perAgent.claude!);
+          assert.include(text, "## 被派活时");
+          assert.notInclude(text, "## 主控规则");
+          assert.notInclude(text, "personal_memory_update");
+          assert.notInclude(text, "@worker");
+          assert.equal(yield* fs.readFileString(other), edited);
+          const state = yield* Rules.getState(agents);
+          assert.deepEqual(
+            state.files.map((entry) => entry.status),
+            ["synced", "external"],
+          );
+          assert.isEmpty((yield* Rules.syncRules(agents)).backups);
+        }).pipe(Effect.provideService(Rules.LeadRulesBySession, true));
+      }),
+    ),
+);
+
 it.effect(
   "protects external edits through save, personal memory and rule confirmation until a versioned overwrite",
   () =>
