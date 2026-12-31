@@ -57,7 +57,7 @@ function resolveFontDefaultFamilies() {
   return families;
 }
 
-function useFontDefaultFamilies() {
+export function useFontDefaultFamilies() {
   const gt = useGT();
   const settings = useScopedSettings();
   const [defaults] = useState(resolveFontDefaultFamilies);
@@ -385,7 +385,7 @@ export function TypographySection() {
   );
 }
 
-function FontFamilySettingsRow({
+export function FontFamilySettingsRow({
   id,
   title,
   resetLabel,
@@ -414,8 +414,9 @@ function FontFamilySettingsRow({
     label: string;
     min: number;
     max: number;
-    value: number;
-    defaultValue: number;
+    value: number | null;
+    defaultValue: number | null;
+    onAuto?: () => void;
     onChange: (v: number) => void;
   };
 }) {
@@ -542,8 +543,9 @@ function FontFamilySettingsRow({
     <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto @min-[32rem]/settings-row:flex-nowrap">
       <div className="min-w-36 flex-1 sm:w-44 sm:flex-none">{familyControl}</div>
       <Select
-        value={String(size.value)}
+        value={size.value === null ? "auto" : String(size.value)}
         onValueChange={(next) => {
+          if (next === "auto") return size.onAuto?.();
           if (typeof next !== "string") return;
           const parsed = Number(next);
           if (Number.isInteger(parsed) && parsed >= size.min && parsed <= size.max) {
@@ -552,9 +554,10 @@ function FontFamilySettingsRow({
         }}
       >
         <SelectTrigger size="sm" className="w-22 shrink-0" aria-label={size.label}>
-          <SelectValue>{size.value} px</SelectValue>
+          <SelectValue>{size.value === null ? gt`Auto` : `${size.value} px`}</SelectValue>
         </SelectTrigger>
         <SelectPopup align="end" alignItemWithTrigger={false}>
+          {size.onAuto ? <SelectItem hideIndicator value="auto">{gt`Auto`}</SelectItem> : null}
           {Array.from({ length: size.max - size.min + 1 }, (_, index) => size.min + index).map(
             (px) => (
               <SelectItem hideIndicator key={px} value={String(px)}>

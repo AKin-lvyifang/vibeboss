@@ -1,11 +1,14 @@
 import { useGT } from "gt-react";
+import { EyeIcon } from "lucide-react";
 import { useState, type PointerEvent } from "react";
 
+import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import {
   clampHudAvatarCrop,
   DEFAULT_HUD_AVATAR_CROP,
   DEFAULT_HUD_IMAGE_URL,
+  HUD_PREVIEW_EVENT,
   avatarCropBounds,
   type HudAvatarCrop,
   type HudAvatarShape,
@@ -14,12 +17,18 @@ import {
   useHudAvatarShape,
   useHudDoNotDisturb,
   useHudEnabled,
+  useHudStyle,
+  useHudCorners,
+  useHudMotion,
   useSplashImage,
 } from "../../vibebossAppearance";
+import { stylePalettes } from "../../vibebossThemes/palettes";
+import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { VibeBossAppearanceSelect as Choice } from "./VibeBossAppearanceSelect";
 
 const PICKER_MAX_WIDTH = 160;
 const PICKER_MAX_HEIGHT = 220;
@@ -131,7 +140,20 @@ function AvatarPicker({
 export function VibeBossHudSection() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
+  const styleSetting = searchableSetting("vibeboss-hud-style");
+  const cornersSetting = searchableSetting("vibeboss-hud-corners");
+  const motionSetting = searchableSetting("vibeboss-hud-motion");
   const [enabled, setEnabled] = useHudEnabled();
+  const [style, setStyle] = useHudStyle();
+  const [corners, setCorners] = useHudCorners();
+  const [motion, setMotion] = useHudMotion();
+  const mode = useRenderedAppearance();
+  const stripBackground =
+    style === "theme"
+      ? "var(--app-theme-canvas, #000)"
+      : style === "classic"
+        ? "#000"
+        : stylePalettes[style][mode].canvas;
   const [doNotDisturb, setDoNotDisturb] = useHudDoNotDisturb();
   const [shape, setShape] = useHudAvatarShape();
   const [storedCrop, setStoredCrop] = useHudAvatarCrop();
@@ -151,9 +173,27 @@ export function VibeBossHudSection() {
   };
 
   return (
-    <SettingsSection id="appearance-vibeboss-hud" title={gt`Menu bar strip`}>
+    <SettingsSection
+      id="appearance-vibeboss-hud"
+      data-settings-scroll-align="start"
+      className="scroll-mt-5"
+      title={gt`Menu bar strip`}
+      description={gt`Follow your theme or choose a separate style. Changes are saved on this Mac.`}
+      headerAction={
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!enabled}
+          onClick={() => window.dispatchEvent(new Event(HUD_PREVIEW_EVENT))}
+        >
+          <EyeIcon />
+          {gt`Preview strip`}
+        </Button>
+      }
+    >
       <SettingsRow
         {...searchableSetting("vibeboss-hud")}
+        title={gt`Show the menu bar strip`}
         description={gt`Shows which threads need you, on top of the menu bar.`}
         control={
           <Switch
@@ -176,6 +216,78 @@ export function VibeBossHudSection() {
         }
       />
       <SettingsRow
+        {...styleSetting}
+        resetAction={
+          style !== "theme" ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset strip style`}
+              onClick={() => setStyle("theme")}
+            />
+          ) : null
+        }
+        control={
+          <Choice
+            label={styleSetting.title}
+            value={style}
+            onChange={(v) => setStyle(v)}
+            options={[
+              ["theme", gt`Follow theme`],
+              ["classic", gt`Classic black`],
+              ["sketchbook", gt`Sketchbook`],
+              ["mecha", gt`Mecha`],
+              ["salvage", gt`Salvage`],
+            ]}
+          />
+        }
+      />
+      <SettingsRow
+        {...cornersSetting}
+        resetAction={
+          corners !== "auto" ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset ${{ label: cornersSetting.title }}`}
+              onClick={() => setCorners("auto")}
+            />
+          ) : null
+        }
+        control={
+          <Choice
+            label={cornersSetting.title}
+            value={corners}
+            onChange={(v) => setCorners(v)}
+            options={[
+              ["auto", gt`Auto`],
+              ["square", gt`Square`],
+              ["round", gt`Rounded`],
+            ]}
+          />
+        }
+      />
+      <SettingsRow
+        {...motionSetting}
+        resetAction={
+          motion !== "theme" ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset ${{ label: motionSetting.title }}`}
+              onClick={() => setMotion("theme")}
+            />
+          ) : null
+        }
+        control={
+          <Choice
+            label={motionSetting.title}
+            value={motion}
+            onChange={(v) => setMotion(v)}
+            options={[
+              ["theme", gt`Follow motion settings`],
+              ["subtle", gt`Subtle`],
+              ["spring", gt`Spring`],
+              ["none", gt`Off`],
+            ]}
+          />
+        }
+      />
+      <SettingsRow
         {...searchableSetting("vibeboss-hud-avatar")}
         description={gt`Drag on the image to choose the part the strip shows.`}
         resetAction={
@@ -190,7 +302,7 @@ export function VibeBossHudSection() {
           ) : null
         }
         control={
-          <div className="flex items-start gap-4">
+          <div className="flex min-w-0 flex-wrap items-start gap-4">
             <AvatarPicker
               image={image}
               crop={crop}
@@ -200,8 +312,11 @@ export function VibeBossHudSection() {
               onAspect={(next) => setLoaded({ image, aspect: next })}
               onChange={setStoredCrop}
             />
-            <div className="flex w-36 flex-col gap-3">
-              <div className="flex items-center gap-3 rounded-md bg-black p-2">
+            <div className="flex w-36 flex-col gap-3 @min-[32rem]/settings-row:w-40">
+              <div
+                className="flex items-center gap-3 rounded-md border border-border p-2"
+                style={{ backgroundColor: stripBackground }}
+              >
                 <AvatarPreview image={image} crop={crop} aspect={aspect} shape={shape} size={22} />
                 <AvatarPreview image={image} crop={crop} aspect={aspect} shape={shape} size={44} />
               </div>

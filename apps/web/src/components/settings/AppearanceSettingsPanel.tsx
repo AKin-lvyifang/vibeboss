@@ -32,6 +32,7 @@ import { ThemeLibrary } from "./ThemeSettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { TypographySection } from "./TypographySettings";
 import { VibeBossAppearanceSection } from "./VibeBossAppearanceSection";
+import { VibeBossChatAppearanceSection } from "./VibeBossChatAppearanceSection";
 import {
   SettingResetButton,
   SettingsPageContainer,
@@ -177,6 +178,7 @@ export function AppearanceSettingsPanel() {
         </div>
       </SettingsSection>
 
+      <VibeBossChatAppearanceSection />
       <VibeBossAppearanceSection />
 
       <SettingsSection {...subsection("appearance-interface")}>

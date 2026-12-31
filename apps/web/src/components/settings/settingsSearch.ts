@@ -405,7 +405,7 @@ const SETTINGS_ROWS = [
     id: "theme",
     title: msg("Themes"),
     to: "/settings/appearance",
-    searchTerms: [msg("appearance colors palette custom import")],
+    searchTerms: [msg("appearance colors palette custom import sketchbook mecha salvage")],
     targetId: "appearance",
   },
   {
@@ -414,6 +414,48 @@ const SETTINGS_ROWS = [
     title: msg("Contrast"),
     to: "/settings/appearance",
     searchTerms: [msg("colors borders interface")],
+  },
+  {
+    id: "vibeboss-chat-background",
+    title: msg("Chat background"),
+    to: "/settings/appearance",
+    searchTerms: [msg("wallpaper photo dots grid glow opacity")],
+  },
+  {
+    id: "vibeboss-chat-border",
+    title: msg("Bubble and composer borders"),
+    to: "/settings/appearance",
+    searchTerms: [msg("outline thickness dashed dotted corner radius")],
+  },
+  {
+    id: "vibeboss-chat-font",
+    title: msg("Message font"),
+    to: "/settings/appearance",
+    searchTerms: [msg("chat text size typeface")],
+  },
+  {
+    id: "vibeboss-chat-spacing",
+    title: msg("Line spacing"),
+    to: "/settings/appearance",
+    searchTerms: [msg("chat reading line height density")],
+  },
+  {
+    id: "vibeboss-chat-emphasis",
+    title: msg("Text emphasis"),
+    to: "/settings/appearance",
+    searchTerms: [msg("bold italic underline link marker highlight color")],
+  },
+  {
+    id: "vibeboss-chat-effects",
+    title: msg("Button and notification motion"),
+    to: "/settings/appearance",
+    searchTerms: [msg("animation bounce spring reduce effects")],
+  },
+  {
+    id: "vibeboss-chat-notification",
+    title: msg("Notification bubbles"),
+    to: "/settings/appearance",
+    searchTerms: [msg("toast tooltip shape shadow")],
   },
   {
     id: "vibeboss-app-icon",
@@ -450,6 +492,30 @@ const SETTINGS_ROWS = [
     searchTerms: [msg`hud notch screen sharing meeting privacy`],
     macOnly: true,
     desktopOnly: true,
+  },
+  {
+    id: "vibeboss-hud-style",
+    title: msg("Strip style"),
+    to: "/settings/appearance",
+    searchTerms: [msg("dynamic island notch theme rounded corners")],
+    desktopOnly: true,
+    macOnly: true,
+  },
+  {
+    id: "vibeboss-hud-corners",
+    title: msg("Strip corners"),
+    to: "/settings/appearance",
+    searchTerms: [msg("dynamic island notch theme rounded corners")],
+    desktopOnly: true,
+    macOnly: true,
+  },
+  {
+    id: "vibeboss-hud-motion",
+    title: msg("Strip motion"),
+    to: "/settings/appearance",
+    searchTerms: [msg("animation bounce spring reduce effects")],
+    desktopOnly: true,
+    macOnly: true,
   },
   {
     id: "vibeboss-hud-avatar",
@@ -2074,6 +2140,18 @@ export type SettingsSearchItemId = (typeof SETTINGS_ROWS)[number]["id"];
 
 // Panels take their section headings from here, so search finds each row by the heading shown above it.
 const SETTINGS_SUBSECTIONS = {
+  "vibeboss-chat-appearance": {
+    title: msg("Chat appearance"),
+    rows: [
+      "vibeboss-chat-background",
+      "vibeboss-chat-border",
+      "vibeboss-chat-font",
+      "vibeboss-chat-spacing",
+      "vibeboss-chat-emphasis",
+      "vibeboss-chat-effects",
+      "vibeboss-chat-notification",
+    ],
+  },
   notifications: {
     title: msg("Notifications"),
     rows: [

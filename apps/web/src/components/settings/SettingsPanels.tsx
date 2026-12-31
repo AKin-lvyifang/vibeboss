@@ -128,6 +128,8 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
+import { changeChatWallpaper } from "../../vibebossChatPreferences";
+import { useHudStyle, useHudCorners, useHudMotion } from "../../vibebossAppearance";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { VibeBossCommunityRows } from "./VibeBossCommunityRows";
@@ -470,6 +472,9 @@ function AboutVersionSection() {
 }
 
 export function useSettingsRestore(onRestored?: () => void) {
+  const [hudStyle, setHudStyle] = useHudStyle();
+  const [hudCorners, setHudCorners] = useHudCorners();
+  const [hudMotion, setHudMotion] = useHudMotion();
   const messages = useMessages();
   const gt = useGT();
   const [hiddenNavigationEntries, setHiddenNavigationEntries] = useHiddenNavigationEntries();
@@ -491,8 +496,15 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection ?? null,
   );
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
+  const isHudStyleDirty = hudStyle !== "theme" || hudCorners !== "auto" || hudMotion !== "theme";
+  const isChatAppearanceDirty = !Equal.equals(
+    settings.chatAppearance,
+    DEFAULT_UNIFIED_SETTINGS.chatAppearance,
+  );
 
   const changedSettingLabels = [
+    ...(isChatAppearanceDirty ? [gt`Chat appearance`] : []),
+    ...(isHudStyleDirty ? [gt`Strip style`] : []),
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
     ...(theme !== "system" ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
@@ -738,6 +750,20 @@ export function useSettingsRestore(onRestored?: () => void) {
       rollbackThemeState();
       notifyThemeRestoreFailure();
       return;
+    }
+    if (isChatAppearanceDirty) {
+      try {
+        await changeChatWallpaper("reset");
+      } catch {
+        rollbackThemeState();
+        notifyThemeRestoreFailure();
+        return;
+      }
+    }
+    if (isHudStyleDirty) {
+      setHudStyle("theme");
+      setHudCorners("auto");
+      setHudMotion("theme");
     }
     updateSettings({
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
