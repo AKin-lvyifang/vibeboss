@@ -1688,18 +1688,45 @@ it.effect("shrinks unreadable batches until the backlog with a bad 40th message 
       if (messages.length === 1 && ++singles === 2) return Effect.fail(unavailable);
       return Effect.succeed("{");
     })(DEFAULT_SERVER_SETTINGS);
-    for (const count of [0, 30, 30, 37, 37, 39, 39, 40, 90]) {
+    for (const count of [0, 30, 30, 37, 37, 39, 39, 90]) {
       yield* TestClock.adjust("6 hours");
       yield* tick;
       expect(yield* seen).toHaveLength(count);
     }
-    expect(sizes.slice(0, 12)).toEqual([60, 30, 30, 15, 7, 7, 3, 1, 1, 1, 1, 1]);
-    expect(sizes.slice(12)).toEqual(Array(50).fill(1));
+    expect(sizes).toEqual([60, 30, 30, 15, 7, 7, 3, 1, 1, 1, 1, 1, 50]);
     for (let i = 1; i <= 60; i++) yield* add("fresh" + i, "good");
     yield* TestClock.adjust("10 minutes");
     yield* tick;
     expect(sizes.at(-1)).toBe(60);
   }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "restores full batches and the ten-minute wait after the last bad message is skipped",
+  () =>
+    Effect.gen(function* () {
+      const { db, root, add, seen } = yield* projection;
+      yield* add("bad");
+      const sizes: number[] = [];
+      const tick = makeRound(db, root, (prompt) => {
+        const { messages } = packet(prompt);
+        sizes.push(messages.length);
+        return Effect.succeed(messages.length === 1 ? "{" : emptyBatch);
+      })(DEFAULT_SERVER_SETTINGS);
+      yield* TestClock.adjust("10 minutes");
+      yield* tick;
+      yield* TestClock.adjust("30 minutes");
+      yield* tick;
+      expect(yield* seen).toHaveLength(1);
+      for (let i = 1; i <= 60; i++) yield* add("fresh" + i, "good");
+      yield* db`UPDATE orchestration_v2_projection_runs SET completed_at='1970-01-01T00:40:00.000Z'`;
+      yield* tick;
+      expect(sizes).toEqual([1, 1]);
+      yield* TestClock.adjust("10 minutes");
+      yield* tick;
+      expect(sizes).toEqual([1, 1, 60]);
+      expect(yield* seen).toHaveLength(61);
+    }).pipe(Effect.provide(extractionServices)),
 );
 
 it.effect("defers busy screens for ten minutes but still extracts on service errors", () =>
@@ -2495,13 +2522,18 @@ it.effect("keeps backfill running on a new turn, cancels on disable and resumes 
     const entry = yield* Store.create(db, fields);
     const first = yield* Deferred.make<void>(),
       stopped = yield* Deferred.make<void>(),
-      resumed = yield* Deferred.make<void>();
+      resumed = yield* Deferred.make<void>(),
+      extracted = yield* Deferred.make<Packet>();
     let calls = 0;
     yield* start().pipe(
       Effect.provide(
         Layer.mock(Generation.TextGeneration)({
-          generateTranscriptionPostProcessing: () =>
+          generateTranscriptionPostProcessing: ({ prompt }) =>
             Effect.gen(function* () {
+              if (prompt.includes("The messages array")) {
+                yield* Deferred.succeed(extracted, packet(prompt));
+                return { transcription: emptyBatch };
+              }
               if (++calls === 1) {
                 yield* Deferred.succeed(first, undefined);
                 return yield* Effect.never.pipe(
@@ -2534,6 +2566,10 @@ it.effect("keeps backfill running on a new turn, cancels on disable and resumes 
     yield* service.updateSettings({ tasteMemoryEnabled: true });
     yield* Deferred.await(resumed);
     expect(calls).toBe(2);
+    yield* add("later", "Message", "1970-01-01T00:05:00.000Z");
+    yield* Recall.refresh(root);
+    yield* TestClock.adjust("10 minutes");
+    expect((yield* Deferred.await(extracted)).messages.map((m) => m.user)).toEqual(["Message"]);
   }).pipe(Effect.scoped, Effect.provide(workerServices)),
 );
 

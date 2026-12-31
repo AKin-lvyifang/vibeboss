@@ -131,8 +131,13 @@ const extractBatch = Effect.fn("TasteWorker.extractBatch")(function* (
         yield* markProcessed(db, row);
         unreadable.delete(row.message_id);
         retried.delete(row.message_id);
+        // The culprit is gone, so the remaining messages can use full batches again.
+        state.failures = 0;
+        state.limit = BATCH_SIZE;
         yield* Effect.logWarning("Skipping an unreadable single taste message after two attempts");
-      } else unreadable.add(row.message_id);
+        return;
+      }
+      unreadable.add(row.message_id);
     }
     return yield* decoded.failure;
   }
