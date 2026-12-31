@@ -27,6 +27,7 @@ const fields = [
 const Card = Schema.Struct(Struct.pick(TaskCardSummary.fields, fields));
 export type Card = typeof Card.Type;
 export const Message = Schema.Struct({
+  ordinal: PositiveInt,
   id: MessageId,
   role: Schema.Literals(["user", "assistant"]),
   text: Schema.String,
@@ -70,6 +71,7 @@ export const messages = Effect.fn("SuperAgent.messages")(function* (host: Local,
       if (item.type === "assistant_message" && item.streaming) continue;
       if (item.text.trim()) {
         const row = {
+          ordinal: item.ordinal,
           id: item.messageId,
           role: item.type === "user_message" ? ("user" as const) : ("assistant" as const),
           text: item.text.slice(0, 200000),

@@ -22,10 +22,15 @@ import { PeerHttpClient } from "../PeerHttpClient.ts";
 import { bindPeerSession } from "../SyncStore.ts";
 import { threadId } from "./Identity.ts";
 import * as Profile from "./Profile.ts";
+import * as Move from "./Move.ts";
 import * as Replica from "./Replica.ts";
 
 const path = "/api/links/super-agent";
-const Request = Schema.Struct({ action: Schema.Literal("exchange"), copy: Replica.Replica });
+const Request = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("exchange"), copy: Replica.Replica }),
+  Move.Request,
+]);
+const moveReply = Schema.decodeUnknownEffect(Move.Reply);
 const decode = Schema.decodeUnknownEffect(Request);
 const reply = Schema.decodeUnknownEffect(Replica.Replica);
 type Receive = (
@@ -77,10 +82,62 @@ export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local
       ? DateTime.formatIso(link.value.linkedAt)
       : undefined;
   });
+  const skip = new Set<EnvironmentId>();
+  const resolve = Effect.fn("SuperAgent.resolve")(function* (id: EnvironmentId) {
+    const target = yield* links.resolve(id, true);
+    if (!target.capabilities.linkSuperAgentV1 || target.link.access !== "full-access") {
+      skip.add(id);
+      return yield* Profile.error(
+        "unavailable",
+        target.link.access !== "full-access"
+          ? "请先关联为完全访问。"
+          : "请先更新另一台电脑上的 VibeBoss。",
+      );
+    }
+    const post = Effect.fn("SuperAgent.request")(function* (body: typeof Request.Type) {
+      const request = HttpClientRequest.post(target.url + path).pipe(
+        HttpClientRequest.setHeader("authorization", "Bearer " + target.token),
+        HttpClientRequest.bodyJsonUnsafe(body),
+      );
+      const response = yield* HttpClient.withScope(client).execute(request);
+      if (response.status !== 200)
+        return yield* Profile.error(
+          "unavailable",
+          response.status === 401 ? "关联已失效，请重新关联。" : "对方未接受主机信息。",
+        );
+      const renewed = Option.flatMap(
+        Option.fromNullishOr(response.headers[LINK_EXPIRES_AT_HEADER]),
+        DateTime.make,
+      );
+      if (Option.isSome(renewed)) yield* links.recordExpiry(id, renewed.value);
+      return yield* response.json;
+    }, Effect.scoped);
+    return { link: target.link, post };
+  });
+  const send = Effect.fn("SuperAgent.sendMove")(function* (request: typeof Move.Request.Type) {
+    const peer = yield* resolve(request.move.to).pipe(Effect.timeout("5 seconds"));
+    const data = yield* peer
+      .post(request)
+      .pipe(Effect.timeout(request.action === "prepare" ? "135 seconds" : "10 seconds"));
+    return yield* moveReply(data);
+  }, Effect.mapError(Profile.failed));
+  const exchange = Effect.fn("SuperAgent.exchange")(function* (id: EnvironmentId) {
+    const { post, link } = yield* resolve(id);
+    const incoming = yield* reply(
+      yield* post({ action: "exchange", copy: yield* store.send(id, true) }),
+    );
+    if (incoming.from !== id) return yield* Profile.error("conflict", "关联电脑不匹配。");
+    yield* store.accept(incoming, DateTime.formatIso(link.linkedAt));
+    return incoming;
+  }, Effect.timeout("5 seconds"));
+  const moves = yield* Move.make(host, store, send, (peer) =>
+    exchange(peer).pipe(Effect.mapError(Profile.failed)),
+  );
   const receive: Receive = Effect.fn("SuperAgent.receive")(function* (request, session) {
-    const { from, to } = request.copy;
+    const { from, to } = request.action === "exchange" ? request.copy : request.move;
     if (self !== to || from === self) return yield* Profile.error("conflict", "关联电脑不匹配。");
-    yield* bind(session, from, true);
+    yield* bind(session, from, request.action === "exchange");
+    if (request.action !== "exchange") return yield* moves.receive(request);
     const date = yield* linkDate(from);
     yield* store.accept(request.copy, date);
     return yield* store.send(from, !!date);
@@ -92,41 +149,10 @@ export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local
         if (endpoints.get(host.stateDir) === receive) endpoints.delete(host.stateDir);
       }),
   );
-  const skip = new Set<EnvironmentId>();
-  const exchange = Effect.fn("SuperAgent.exchange")(
-    function* (id: EnvironmentId) {
-      const target = yield* links.resolve(id, true);
-      if (!target.capabilities.linkSuperAgentV1 || target.link.access !== "full-access") {
-        skip.add(id);
-        return;
-      }
-      const request = HttpClientRequest.post(target.url + path).pipe(
-        HttpClientRequest.setHeader("authorization", "Bearer " + target.token),
-        HttpClientRequest.bodyJsonUnsafe({
-          action: "exchange",
-          copy: yield* store.send(id, true),
-        } satisfies typeof Request.Type),
-      );
-      const response = yield* HttpClient.withScope(client).execute(request);
-      if (response.status !== 200)
-        return yield* Profile.error("unavailable", "对方未接受主机信息。");
-      const renewed = Option.flatMap(
-        Option.fromNullishOr(response.headers[LINK_EXPIRES_AT_HEADER]),
-        DateTime.make,
-      );
-      if (Option.isSome(renewed)) yield* links.recordExpiry(id, renewed.value);
-      const incoming = yield* reply(yield* response.json);
-      if (incoming.from !== id) return yield* Profile.error("conflict", "关联电脑不匹配。");
-      yield* store.accept(incoming, DateTime.formatIso(target.link.linkedAt));
-      return incoming;
-    },
-    Effect.scoped,
-    Effect.timeout("5 seconds"),
-  );
   const names = links.names.pipe(Effect.orElseSucceed(() => []));
   const refresh = Effect.gen(function* () {
     for (const { environmentId: id } of yield* names)
-      if (!skip.has(id)) yield* exchange(id).pipe(Effect.ignore);
+      if (!skip.has(id)) yield* exchange(id).pipe(Effect.andThen(moves.recover(id)), Effect.ignore);
   });
   const cards = Effect.gen(function* () {
     const result = [];
@@ -137,7 +163,7 @@ export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local
     }
     return result;
   }).pipe(Effect.orElseSucceed(() => []));
-  host.agent.attach({ refresh, cards });
+  host.agent.attach({ refresh, cards, claim: moves.claim });
   const changes = Stream.fromPubSub(host.store.changes).pipe(
     Stream.filter((e) => !!(e.agent || e.ids)),
     Stream.map(() => undefined),

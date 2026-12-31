@@ -7,6 +7,12 @@ import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
 import { threadId } from "./Identity.ts";
+import * as Fiber from "effect/Fiber";
+import * as Scope from "effect/Scope";
+import * as Exit from "effect/Exit";
+import * as Stream from "effect/Stream";
+import { MessageId, RunId, CommandId } from "@t3tools/contracts/baseSchemas";
+import { dispatchErrorCode } from "../../orchestration-v2/UserFacingErrors.ts";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import * as HttpApi from "effect/http-api/HttpApi";
@@ -38,6 +44,15 @@ import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
 import * as Cards from "../taskCards/TaskCards.ts";
 import * as Host from "./Host.ts";
 
+import * as Adapters from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as Sqlite from "../../persistence/Sqlite.ts";
+import * as Config from "../../config.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import * as Runtime from "./Runtime.ts";
+import { dispatchCommand } from "../../orchestration-v2/ThreadMessageIntake.ts";
+import { userFacingDispatchErrorMessage } from "../../orchestration-v2/UserFacingErrors.ts";
+import * as DateTime from "effect/DateTime";
+import { EventId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 const instanceId = ProviderInstanceId.make("codex");
 const adapter = makeScriptedProviderAdapter({
   instanceId,
@@ -47,9 +62,6 @@ const adapter = makeScriptedProviderAdapter({
   capabilities: CodexProviderCapabilities,
   turns: [],
 });
-import * as Adapters from "../../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
-import * as Config from "../../config.ts";
 class Api extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.metadata)
   .add(EnvironmentHttpApi.groups.mcpOAuth) {}
@@ -69,15 +81,26 @@ const machine = Effect.fn("Hosts.machine")(function* (label: string, capable = t
   const descriptor = descriptorOf(label, label, capable ? { linkSuperAgentV1: true } : {});
   const fs = yield* FileSystem.FileSystem;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "vb-host-" + label });
-  const net = { online: true, requests: 0, available: true };
+  const net = { online: true, requests: 0, available: true, loseCommit: false };
   const wrap: typeof PeerHttp.WrapFetch.Service = (next) => (input, init) => {
     if (!net.online) return Promise.reject(new TypeError("disconnected"));
     if ((input instanceof Request ? input.url : String(input)).endsWith("/super-agent"))
       net.requests++;
+    if (
+      net.loseCommit &&
+      init?.body &&
+      new TextDecoder().decode(init.body as Uint8Array).includes('"action":"commit"')
+    )
+      return next(input, init).then(async (response) => {
+        await response.text();
+        net.loseCommit = false;
+        net.online = false;
+        throw new TypeError("reply lost");
+      });
     return next(input, init);
   };
   const ctx = yield* Layer.build(
-    Layer.merge(Auth.layer, PeerHttp.layer).pipe(
+    Layer.mergeAll(Auth.layer, PeerHttp.layer, DocumentText.layer).pipe(
       Layer.provideMerge(Environment.layerIdentity),
       Layer.provideMerge(
         makeMcpTestBaseLayer({
@@ -116,35 +139,44 @@ const machine = Effect.fn("Hosts.machine")(function* (label: string, capable = t
     yield* ensureVibeBossSchema();
     const cards = yield* Cards.make();
     const host = yield* Host.make(cards);
+    yield* Runtime.install(host);
     const peer = yield* Peer.start(host);
     return {
       cards,
       host,
       peer,
       state: cards.agent.state,
+      claim: cards.agent.handlers[M.vibebossSuperAgentClaimHost],
       open: cards.agent.handlers[M.vibebossSuperAgentOpen],
     };
   }).pipe(Effect.provide(ctx));
-  const service = yield* start;
-  const socket = yield* Layer.build(
-    NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }).pipe(Layer.fresh),
-  );
-  const address = Context.get(socket, HttpServer.HttpServer).address;
-  if (address._tag === "UnixPathAddress") return yield* Effect.die("Missing TCP address");
-  yield* HttpRouter.serve(routes, { disableListenLog: true, disableLogger: true }).pipe(
-    Layer.provide(Layer.succeedContext(ctx)),
-    Layer.provide(Layer.succeedContext(socket)),
-    Layer.fresh,
-    Layer.build,
-  );
+  const serve = Effect.fn("Hosts.serve")(function* (port: number) {
+    const scope = yield* Scope.make();
+    yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
+    const service = yield* start.pipe(Scope.provide(scope));
+    const socket = yield* Layer.build(
+      NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port }).pipe(Layer.fresh),
+    ).pipe(Scope.provide(scope));
+    const address = Context.get(socket, HttpServer.HttpServer).address;
+    if (address._tag === "UnixPathAddress") return yield* Effect.die("Missing TCP address");
+    yield* HttpRouter.serve(routes, { disableListenLog: true, disableLogger: true }).pipe(
+      Layer.provide(Layer.succeedContext(ctx)),
+      Layer.provide(Layer.succeedContext(socket)),
+      Layer.fresh,
+      Layer.build,
+      Scope.provide(scope),
+    );
+    return { ...service, port: address.port, stop: Scope.close(scope, Exit.void) };
+  });
+  const server = yield* serve(0);
   return {
-    ...service,
+    ...server,
+    restart: server.stop.pipe(Effect.andThen(serve(server.port))),
     ctx,
-    start,
     net,
     id: descriptor.environmentId,
     dir: Context.get(ctx, Config.ServerConfig).stateDir,
-    url: "http://127.0.0.1:" + address.port,
+    url: "http://127.0.0.1:" + server.port,
     links: Context.get(ctx, Links.PeerLinks),
     auth: Context.get(ctx, Auth.EnvironmentAuth),
   };
@@ -221,4 +253,195 @@ it.live("8 and 9: runs alone and never posts to a peer without linkSuperAgentV1"
     expect(a.net.requests).toBe(0);
     expect((yield* a.open()).host?.epoch).toBe(1);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+const linked = Effect.gen(function* () {
+  const a = yield* machine("A"),
+    b = yield* machine("B");
+  const original = yield* a.open();
+  yield* pair(a, b);
+  yield* pair(b, a);
+  yield* b.peer.exchange(a.id);
+  return { a, b, original };
+});
+const request = (n: number, takeover = false) => ({ expectedEpoch: n, takeover });
+const message = (id: string) => ({
+  type: "message.dispatch" as const,
+  commandId: CommandId.make("send-" + id),
+  threadId,
+  messageId: MessageId.make(id),
+  text: "continue",
+  attachments: [],
+  dispatchMode: { type: "start_immediately" as const },
+  createdBy: "user" as const,
+  creationSource: "web" as const,
+});
+const firstNote = Effect.fn("Hosts.firstNote")(function* (machine: Machine) {
+  const cmd = yield* machine.host.intake(message("next"));
+  expect(cmd.freshContext).toBe(true);
+  return yield* machine.host.prepare(
+    instanceId,
+    {
+      attemptId: "a",
+      providerThreadId: "pt",
+      nativeThreadId: "native",
+      compactionId: null,
+      resetRunId: null,
+      runId: RunId.make("new"),
+    },
+    { messageId: cmd.messageId },
+  );
+});
+it.live(
+  "1 and 4: moves the thread once, carries memory and recent context and deduplicates a return trip",
+  () =>
+    Effect.gen(function* () {
+      const { a, b, original } = yield* linked;
+      yield* history(a, 25);
+      const at = yield* DateTime.now;
+      yield* Context.get(a.ctx, EventSinkV2).write({
+        events: [
+          {
+            type: "turn-item.updated",
+            threadId,
+            id: EventId.make("card"),
+            occurredAt: at,
+            payload: {
+              type: "task_card",
+              id: TurnItemId.make("card"),
+              threadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 26,
+              status: "completed",
+              title: null,
+              startedAt: at,
+              completedAt: at,
+              updatedAt: at,
+              record: {
+                recordId: "card",
+                revision: 1,
+                threadId,
+                body: {
+                  kind: "cards",
+                  cards: [
+                    {
+                      id: "one",
+                      number: 1,
+                      title: "January",
+                      kind: "doc",
+                      size: "small",
+                      environmentId: a.id,
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      });
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(a.host.root + "/.vibeboss-memory", { recursive: true });
+      yield* fs.writeFileString(a.host.root + "/.vibeboss-memory/current.md", "Check the figures.");
+      yield* fs.writeFileString(a.host.root + "/.vibeboss-memory/decisions.md", "January report.");
+      const states = yield* Effect.all([b.claim(request(1)), b.claim(request(1))], {
+        concurrency: 2,
+      });
+      for (const s of states)
+        expect(s).toMatchObject({
+          host: { environmentId: b.id, epoch: 2 },
+          threadId,
+          firstOpenedAt: original.firstOpenedAt,
+        });
+      expect(yield* a.state).toMatchObject({
+        host: { environmentId: b.id, epoch: 2 },
+        threadId: null,
+        projectId: null,
+      });
+      expect(yield* Effect.flip(a.host.intake(message("old")))).toMatchObject({ code: "not_host" });
+      expect(
+        (yield* b.host.projections.getThreadRecords(threadId, ["messages"])).messages,
+      ).toHaveLength(25);
+      expect(
+        yield* b.host.projections.getTurnItem({ threadId, itemId: TurnItemId.make("card") }),
+      ).toMatchObject({ record: { body: { cards: [{ environmentId: a.id }] } } });
+      const delivery = yield* firstNote(b);
+      expect(delivery?.note).toContain("message 24");
+      expect(delivery?.note).not.toContain("message 4\n");
+      expect(delivery?.note).toContain("Check the figures.");
+      expect(delivery?.note).toContain("January report.");
+      yield* delivery!.accepted;
+      yield* history(b, 1);
+      yield* a.claim(request(2, true));
+      expect(
+        (yield* a.host.projections.getThreadRecords(threadId, ["messages"])).messages,
+      ).toHaveLength(26);
+      expect(
+        (yield* a.host.projections.getThreadRecords(threadId, ["turnItems"], {
+          turnItemTypes: ["task_card"],
+        })).turnItems,
+      ).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live(
+  "5: refuses sends while preparing and cancels a failed destination without consuming the command",
+  () =>
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      b.net.available = false;
+      const cmd = message("not-lost");
+      const dispatch = dispatchCommand(cmd, { managesProviders: true }).pipe(Effect.provide(a.ctx));
+      const during = yield* a.cards.agent.handlers[M.vibebossSuperAgentSubscribe]().pipe(
+        Stream.filter((s) => s.handover?.phase === "preparing"),
+        Stream.runHead,
+        Effect.timeout("5 seconds"),
+        Effect.orDie,
+        Effect.andThen(dispatch),
+        Effect.flip,
+        Effect.forkScoped,
+      );
+      yield* Effect.flip(b.claim(request(1)));
+      expect(dispatchErrorCode(userFacingDispatchErrorMessage(yield* Fiber.join(during)))).toBe(
+        "super_agent_handover",
+      );
+      expect(yield* a.state).toMatchObject({
+        threadId,
+        host: { environmentId: a.id, epoch: 1 },
+        handover: { phase: "failed" },
+      });
+      expect((yield* b.state).threadId).toBeNull();
+      yield* dispatch;
+      yield* dispatch;
+      expect(
+        (yield* a.host.projections.getThreadRecords(threadId, ["messages"])).messages.map(
+          (m) => m.id,
+        ),
+      ).toEqual([cmd.messageId]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live(
+  "6: after a commit reply is lost, the restarted destination queries the original decision",
+  () =>
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      yield* history(a, 2);
+      b.net.loseCommit = true;
+      yield* Effect.flip(b.claim(request(1)));
+      expect((yield* a.state).threadId).toBeNull();
+      expect((yield* b.state).handover?.phase).toBe("preparing");
+      b.net.online = true;
+      const recovered = yield* b.restart;
+      yield* recovered.peer.refresh;
+      expect(yield* recovered.state).toMatchObject({
+        threadId,
+        host: { environmentId: b.id, epoch: 2 },
+      });
+      expect((yield* a.state).threadId).toBeNull();
+      expect(
+        (yield* recovered.host.projections.getThreadRecords(threadId, ["messages"])).messages,
+      ).toHaveLength(2);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

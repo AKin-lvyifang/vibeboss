@@ -1,3 +1,6 @@
+import * as Semaphore from "effect/Semaphore";
+import * as Schema from "effect/Schema";
+import { HANDOVER_REFUSAL } from "../../orchestration-v2/UserFacingErrors.ts";
 import * as Tools from "./Tools.ts";
 import { CommandId, type MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -35,6 +38,7 @@ import { projectId, threadId, isSuperAgent } from "./Identity.ts";
 import * as Delivery from "./Delivery.ts";
 import { driver } from "./SuperAgent.ts";
 
+const decodePending = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 type Command = Extract<OrchestrationV2Command, { type: "message.dispatch" }>;
 export const make = Effect.fn("SuperAgent.Host")(function* ({
   store,
@@ -162,8 +166,17 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     );
   const autoFile = (messageId: string) =>
     path.join(stateDir, "vibeboss", "super-agent-resets", Memory.hashOf(messageId));
+  const admission = (yield* Semaphore.make(1)).withPermits(1);
+  const pending = Effect.gen(function* () {
+    const [row] = yield* sql<{
+      pending: string;
+    }>`SELECT pending FROM vibeboss_super_agent_peer WHERE pending IS NOT NULL LIMIT 1`;
+    return row ? yield* decodePending(row.pending) : null;
+  });
   const intake = Effect.fn("SuperAgent.intake")(function* (command: Command) {
     const config = yield* agent.state;
+    if (config.handover?.phase === "preparing")
+      return yield* Profile.error("conflict", HANDOVER_REFUSAL);
     if (config.host?.environmentId !== environmentId) return yield* Profile.notHost();
     if (
       command.deliveryIntent !== "steer" &&
@@ -179,6 +192,10 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
       command.idleCompaction
     )
       return command;
+    if (yield* pending) {
+      yield* atomic(autoFile(command.messageId), "auto").pipe(Effect.provide(env));
+      return { ...command, freshContext: true };
+    }
     const { runs, providerThreads, turnItems } = yield* projections.getThreadRecords(
       threadId,
       ["runs", "providerThreads", "turnItems"],
@@ -332,6 +349,9 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
           return item ? line + "（编号 " + item.id + "）" : line;
         })
         .join("\n");
+      const moved = options.messageId && !options.steer ? yield* pending : null;
+      const includeMoved =
+        moved && options.messageId && (yield* fs.exists(autoFile(options.messageId)));
       const pack = Delivery.pack({
         chapters,
         common,
@@ -342,14 +362,25 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         projects: projectList,
         cards,
         remote: yield* agent.remoteCards,
-        recent: options.messageId ? yield* recent(options.messageId) : [],
+        recent: includeMoved ? moved : options.messageId ? yield* recent(options.messageId) : [],
       });
-      return yield* RuleDelivery.prepare(
+      const delivery = yield* RuleDelivery.prepare(
         { ...pack, steer: !!options.steer },
         { threadId, instanceId, providerThreadId: target.providerThreadId },
         target,
-        !!options.recovered,
+        !!options.recovered || !!includeMoved,
       );
+      if (!moved || !delivery) return delivery;
+      return {
+        ...delivery,
+        accepted: delivery.accepted.pipe(
+          Effect.andThen(
+            sql`UPDATE vibeboss_super_agent_peer SET pending=NULL WHERE pending IS NOT NULL`.pipe(
+              Effect.ignore,
+            ),
+          ),
+        ),
+      };
     },
     Effect.provide(env),
     Effect.mapError(Profile.failed),
@@ -372,6 +403,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
   });
   return {
     engine,
+    admission,
     local,
     store,
     agent,

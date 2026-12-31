@@ -112,6 +112,10 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   let service: { host: Host; profile: Effect.Success<ReturnType<typeof Profile.make>> } | undefined;
   type Remote = {
+    claim: (request: {
+      expectedEpoch: number;
+      takeover: boolean;
+    }) => Effect.Effect<SuperAgentState, SuperAgentError>;
     refresh: Effect.Effect<void>;
     cards: Effect.Effect<
       readonly { label: string; cards: readonly import("./Replica.ts").Card[] }[]
@@ -201,7 +205,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
           }));
     }),
     [M.vibebossSuperAgentOpen]: () => (service ? open(service.host) : unavailable()),
-    [M.vibebossSuperAgentClaimHost]: unavailable,
+    [M.vibebossSuperAgentClaimHost]: (input) => remote?.claim(input) ?? unavailable(),
     [M.vibebossSuperAgentReleaseHost]: unavailable,
     [M.vibebossSuperAgentProfile]: () => service?.profile.get ?? unavailable(),
     [M.vibebossSuperAgentSavePassage]: (input) => service?.profile.save(input) ?? unavailable(),
