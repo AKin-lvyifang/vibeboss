@@ -16472,5 +16472,11 @@
   "109ca6272ea8386e": "Możesz zainstalować ją ponownie ze społeczności deweloperów.",
   "dbb49fb83df45cb9": ["Spowoduje to też usunięcie danych logowania z tego komputera. Twoje treści w ", ["provider"], " pozostaną bez zmian."],
   "fae4d32768f15c34": ["Spowoduje to też usunięcie klucza z tego komputera. Twoje treści w ", ["provider"], " pozostaną bez zmian."],
-  "4963fd239f083311": [{ "i": 1, "v": "v" }, " nie oferuje jeszcze logowania przez przeglądarkę. Utwórz ", { "i": 2, "v": "v" }, " na ", { "i": 3, "v": "v" }, ". Klucz jest zapisywany tylko na komputerze, na którym działa VibeBoss."]
+  "4963fd239f083311": [{ "i": 1, "v": "v" }, " nie oferuje jeszcze logowania przez przeglądarkę. Utwórz ", { "i": 2, "v": "v" }, " na ", { "i": 3, "v": "v" }, ". Klucz jest zapisywany tylko na komputerze, na którym działa VibeBoss."],
+  "9df29a32fcdfbfe6": [["repo"], " · Gwiazdki na GitHubie: ", ["count"]],
+  "0fd1f9286cab2477": ["Zobacz oryginalny wpis w serwisie ", ["source"], " z dnia ", ["date"]],
+  "9412614d0ff36bc8": "Dlaczego polecamy",
+  "893d321d292110a9": "Co mówią inni",
+  "ba57f3b082373f26": "Oryginalny wpis",
+  "dbe5588e98aeada9": "Opinie użytkowników VibeBoss"
 }

@@ -14,6 +14,7 @@ import { Source } from "./Catalog";
 import { Artwork, useCategories } from "./PluginCatalog";
 import { FeedbackContext } from "./feedback";
 import { Reviews } from "./Reviews";
+import { Recommendation } from "./Highlights";
 import { ServiceAction } from "./ServiceAction";
 import { SourceControlSignInCode } from "../../settings/SourceControlSignInCode";
 import { hasSignIn, hostOf, pendingSignIn, programOf, signInKind, usesGitHub } from "./services";
@@ -609,6 +610,7 @@ export function ServiceDialog({
         ) : null}
         {!canWrite ? <Warning>{gt`This connection cannot change settings.`}</Warning> : null}
       </div>
+      <Recommendation item={"plugin:" + plugin.id} label="official" />
       {entry && program ? (
         <Section title={gt`Setup`}>
           <State
@@ -653,7 +655,7 @@ export function ServiceDialog({
           <p className="whitespace-pre-line">{about}</p>
         </Section>
       ) : null}
-      {rated ? <Reviews plugin item={"plugin:" + plugin.id} name={name} /> : null}
+      <Reviews plugin item={"plugin:" + plugin.id} name={name} showRatings={!!rated} />
       <Section title={gt`Information`}>
         <Information plugin={plugin} />
       </Section>

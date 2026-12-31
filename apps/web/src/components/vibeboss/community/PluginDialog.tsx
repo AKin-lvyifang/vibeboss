@@ -10,6 +10,7 @@ import { MarketDialog, Section, Warning } from "./SkillDialog";
 import type { CommunityPlugins } from "./useCommunityPlugins";
 import { FeedbackContext } from "./feedback";
 import { Reviews } from "./Reviews";
+import { Recommendation } from "./Highlights";
 import { StarIcon } from "lucide-react";
 import css from "./Community.module.css";
 
@@ -237,6 +238,7 @@ export function PluginDialog({ plugin, store }: Props) {
           <b>{size}</b>
         </div>
       </div>
+      <Recommendation item={"plugin:" + id} label={plugin.label} />
       {screenshots.length ? (
         <div className={css.shots}>
           {screenshots.map(({ url, caption }, i) => (

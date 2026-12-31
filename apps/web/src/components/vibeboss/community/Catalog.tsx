@@ -22,6 +22,7 @@ import { Input } from "../../ui/input";
 import { cn } from "../../../lib/utils";
 import { catalogResults, type Rank, type Sort, type Translate } from "./community";
 import { FeedbackContext } from "./feedback";
+import { SkillRepository } from "./Highlights";
 import css from "./Community.module.css";
 
 export function Source({ label }: { label: MarketSkill["label"] | "trial" }) {
@@ -317,6 +318,7 @@ export function SkillRow({
   count,
   score,
   art,
+  repository,
   number = 0,
 }: {
   skill: Pick<MarketSkill, "name" | "summary" | "updatedAt"> & {
@@ -324,6 +326,7 @@ export function SkillRow({
   };
   score?: number | null | undefined;
   art?: ReactNode;
+  repository?: ReactNode;
   text: Translate;
   open: () => void;
   feedback?: ReactNode;
@@ -341,7 +344,12 @@ export function SkillRow({
       <Source label={skill.label} />
     </div>
   );
-  const summary = <p className={css.description}>{text(skill.summary)}</p>;
+  const summary = (
+    <p className={css.description}>
+      {repository}
+      <span className={css.summaryText}>{text(skill.summary)}</span>
+    </p>
+  );
   const downloads = <Metrics score={score} count={count} />;
   const controls = <div className={css.action}>{action}</div>;
   return (
@@ -473,6 +481,7 @@ export function SkillCatalog({
     <SkillRow
       key={skill.id}
       skill={skill}
+      repository={<SkillRepository skill={skill} />}
       kind={kind}
       number={number}
       text={text}
