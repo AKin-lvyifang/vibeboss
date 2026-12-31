@@ -238,6 +238,7 @@ import * as CommunityPolicy from "./vibeboss/CommunityPolicy.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
 import * as TaskCardLive from "./vibeboss/taskCards/TaskCardLive.ts";
 import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
+import * as PendingUploadOwners from "./assets/PendingUploadOwners.ts";
 import * as SuperPeer from "./vibeboss/superAgent/Peer.ts";
 import * as SuperPeerHttp from "./vibeboss/PeerHttpClient.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
@@ -1174,7 +1175,9 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-  Layer.provide(Layer.merge(CommunityPolicy.layer, PeerLinkRequests.layer)),
+  Layer.provide(
+    Layer.mergeAll(CommunityPolicy.layer, PeerLinkRequests.layer, PendingUploadOwners.layer),
+  ),
   // Moving a thread to a linked environment, from Settings, menus and agents,
   // and applying one moved here (t3_thread_import).
   Layer.provide(

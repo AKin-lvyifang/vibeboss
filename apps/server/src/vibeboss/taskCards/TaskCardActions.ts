@@ -62,6 +62,7 @@ export interface Ports {
   environmentId: EnvironmentId;
   projects: Result<readonly { id: ProjectId; title: string }[]>;
   superThread: Result<ThreadId | null>;
+  notifyLinked?: Effect.Effect<boolean>;
   prepare: (card: Model.State, id: string, provider?: string) => Result<Prepared>;
   adopt?: (input: import("@t3tools/contracts/vibebossDemo").VibeBossDemoAdoptInput) => Result<void>;
   checkFile?: (thread: ThreadId, file: string) => Result<void>;
@@ -201,6 +202,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       !["confirm", "check", "approve", "error", "conflict", "done"].includes(status)
     )
       return;
+    if (io.notifyLinked && (yield* io.notifyLinked)) return;
     const threadId = yield* io.superThread;
     if (!threadId || threadId === c.leadThreadId) return;
     const owner = (yield* io.origin(threadId, true)).messages.at(-1)?.messageId ?? "initial";

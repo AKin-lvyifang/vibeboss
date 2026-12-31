@@ -21,22 +21,73 @@ export const layer = Access.toLayer(
       const by = yield* runtime
         .caller(scope.thread.threadId, scope.thread.subagent)
         .pipe(Effect.mapError(fail));
-      return { by, tools: runtime.tools };
+      return {
+        by,
+        tools: runtime.tools,
+        tasks: scope.linkedEnvironments === false ? undefined : runtime.agent.peerTasks(),
+        self: scope.environmentId,
+      };
     });
     return {
       task_card_open: Access.actsAsCaller((i) =>
         current.pipe(
-          Effect.flatMap(({ by, tools }) => tools.open(by, i).pipe(Effect.mapError(fail))),
+          Effect.flatMap(({ by, tools, tasks, self }) => {
+            const { environmentId, ...input } = i;
+            if (environmentId && environmentId !== self) {
+              if (!tasks)
+                return Effect.fail(
+                  new OrchestratorMcpFailure({
+                    code: "capability_denied",
+                    message: "关联电脑不可用。",
+                  }),
+                );
+              return tasks.run(by, { kind: "open", input: i }).pipe(Effect.mapError(fail));
+            }
+            return tools.open(by, input).pipe(Effect.mapError(fail));
+          }),
         ),
       ),
       task_card_read: Access.readsAsCaller((i) =>
         current.pipe(
-          Effect.flatMap(({ by, tools }) => tools.read(by, i).pipe(Effect.mapError(fail))),
+          Effect.flatMap(({ by, tools, tasks, self }) => {
+            const { environmentId, ...input } = i;
+            if (environmentId && environmentId !== self) {
+              if (!tasks)
+                return Effect.fail(
+                  new OrchestratorMcpFailure({
+                    code: "capability_denied",
+                    message: "关联电脑不可用。",
+                  }),
+                );
+              return tasks.run(by, { kind: "read", input: i }).pipe(Effect.mapError(fail));
+            }
+            const read = tools.read(by, input).pipe(Effect.mapError(fail));
+            if (by.role !== "super" || environmentId || !tasks || i.card || i.cards?.length)
+              return read;
+            return Effect.gen(function* () {
+              const result = yield* read;
+              const summaries = yield* tasks.list(i).pipe(Effect.mapError(fail));
+              return { ...result, summaries };
+            });
+          }),
         ),
       ),
       task_card_update: Access.actsAsCaller((i) =>
         current.pipe(
-          Effect.flatMap(({ by, tools }) => tools.update(by, i).pipe(Effect.mapError(fail))),
+          Effect.flatMap(({ by, tools, tasks, self }) => {
+            const { environmentId, ...input } = i;
+            if (environmentId && environmentId !== self) {
+              if (!tasks)
+                return Effect.fail(
+                  new OrchestratorMcpFailure({
+                    code: "capability_denied",
+                    message: "关联电脑不可用。",
+                  }),
+                );
+              return tasks.run(by, { kind: "update", input: i }).pipe(Effect.mapError(fail));
+            }
+            return tools.update(by, input).pipe(Effect.mapError(fail));
+          }),
         ),
       ),
     };

@@ -27,6 +27,9 @@ import { bindPeerSession } from "../SyncStore.ts";
 import { threadId } from "./Identity.ts";
 import * as Profile from "./Profile.ts";
 import * as Transfer from "./Transfer.ts";
+import type { ThreadHandoff } from "../../peer/handoff/ThreadHandoff.ts";
+import { error as cardError } from "../taskCards/TaskCardActions.ts";
+import * as PeerCards from "./PeerCards.ts";
 import * as Move from "./Move.ts";
 import * as Replica from "./Replica.ts";
 
@@ -48,6 +51,7 @@ const Request = Schema.Union([
     transfer: Schema.optionalKey(Transfer.Transfer),
   }),
   Move.Request,
+  PeerCards.Request,
 ]);
 const decodeTransfer = Schema.decodeUnknownEffect(Schema.NullOr(Transfer.Transfer));
 const hostReply = Schema.decodeUnknownEffect(SuperAgentHost);
@@ -89,14 +93,17 @@ export const http = HttpRouter.addAll(Effect.succeed([HttpRouter.route("POST", p
 
 export const start = Effect.fn("SuperAgent.peer")(function* (
   host: Replica.Local,
+  runtime?: PeerCards.LocalTools,
+  upload?: ThreadHandoff["Service"]["uploadCard"],
   verified?: (id: EnvironmentId, at: DateTime.Utc) => Effect.Effect<string | undefined>,
+  pairs: () => readonly import("../SyncModel.ts").Pair[] = () => [],
 ) {
   const scope = yield* Effect.scope;
   const links = yield* PeerLinks;
   const sql = yield* SqlClient.SqlClient;
   const client = yield* PeerHttpClient;
   const bind = bindPeerSession(sql);
-  const store = yield* Replica.make(host);
+  const store = yield* Replica.make(host, runtime?.io, pairs);
   const self = host.local.environmentId;
   const linkDate = Effect.fn("SuperAgent.linkDate")(function* (id: EnvironmentId) {
     const link = yield* links.get(id);
@@ -159,7 +166,7 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
       if (Option.isSome(renewed)) yield* links.recordExpiry(id, renewed.value);
       return yield* response.json;
     }, Effect.scoped);
-    return { link: target.link, post };
+    return { link: target.link, post, tasks: target.capabilities.linkSuperAgentCardsV1 };
   });
   const send = Effect.fn("SuperAgent.sendMove")(function* (request: typeof Move.Request.Type) {
     const peer = yield* resolve(request.move.to);
@@ -170,9 +177,9 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
   }, Effect.mapError(Profile.failed));
   const exchange = Effect.fn("SuperAgent.exchange")(
     function* (id: EnvironmentId) {
-      const { post, link } = yield* resolve(id);
+      const { post, link, tasks: capable } = yield* resolve(id);
       const incoming = yield* reply(
-        yield* post({ action: "exchange", copy: yield* store.send(id, true) }).pipe(
+        yield* post({ action: "exchange", copy: yield* store.send(id, true, capable) }).pipe(
           Effect.timeout("5 seconds"),
         ),
       );
@@ -236,15 +243,49 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
     return { snapshot: copy.snapshot, offline: true, alone: false };
   }, Effect.mapError(Profile.failed));
   const moves = yield* Move.make(host, store, send, probe);
+  const names = links.names.pipe(Effect.orElseSucceed(() => []));
+  const copies = Effect.fn("SuperAgent.copies")(
+    function* (only?: EnvironmentId) {
+      const result = [];
+      for (const { environmentId: id } of yield* names) {
+        if (only && only !== id) continue;
+        const date = yield* linkDate(id);
+        if (!date) continue;
+        const copy = yield* store.copy(id);
+        if (copy) result.push(copy);
+      }
+      return result;
+    },
+    Effect.mapError((e) => cardError("failed", String(e))),
+  );
+  const connect = Effect.fn("SuperAgent.cardsConnect")(
+    function* (id: EnvironmentId) {
+      const peer = yield* resolve(id);
+      if (!peer.tasks) return yield* cardError("unavailable", "请先更新另一台电脑上的 VibeBoss。");
+      // A link's first exchange binds this authenticated session to the sending computer.
+      yield* exchange(id);
+      return (body: typeof PeerCards.Request.Type) =>
+        peer.post(body).pipe(
+          Effect.timeout("30 seconds"),
+          Effect.mapError((e) => cardError("unreachable", String(e))),
+        );
+    },
+    Effect.mapError((e) => {
+      if ("_tag" in e && e._tag === "TaskCardError") return e;
+      if ("reason" in e && e.reason === "expired")
+        return cardError("forbidden", "电脑关联已过期，请重新关联。");
+      if (offline(e)) return cardError("unreachable", "关联电脑不在线。");
+      return cardError("unavailable", "detail" in e ? String(e.detail) : String(e));
+    }),
+  );
+  const tasks = yield* PeerCards.make(host, runtime, upload, copies, connect);
   const receive: Receive = Effect.fn("SuperAgent.receive")(function* (request, session) {
     const { from, to } =
-      request.action === "exchange"
-        ? request.copy
-        : request.action === "first" || request.action === "collect"
-          ? request
-          : request.move;
+      request.action === "exchange" ? request.copy : "from" in request ? request : request.move;
     if (self !== to || from === self) return yield* Profile.error("conflict", "关联电脑不匹配。");
     yield* bind(session, from, request.action === "exchange");
+    if (request.action === "cardReceipt" || request.action === "cardRun")
+      return yield* tasks.receive(request, session);
     if (request.action === "collect") {
       if (!(yield* linkDate(from))) return yield* Profile.notHost();
       if (request.transfer) {
@@ -262,7 +303,7 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
     const date = yield* linkDate(from);
     yield* store.accept(request.copy, date);
     if (date) yield* moves.recover(from).pipe(Effect.ignore, Effect.forkIn(scope));
-    return yield* store.send(from, !!date);
+    return yield* store.send(from, !!date, request.copy.preferences !== undefined);
   }, Effect.mapError(Profile.failed));
   yield* Effect.acquireRelease(
     Effect.sync(() => endpoints.set(host.stateDir, receive)),
@@ -271,7 +312,6 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
         if (endpoints.get(host.stateDir) === receive) endpoints.delete(host.stateDir);
       }),
   );
-  const names = links.names.pipe(Effect.orElseSucceed(() => []));
   const refresh = Effect.gen(function* () {
     const active = yield* names;
     if (!active.length) {
@@ -315,7 +355,12 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
       Effect.mapError(Profile.failed),
     );
   });
-  host.agent.attach({ refresh, cards, claim: moves.claim, elect });
+  const notifyLinked = Effect.gen(function* () {
+    if (!(yield* copies()).some((c) => c.notices !== undefined)) return false;
+    yield* store.deliver(undefined).pipe(Effect.ignore);
+    return true;
+  }).pipe(Effect.orElseSucceed(() => false));
+  host.agent.attach({ refresh, tasks, cards, claim: moves.claim, elect, notifyLinked });
   const changes = Stream.fromPubSub(host.store.changes).pipe(
     Stream.filter((e) => !!(e.agent || e.ids)),
     Stream.map(() => undefined),
@@ -337,5 +382,5 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
     Effect.forkScoped,
   );
   yield* refresh.pipe(Effect.forkScoped);
-  return { ...store, exchange, refresh };
+  return { ...store, tasks, exchange, refresh };
 });

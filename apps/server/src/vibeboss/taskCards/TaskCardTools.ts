@@ -23,6 +23,7 @@ export type Caller = {
   title: string;
   role: "super" | "lead" | "member";
   runId?: RunId;
+  remote?: boolean;
   lead?: Model.State["lead"];
 };
 type Binding = { card?: number | string | undefined; step?: string | undefined };
@@ -51,6 +52,22 @@ function verified(sources: readonly Model.Source[], quote: string) {
           ? sources.findLast((s) => clean(s.text).includes(key))
           : undefined))
     : undefined;
+}
+// Use the same quotation rules at both ends. The caller cannot supply message provenance.
+export function peerSources(
+  messages: readonly Model.Source[],
+  i: TaskCardOpenInput | TaskCardUpdateInput,
+) {
+  const selected = new Set<Model.Source>();
+  const quotes = (i.allow ?? []).map((a) => a.quote);
+  if ("answer" in i && i.answer?.quote) quotes.push(i.answer.quote);
+  if ("tell" in i && i.tell) quotes.push(i.tell);
+  for (const quote of quotes) {
+    const source = verified(messages, quote);
+    if (!source) return error("forbidden", "请引用用户本人在本次对话中的原话。");
+    selected.add(source);
+  }
+  return [...selected];
 }
 function rank(cards: readonly Model.State[], query?: string) {
   if (!query) return cards;
@@ -561,7 +578,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const current = yield* io.origin(p.threadId);
     const origin =
       i.allow || i.answer?.quote || i.tell ? yield* io.origin(p.threadId, true) : current;
-    const sources = [...(c.meta?.sources ?? []), ...origin.messages];
+    const sources = p.remote ? origin.messages : [...(c.meta?.sources ?? []), ...origin.messages];
     const grants = grant(c, i.allow, sources, yield* now);
     if (!Array.isArray(grants)) return yield* grants;
     const source = i.answer?.quote
@@ -569,6 +586,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
       : i.tell
         ? verified(sources, i.tell)
         : undefined;
+    if (p.remote && i.tell && !source) return yield* denied();
     if (i.answer?.quote && !source)
       return yield* error("forbidden", "The quoted answer is missing.");
     const by = source || grants.length ? "user" : "agent";

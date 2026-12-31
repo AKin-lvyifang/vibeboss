@@ -420,6 +420,7 @@ const make = Effect.gen(function* () {
       };
     }, Effect.mapError(failed)),
     superThread: host,
+    notifyLinked: Effect.suspend(() => agent.notifyLinked()),
     projects: projects.listShells().pipe(Effect.mapError(failed)),
     versions: (threadId, cardId) =>
       demo.versionsForCard(threadId, cardId).pipe(Effect.mapError(failed)),
@@ -616,7 +617,7 @@ const make = Effect.gen(function* () {
     ),
     Effect.forkScoped,
   );
-  return { store, agent, executor, caller, tools, merge, refresh, files, progress };
+  return { store, agent, executor, io, caller, tools, merge, refresh, files, progress };
 });
 export type Service = Effect.Success<typeof make>;
 export const layer = Layer.effect(Runtime, make);

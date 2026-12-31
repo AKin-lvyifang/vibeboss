@@ -1,5 +1,12 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- two independent loopback listeners.
 import * as NodeHttp from "node:http";
+import * as AssetSigner from "../../assets/AssetSigner.ts";
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import * as SessionRegistry from "../../mcp/McpSessionRegistry.testkit.ts";
+import * as Pending from "../../assets/PendingUploadOwners.ts";
+import { ThreadHandoff } from "../../peer/handoff/ThreadHandoff.ts";
+import { createAttachmentId, resolveAttachmentPath } from "../../attachmentStore.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
@@ -43,6 +50,10 @@ import {
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TaskCardRecord } from "@t3tools/contracts/vibebossTaskCards";
+import * as Actions from "../taskCards/TaskCardActions.ts";
+import type { Source } from "../taskCards/TaskCardModel.ts";
 import * as Cards from "../taskCards/TaskCards.ts";
 import * as Host from "./Host.ts";
 
@@ -81,8 +92,25 @@ const routes = Layer.merge(
     Layer.provide(AuthHttp.layerAuthenticatedAuth),
   ),
 );
-const machine = Effect.fn("Hosts.machine")(function* (label: string, capable = true) {
-  const descriptor = descriptorOf(label, label, capable ? { linkSuperAgentV1: true } : {});
+const uploadRoutes = Layer.mergeAll(
+  routes,
+  McpHttpServer.layerMcpTransport(McpHttpServer.layerAttachmentToolkit).pipe(
+    Layer.provide(SessionRegistry.layer),
+    Layer.provide(McpOAuth.layerMcpClientAuthenticator),
+  ),
+  ServerHttp.layerAttachmentUploadRoute,
+);
+const machine = Effect.fn("Hosts.machine")(function* (
+  label: string,
+  capable = true,
+  tasks = true,
+  uploads = false,
+) {
+  const descriptor = descriptorOf(
+    label,
+    label,
+    capable ? { linkSuperAgentV1: true, linkSuperAgentCardsV1: tasks } : {},
+  );
   const fs = yield* FileSystem.FileSystem;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "vb-host-" + label });
   const net = {
@@ -90,8 +118,10 @@ const machine = Effect.fn("Hosts.machine")(function* (label: string, capable = t
     requests: 0,
     available: true,
     loseCommit: false,
+    loseCard: false,
     fallback: "",
     probeAt: 0,
+    pairs: [] as import("../SyncModel.ts").Pair[],
     stalled: "",
   };
   const wrap: typeof PeerHttp.WrapFetch.Service = (next) => (input, init) => {
@@ -110,6 +140,17 @@ const machine = Effect.fn("Hosts.machine")(function* (label: string, capable = t
     if (!net.online) return Promise.reject(new TypeError("disconnected"));
     if ((input instanceof Request ? input.url : String(input)).endsWith("/super-agent"))
       net.requests++;
+    if (
+      net.loseCard &&
+      init?.body &&
+      new TextDecoder().decode(init.body as Uint8Array).includes('"action":"cardRun"')
+    ) {
+      return next(input, init).then(async (response) => {
+        await response.text();
+        net.loseCard = false;
+        throw new TypeError("card reply lost");
+      });
+    }
     if (
       net.loseCommit &&
       init?.body &&
@@ -159,45 +200,100 @@ const machine = Effect.fn("Hosts.machine")(function* (label: string, capable = t
       Layer.fresh,
     ),
   );
-  const start = Effect.gen(function* () {
-    yield* ensureVibeBossSchema();
-    const cards = yield* Cards.make();
-    const host = yield* Host.make(cards);
-    yield* Runtime.install(host);
-    const peer = yield* Peer.start(host, () =>
-      Effect.gen(function* () {
-        if (net.probeAt) {
-          yield* Effect.log(
-            "H2 first batch ms " + ((yield* Clock.currentTimeMillis) - net.probeAt),
-          );
-          net.probeAt = 0;
-        }
-        return net.fallback || undefined;
-      }),
-    );
-    return {
-      cards,
-      host,
-      peer,
-      state: cards.agent.state,
-      claim: cards.agent.handlers[M.vibebossSuperAgentClaimHost],
-      open: cards.agent.handlers[M.vibebossSuperAgentOpen],
-    };
-  }).pipe(Effect.provide(ctx));
+  const start = (owners: Pending.PendingUploadOwners["Service"]) =>
+    Effect.gen(function* () {
+      yield* ensureVibeBossSchema();
+      const cards = yield* Cards.make();
+      const host = yield* Host.make(cards);
+      yield* Runtime.install(host);
+      const sent: Actions.Message[] = [],
+        starts: string[] = [],
+        records: TaskCardRecord[] = [];
+      const source: { -readonly [K in keyof Source]: Source[K] } = {
+        environmentId: descriptor.environmentId,
+        threadId,
+        messageId: MessageId.make("message-" + label),
+        text: "校对说明",
+        attachments: [],
+      };
+      const io: Actions.Ports = {
+        environmentId: descriptor.environmentId,
+        prepare: (_c, id) =>
+          Effect.succeed({
+            threadId: ThreadId.make("lead-" + id),
+            create: Effect.sync(() => {
+              starts.push(id);
+            }),
+          }),
+        origin: () => Effect.sync(() => ({ messages: [source] })),
+        send: (m) =>
+          Effect.sync(() => {
+            sent.push(m);
+          }),
+        record: (r) =>
+          Effect.sync(() => {
+            records.push(r);
+          }),
+        projects: Effect.succeed([{ id: ProjectId.make("docs-" + label), title: "Docs" }]),
+        stop: () => Effect.void,
+        superThread: cards.agent.state.pipe(
+          Effect.map((s) => s.threadId),
+          Effect.orElseSucceed(() => null),
+        ),
+      };
+      const executor = yield* Actions.make(cards.store, io);
+      const peer = yield* Peer.start(
+        host,
+        { io, executor },
+        (yield* ThreadHandoff).uploadCard,
+        () =>
+          Effect.gen(function* () {
+            if (net.probeAt) {
+              yield* Effect.log(
+                "H2 first batch ms " + ((yield* Clock.currentTimeMillis) - net.probeAt),
+              );
+              net.probeAt = 0;
+            }
+            return net.fallback || undefined;
+          }),
+        () => net.pairs,
+      ).pipe(Effect.provideService(Pending.PendingUploadOwners, owners));
+      return {
+        cards,
+        host,
+        peer,
+        sent,
+        starts,
+        source,
+        records,
+        state: cards.agent.state,
+        claim: cards.agent.handlers[M.vibebossSuperAgentClaimHost],
+        open: cards.agent.handlers[M.vibebossSuperAgentOpen],
+      };
+    }).pipe(Effect.provide(ctx));
   const serve = Effect.fn("Hosts.serve")(function* (port: number) {
     const scope = yield* Scope.make();
     yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-    const service = yield* start.pipe(Scope.provide(scope));
+
     const socket = yield* Layer.build(
       NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port }).pipe(Layer.fresh),
     ).pipe(Scope.provide(scope));
     const address = Context.get(socket, HttpServer.HttpServer).address;
     if (address._tag === "UnixPathAddress") return yield* Effect.die("Missing TCP address");
-    yield* HttpRouter.serve(routes, { disableListenLog: true, disableLogger: true }).pipe(
+    const serving = yield* HttpRouter.serve(uploads ? uploadRoutes : routes, {
+      disableListenLog: true,
+      disableLogger: true,
+    }).pipe(
+      Layer.provideMerge(Pending.layer),
+      Layer.provide(AssetSigner.layer),
+      Layer.provide(NodeCrypto.layer),
       Layer.provide(Layer.succeedContext(ctx)),
       Layer.provide(Layer.succeedContext(socket)),
       Layer.fresh,
       Layer.build,
+      Scope.provide(scope),
+    );
+    const service = yield* start(Context.get(serving, Pending.PendingUploadOwners)).pipe(
       Scope.provide(scope),
     );
     return { ...service, port: address.port, stop: Scope.close(scope, Exit.void) };
@@ -926,4 +1022,351 @@ it.live(
         );
       expect((yield* a.state).threadId).toBe(threadId);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const inbox = {
+  role: "super",
+  threadId,
+  projectId: ProjectId.make("inbox"),
+  title: "Inbox",
+} as const;
+const order = (b: Machine) =>
+  ({
+    kind: "open",
+    input: {
+      environmentId: b.id,
+      project: "docs-B",
+      title: "校对说明",
+      description: "校对说明",
+      kind: "doc",
+      size: "small",
+      clientRequestId: "request-1",
+    },
+  }) as const;
+const assign = Effect.fn("Hosts.assign")(function* (a: Machine, b: Machine) {
+  return (yield* a.peer.tasks.run(inbox, order(b))).cards[0]!;
+});
+const ask = (b: Machine, id: string, gate: "question" | "merge" = "question") =>
+  b.cards.store.change({ kind: "test", input: { id } }, (c, at) => ({
+    ...c,
+    stage: "active",
+    ask: { id: "q", gate, question: "确认吗", options: [], askedAt: at },
+  }));
+const done = (b: Machine, id: string) =>
+  b.cards.store.change({ kind: "test", input: { id } }, (c, at) => ({
+    ...c,
+    ask: null,
+    stage: "done",
+    finishedAt: at,
+  }));
+const forPair = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+it.live(
+  "S5b 1: the executor owns the only card and lead, listing and offline reads retain its identity",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const c = yield* assign(a, b);
+        expect(yield* a.cards.store.list(undefined)).toHaveLength(0);
+        expect(b.starts).toHaveLength(1);
+        expect(a.records[0]?.body).toMatchObject({
+          kind: "cards",
+          cards: [{ id: c.id, environmentId: b.id }],
+        });
+        yield* a.peer.exchange(b.id);
+        const read = { kind: "read", input: { environmentId: b.id } } as const;
+        const list = yield* a.peer.tasks.run(inbox, read);
+        expect(list.summaries?.[0]).toMatchObject({ environmentId: b.id, label: "B", id: c.id });
+        const detail = { kind: "read", input: { environmentId: b.id, card: c.id } } as const;
+        expect((yield* a.peer.tasks.run(inbox, detail)).cards[0]?.id).toBe(c.id);
+        a.net.online = false;
+        const offline = yield* a.peer.tasks.run(inbox, detail);
+        expect(offline.notice).toMatch(/不在线.*\d\d:\d\d/);
+        expect(offline.summaries?.[0]?.id).toBe(c.id);
+      }),
+    ),
+);
+it.live(
+  "S5b 2: three repeats after losing the reply create one lead and reject changed content",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        a.net.loseCard = true;
+        expect((yield* Effect.flip(assign(a, b))).detail).toContain("request-1");
+        for (let n = 0; n < 3; n++) yield* assign(a, b);
+        expect(yield* b.cards.store.list(undefined)).toHaveLength(1);
+        expect(b.starts).toHaveLength(1);
+        expect(b.sent.filter((m) => m.threadId !== threadId)).toHaveLength(1);
+        expect(
+          (yield* Effect.flip(
+            a.peer.tasks.run(inbox, {
+              kind: "open",
+              input: { ...order(b).input, title: "another" },
+            }),
+          )).code,
+        ).toBe("conflict");
+      }),
+    ),
+);
+it.live("S5b 3: a quoted answer reaches the lead once even after the question closes", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* assign(a, b);
+      yield* ask(b, c.id);
+      yield* b.peer.exchange(a.id);
+      expect(a.sent.at(-1)?.text).toContain("确认");
+      const reply = {
+        kind: "update",
+        input: {
+          environmentId: b.id,
+          card: c.id,
+          clientRequestId: "answer",
+          answer: { askId: "q", text: "保留原文", quote: "保留原文" },
+        },
+      } as const;
+      a.source.text = "保留原文";
+      yield* a.peer.tasks.run(inbox, reply);
+      yield* a.peer.tasks.run(inbox, reply);
+      expect((yield* b.cards.store.get(c.id)).ask).toBeNull();
+      expect(b.sent.filter((m) => m.text.includes("保留原文"))).toHaveLength(1);
+    }),
+  ),
+);
+it.live("S5b 4: a fabricated grant, an unquoted merge and a delegated caller are denied", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* assign(a, b);
+      yield* ask(b, c.id, "merge");
+      const input = { environmentId: b.id, card: c.id };
+      expect(
+        (yield* Effect.flip(
+          a.peer.tasks.run(inbox, {
+            kind: "update",
+            input: { ...input, answer: { askId: "q", text: "合并" } },
+          }),
+        )).detail,
+      ).toContain("本人");
+      expect(
+        (yield* Effect.flip(
+          a.peer.tasks.run(inbox, {
+            kind: "update",
+            input: { ...input, allow: [{ gate: "merge", quote: "同意合并", standing: true }] },
+          }),
+        )).code,
+      ).toBe("forbidden");
+      expect(
+        (yield* Effect.flip(a.peer.tasks.run({ ...inbox, role: "member" }, order(b)))).code,
+      ).toBe("forbidden");
+      expect((yield* b.cards.store.get(c.id)).grants).toHaveLength(0);
+    }),
+  ),
+);
+it.live("S5b 5: only verified speech is forwarded, with its source and one delivery", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* assign(a, b);
+      a.source.text = "把说明改成中文";
+      a.source.messageId = MessageId.make("correction");
+      const cmd = {
+        kind: "update",
+        input: { environmentId: b.id, card: c.id, tell: a.source.text, clientRequestId: "edit" },
+      } as const;
+      yield* a.peer.tasks.run(inbox, cmd);
+      yield* a.peer.tasks.run(inbox, cmd);
+      expect(b.sent.filter((m) => m.text.includes(a.source.text))).toHaveLength(1);
+      expect((yield* b.cards.store.get(c.id)).meta?.sources?.at(-1)).toMatchObject({
+        environmentId: a.id,
+        messageId: "correction",
+      });
+      expect(
+        (yield* Effect.flip(
+          a.peer.tasks.run(inbox, {
+            kind: "update",
+            input: { ...cmd.input, tell: "forged", clientRequestId: "other" },
+          }),
+        )).code,
+      ).toBe("forbidden");
+    }),
+  ),
+);
+it.live("S5b 6: a missing attachment or disconnection cannot create a partial card", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      a.source.attachments = [
+        { id: "missing", type: "image", mimeType: "image/png", name: "photo.png", sizeBytes: 12 },
+      ];
+      yield* Effect.flip(assign(a, b));
+      a.net.online = false;
+      yield* Effect.flip(assign(a, b));
+      expect(yield* b.cards.store.list(undefined)).toHaveLength(0);
+    }),
+  ),
+);
+it.live("S5b 7: an offline question superseded by completion delivers just the completion", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* work(b, "Test");
+      a.net.online = b.net.online = false;
+      yield* ask(b, c.id);
+      yield* done(b, c.id);
+      expect(a.sent).toHaveLength(0);
+      a.net.online = b.net.online = true;
+      yield* a.peer.exchange(b.id);
+      yield* a.peer.exchange(b.id);
+      yield* b.peer.exchange(a.id);
+      expect(a.sent.map((m) => m.text)).toEqual([expect.stringContaining("已完成")]);
+    }),
+  ),
+);
+it.live("S5b 8: a change after host transfer reaches the new local Super Agent only", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* work(b, "Test");
+      yield* b.claim(request(1));
+      yield* done(b, c.id);
+      yield* b.peer.exchange(a.id);
+      expect(a.sent).toHaveLength(0);
+      expect(b.sent.at(-1)?.text).toContain("已完成");
+    }),
+  ),
+);
+it.live("S5b 9: settings reconcile per cell including defaults and independent edits", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      a.net.online = b.net.online = false;
+      yield* a.cards.store.saveSettings({
+        kind: "gate",
+        projectId: null,
+        gate: "merge",
+        size: "medium",
+        ask: false,
+      });
+      yield* b.cards.store.saveSettings({ kind: "retries", retries: 2 });
+      yield* a.cards.store.saveSettings({ kind: "directCards", directCards: "ask" });
+      a.net.online = b.net.online = true;
+      yield* a.peer.exchange(b.id);
+      for (const n of [a, b])
+        expect(yield* n.cards.store.settings).toMatchObject({
+          retries: 2,
+          directCards: "ask",
+          gates: { merge: { medium: false } },
+        });
+    }),
+  ),
+);
+it.live("S5b 10: a peer with only S5a is never sent task operations", () =>
+  forPair(
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B", true, false);
+      yield* a.open();
+      yield* pair(a, b);
+      yield* a.peer.exchange(b.id);
+      expect((yield* Effect.flip(assign(a, b))).detail).toContain("更新");
+      expect(yield* b.cards.store.list(undefined)).toHaveLength(0);
+    }),
+  ),
+);
+
+it.live(
+  "S5b 6: transfers the actual image bytes via the signed handoff upload before dispatch",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const a = yield* machine("A"),
+          b = yield* machine("B", true, true, true);
+        yield* a.open();
+        yield* pair(a, b);
+        yield* pair(b, a);
+        const png = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        );
+        const image = {
+          id: createAttachmentId(threadId)!,
+          type: "image" as const,
+          mimeType: "image/png",
+          name: "map.png",
+          sizeBytes: png.length,
+        };
+        const fs = yield* FileSystem.FileSystem;
+        const path = (n: Machine, attachment: Source["attachments"][number]) =>
+          resolveAttachmentPath({
+            attachmentsDir: Context.get(n.ctx, Config.ServerConfig).attachmentsDir,
+            attachment,
+          })!;
+        yield* fs.writeFile(path(a, image), png);
+        a.source.attachments = [image];
+        yield* assign(a, b);
+        const received = b.sent[0]?.attachments?.[0];
+        expect(received?.name).toBe("map.png");
+        expect(received?.id).not.toBe(image.id);
+        expect(Buffer.from(yield* fs.readFile(path(b, received!)))).toEqual(png);
+      }),
+    ),
+);
+it.live("S5b 9: ignores unpaired project preferences and propagates an explicit reset", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const left = ProjectId.make("docs-A"),
+        right = ProjectId.make("docs-B");
+      const pair = {
+        pairId: "pair",
+        title: "Docs",
+        enabled: true,
+        projects: [
+          { environmentId: a.id, projectId: left },
+          { environmentId: b.id, projectId: right },
+        ],
+      };
+      a.net.pairs = [pair];
+      b.net.pairs = [pair];
+      for (const projectId of [left, ProjectId.make("unpaired")])
+        yield* a.cards.store.saveSettings({
+          kind: "gate",
+          projectId,
+          gate: "merge",
+          size: "medium",
+          ask: false,
+        });
+      yield* b.peer.exchange(a.id);
+      expect((yield* b.cards.store.settings).projects).toEqual([
+        { projectId: right, cells: [{ gate: "merge", size: "medium", ask: false }] },
+      ]);
+      yield* b.cards.store.saveSettings({ kind: "resetProject", projectId: right });
+      yield* b.peer.exchange(a.id);
+      yield* a.peer.exchange(b.id);
+      expect((yield* a.cards.store.settings).projects.map((p) => p.projectId)).toEqual([
+        "unpaired",
+      ]);
+      expect((yield* b.cards.store.settings).projects).toEqual([]);
+    }),
+  ),
+);
+it.live("S5b 7: an acknowledged question is not delivered again on the next host", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const c = yield* work(b, "Question");
+      yield* ask(b, c.id);
+      yield* b.peer.exchange(a.id);
+      expect(a.sent.filter((m) => m.threadId === threadId)).toHaveLength(1);
+      yield* b.claim(request(1));
+      yield* b.peer.exchange(a.id);
+      expect(b.sent.filter((m) => m.threadId === threadId)).toHaveLength(0);
+      yield* done(b, c.id);
+      yield* b.peer.exchange(a.id);
+      expect(b.sent.map((m) => m.text)).toEqual([expect.stringContaining("已完成")]);
+    }),
+  ),
 );

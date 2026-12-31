@@ -6082,7 +6082,10 @@ export const layer = Layer.unwrap(
     yield* SuperAgentRuntime.install(host);
     yield* SuperPeer.start(
       host,
+      runtime,
+      threadHandoff.uploadCard,
       syncRuntime ? confirmedOrigin(syncRuntime, yield* SuperClient).verified : undefined,
+      () => syncRuntime?.state().pairs ?? [],
     );
     const community = yield* CommunityPolicy.Runtime;
     const market = yield* SkillMarket.make;

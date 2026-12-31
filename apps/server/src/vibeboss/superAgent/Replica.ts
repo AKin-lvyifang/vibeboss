@@ -12,6 +12,8 @@ import * as Memory from "../ProjectMemory.ts";
 import { json } from "../SyncStore.ts";
 import type * as Host from "./Host.ts";
 import { threadId } from "./Identity.ts";
+import * as Notices from "./CardNotices.ts";
+import * as Prefs from "../taskCards/TaskCardPreferences.ts";
 import * as Profile from "./Profile.ts";
 
 export type Local = Effect.Success<ReturnType<typeof Host.make>>;
@@ -49,6 +51,10 @@ export const Replica = Schema.Struct({
   to: EnvironmentId,
   label: Schema.String,
   seq: PositiveInt,
+  receivedAt: Schema.optionalKey(IsoDateTime),
+  preferences: Schema.optionalKey(Prefs.Edits),
+  notices: Schema.optionalKey(Notices.Notices),
+  acks: Schema.optionalKey(Notices.Acks),
   reverse: Schema.Boolean,
   cards: Schema.Array(Card),
   retired: Schema.optionalKey(Schema.Boolean),
@@ -125,7 +131,12 @@ export const messages = Effect.fn("SuperAgent.messages")(function* (
   }
   return { recent: newest.reverse(), cleared };
 });
-export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
+export const make = Effect.fn("SuperAgent.replica")(function* (
+  host: Local,
+  io: import("../taskCards/TaskCardActions.ts").Ports | undefined,
+  pairs: () => readonly import("../SyncModel.ts").Pair[],
+) {
+  const notices = yield* Notices.make(host, io);
   const sql = yield* SqlClient.SqlClient;
   const { environmentId: self } = host.local;
   const folder = yield* Memory.folderOf(host.root);
@@ -155,7 +166,11 @@ export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
     }>`SELECT json_extract(pending,'$.retired') AS previous FROM vibeboss_super_agent_peer WHERE peer=${peer}`;
     return row?.previous ? yield* decodeOwner(row.previous) : null;
   }, Effect.mapError(Profile.failed));
-  const send = Effect.fn("SuperAgent.sendCopy")(function* (peer: EnvironmentId, reverse: boolean) {
+  const send = Effect.fn("SuperAgent.sendCopy")(function* (
+    peer: EnvironmentId,
+    reverse: boolean,
+    tasks = false,
+  ) {
     const [seq] = yield* sql<{
       sent: number;
     }>`INSERT INTO vibeboss_super_agent_peer(peer,sent) VALUES(${peer},1)
@@ -174,6 +189,13 @@ export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
       snapshot: yield* snapshot,
       retired: !!(yield* retired(peer)),
       finished: yield* host.store.finished,
+      ...(tasks
+        ? {
+            preferences: yield* host.store.edits,
+            notices: yield* notices.pending,
+            acks: yield* notices.receipts(peer),
+          }
+        : {}),
     } satisfies Replica;
   }, Effect.mapError(Profile.failed));
   const copy = Effect.fn("SuperAgent.copy")(function* (peer: EnvironmentId) {
@@ -189,10 +211,15 @@ export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
         return yield* Profile.error("conflict", "主机编号不匹配。");
       const previous = yield* copy(from);
       const rows = yield* sql`INSERT INTO vibeboss_super_agent_peer(peer,received,replica,linked_at)
-        VALUES(${from},${seq},${json(incoming)},${linkedAt ?? null}) ON CONFLICT(peer) DO UPDATE SET
+        VALUES(${from},${seq},${json({ ...incoming, receivedAt: DateTime.formatIso(yield* DateTime.now) })},${linkedAt ?? null}) ON CONFLICT(peer) DO UPDATE SET
         received=excluded.received,replica=excluded.replica,linked_at=excluded.linked_at
         WHERE received<excluded.received RETURNING peer`;
       if (!rows.length) return;
+      if (incoming.acks) yield* notices.remember(self, incoming.acks);
+      if (incoming.preferences?.length) {
+        const edits = Prefs.receive(incoming.preferences, pairs(), from, self);
+        if (edits.length) yield* host.store.mergeSettings(edits, self);
+      }
       if (json(previous?.finished ?? []) !== json(incoming.finished ?? []))
         yield* host.store.notify({ level: true });
       const state = yield* host.agent.state;
@@ -211,10 +238,18 @@ export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
       } else if (state.hostUncertain && (!snapshot || snapshot.host.epoch <= state.host!.epoch)) {
         yield* host.agent.update((s) => ({ ...s, hostUncertain: false }));
       }
+      return incoming;
     },
     sql.withTransaction,
     host.admission,
+    (effect) =>
+      effect.pipe(
+        Effect.tap((incoming) =>
+          incoming?.notices ? notices.deliver(incoming).pipe(Effect.ignore) : Effect.void,
+        ),
+        Effect.asVoid,
+      ),
     Effect.mapError(Profile.failed),
   );
-  return { send, accept, copy, snapshot, localSnapshot, retired };
+  return { send, accept, copy, snapshot, localSnapshot, retired, deliver: notices.deliver };
 });

@@ -1,0 +1,389 @@
+import { EnvironmentId, PositiveInt, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
+import {
+  TaskCardError,
+  TaskCardOpenInput,
+  TaskCardReadInput,
+  TaskCardUpdateInput,
+  TaskCardToolResult,
+  TaskCardUserMessageRef,
+} from "@t3tools/contracts/vibebossTaskCards";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Struct from "effect/Struct";
+import { PendingUploadOwners } from "../../assets/PendingUploadOwners.ts";
+import { deletePendingAttachment } from "../../assets/AttachmentUpload.ts";
+import { ServerConfig } from "../../config.ts";
+import * as Claims from "../../orchestration-v2/AttachmentClaims.ts";
+import type { ThreadHandoff } from "../../peer/handoff/ThreadHandoff.ts";
+import { DocumentText } from "../../provider/DocumentText.ts";
+import { json } from "../SyncStore.ts";
+import { error, type Result, type Ports, type Actions } from "../taskCards/TaskCardActions.ts";
+import * as Model from "../taskCards/TaskCardModel.ts";
+import * as Tools from "../taskCards/TaskCardTools.ts";
+import { projectId, threadId } from "./Identity.ts";
+import type * as Replica from "./Replica.ts";
+
+const Command = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("open"), input: TaskCardOpenInput }),
+  Schema.Struct({ kind: Schema.Literal("read"), input: TaskCardReadInput }),
+  Schema.Struct({ kind: Schema.Literal("update"), input: TaskCardUpdateInput }),
+]);
+type Command = typeof Command.Type;
+const envelope = {
+  from: EnvironmentId,
+  to: EnvironmentId,
+  epoch: PositiveInt,
+  key: TrimmedNonEmptyString,
+  fingerprint: TrimmedNonEmptyString,
+};
+export const Request = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("cardReceipt"), ...envelope }),
+  Schema.Struct({
+    action: Schema.Literal("cardRun"),
+    ...envelope,
+    command: Command,
+    sources: Schema.Array(
+      Schema.Struct({
+        ...TaskCardUserMessageRef.fields,
+        text: Schema.String,
+        attachments: Schema.Array(ChatAttachment),
+      }),
+    ),
+  }),
+]);
+type Request = typeof Request.Type;
+const storedResult = Schema.decodeEffect(Schema.fromJsonString(TaskCardToolResult));
+const decode = Schema.decodeUnknownEffect(
+  Schema.Union([Schema.Null, TaskCardToolResult, TaskCardError]),
+);
+type Summaries = NonNullable<TaskCardToolResult["summaries"]>;
+export interface Bridge {
+  run: (p: Tools.Caller, command: Command) => Result<TaskCardToolResult>;
+  list: (i: TaskCardReadInput) => Result<Summaries>;
+}
+export type LocalTools = { io: Ports; executor: Actions };
+type Upload = ThreadHandoff["Service"]["uploadCard"];
+const unavailable = () => error("unavailable", "任务卡服务不可用。");
+const refused = () => error("forbidden", "仅允许当前主机上的 Super Agent 操作关联电脑的任务卡。");
+const failed = (e: unknown) => (Model.isError(e) ? e : error("failed", String(e)));
+const uuid = Effect.flatMap(SecureRandom.SecureRandom, (r) => r.uuidV4()).pipe(
+  Effect.provide(SecureRandom.layerWebCrypto),
+);
+const keyOf = (from: EnvironmentId, kind: Command["kind"], id: string) =>
+  "peer:" + canonicalJsonDigest([from, kind, id]);
+const caller: Tools.Caller = {
+  threadId,
+  projectId,
+  role: "super",
+  title: "Super Agent",
+  remote: true,
+};
+
+export const make = Effect.fn("PeerCards.make")(function* (
+  host: Replica.Local,
+  tools: LocalTools | undefined,
+  upload: Upload,
+  copies: (id?: EnvironmentId) => Result<readonly Replica.Replica[]>,
+  connect: (id: EnvironmentId) => Result<(request: Request) => Result<unknown>>,
+) {
+  const self = host.local.environmentId;
+  const sql = yield* SqlClient.SqlClient;
+  const owners = yield* Effect.serviceOption(PendingUploadOwners);
+  const files = yield* Effect.context<ServerConfig | FileSystem.FileSystem | DocumentText>();
+  const locks = KeyedLock.makeUnsafe<string>();
+  const receipt = Effect.fn("PeerCards.receipt")(function* (key: string, fingerprint: string) {
+    const [old] = yield* sql<{
+      fingerprint: string;
+      result: string;
+    }>`SELECT fingerprint,result FROM vibeboss_task_card_log WHERE kind='peer' AND request_id=${key}`;
+    if (!old) return null;
+    if (old.fingerprint !== fingerprint)
+      return yield* error("conflict", "同一请求编号的内容已变化。");
+    return yield* storedResult(old.result);
+  }, Effect.mapError(failed));
+  const claim = Effect.fn("PeerCards.claim")(function* (
+    sources: readonly Model.Source[],
+    session: string,
+  ) {
+    const attachments = sources.flatMap((m) => m.attachments);
+    if (!attachments.length) return { messages: sources, undo: Effect.void, commit: Effect.void };
+    if (
+      owners._tag === "None" ||
+      attachments.some(
+        (file) =>
+          !Claims.attachmentIsPendingUpload(file) ||
+          !owners.value.owns(file.id, "client:" + session),
+      )
+    )
+      return yield* error("forbidden", "附件不属于此次关联，未派出任务。");
+    const claimed = yield* Claims.claimPendingAttachments({ threadId, attachments });
+    let index = 0;
+    const messages = sources.map((m) => ({
+      ...m,
+      attachments: m.attachments.map(() => claimed.attachments[index++]!),
+    }));
+    return {
+      messages,
+      undo: Claims.releaseClaimedAttachments(claimed.claimedPaths),
+      commit: Effect.forEach(
+        attachments,
+        (file) =>
+          deletePendingAttachment(file.id).pipe(
+            Effect.ignore,
+            Effect.andThen(owners.value.forget(file.id)),
+          ),
+        { discard: true },
+      ),
+    };
+  }, Effect.mapError(failed));
+  const handle = Effect.fn("PeerCards.handle")(function* (r: Request, session: string) {
+    if (!tools) return yield* unavailable();
+    const state = yield* host.agent.state;
+    if (
+      state.host?.environmentId !== r.from ||
+      state.host.epoch !== r.epoch ||
+      state.handover?.phase === "preparing"
+    )
+      return yield* refused();
+    const old = yield* receipt(r.key, r.fingerprint);
+    if (old || r.action === "cardReceipt") return old;
+    const { command, key, sources } = r;
+    if (
+      command.input.environmentId !== self ||
+      canonicalJsonDigest(command) !== r.fingerprint ||
+      sources.some((m) => m.environmentId !== r.from || m.threadId !== threadId)
+    )
+      return yield* refused();
+    if (
+      command.kind !== "read" &&
+      (!command.input.clientRequestId ||
+        key !== keyOf(r.from, command.kind, command.input.clientRequestId))
+    )
+      return yield* refused();
+    if (command.kind === "update") {
+      const { answer, card, tell } = command.input;
+      if (!card || (tell && answer)) return yield* refused();
+      const c =
+        typeof card === "number" ? yield* host.store.byNumber(card) : yield* host.store.get(card);
+      if (!c) return yield* error("not_found", "未找到这张任务卡。");
+      if (answer) {
+        if (
+          !c.ask ||
+          answer.askId !== c.ask.id ||
+          (answer.option && !c.ask.options.some((o) => o.id === answer.option))
+        )
+          return yield* error("conflict", "问题或选项已失效，请重新查卡。");
+        if (!answer.quote && ["merge", "ship", "approve"].includes(c.ask.gate))
+          return yield* error("forbidden", "此操作需要用户本人明确同意。");
+      }
+    }
+    const assets = yield* claim(sources, session);
+    // The card and lead live here. The timeline belongs to the calling host.
+    const remote = Tools.make(
+      host.store,
+      { ...tools.executor, show: () => Effect.void },
+      { ...tools.io, origin: () => Effect.succeed({ messages: assets.messages }) },
+    );
+    const invoke = (): Result<TaskCardToolResult> => {
+      switch (command.kind) {
+        case "read":
+          return remote.read(caller, Struct.omit(command.input, ["environmentId", "show"]));
+        case "open":
+          return remote.open(caller, {
+            ...Struct.omit(command.input, ["environmentId"]),
+            clientRequestId: key,
+          });
+        case "update":
+          return remote.update(caller, {
+            ...Struct.omit(command.input, ["environmentId"]),
+            clientRequestId: key,
+          });
+      }
+    };
+    const result = yield* invoke().pipe(
+      Effect.tapError(() =>
+        Effect.gen(function* () {
+          const saved = yield* host.store.receipt(
+            command.kind === "open" ? "open:" + threadId + ":" + key : "apply:forward:" + key,
+          );
+          if (!saved) yield* assets.undo;
+        }),
+      ),
+    );
+    if (result.similar) yield* assets.undo;
+    yield* assets.commit;
+    const output = { ...result, cards: result.cards.map((c) => ({ ...c, environmentId: self })) };
+    if (command.kind !== "read") {
+      const at = DateTime.formatIso(yield* DateTime.now);
+      yield* sql`INSERT INTO vibeboss_task_card_log(kind,at,request_id,fingerprint,state,result,body) VALUES('peer',${at},${key},${r.fingerprint},'done',${json(output)},'{}')`;
+    }
+    return output;
+  }, Effect.mapError(failed));
+  const receive = (r: Request, session: string) =>
+    locks.withLock(r.key, handle(r, session)).pipe(
+      Effect.provide(files),
+      Effect.catch((e) =>
+        Effect.succeed({ _tag: "TaskCardError", code: e.code, detail: e.detail }),
+      ),
+    );
+  const list: Bridge["list"] = Effect.fn("PeerCards.list")(function* (i: TaskCardReadInput) {
+    const ids = i.cards ?? (i.card !== undefined ? [i.card] : []);
+    return (yield* copies(i.environmentId))
+      .flatMap((copy) =>
+        copy.cards
+          .filter((c) => {
+            if (ids.length) return ids.some((id) => id === c.id || id === c.number);
+            if (
+              i.query &&
+              !(c.projectTitle + " " + c.title).toLowerCase().includes(i.query.toLowerCase())
+            )
+              return false;
+            if (i.status === "needsUser")
+              return ["confirm", "approve", "check", "error", "conflict"].includes(c.status);
+            if (i.status === "done") return c.status === "done";
+            if (i.status === "ideas") return c.status === "idea";
+            return i.status === "all" || c.status !== "idea";
+          })
+          .map((c) => ({
+            ...c,
+            environmentId: copy.from,
+            label: copy.label,
+            receivedAt: copy.receivedAt ?? c.updatedAt,
+          })),
+      )
+      .slice(0, 20);
+  });
+  const run: Bridge["run"] = Effect.fn("PeerCards.run")(function* (
+    p: Tools.Caller,
+    input: Command,
+  ) {
+    if (!tools) return yield* unavailable();
+    const state = yield* host.agent.state;
+    const to = input.input.environmentId;
+    if (
+      p.role !== "super" ||
+      p.threadId !== threadId ||
+      state.host?.environmentId !== self ||
+      state.threadId !== threadId ||
+      state.handover?.phase === "preparing" ||
+      !to ||
+      to === self
+    )
+      return yield* refused();
+    if (input.kind === "read" && input.input.card === undefined && !input.input.cards?.length) {
+      return { cards: [], summaries: yield* list(input.input) };
+    }
+    const id = input.kind === "read" ? yield* uuid : (input.input.clientRequestId ?? (yield* uuid));
+    const command: Command =
+      input.kind === "read"
+        ? input
+        : input.kind === "open"
+          ? { kind: "open", input: { ...input.input, clientRequestId: id } }
+          : { kind: "update", input: { ...input.input, clientRequestId: id } };
+    const key = keyOf(self, command.kind, id);
+    const base = {
+      from: self,
+      to,
+      epoch: state.host.epoch,
+      key,
+      fingerprint: canonicalJsonDigest(command),
+    };
+    const request = Effect.gen(function* () {
+      const post = yield* connect(to);
+      const send = Effect.fn("PeerCards.send")(function* (body: Request) {
+        const result = yield* post(body).pipe(
+          Effect.flatMap(decode),
+          Effect.mapError((e) =>
+            error(
+              "unreachable",
+              body.action === "cardRun" && command.kind !== "read"
+                ? "结果待确认，请用同一 clientRequestId 重试：" + id
+                : String(e),
+            ),
+          ),
+        );
+        if (result && "_tag" in result) return yield* error(result.code, result.detail);
+        return result;
+      });
+      if (command.kind !== "read") {
+        const prior = yield* send({ ...base, action: "cardReceipt" });
+        if (prior) return prior;
+      }
+      let messages: readonly Model.Source[] = [];
+      if (command.kind !== "read") {
+        const current = (yield* tools.io.origin(threadId)).messages;
+        const quoted = Tools.peerSources(current, command.input);
+        if (!Array.isArray(quoted)) return yield* quoted;
+        messages = command.kind === "open" ? current : quoted;
+        if (command.kind === "update" && !command.input.tell)
+          messages = messages.map((m) => ({ ...m, attachments: [] }));
+      }
+      const attachments = messages.flatMap((m) => m.attachments);
+      if (attachments.length && !upload)
+        return yield* error("unavailable", "附件未能传输，未派出任务。");
+      const staged =
+        attachments.length && upload
+          ? yield* upload(threadId, to, attachments).pipe(
+              Effect.mapError((e) => error("undelivered", e.message)),
+            )
+          : null;
+      let index = 0;
+      const sources = staged
+        ? messages.map((m) => ({
+            ...m,
+            attachments: m.attachments.map(() => staged.files[index++]!),
+          }))
+        : messages;
+      const result = yield* send({ ...base, action: "cardRun", command, sources }).pipe(
+        Effect.tapError((e) => (staged && e.code !== "unreachable" ? staged.discard : Effect.void)),
+      );
+      if (!result) return yield* unavailable();
+      return result;
+    });
+    const result = yield* request.pipe(
+      Effect.catch((e) =>
+        Effect.gen(function* () {
+          if (command.kind !== "read" || e.code !== "unreachable") return yield* e;
+          const summaries = yield* list(command.input);
+          const first = summaries[0];
+          return {
+            cards: [],
+            summaries,
+            notice: first
+              ? first.label + " 不在线，摘要接收时间 " + first.receivedAt
+              : "该电脑不在线，暂无摘要。",
+          };
+        }),
+      ),
+    );
+    const refs = result.cards.map((c) => ({
+      id: c.id,
+      environmentId: to,
+      number: c.number,
+      title: c.title,
+      size: c.size,
+      kind: c.kind,
+    }));
+    if (refs.length) {
+      if (command.kind === "open" || (command.kind === "read" && command.input.show)) {
+        yield* tools.executor.show(threadId, "peer:" + key, { kind: "cards", cards: refs });
+      } else if (command.kind === "update" && command.input.tell) {
+        yield* tools.executor.show(threadId, key, {
+          kind: "forward",
+          card: refs[0]!,
+          state: "sent",
+          text: command.input.tell,
+        });
+      }
+    }
+    return { ...result, clientRequestId: id };
+  }, Effect.mapError(failed));
+  return { run, list, receive };
+});

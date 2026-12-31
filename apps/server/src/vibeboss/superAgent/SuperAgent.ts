@@ -126,6 +126,8 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   let service: { host: Host; profile: Effect.Success<ReturnType<typeof Profile.make>> } | undefined;
   type Remote = {
+    tasks?: import("./PeerCards.ts").Bridge;
+    notifyLinked?: Effect.Effect<boolean>;
     claim: (request: {
       expectedEpoch: number;
       takeover: boolean;
@@ -261,6 +263,8 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
     attach: (r: Remote) => {
       remote = r;
     },
+    peerTasks: () => remote?.tasks,
+    notifyLinked: () => remote?.notifyLinked ?? Effect.succeed(false),
     remoteCards: Effect.suspend(() => remote?.cards ?? Effect.succeed([])),
     connect: (host: Host, profile: Effect.Success<ReturnType<typeof Profile.make>>) => {
       service = { host, profile };

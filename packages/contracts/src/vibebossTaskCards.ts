@@ -872,6 +872,8 @@ const Allow = Schema.Struct({
 });
 const CardRef = Schema.Union([PositiveInt, TaskCardId]);
 export const TaskCardOpenInput = Schema.Struct({
+  /** Select the card's computer. Only the current Super Agent can address a peer. */
+  environmentId: Schema.optionalKey(EnvironmentId),
   project: Schema.optionalKey(short(200)),
   title: Line,
   description: Text,
@@ -894,6 +896,8 @@ export const TaskCardOpenInput = Schema.Struct({
 });
 export type TaskCardOpenInput = typeof TaskCardOpenInput.Type;
 export const TaskCardUpdateInput = Schema.Struct({
+  /** Select the card's computer. Only the current Super Agent can address a peer. */
+  environmentId: Schema.optionalKey(EnvironmentId),
   /** Number such as 12, or the id for a card on the other machine. Leads may leave it out while their thread has one open card. */
   card: Schema.optionalKey(CardRef),
   /** From the last read or update. Required with steps or size. */
@@ -960,6 +964,8 @@ export const TaskCardUpdateInput = Schema.Struct({
 });
 export type TaskCardUpdateInput = typeof TaskCardUpdateInput.Type;
 export const TaskCardReadInput = Schema.Struct({
+  /** Select the card's computer. Only the current Super Agent can address a peer. */
+  environmentId: Schema.optionalKey(EnvironmentId),
   card: Schema.optionalKey(CardRef),
   query: Schema.optionalKey(short(200)),
   status: Schema.optionalKey(Schema.Literals(["open", "needsUser", "ideas", "done", "all"])),
@@ -970,6 +976,35 @@ export const TaskCardReadInput = Schema.Struct({
   tell: Schema.optionalKey(Text),
 });
 export type TaskCardReadInput = typeof TaskCardReadInput.Type;
+
+export const TaskCardToolResult = Schema.Struct({
+  cards: Schema.Array(
+    Schema.Struct({
+      ...TaskCard.fields,
+      askId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      environmentId: Schema.optionalKey(EnvironmentId),
+    }),
+  ),
+  similar: Schema.optionalKey(Schema.Boolean),
+  summaries: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        environmentId: EnvironmentId,
+        label: Schema.String,
+        id: TaskCardId,
+        number: PositiveInt,
+        projectTitle: Schema.String,
+        title: Line,
+        status: TaskCardStatus,
+        updatedAt: IsoDateTime,
+        receivedAt: IsoDateTime,
+      }),
+    ),
+  ),
+  notice: Schema.optionalKey(Schema.String),
+  clientRequestId: Schema.optionalKey(Id),
+});
+export type TaskCardToolResult = typeof TaskCardToolResult.Type;
 
 /** Where a sentence of the user's came from, kept with the card. */
 export const TaskCardUserMessageRef = Schema.Struct({
