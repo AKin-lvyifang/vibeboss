@@ -31,6 +31,22 @@ export function chatDayStarts(rows: ReadonlyArray<ChatDay>, today: number): Read
   return starts.length === 1 && starts[0]!.day === today ? [] : starts;
 }
 
+interface ChatItem {
+  readonly type: string;
+  readonly createdBy?: string | undefined;
+  readonly toolName?: string | null;
+}
+
+/** False for what the server tells it, and for the prompt that Codex logs as a tool call. */
+export const superAgentShows = (item: ChatItem): boolean =>
+  item.type === "user_message"
+    ? item.createdBy !== "system"
+    : item.type !== "dynamic_tool" || item.toolName !== "userMessage";
+
+export const superAgentChatRows = <Row extends { readonly item: ChatItem }>(
+  rows: ReadonlyArray<Row>,
+): Row[] => rows.filter(({ item }) => superAgentShows(item));
+
 /** What a message that came through a task card reads as in its thread. */
 export type TaskThreadMessage =
   /** The thread starts from this card: draw the card instead of its text. */

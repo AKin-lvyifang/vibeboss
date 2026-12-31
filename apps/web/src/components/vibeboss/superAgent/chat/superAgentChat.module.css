@@ -643,6 +643,9 @@
   & :global([data-message-role="assistant"]):has(:global([data-assistant-meta])) {
     padding-bottom: 0;
   }
+  & :global(.chat-markdown li)::marker {
+    color: var(--muted-foreground);
+  }
   & :global([data-timeline-row-kind]):empty {
     padding-bottom: 0;
   }

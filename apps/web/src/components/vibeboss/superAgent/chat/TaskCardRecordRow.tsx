@@ -220,7 +220,7 @@ function CardHere(props: {
   const { title, startedAt } = entry.card;
   return (
     <>
-      <TaskIdeaCard entry={entry} onOpen={chat.openIdeas} />
+      <TaskIdeaCard entry={entry} onOpen={chat.openIdea} />
       {startedAt !== null && (
         <div className="px-1 py-0.5 text-sm leading-relaxed">
           <T>

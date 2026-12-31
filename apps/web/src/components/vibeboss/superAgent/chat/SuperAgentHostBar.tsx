@@ -48,7 +48,7 @@ function useSuperAgentNotice() {
   if (state.handover?.phase === "failed" && to !== undefined) {
     return {
       text: gt`It did not move and still runs on ${{ computer: host.label }}`,
-      action: gt`Try again`,
+      action: gt({ context: "button after the Super Agent did not move" })`Try again`,
       busy: claiming !== null || to.status !== "online",
       onAction: () => void claim(to, { expectedEpoch: host.epoch, takeover: false }),
     };

@@ -174,8 +174,8 @@ function LiveCards(
     machineKind: (label) => source.machines.find((one) => one.label === label)?.kind ?? "laptop",
     openProfile: () => void navigate({ to: "/super-agent", search: { page: "profile" } }),
     openHostSettings: () => void navigate({ to: "/settings/super-agent" }),
-    openIdeas: () => {
-      useTaskCardStore.setState({ tab: "ideas" });
+    openIdea: ({ key }) => {
+      useTaskCardStore.getState().showIdea(key);
       useRightPanelStore.getState().open(threadRef, "super-workstation");
     },
   };

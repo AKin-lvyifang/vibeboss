@@ -48,7 +48,7 @@ export interface ChatTaskCards {
   readonly machineKind: (label: string) => EnvironmentMachineKind;
   readonly openProfile: () => void;
   readonly openHostSettings: () => void;
-  readonly openIdeas: (entry: TaskCardEntry) => void;
+  readonly openIdea: (entry: TaskCardEntry) => void;
 }
 
 /** The cards and the clicks on them, once the conversation has something to do with tasks. */

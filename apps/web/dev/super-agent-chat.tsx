@@ -59,6 +59,7 @@ import {
   MODEL,
   PROJECTS,
   superAgentThread,
+  withApproval,
   WORK,
 } from "./fixtures/superAgentChat";
 
@@ -231,8 +232,9 @@ function answerTaskCards({ cards = [], thread }: ChatState) {
   answer(WS_METHODS.vibebossTaskCardsThreadChoice, () => Effect.never);
 }
 
-function answerSuperAgent({ handover, toolsMissing, moving }: ChatState) {
-  let host = { environmentId: HOME as EnvironmentId, label: "主电脑" };
+function answerSuperAgent({ handover, toolsMissing, moving, host: runsOn }: ChatState) {
+  const start = runsOn === "work" ? WORK : (HOME as EnvironmentId);
+  let host = { environmentId: start, label: LABELS[start]![0] };
   let modelSelection = MODEL as never;
   let phase = handover;
   const read = (id: EnvironmentId): SuperAgentState => ({
@@ -397,26 +399,30 @@ async function openState(chosen: ChatState) {
       ? [chatThread(card.leadThreadId, card.title, [{ you: card.title }])]
       : [],
   );
+  const asks = (fake: ReturnType<typeof chatThread>) =>
+    thread?.approval === undefined ? fake : withApproval(fake, thread.approval);
   installFakeEnvironment(
     [
       superAgentThread(chosen),
       ...others,
       ...(thread
         ? [
-            chatThread(thread.id, thread.title, thread.said, {
-              running: chosen.running,
-              subagents: helpers(thread.id, thread.team ?? []),
-              projectId: chosen.cards?.[0]?.card.projectId ?? PROJECTS[0]!.id,
-              ...(thread.parent
-                ? {
-                    delegatedFrom: {
-                      environmentId: WORK,
-                      threadId: ThreadId.make(thread.parent),
-                      taskCard: chosen.cards?.[0]?.card.number,
-                    } as never,
-                  }
-                : {}),
-            }),
+            asks(
+              chatThread(thread.id, thread.title, thread.said, {
+                running: chosen.running,
+                subagents: helpers(thread.id, thread.team ?? []),
+                projectId: chosen.cards?.[0]?.card.projectId ?? PROJECTS[0]!.id,
+                ...(thread.parent
+                  ? {
+                      delegatedFrom: {
+                        environmentId: WORK,
+                        threadId: ThreadId.make(thread.parent),
+                        taskCard: chosen.cards?.[0]?.card.number,
+                      } as never,
+                    }
+                  : {}),
+              }),
+            ),
           ]
         : []),
     ],
@@ -484,8 +490,15 @@ async function openState(chosen: ChatState) {
   if (chosen.panel ?? query.has("panel")) {
     const { useRightPanelStore } = await import("../src/rightPanelStore");
     const threadId = thread ? ThreadId.make(thread.id) : superAgentThreadId;
-    const environmentId = thread ? WORK : (HOME as EnvironmentId);
+    const environmentId = thread || chosen.host === "work" ? WORK : (HOME as EnvironmentId);
     useRightPanelStore.getState().open({ environmentId, threadId }, "super-workstation");
+  }
+  if (chosen.draft !== undefined) {
+    const { useComposerDraftStore } = await import("../src/composerDraftStore");
+    const environmentId = HOME as EnvironmentId;
+    useComposerDraftStore
+      .getState()
+      .setPrompt({ environmentId, threadId: superAgentThreadId }, chosen.draft);
   }
   createRoot(document.getElementById("root")!).render(<AppRoot router={router} />);
   if (chosen.offline) {

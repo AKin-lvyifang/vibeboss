@@ -222,6 +222,7 @@ import {
 } from "../lib/assistantCitationNavigation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { useStore } from "zustand";
+import { superAgentChatRows } from "@t3tools/client-runtime/vibeboss-super-agent-chat";
 import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { ChatTaskCardScope } from "./vibeboss/superAgent/chat/ChatTaskCardScope";
 import { SuperAgentComposerControls } from "./vibeboss/superAgent/chat/SuperAgentComposerModel";
@@ -809,10 +810,13 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection,
     activeProviderThread,
   );
-  const serverConversationRows = useQuietThreadVisibleTurnItemsValue(
+  const conversationRows = useQuietThreadVisibleTurnItemsValue(
     routeThreadDetailRef,
     selectConversationRows,
   );
+  const serverConversationRows = superAgent
+    ? superAgentChatRows(conversationRows)
+    : conversationRows;
   const serverCompactionRows = useQuietThreadVisibleTurnItemsValue(
     routeThreadDetailRef,
     selectCompactionRows,
@@ -2009,7 +2013,8 @@ export default function ChatView(props: ChatViewProps) {
   // replaces, only for scroll anchoring and feedback placement; otherwise it keeps user messages
   // and question cards (for answer folding).
   const workRowsRef = needsChatViewWorkEntries ? routeThreadDetailRef : null;
-  const serverWorkRows = useQuietThreadVisibleTurnItems(workRowsRef);
+  const workRows = useQuietThreadVisibleTurnItems(workRowsRef);
+  const serverWorkRows = superAgent ? superAgentChatRows(workRows) : workRows;
   const serverWorkNodes = useThreadNodes(workRowsRef);
   const timelineEntriesInput = {
     optimisticMessages: optimisticUserMessages,
@@ -4775,7 +4780,7 @@ export default function ChatView(props: ChatViewProps) {
                                         ? gt`Workspace folder missing`
                                         : null) ??
                                       threadHandoffSendBlockReason(activeThreadShell, messages) ??
-                                      (isEnvironmentChanging
+                                      (isEnvironmentChanging || superAgentFinding
                                         ? gt`Preparing machine`
                                         : isRevertingCheckpoint
                                           ? gt`Rewinding conversation`
