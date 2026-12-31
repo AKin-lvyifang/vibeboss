@@ -255,6 +255,8 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "sandbox",
       "t3-citation",
       "t3-context",
+      // VibeBoss: what the Super Agent remembers. Only its own chat opens these.
+      "memory",
       THREAD_LINK_PROTOCOL,
       // Scheme only: the renderer's URL transform checks the rest of the link shape.
       ...LOCAL_FILE_LINK_SCHEMES,

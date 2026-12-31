@@ -4,6 +4,8 @@ import { MessageId, ProjectId, RunId, ThreadId, TurnItemId } from "@t3tools/cont
 import {
   OrchestrationV2TurnItem,
   type OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
@@ -39,6 +41,8 @@ export interface ChatState {
     readonly member?: string;
     readonly parent?: string;
     readonly choice?: TaskCardThreadState["choice"];
+    /** Who it sent work to, as the card at the top right lists them. */
+    readonly team?: ReadonlyArray<readonly [name: string, title: string, status: Helper["status"]]>;
   };
   readonly draft?: string;
   readonly toolsMissing?: boolean;
@@ -182,7 +186,7 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
     said: [
       { you: "灵动岛修好以后要发版吗" },
       {
-        it: "先合并，不发版。你说过[合并和发版分开确认](memory:m1)，也说过[攒几个改动再一起发](memory:m2)。",
+        it: "先合并，不发版。你说过[合并和发版分开确认](memory:m1)，也说过[攒几个改动再一起发](memory:m2)，[早先的说法](memory:lost)已经不算。\n\n1. 列表里也有[一处](memory:m2)\n2. 第二条",
       },
     ],
   },
@@ -316,6 +320,20 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
     { you: "刚才那句作废：外接屏收起也要看", id: "withdraw:w1" },
   ]),
   ses_change: changed(),
+  team: team([
+    ["backend", "第 1 稿", "running"],
+    ["gpt-designer", "第 2 稿", "running"],
+    ["QA", "验收", "completed"],
+  ]),
+  team_stop: team([
+    ["backend", "第 1 稿", "completed"],
+    ["backend", "第 2 稿", "cancelled"],
+    ["QA", "验收", "cancelled"],
+  ]),
+  team_fail: team([
+    ["backend", "第 1 稿", "completed"],
+    ["QA", "验收", "failed"],
+  ]),
   bar: want("nav", "carded"),
   made: want("nav", "carded"),
   make_ask: want("nav", "asking"),
@@ -327,6 +345,10 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   role_fail: member("failed", "没通过：外接屏收起后还差一点"),
 };
 
+function team(sent: NonNullable<NonNullable<ChatState["thread"]>["team"]>): ChatState {
+  const state = lead("k1");
+  return { ...state, thread: { ...state.thread, team: sent } };
+}
 /** The way of doing it changed half way: one step was dropped and another added. */
 function changed(): ChatState {
   const { steps } = place("k1").card;
@@ -441,6 +463,35 @@ export const MODEL = {
   model: "sonnet",
   options: [{ id: "effort", value: "low" }],
 };
+type Helper = OrchestrationV2ThreadProjection["subagents"][number];
+const decodeHelper = Schema.decodeSync(OrchestrationV2Subagent);
+export const helpers = (
+  parent: string,
+  sent: NonNullable<NonNullable<ChatState["thread"]>["team"]>,
+): Helper[] =>
+  sent.map(([name, title, status], index) =>
+    decodeHelper({
+      id: `helper-${index}`,
+      threadId: parent,
+      runId: null,
+      parentNodeId: "root",
+      origin: "app_owned",
+      createdBy: "agent",
+      driver: "claudeAgent",
+      providerInstanceId: CLAUDE,
+      providerThreadId: null,
+      childThreadId: `${parent}-${index}`,
+      nativeTaskRef: null,
+      prompt: title,
+      title: `@${name}：${title}`,
+      model: "sonnet",
+      status,
+      result: null,
+      startedAt: at(index),
+      completedAt: status === "running" ? null : at(index + 3),
+      updatedAt: at(index + 3),
+    }),
+  );
 const decodeItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
 
 /** A thread that says exactly this. A new run starts with every message to it. */

@@ -11,6 +11,7 @@ import type { VibeBossKnowledgeSelection } from "@t3tools/contracts/vibebossKnow
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   DEFAULT_SUPER_AGENT_AUTO_START,
+  SuperAgentError,
   type SuperAgentState,
   superAgentLevel,
   superAgentProjectId,
@@ -49,6 +50,7 @@ import {
   CHAT_STATES,
   type ChatState,
   chatThread,
+  helpers,
   HOME,
   MODEL,
   PROJECTS,
@@ -270,12 +272,14 @@ function answerSuperAgent({ handover, toolsMissing }: ChatState) {
     return changed(id);
   });
   answer(WS_METHODS.vibebossSuperAgentCitation, ({ id }: { id: string }) =>
-    Effect.succeed({
-      id,
-      text: id === "m1" ? "合并和发版要分开问我，别一起做了" : "攒几个改动再一起发版",
-      source: "VibeBoss",
-      at: "2026-12-20T01:00:00.000Z",
-    }),
+    id === "lost"
+      ? Effect.fail(new SuperAgentError({ code: "not_found", detail: "" }))
+      : Effect.succeed({
+          id,
+          text: id === "m1" ? "合并和发版要分开问我，别一起做了" : "攒几个改动再一起发版",
+          source: "VibeBoss",
+          at: "2026-12-20T01:00:00.000Z",
+        }),
   );
 }
 
@@ -364,6 +368,7 @@ async function openState(chosen: ChatState) {
         ? [
             chatThread(thread.id, thread.title, thread.said, {
               running: chosen.running,
+              subagents: helpers(thread.id, thread.team ?? []),
               projectId: chosen.cards?.[0]?.card.projectId ?? PROJECTS[0]!.id,
               ...(thread.parent
                 ? {

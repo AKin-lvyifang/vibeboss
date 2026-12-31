@@ -212,6 +212,10 @@ export type TaskThreadEnd =
   | { readonly kind: "memberDone" | "memberStopped" | "memberReplaced" | "memberWaits" }
   | null;
 
+/** The task goes on without them, so what they were doing was dropped. */
+export const stoppedForNewApproach = ({ status }: Pick<TaskCardSummary, "status">) =>
+  status !== "waiting" && status !== "dropped";
+
 /** What stands below the last message. Waiting has nothing: the last words of the lead say it. */
 export function taskThreadEnd(input: {
   readonly card: TaskCardSummary;
@@ -240,14 +244,8 @@ export function taskThreadEnd(input: {
     }
     case "done":
       return { kind: "memberDone" };
-    // The task goes on without them, so what they were doing was dropped.
     case "stopped":
-      return {
-        kind:
-          card.status === "waiting" || card.status === "dropped"
-            ? "memberStopped"
-            : "memberReplaced",
-      };
+      return { kind: stoppedForNewApproach(card) ? "memberReplaced" : "memberStopped" };
     case "failed":
       return null;
   }

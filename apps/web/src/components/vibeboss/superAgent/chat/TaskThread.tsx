@@ -1,4 +1,5 @@
 import {
+  stoppedForNewApproach,
   taskThreadEnd,
   type TaskThreadMessage,
 } from "@t3tools/client-runtime/vibeboss-super-agent-chat";
@@ -87,6 +88,7 @@ function End(props: {
     </ChatLine>
   );
   const spinner = <Spinner aria-hidden role="presentation" size="md" />;
+  const stopped = useMemberStoppedText();
   const content = () => {
     switch (end?.kind) {
       case undefined:
@@ -119,15 +121,24 @@ function End(props: {
       case "memberDone":
         return line(<CircleCheckIcon />, <T>Handed back to the project lead</T>);
       case "memberStopped":
-        return line(<CircleStopIcon />, <T context="a member's work was stopped">Stopped</T>);
       case "memberReplaced":
-        return line(<CircleStopIcon />, <T>Stopped, the approach changed</T>);
+        return line(<CircleStopIcon />, stopped);
       case "memberWaits":
         return line(<ShieldIcon />, <T>Goes on once you approve</T>);
     }
   };
   const drawn = content();
   return drawn && <Lane>{drawn}</Lane>;
+}
+
+/** How a task's thread says that a member was stopped. Null in a thread without a task. */
+export function useMemberStoppedText(): string | null {
+  const gt = useGT();
+  const task = useThreadTask();
+  if (task === null) return null;
+  return stoppedForNewApproach(task.entry.card)
+    ? gt`Stopped, the approach changed`
+    : gt({ context: "a member's work was stopped" })`Stopped`;
 }
 
 /** A message that is not the user's own words: the card a thread starts from, or what was done. */
