@@ -108,6 +108,7 @@
     "./provider-update-messages": "./src/providerUpdateMessages.ts",
     "./provider-update-all": "./src/providerUpdateAll.ts",
     "./vibeboss-task-cards": "./src/vibebossTaskCards.ts",
+    "./vibeboss-task-card-stats": "./src/vibebossTaskCardStats.ts",
     "./vibeboss-task-card-text": "./src/vibebossTaskCardText.ts",
     "./vibeboss-super-agent": "./src/vibebossSuperAgent.ts",
     "./vibeboss-super-agent-chat": "./src/vibebossSuperAgentChat.ts",

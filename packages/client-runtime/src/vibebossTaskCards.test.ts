@@ -24,6 +24,7 @@ import {
   taskCardStepRows,
   taskCardTree,
   taskCardWaitingAction,
+  taskIdeaBoard,
   type TaskCardFeed,
   type TaskCardQuestion,
 } from "./vibebossTaskCards.ts";
@@ -511,5 +512,57 @@ describe("steps", () => {
     ]);
     expect(tree.looseRoles.map((role) => role.name)).toEqual(["helper"]);
     expect(tree.steps.map((node) => node.startsOpen)).toEqual([false, true, true]);
+  });
+});
+
+describe("ideas", () => {
+  const idea = (
+    id: string,
+    priority: "high" | "medium" | "low",
+    minutesAgo: number,
+    over: Partial<TaskCardSummary> = {},
+  ) =>
+    summary(id, {
+      status: "idea",
+      projectId: "project" as never,
+      idea: { priority, priorityPinned: false, findings: [], mentionedAt: at(minutesAgo) },
+      ...over,
+    });
+  const entries = mergeTaskCards([
+    {
+      environmentId: home,
+      online: true,
+      feed: feed(
+        idea("old", "low", 90, { size: "large" }),
+        idea("urgent", "high", 60, { projectId: null, projectTitle: "" }),
+        idea("new", "low", 5, { size: "small" }),
+        summary("task"),
+      ),
+    },
+  ]);
+  const ids = (input: Partial<Parameters<typeof taskIdeaBoard>[0]>) =>
+    taskIdeaBoard({
+      entries,
+      filter: { priority: null, project: null },
+      sort: "priority",
+      ...input,
+    }).items.map(({ card }) => card.id);
+
+  it("orders ideas by priority, mention or size, the latest first among equals", () => {
+    expect(ids({})).toEqual(["urgent", "new", "old"]);
+    expect(ids({ sort: "recent" })).toEqual(["new", "urgent", "old"]);
+    expect(ids({ sort: "size" })[2]).toBe("old");
+  });
+
+  it("counts priorities within the chosen project, and finds ideas without one", () => {
+    const board = taskIdeaBoard({
+      entries,
+      filter: { priority: "low", project: "" },
+      sort: "priority",
+    });
+    expect(board.items).toEqual([]);
+    expect(board.counts).toEqual({ all: 1, high: 1, medium: 0, low: 0 });
+    expect(board.total).toBe(3);
+    expect(board.oldest?.card.id).toBe("old");
   });
 });
