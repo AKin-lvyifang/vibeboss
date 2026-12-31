@@ -1,6 +1,5 @@
-// Development only: draws the Super Workstation, a task in a conversation and the bar over a lead's
-// thread from sample data, to compare with the approved design. Not a build input.
-// Open /dev/super-agent.html?state=卡-待确认第一层&theme=dark&w=440&view=chat
+// Development only: task cards from sample data, to compare with the approved design.
+// /dev/super-agent.html?state=卡-待确认第一层&theme=dark&w=440&view=panel, tabs, chat or bar
 /// <reference types="vite-plus/client" />
 import "@fontsource-variable/inter";
 import "../src/index.css";
@@ -41,7 +40,7 @@ import {
   TASK_CARD_STATES,
   type TaskCardState,
 } from "./fixtures/taskCards";
-import draftCatalog from "./super-agent.zh.json";
+import { SamplePanelTabs } from "./fixtures/panelTabs";
 
 const query = new URLSearchParams(location.search);
 const name = query.get("state") ?? "";
@@ -141,6 +140,8 @@ function useSampleSource(state: TaskCardState): TaskCardSource {
     now,
     entries,
     questions,
+    status: "ready",
+    retry: () => {},
     machines: MACHINES.map(({ id, label, machine }) => ({
       environmentId: id,
       label,
@@ -208,7 +209,7 @@ function Sample({ state }: { readonly state: TaskCardState }) {
     <TaskCardScope source={source}>
       <main
         className="relative min-w-0 flex-1 scrollbar-gutter-both overflow-auto bg-background p-4 max-sm:hidden data-shown:block data-shown:p-3"
-        data-shown={view === "panel" ? undefined : ""}
+        data-shown={view === "chat" || view === "bar" ? "" : undefined}
       >
         <TaskCardNoticeBar />
         <div className="mx-auto flex flex-col gap-2" style={{ maxWidth: width }}>
@@ -232,6 +233,11 @@ function Sample({ state }: { readonly state: TaskCardState }) {
             ))}
         </div>
       </main>
+      {view === "tabs" && (
+        <SamplePanelTabs sheet={window.innerWidth < 640} width={width}>
+          <SuperWorkstation source={source} />
+        </SamplePanelTabs>
+      )}
       {view === "panel" && (
         <aside className="flex min-h-0 max-w-full border-l bg-background" style={{ width }}>
           <SuperWorkstation source={source} defaultMenuOpen={state.menuOpen ?? false} />
@@ -309,7 +315,7 @@ refreshTheme();
 initializeGT({
   defaultLocale: "en",
   locales: ["en", "zh"],
-  loadTranslations: async (locale) => (locale === "en" ? {} : { ...catalog, ...draftCatalog }),
+  loadTranslations: async (locale) => (locale === "en" ? {} : catalog),
 });
 void setLocale(query.get("lang") ?? "zh").then(async () => {
   createRoot(document.getElementById("root")!).render(<RouterProvider router={router} />);
