@@ -1,4 +1,12 @@
 import * as Schema from "effect/Schema";
+import {
+  VibeBossHudStyle,
+  VibeBossHudCorners,
+  VibeBossHudMotion,
+} from "@t3tools/contracts/vibebossHud";
+import { themeColorToHex } from "@t3tools/shared/themeColors";
+import { APP_THEME_VARIABLES } from "@t3tools/shared/themePalettes";
+import { stylePalettes } from "./vibebossThemes/palettes";
 
 import {
   readLocalStorageValue,
@@ -92,12 +100,20 @@ const HUD_ENABLED_KEY = "vibeboss:hud-enabled";
 const HUD_DO_NOT_DISTURB_KEY = "vibeboss:hud-do-not-disturb";
 const HUD_AVATAR_SHAPE_KEY = "vibeboss:hud-avatar-shape";
 const HUD_AVATAR_CROP_KEY = "vibeboss:hud-avatar-crop";
+const HUD_STYLE_KEY = "vibeboss:hud-style";
+const HUD_CORNERS_KEY = "vibeboss:hud-corners";
+const HUD_MOTION_KEY = "vibeboss:hud-motion";
+const isHudStyle = Schema.is(VibeBossHudStyle);
+const HudStylePreference = Schema.Union([Schema.Literal("theme"), VibeBossHudStyle]);
 export const HUD_STORAGE_KEYS = [
   SPLASH_IMAGE_KEY,
   HUD_ENABLED_KEY,
   HUD_DO_NOT_DISTURB_KEY,
   HUD_AVATAR_SHAPE_KEY,
   HUD_AVATAR_CROP_KEY,
+  HUD_STYLE_KEY,
+  HUD_CORNERS_KEY,
+  HUD_MOTION_KEY,
 ] as const;
 
 export const HudAvatarShape = Schema.Literals(["square", "circle"]);
@@ -160,9 +176,64 @@ export function useHudAvatarCrop() {
   return useLocalStorage(HUD_AVATAR_CROP_KEY, null, StoredHudAvatarCrop);
 }
 
+export function useHudStyle() {
+  return useLocalStorage(HUD_STYLE_KEY, "theme", HudStylePreference);
+}
+
+export function useHudCorners() {
+  return useLocalStorage(HUD_CORNERS_KEY, "auto", VibeBossHudCorners);
+}
+
+export function useHudMotion() {
+  return useLocalStorage(HUD_MOTION_KEY, "theme", VibeBossHudMotion);
+}
+
+export const HUD_PREVIEW_EVENT = "vibeboss:preview-hud";
+
+function currentStripStyle(root: HTMLElement) {
+  const id = root.dataset.themeId;
+  const active = id?.startsWith("vb-") ? id.slice(3) : undefined;
+  if (isHudStyle(active)) return active;
+  // A copy in the theme editor gets a new ID but keeps the original theme's CSS variables.
+  const css = getComputedStyle(root);
+  if (css.getPropertyValue("--sketch-ink")) return "sketchbook";
+  if (css.getPropertyValue("--mech-rail")) return "mecha";
+  if (css.getPropertyValue("--worn-seam")) return "salvage";
+  return "classic";
+}
+
+function stripTheme(preference: typeof HudStylePreference.Type) {
+  const root = document.documentElement;
+  const id = root.dataset.themeId;
+  if (preference === "classic" || (preference === "theme" && !id)) {
+    return { style: "classic" as const, palette: undefined };
+  }
+  const dark = root.classList.contains("dark");
+  const style = preference === "theme" ? currentStripStyle(root) : preference;
+  const colors = preference === "theme" ? null : stylePalettes[preference][dark ? "dark" : "light"];
+  const color = (role: "canvas" | "surface" | "text" | "accent" | "accentForeground") =>
+    themeColorToHex(
+      colors?.[role] ?? root.style.getPropertyValue(APP_THEME_VARIABLES[role]),
+    )?.slice(0, 7);
+  const canvas = color("canvas");
+  const surface = color("surface");
+  const text = color("text");
+  const accent = color("accent");
+  const accentForeground = color("accentForeground");
+  const palette =
+    canvas && surface && text && accent && accentForeground
+      ? { dark, canvas, surface, text, accent, accentForeground }
+      : undefined;
+  return { style, palette } as const;
+}
+
 export function readHudAppearance() {
   const splashImage = readLocalStorageValue(SPLASH_IMAGE_KEY, null, SplashImage);
+  const preference = readLocalStorageValue(HUD_STYLE_KEY, "theme", HudStylePreference);
   return {
+    ...stripTheme(preference),
+    corners: readLocalStorageValue(HUD_CORNERS_KEY, "auto", VibeBossHudCorners),
+    motion: readLocalStorageValue(HUD_MOTION_KEY, "theme", VibeBossHudMotion),
     enabled: readLocalStorageValue(HUD_ENABLED_KEY, true, Schema.Boolean),
     doNotDisturb: readLocalStorageValue(HUD_DO_NOT_DISTURB_KEY, false, Schema.Boolean),
     shape: readLocalStorageValue<HudAvatarShape, HudAvatarShape>(
