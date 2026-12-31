@@ -1,4 +1,9 @@
-import { type CommunityCommand, CommunityReply } from "@t3tools/contracts/vibebossCommunity";
+import {
+  type DesktopCommunityCommand,
+  CommunityInputError,
+  CommunityReply,
+} from "@t3tools/contracts/vibebossCommunity";
+import { VibeBossProfile } from "@t3tools/contracts/vibebossMobileAccess";
 import { Hostname } from "@t3tools/shared/HostProcess";
 import { localTunnelMac, tunnelProofPath } from "@t3tools/shared/VibeBossTunnelProof";
 import * as Clock from "effect/Clock";
@@ -39,6 +44,7 @@ const pending = Schema.Struct({ intervalSeconds: Schema.Int });
 const failure = Schema.Struct({ error: Schema.String, retryAfter: Schema.optionalKey(Schema.Int) });
 const account = Schema.Struct({
   email: Schema.NonEmptyString,
+  profile: Schema.optionalKey(VibeBossProfile),
   serverTimeAt: Schema.Int,
   state: Schema.Literals(["none", "active", "expired"]),
   kind: Schema.NullOr(Schema.Literals(["subscription", "lifetime", "trial"])),
@@ -65,6 +71,7 @@ class AccountError extends Schema.TaggedError<AccountError>()("AccountError", {
 }) {}
 
 const isAccountError = Schema.is(AccountError);
+const isInputError = Schema.is(CommunityInputError);
 
 export const makeClient = Effect.fnUntraced(function* (platform: string) {
   const http = yield* HttpClient.HttpClient;
@@ -139,27 +146,50 @@ export const makeClient = Effect.fnUntraced(function* (platform: string) {
     );
   return {
     community: Effect.fn("Account.community")(
-      function* (session: string, command: CommunityCommand) {
-        const path =
-          command.type === "mine"
-            ? "mine"
-            : command.type === "remove"
-              ? "review/remove"
-              : command.type === "review"
-                ? "review"
-                : "reports";
-        const url = communityOrigin + path;
+      function* (session: string, command: DesktopCommunityCommand) {
         let request;
         if (command.type === "mine") {
           const query = new URLSearchParams({
             item: command.item,
             reviewIds: command.reviewIds.join(","),
           });
-          request = HttpClientRequest.get(url + "?" + query.toString());
+          request = HttpClientRequest.get(communityOrigin + "mine?" + query.toString());
+        } else if (command.type === "profile") {
+          if (command.action === "nickname") {
+            request = HttpClientRequest.bodyText(
+              HttpClientRequest.post(communityOrigin + "profile"),
+              yield* encode({ nickname: command.nickname }),
+              "application/json",
+            );
+          } else {
+            const form = new FormData();
+            if (command.action === "avatar") {
+              if (command.png.byteLength > 5 * 1024 * 1024)
+                return {
+                  type: "error",
+                  reason: "invalid",
+                  code: "BODY_TOO_LARGE",
+                } satisfies CommunityReply;
+              form.set(
+                "avatar",
+                new File([new Uint8Array(command.png)], "avatar.png", { type: "image/png" }),
+              );
+            } else form.set("reset", "1");
+            request = HttpClientRequest.bodyFormData(
+              HttpClientRequest.post(communityOrigin + "profile/avatar"),
+              form,
+            );
+          }
         } else {
           const { type: _, ...data } = command;
+          const path =
+            command.type === "remove"
+              ? "review/remove"
+              : command.type === "review"
+                ? "review"
+                : "reports";
           request = HttpClientRequest.bodyText(
-            HttpClientRequest.post(url),
+            HttpClientRequest.post(communityOrigin + path),
             yield* encode(data),
             "application/json",
           );
@@ -170,6 +200,23 @@ export const makeClient = Effect.fnUntraced(function* (platform: string) {
         if (response.status === 200) {
           const reply = yield* decodeCommunity(response);
           return reply.type === command.type ? reply : offline;
+        }
+        if (response.status === 413)
+          return {
+            type: "error",
+            reason: "invalid",
+            code: "BODY_TOO_LARGE",
+          } satisfies CommunityReply;
+        if (response.status === 400) {
+          const error = yield* HttpClientResponse.schemaBodyJson(failure)(response).pipe(
+            Effect.option,
+          );
+          const code = error._tag === "Some" ? error.value.error : undefined;
+          return {
+            type: "error",
+            reason: "invalid",
+            ...(isInputError(code) ? { code } : {}),
+          } satisfies CommunityReply;
         }
         const reason =
           response.status === 401
@@ -182,9 +229,7 @@ export const makeClient = Effect.fnUntraced(function* (platform: string) {
                   ? "conflict"
                   : response.status === 429
                     ? "rate_limit"
-                    : response.status === 400
-                      ? "invalid"
-                      : "offline";
+                    : "offline";
         return {
           type: "error",
           reason,

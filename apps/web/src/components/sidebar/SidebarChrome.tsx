@@ -44,7 +44,11 @@ import {
   SidebarTrigger,
   useSidebarMobile,
 } from "../ui/sidebar";
-import { MobilePluginNav, useVibeBossNavItems } from "../vibeboss/VibeBossRail";
+import {
+  MobilePluginNav,
+  useVibeBossNavItems,
+  VibeBossAccountItem,
+} from "../vibeboss/VibeBossRail";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -405,6 +409,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           ) : null}
         </>
       )}
+      {isMobile ? <VibeBossAccountItem /> : null}
       <SidebarThreadUndoNotice />
       <SidebarHostPressureWarning />
       {VIBEBOSS_RAIL && !isMobile ? null : <SidebarUpdatePill />}

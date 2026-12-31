@@ -22,7 +22,7 @@ import type {
   VibeBossMobileAccessState,
 } from "./vibebossMobileAccess.ts";
 import type { VibeBossNoticesResult } from "./vibebossNotices.ts";
-import type { CommunityCommand, CommunityReply } from "./vibebossCommunity.ts";
+import type { DesktopCommunityCommand, CommunityReply } from "./vibebossCommunity.ts";
 import type { VibeBossHudAction, VibeBossHudSnapshot } from "./vibebossHud.ts";
 import type { VibeBossAppIcon } from "./vibebossAppIcon.ts";
 import { VibeBossLocalizedReleaseNote, type VibeBossWhatsNew } from "./vibebossWhatsNew.ts";
@@ -1281,7 +1281,7 @@ export interface DesktopBridge {
     readonly enabled: boolean;
     readonly port?: number;
   }) => Promise<DesktopServerExposureState>;
-  community?: (command: CommunityCommand) => Promise<CommunityReply>;
+  community?: (command: DesktopCommunityCommand) => Promise<CommunityReply>;
   mobileAccess?: (command: VibeBossMobileAccessCommand) => Promise<VibeBossMobileAccessState>;
   getAdvertisedEndpoints: () => Promise<readonly AdvertisedEndpoint[]>;
   getWslState: () => Promise<DesktopWslState>;

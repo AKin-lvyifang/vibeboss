@@ -1,0 +1,56 @@
+.face {
+  --diameter: 1.75rem;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--diameter);
+  height: var(--diameter);
+  border-radius: 50%;
+  overflow: hidden;
+  vertical-align: middle;
+  user-select: none;
+  font-size: calc(var(--diameter) * 0.47);
+  font-weight: 580;
+  line-height: 1;
+  color: var(--muted-foreground);
+  background: light-dark(#ededef, #26262a);
+}
+.face[data-size="36"] {
+  --diameter: 2.25rem;
+}
+.face[data-size="48"] {
+  --diameter: 3rem;
+}
+.face[data-tone="0"] {
+  color: light-dark(#17574b, #ace1d1);
+  background: light-dark(#d4eae4, #173f37);
+}
+.face[data-tone="1"] {
+  color: light-dark(#2a4a73, #c3dcfa);
+  background: light-dark(#dce8f6, #1f3752);
+}
+.face[data-tone="2"] {
+  color: light-dark(#773e16, #ffd5a3);
+  background: light-dark(#f6e3ce, #4e321c);
+}
+.face[data-tone="3"] {
+  color: light-dark(#843942, #ffc7ce);
+  background: light-dark(#f3dfe0, #4b292f);
+}
+.face > img,
+.face > svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.face > svg[stroke] {
+  width: 55%;
+  height: 55%;
+  stroke-width: 1.75;
+}
+.face[data-tone] > svg[stroke] {
+  width: 61%;
+  height: 61%;
+  stroke-width: 1.9;
+}

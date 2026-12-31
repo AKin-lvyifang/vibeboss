@@ -89,6 +89,7 @@ export const GET_SERVER_EXPOSURE_STATE_CHANNEL = "desktop:get-server-exposure-st
 export const SET_SERVER_EXPOSURE_MODE_CHANNEL = "desktop:set-server-exposure-mode";
 export const SET_TAILSCALE_SERVE_ENABLED_CHANNEL = "desktop:set-tailscale-serve-enabled";
 export const COMMUNITY_CHANNEL = "desktop:vibeboss-community";
+export const VIBEBOSS_ACCOUNT_CHANGED_CHANNEL = "desktop:vibeboss-account-changed";
 export const MOBILE_ACCESS_CHANNEL = "desktop:vibeboss-mobile-access";
 export const VIBEBOSS_NOTICES_GET_CHANNEL = "desktop:vibeboss-notices-get";
 export const VIBEBOSS_APP_ICON_GET_CHANNEL = "desktop:vibeboss-app-icon-get";

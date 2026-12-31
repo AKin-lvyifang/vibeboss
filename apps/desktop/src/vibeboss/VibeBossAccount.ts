@@ -1,4 +1,4 @@
-import type { CommunityCommand, CommunityReply } from "@t3tools/contracts/vibebossCommunity";
+import type { DesktopCommunityCommand, CommunityReply } from "@t3tools/contracts/vibebossCommunity";
 import type { VibeBossAccountView } from "@t3tools/contracts/vibebossMobileAccess";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";
@@ -26,6 +26,7 @@ export const makeAccount = Effect.fnUntraced(function* (
   changes: Queue.Queue<void>,
   allowed: Effect.Effect<boolean>,
   onSignOut: Effect.Effect<void>,
+  accountChanged: Effect.Effect<void>,
 ) {
   const activity = yield* DailyActivity.DailyActivity;
   const safe = yield* ElectronSafeStorage.ElectronSafeStorage;
@@ -39,6 +40,7 @@ export const makeAccount = Effect.fnUntraced(function* (
   const clock = yield* Clock.Clock;
   let session: string | undefined;
   let current: AccountStatus | undefined;
+  let profile: AccountStatus["profile"];
   let pending: Effect.Success<typeof client.login> | undefined;
   let problem: VibeBossAccountView["problem"];
   let checking = false;
@@ -52,7 +54,11 @@ export const makeAccount = Effect.fnUntraced(function* (
   let retryAt = 0;
   const now = () => clock.currentTimeMillisUnsafe();
   const view = (): VibeBossAccountView => {
-    const extra = { refreshing: checking, ...(problem ? { problem } : {}) };
+    const extra = {
+      refreshing: checking,
+      ...(problem ? { problem } : {}),
+      ...(profile ? { profile } : {}),
+    };
     if (pending)
       return {
         ...extra,
@@ -92,6 +98,7 @@ export const makeAccount = Effect.fnUntraced(function* (
     session = undefined;
     activity.sessionChanged(undefined);
     current = undefined;
+    profile = undefined;
     pending = undefined;
     problem = undefined;
     trial = undefined;
@@ -105,25 +112,30 @@ export const makeAccount = Effect.fnUntraced(function* (
     const old = session;
     reset();
     problem = reason;
+    yield* accountChanged;
     const stopped = yield* Effect.result(free.snapshot().enabled ? free.stop : Effect.void);
     yield* onSignOut;
     yield* fs.remove(filePath, { force: true });
     if (old) yield* FiberHandle.run(signOut, client.logout(old));
     if (Result.isFailure(stopped)) return yield* stopped.failure;
   });
-  const update = (info: AccountStatus) => {
+  const update = (info: AccountStatus, previous: AccountStatus["profile"]) => {
     offset = info.serverTimeAt - now();
     current = info;
+    // A status request started before a save must not replace the newly displayed profile.
+    if (profile === previous) profile = info.profile;
     problem = undefined;
   };
   const query = Effect.gen(function* () {
     if (!session) return hour;
     const trialRequest = trial;
     trial = undefined;
+    const previous = profile;
     const info = yield* client.status(session);
-    update(info);
+    update(info, previous);
     if (trialRequest && info.trial.canStart && info.binding.version === trialRequest.version) {
       const request = trialRequest;
+      const beforeTrial = profile;
       const started = yield* Effect.result(
         client.trial(session, request.version, request.requestId),
       );
@@ -132,7 +144,7 @@ export const makeAccount = Effect.fnUntraced(function* (
         retryAt = now() + started.failure.delay * 1000;
         return Math.max(5000, started.failure.delay * 1000);
       }
-      update(started.success);
+      update(started.success, beforeTrial);
     }
     const status = current ?? info;
     const remaining = status.endsAt === null ? Infinity : status.endsAt - status.serverTimeAt;
@@ -241,9 +253,16 @@ export const makeAccount = Effect.fnUntraced(function* (
       const wait = retryAt - now();
       if (wait > 0) yield* Effect.sleep(wait);
       checking = true;
+      const before = profile;
       const delay = yield* check;
       checking = false;
       if (!session) break;
+      if (
+        profile?.nickname !== before?.nickname ||
+        profile?.avatarUrl !== before?.avatarUrl ||
+        profile?.color !== before?.color
+      )
+        yield* accountChanged;
       yield* Queue.take(changes).pipe(Effect.timeoutOption(Math.max(1000, delay)));
     }
   });
@@ -266,7 +285,9 @@ export const makeAccount = Effect.fnUntraced(function* (
     pending = undefined;
   });
   const load = Effect.fnUntraced(function* (url: string, key?: string) {
+    const hadProfile = !!profile;
     reset();
+    if (hadProfile) yield* accountChanged;
     client.attach(url, key);
     if (!url) return;
     if (!(yield* fs.exists(filePath))) {
@@ -356,11 +377,15 @@ export const makeAccount = Effect.fnUntraced(function* (
   });
   return {
     community: Effect.fn("Account.submitCommunity")(function* (
-      command: CommunityCommand,
+      command: DesktopCommunityCommand,
     ): Effect.fn.Return<CommunityReply> {
       const currentSession = session;
       if (!currentSession) return { type: "error", reason: "login" };
       const reply = yield* client.community(currentSession, command);
+      if (session === currentSession && reply.type === "profile") {
+        profile = reply.profile;
+        yield* accountChanged;
+      }
       return session === currentSession ? reply : { type: "error", reason: "login" };
     }),
     load,

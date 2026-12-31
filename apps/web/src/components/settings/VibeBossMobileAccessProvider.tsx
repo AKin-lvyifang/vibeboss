@@ -52,13 +52,14 @@ function useMobileAccessState() {
   };
 
   // A late read from before a login or logout must not overwrite its result.
-  const read = useEffectEvent((command: "refresh" | "status") => {
+  const read = useEffectEvent((command: "refresh" | "status", notify = true) => {
     if (!execute || busy) return;
     const request = ++revision.current;
     return execute({ action: command })
       .then((next) => {
         if (revision.current !== request) return;
-        applyState(next);
+        if (notify) applyState(next);
+        else setState(next);
         setFailed(false);
         if (next.account?.state !== "pending") loginStarted.current = false;
       })
@@ -70,7 +71,10 @@ function useMobileAccessState() {
   useEffect(() => {
     if (!execute) return;
     void read("status");
+    const changed = () => void read("status", false);
+    window.addEventListener(VIBEBOSS_ACCOUNT_CHANGED, changed);
     return () => {
+      window.removeEventListener(VIBEBOSS_ACCOUNT_CHANGED, changed);
       revision.current++;
       if (loginStarted.current) void execute({ action: "cancel-login" }).catch(() => undefined);
     };
