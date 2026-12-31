@@ -26,10 +26,12 @@ export function SamplePanelTabs(props: {
       inlineSize={{
         width: props.width,
         handlers: {
+          ref: () => undefined,
           onPointerDown: noop,
           onPointerMove: noop,
           onPointerUp: noop,
           onPointerCancel: noop,
+          onLostPointerCapture: noop,
         },
         observeRow: () => noop,
       }}
