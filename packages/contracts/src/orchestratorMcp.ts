@@ -391,6 +391,7 @@ export const OrchestratorMcpTaskCancelInput = Schema.Struct({
 export type OrchestratorMcpTaskCancelInput = typeof OrchestratorMcpTaskCancelInput.Type;
 
 export const OrchestratorMcpTaskCancelResult = Schema.Struct({
+  taskCardReminder: Schema.optionalKey(Schema.String),
   taskId: NodeId,
   status: Schema.Literals(["cancel_requested", "completed", "failed", "cancelled", "interrupted"]),
 });
@@ -805,6 +806,7 @@ export const orchestratorMcpQueueSendNext = (
     : "The thread was idle, so this started at once and `queue` had no effect. Omit `mode` on your next message, unless it is later work: `queue` hides it from a running turn until that turn ends.";
 
 export const OrchestratorMcpThreadSendResult = Schema.Struct({
+  taskCardReminder: Schema.optionalKey(Schema.String),
   threadId: ThreadId,
   link: Schema.optional(Schema.String),
   messageId: MessageId,
