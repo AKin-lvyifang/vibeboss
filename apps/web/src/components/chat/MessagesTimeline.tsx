@@ -96,6 +96,11 @@ import { Skeleton } from "../ui/skeleton";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { RulesGuideTimelineRow } from "../vibeboss/RulesGuideCards";
 import { useTasteInjections } from "../vibeboss/TasteInjectionLine";
+import {
+  ChatDayRow,
+  useChatDays,
+  useSuperAgentFoldLabel,
+} from "../vibeboss/superAgent/chat/ChatDays";
 import { TaskThreadFoot, TaskThreadTop } from "../vibeboss/superAgent/chat/TaskThread";
 import { useMemoryProposalJump } from "../vibeboss/useMemoryProposalJump";
 import type { AssistantCitationRequest } from "./AssistantCitationSource";
@@ -961,6 +966,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // release follow where nothing listens.
   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const chatDays = useChatDays(citationThreadRef, rows);
   const unreadDividerRowId = useVibeBossUnreadDivider({
     snapshot: vibebossUnreadSnapshot,
     listIdentityKey,
@@ -1923,6 +1929,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
+      {chatDays.has(item.id) ? <ChatDayRow day={chatDays.get(item.id)!} /> : null}
       {unreadDividerRowId === item.id ? <VibeBossUnreadDividerRow /> : null}
       <div
         className="messages-timeline-row-frame"
@@ -2526,6 +2533,8 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
     ctx.onToggleTurnFold(row.runId),
   );
+  const superAgentLabel = useSuperAgentFoldLabel(ctx.threadRef, row.workedFor);
+  const label = superAgentLabel ?? row.label;
 
   return (
     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
@@ -2535,7 +2544,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           loading={loading}
           onToggle={toggle}
           agents={row.agents}
-          label={error ? `${row.label} · ${error}` : row.label}
+          label={error ? `${label} · ${error}` : label}
         />
         <TimelineRowTimestamp
           createdAt={row.createdAt}

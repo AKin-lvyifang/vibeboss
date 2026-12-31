@@ -4,12 +4,17 @@ import type {
   TaskCardAsk,
   TaskCardKind,
   TaskCardRole,
+  TaskCardWaiting,
 } from "@t3tools/contracts/vibebossTaskCards";
 import type {
   TaskCardLevel,
   TaskCardQuestion,
   TaskCardSegment,
 } from "@t3tools/client-runtime/vibeboss-task-cards";
+
+import type { SuperWorkstationTab } from "../../src/components/vibeboss/taskCards/SuperWorkstation";
+import type { TaskIdeasView } from "../../src/components/vibeboss/taskCards/TaskIdeasPage";
+import type { TaskStatsView } from "../../src/components/vibeboss/taskCards/TaskStatsPage";
 
 /** Sample cards for the comparison page, taken from the approved demo. Nothing ships from here. */
 export const ENVIRONMENTS = {
@@ -104,8 +109,9 @@ const openQuestions = (over: Partial<Loose<TaskCard>>) =>
       : "没有");
 const card = (
   machine: Machine,
-  over: Partial<Omit<Loose<TaskCard>, "id" | "roles">> & {
+  over: Partial<Omit<Loose<TaskCard>, "id" | "roles" | "waiting">> & {
     readonly id: string;
+    readonly waiting?: (Loose<TaskCardWaiting> & { readonly gate?: "merge" | "ship" }) | null;
     readonly roles?: ReadonlyArray<Loose<TaskCardRole> & { readonly notPicked?: true }>;
   },
 ): SampleCard => ({
@@ -130,23 +136,40 @@ const card = (
   } as unknown as TaskCard,
 });
 
+const CUT = {
+  number: 1,
+  id: "cut",
+  projectId: "p-echoink",
+  projectTitle: "EchoInk",
+  title: "划词就能翻译",
+  kind: "feature",
+  size: "medium",
+  status: "idea",
+  updatedAt: "2026-12-22T03:00:00.000Z",
+  quote: "划词要是能直接翻译就好了",
+  description: "在笔记里划选一个词或一段话，直接显示翻译，不用切到其他应用。",
+  startedAt: null,
+  idea: {
+    ...IDEA,
+    priority: "high",
+    priorityReason: "同一件事你提过 3 次",
+    findings: [
+      "EchoInk 已经有划词工具条，翻译可以直接加在上面",
+      "翻译能用你已经配好的模型，不用另接服务",
+    ],
+    mentionedAt: "2026-12-20T03:00:00.000Z",
+  },
+} as const;
 const CARDS = {
-  cut: card("home", {
-    number: 1,
-    id: "cut",
-    projectTitle: "EchoInk",
-    title: "划词就能翻译",
-    kind: "feature",
-    size: "medium",
-    status: "idea",
-    updatedAt: "2026-12-22T03:00:00.000Z",
-    quote: "划词要是能直接翻译就好了",
-    description: "在笔记里划选一个词或一段话，直接显示翻译，不用切到其他应用。",
-    idea: IDEA,
+  cut: card("home", CUT),
+  cutPinned: card("home", {
+    ...CUT,
+    idea: { ...CUT.idea, priority: "medium", priorityPinned: true },
   }),
   off: card("work", {
     number: 2,
     id: "off",
+    projectId: "p-trip",
     projectTitle: "Tripplanner",
     title: "没网也能看行程",
     kind: "feature",
@@ -155,12 +178,19 @@ const CARDS = {
     updatedAt: "2026-12-22T02:59:59.000Z",
     quote: "出国没网的时候也想看行程",
     description: "没有网络时也能打开行程，看到航班、酒店和每天的安排。",
-    idea: IDEA,
+    startedAt: null,
+    idea: {
+      ...IDEA,
+      priority: "medium",
+      priorityReason: "只提过 1 次，也没有别的事在等它",
+      findings: ["行程现在只存在服务器上，要先存一份到手机"],
+      mentionedAt: "2026-12-21T03:00:00.000Z",
+    },
   }),
   fcut: card("work", {
     number: 3,
     id: "fcut",
-    projectTitle: "无项目",
+    projectTitle: "",
     title: "自己的剪视频工具",
     kind: "feature",
     size: "large",
@@ -168,11 +198,20 @@ const CARDS = {
     updatedAt: "2026-12-22T02:59:58.000Z",
     quote: "想做个自己用的剪视频工具，口播里停顿的地方自动剪掉",
     description: "做一个自己用的剪视频工具，把口播里停顿和说错的地方自动剪掉。",
-    idea: IDEA,
+    asksAt: ["dispatch"],
+    startedAt: null,
+    idea: {
+      ...IDEA,
+      priority: "low",
+      priorityReason: "12-20 你说先放一放",
+      findings: ["仓库已经建好，还没有改代码"],
+      mentionedAt: "2026-12-18T03:00:00.000Z",
+    },
   }),
   guest: card("work", {
     number: 4,
     id: "guest",
+    projectId: "p-vibeboss",
     projectTitle: "VibeBoss",
     title: "访客链接",
     kind: "feature",
@@ -181,7 +220,14 @@ const CARDS = {
     updatedAt: "2026-12-22T02:59:57.000Z",
     quote: "能不能发个链接给别人，只看不能动",
     description: "生成一个只能看、不能操作的链接，发给别人看会话内容。",
-    idea: IDEA,
+    startedAt: null,
+    idea: {
+      ...IDEA,
+      priority: "low",
+      priorityReason: "12-19 你说先放一放",
+      findings: ["会话页能单独打开，还缺「只能看」的权限"],
+      mentionedAt: "2026-12-15T03:00:00.000Z",
+    },
   }),
   pop: card("work", {
     number: 5,
@@ -1035,6 +1081,7 @@ const CARDS = {
   mob: card("work", {
     number: 21,
     id: "mob",
+    projectId: "p-vibeboss",
     projectTitle: "VibeBoss",
     title: "手机上看 Agent 在忙什么",
     kind: "feature",
@@ -1044,7 +1091,15 @@ const CARDS = {
     quote: "以后出门在手机上也想看看 Agent 在忙什么，先记着",
     description:
       "出门时想在手机上看到哪些 Agent 在执行，哪些在等确认。先做到能看，暂时不做在手机上派任务。",
-    idea: IDEA,
+    asksAt: ["dispatch"],
+    startedAt: null,
+    idea: {
+      ...IDEA,
+      priority: "medium",
+      priorityReason: "要等手机网页推送先验收完",
+      findings: ["手机网页推送还在真机验收", "手机浏览器已经能打开 VibeBoss"],
+      mentionedAt: "2026-12-23T03:00:00.000Z",
+    },
   }),
   web1: card("home", {
     number: 22,
@@ -5191,7 +5246,7 @@ const CARDS = {
     kind: "improve",
     size: "small",
     status: "waiting",
-    waiting: { reason: "hold", note: "你说先不上线", autoStart: false },
+    waiting: { reason: "hold", gate: "ship", autoStart: false },
     asksAt: ["ship"],
     pullRequest: {
       ...PULL_REQUEST,
@@ -5497,9 +5552,74 @@ export interface TaskCardState {
   readonly details?: { readonly key: string; readonly report: boolean };
   readonly reworking?: string;
   readonly reworkText?: string;
+  readonly tab?: SuperWorkstationTab;
+  readonly ideas?: Partial<TaskIdeasView>;
+  readonly stats?: Partial<TaskStatsView>;
+  readonly quotas?: SampleQuotas;
+  readonly statsStatus?: "loading" | "failed";
+  /** Ideas nobody looked at yet. */
+  readonly unread?: ReadonlyArray<string>;
 }
+/** What is left at each agent. Null could not be read, or is not a limit it has. */
+export type SampleQuotas = Readonly<
+  Record<
+    "claudeAgent" | "codex" | "antigravity",
+    { readonly session: number | null; readonly week: number | null; readonly fast?: true }
+  >
+>;
 export const sampleCards = (state: TaskCardState): ReadonlyArray<SampleCard> =>
   state.cards.map((key) => CARDS[key]);
+
+const MORNING = {
+  now: "2026-12-23T01:20:00.000Z",
+  cards: [
+    "cut",
+    "off",
+    "fcut",
+    "guest",
+    "pop",
+    "logp",
+    "drag",
+    "bind",
+    "glogin",
+    "slow",
+    "icon",
+    "ups",
+    "trip",
+    "paste",
+  ],
+} satisfies TaskCardState;
+const EVENING = {
+  now: "2026-12-23T10:40:00.000Z",
+  cards: [
+    "cut",
+    "off",
+    "fcut",
+    "guest",
+    "pop",
+    "logp",
+    "drag2",
+    "bind2",
+    "glogin2",
+    "slow2",
+    "icon2",
+    "ups2",
+    "trip2",
+    "paste2",
+    "ms1",
+    "isl",
+    "nav",
+    "mob",
+    "web1",
+    "web2",
+    "skill",
+  ],
+} satisfies TaskCardState;
+export const QUOTAS: SampleQuotas = {
+  claudeAgent: { session: 72, week: 46 },
+  codex: { session: null, week: 61 },
+  antigravity: { session: 64, week: 22 },
+};
 
 /** The names are those of the demo, so both can be put into the same state. */
 export const TASK_CARD_STATES: Readonly<Record<string, TaskCardState>> = {
@@ -6260,4 +6380,50 @@ export const TASK_CARD_STATES: Readonly<Record<string, TaskCardState>> = {
     cards: ["picked1"],
     levels: { "home:k1": 2 },
   },
+  "想法-列表": { ...MORNING, tab: "ideas" },
+  "想法-展开": { ...MORNING, tab: "ideas", levels: { "home:cut": 2 } },
+  "想法-改过优先级": {
+    ...MORNING,
+    cards: ["cutPinned", ...MORNING.cards.slice(1)],
+    tab: "ideas",
+    levels: { "home:cut": 2 },
+  },
+  "想法-下拉": { ...MORNING, tab: "ideas", menuOpen: true },
+  "想法-只看高": {
+    ...MORNING,
+    tab: "ideas",
+    ideas: { filter: { priority: "high", project: null } },
+  },
+  "想法-范围内没有": {
+    ...MORNING,
+    tab: "ideas",
+    ideas: { filter: { priority: "low", project: "EchoInk" } },
+  },
+  "想法-全空": { now: MORNING.now, cards: ["k1"], tab: "ideas" },
+  "想法-新想法蓝点": { ...MORNING, unread: ["cut"] },
+  "想法-离线": { ...MORNING, tab: "ideas", offline: "home", levels: { "home:cut": 2 } },
+  "统计-7天": { ...EVENING, tab: "stats" },
+  "统计-30天": { ...EVENING, tab: "stats", stats: { days: 30 } },
+  "统计-按模型": { ...EVENING, tab: "stats", stats: { days: 30, by: "models" } },
+  "统计-名单展开": { ...EVENING, tab: "stats", stats: { days: 30, allShown: true } },
+  "统计-指柱子": { ...EVENING, tab: "stats" },
+  "统计-指小时": { ...EVENING, tab: "stats" },
+  "统计-额度告警": {
+    ...EVENING,
+    tab: "stats",
+    quotas: {
+      claudeAgent: { session: null, week: null },
+      codex: { session: null, week: 0 },
+      antigravity: { session: 8, week: 22 },
+    },
+  },
+  "统计-额度消耗过快": {
+    ...EVENING,
+    tab: "stats",
+    quotas: { ...QUOTAS, codex: { session: null, week: 61, fast: true } },
+  },
+  "统计-没有想法": { now: MORNING.now, cards: ["k1"], tab: "stats" },
+  "统计-离线": { ...EVENING, tab: "stats", offline: "work" },
+  "统计-读取中": { ...EVENING, tab: "stats", statsStatus: "loading" },
+  "统计-读取失败": { ...EVENING, tab: "stats", statsStatus: "failed" },
 };

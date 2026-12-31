@@ -5,7 +5,11 @@ import "./super-agent-chat.gt";
 import "@fontsource-variable/inter";
 import "../src/index.css";
 
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2DispatchCommandError,
+} from "@t3tools/contracts/orchestrationV2";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { VibeBossKnowledgeSelection } from "@t3tools/contracts/vibebossKnowledge";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -227,9 +231,10 @@ function answerTaskCards({ cards = [], thread }: ChatState) {
   answer(WS_METHODS.vibebossTaskCardsThreadChoice, () => Effect.never);
 }
 
-function answerSuperAgent({ handover, toolsMissing }: ChatState) {
+function answerSuperAgent({ handover, toolsMissing, moving }: ChatState) {
   let host = { environmentId: HOME as EnvironmentId, label: "主电脑" };
   let modelSelection = MODEL as never;
+  let phase = handover;
   const read = (id: EnvironmentId): SuperAgentState => ({
     revision: 1,
     host: {
@@ -252,7 +257,7 @@ function answerSuperAgent({ handover, toolsMissing }: ChatState) {
     robotChosen: true,
     autoStart: DEFAULT_SUPER_AGENT_AUTO_START,
     level: superAgentLevel([]),
-    ...(handover ? { handover: { to: "公司电脑", phase: handover } } : {}),
+    ...(phase ? { handover: { to: "公司电脑", phase } } : {}),
     ...(toolsMissing ? { toolsMissing } : {}),
   });
   const events = live<SuperAgentState>((id) => [read(id)]);
@@ -262,6 +267,38 @@ function answerSuperAgent({ handover, toolsMissing }: ChatState) {
       return read(id);
     });
   answer(WS_METHODS.vibebossSuperAgentSubscribe, events.subscribe);
+  if (moving) {
+    // Refuses the first message, then moves: ?end=failed stays, ?again refuses the second one too.
+    let refused = 0;
+    answer(
+      ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+      (command: { type: string; commandId: CommandId }, id) =>
+        Effect.gen(function* () {
+          if (command.type !== "message.dispatch") return { sequence: 99 };
+          refused += 1;
+          if (refused > (query.has("again") ? 2 : 1)) return { sequence: 99 };
+          if (refused === 1) {
+            phase = "preparing";
+            yield* changed(id);
+            const end = Effect.suspend(() => {
+              if (query.get("end") === "failed") phase = "failed";
+              else {
+                phase = undefined;
+                host = { environmentId: WORK, label: "公司电脑" };
+              }
+              return changed(id);
+            });
+            yield* end.pipe(Effect.delay("1500 millis"), Effect.forkDetach);
+          }
+          return yield* new OrchestrationV2DispatchCommandError({
+            commandId: command.commandId,
+            commandType: command.type,
+            message: "正在更换 Super Agent 主机，请在切换完成后重发。",
+            code: "super_agent_handover",
+          });
+        }),
+    );
+  }
   answer(WS_METHODS.vibebossSuperAgentOpen, (_input, id) => changed(id));
   answer(WS_METHODS.vibebossSuperAgentConfigure, (input: { modelSelection?: never }, id) => {
     if (input.modelSelection) modelSelection = input.modelSelection;

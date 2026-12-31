@@ -19,16 +19,17 @@ import { useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
-import { BotIcon, FolderIcon } from "lucide-react";
+import { BotIcon, FolderIcon, SquareDashedIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { AgentIcon, providerModelLabel } from "~/components/chat/VibeBossThreadTeam";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
+import { readRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
 import { useClientSettings } from "~/hooks/useSettings";
 import { randomUUID } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useProject } from "~/state/entities";
+import { useProject, useProjects } from "~/state/entities";
 import { environmentAtomList, environmentIdsKey } from "~/state/environmentAtomList";
 import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -36,6 +37,7 @@ import { vibeBossEnvironment } from "~/state/vibeboss";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatUpcomingTimestamp } from "~/timestampFormat";
 
+import { LiveTaskStats } from "./LiveTaskStats";
 import type { TaskCardAgent, TaskCardCommand } from "./taskCardHost";
 import type { TaskCardSource } from "./TaskCards";
 import { useTaskCardStore } from "./taskCardStore";
@@ -93,8 +95,9 @@ function LiveProjectIcon(props: { readonly entry: TaskCardEntry; readonly classN
   const project = useProject(
     card.projectId === null ? null : scopeProjectRef(environmentId, card.projectId),
   );
+  const None = card.projectId === null ? SquareDashedIcon : FolderIcon;
   return project === null ? (
-    <FolderIcon aria-hidden className={props.className} />
+    <None aria-hidden className={props.className} />
   ) : (
     <ProjectFavicon project={project} className={props.className} />
   );
@@ -120,6 +123,9 @@ function useTaskCardCommands() {
   const follow = useAtomCommand(atoms.follow, QUIET);
   const markRead = useAtomCommand(atoms.markRead, QUIET);
   const undo = useAtomCommand(atoms.undo, QUIET);
+  const saveIdea = useAtomCommand(atoms.saveIdea, QUIET);
+  const removeIdea = useAtomCommand(atoms.removeIdea, QUIET);
+  const restoreIdea = useAtomCommand(atoms.restoreIdea, QUIET);
 
   const settleIn = async (environmentId: EnvironmentId, ids: Array<string>, settled: boolean) =>
     valueOf(await settle({ environmentId, input: { ids, settled } }));
@@ -151,6 +157,10 @@ function useTaskCardCommands() {
         return valueOf(await rework({ environmentId, input: { ...at, text: command.text } }));
       case "move":
         return valueOf(await move({ environmentId, input: { ...at, to: command.to } }));
+      case "saveIdea":
+        return valueOf(await saveIdea({ environmentId, input: { ...at, ...command.change } }));
+      case "removeIdea":
+        return valueOf(await removeIdea({ environmentId, input: at }));
       case "setAsk": {
         const { target, ask } = command;
         return valueOf(await setAsk({ environmentId, input: { ...at, target, ask } }));
@@ -184,10 +194,12 @@ function useTaskCardCommands() {
       return () => settleIn(environmentId, [entry.card.id], !settled);
     }
     const { id, revision, undoableUntil } = await change(entry, command);
-    if (undoableUntil === undefined) return null;
+    const back =
+      command.kind === "removeIdea" ? restoreIdea : undoableUntil === undefined ? null : undo;
+    if (back === null) return null;
     return async () =>
       valueOf(
-        await undo({
+        await back({
           environmentId,
           input: { id, expectedRevision: revision, clientRequestId: randomUUID() },
         }),
@@ -243,6 +255,7 @@ export function useLiveTaskCards(threadRef: ScopedThreadRef | null): TaskCardSou
   const navigate = useNavigate();
   const { environments, isReady } = useEnvironments();
   const providers = useEnvironmentProviders();
+  const projects = useProjects();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const commands = useTaskCardCommands();
   const known = environments.filter(({ entry }) => entry.enabled);
@@ -306,6 +319,8 @@ export function useLiveTaskCards(threadRef: ScopedThreadRef | null): TaskCardSou
     },
     machine,
     projectIcon: (entry, className) => <LiveProjectIcon entry={entry} className={className} />,
+    projectsOf: ({ environmentId }) =>
+      projects.filter((project) => project.environmentId === environmentId && !project.archivedAt),
     agentIcon: (entry, agent) => agentIconOf(entry, agent, providersOf(entry)),
     modelName: (entry, { providerInstanceId, model }) =>
       model === undefined
@@ -342,6 +357,12 @@ export function useLiveTaskCards(threadRef: ScopedThreadRef | null): TaskCardSou
       openThread(environmentId, threadId);
     },
     ...commands,
+    Statistics: LiveTaskStats,
+    onIdeaStarted: () => {
+      if (threadRef !== null && readRightPanelSheetLayout(window)) {
+        useRightPanelStore.getState().close(threadRef);
+      }
+    },
     // Never asked, as `questions` is empty.
     answerQuestion: () => Promise.resolve(),
   };

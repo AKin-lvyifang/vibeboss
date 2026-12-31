@@ -1,8 +1,13 @@
-import type { TaskCardLevel } from "@t3tools/client-runtime/vibeboss-task-cards";
+import {
+  EMPTY_TASK_IDEA_FILTER,
+  type TaskCardLevel,
+} from "@t3tools/client-runtime/vibeboss-task-cards";
 import { create } from "zustand";
 
 import type { SuperWorkstationTab } from "./SuperWorkstation";
+import type { TaskIdeasView } from "./TaskIdeasPage";
 import { INITIAL_TASK_LIST_VIEW, type TaskListView } from "./TaskListPage";
+import type { TaskStatsView } from "./TaskStatsPage";
 
 export interface TaskCardNotice {
   readonly id: number;
@@ -13,6 +18,8 @@ export interface TaskCardNotice {
 interface TaskCardStore {
   readonly tab: SuperWorkstationTab;
   readonly view: TaskListView;
+  readonly ideas: TaskIdeasView;
+  readonly stats: TaskStatsView;
   /** Cards opened while they were in the list of tasks: they do not move down under the reader. */
   readonly openedInList: ReadonlyArray<string>;
   readonly rework: { readonly key: string; readonly text: string } | null;
@@ -21,6 +28,8 @@ interface TaskCardStore {
   readonly notice: TaskCardNotice | null;
   /** Cards and questions waiting for an answer from their computer. */
   readonly busy: ReadonlySet<string>;
+  /** Goes to an idea and opens it, whatever the list was showing. */
+  readonly showIdea: (key: string) => void;
   readonly setLevel: (key: string, level: TaskCardLevel | undefined) => void;
   readonly setBusy: (key: string, busy: boolean) => void;
   readonly notify: (
@@ -37,11 +46,19 @@ let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 export const useTaskCardStore = create<TaskCardStore>((set) => ({
   tab: "tasks",
   view: INITIAL_TASK_LIST_VIEW,
+  ideas: { filter: EMPTY_TASK_IDEA_FILTER, sort: "priority", reveal: null },
+  stats: { days: 7, by: "roles", allShown: false },
   openedInList: [],
   rework: null,
   details: null,
   notice: null,
   busy: new Set(),
+  showIdea: (key) =>
+    set(({ view, ideas }) => ({
+      tab: "ideas",
+      ideas: { ...ideas, filter: EMPTY_TASK_IDEA_FILTER, reveal: key },
+      view: { ...view, levels: { ...view.levels, [key]: 2 } },
+    })),
   setLevel: (key, level) =>
     set(({ view }) => {
       const { [key]: _previous, ...levels } = view.levels;

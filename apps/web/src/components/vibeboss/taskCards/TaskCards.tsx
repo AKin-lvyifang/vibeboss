@@ -2,24 +2,27 @@ import type { TaskCard } from "@t3tools/contracts/vibebossTaskCards";
 import {
   finishedCardLeavesAt,
   isTaskCardFinished,
+  openTaskCount,
   taskCardBoard,
   type TaskCardEntry,
   type TaskCardQuestion,
+  taskIdeaBoard,
 } from "@t3tools/client-runtime/vibeboss-task-cards";
 import { taskCardErrorText } from "@t3tools/client-runtime/vibeboss-task-card-text";
 import { part, plural, useGT, useMessages } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { toastManager } from "~/components/ui/toast";
 import { useNowAfterDeadlines } from "~/hooks/useDeadline";
 
-import { SuperWorkstationView } from "./SuperWorkstation";
+import { type SuperWorkstationTab, SuperWorkstationView } from "./SuperWorkstation";
 import { type TaskCardCommand, type TaskCardHost, TaskCardHostProvider } from "./taskCardHost";
 import { useTaskCardStore } from "./taskCardStore";
 import { TaskDetailsDialog } from "./TaskDetailsDialog";
 import type { TaskListPageProps } from "./TaskListPage";
 import { TaskNoticeBar } from "./TaskNoticeBar";
+import { type TaskStatsData, TaskStatsPage } from "./TaskStatsPage";
 
 /** Takes back what was just done. */
 type Undo = () => Promise<unknown>;
@@ -42,6 +45,13 @@ export interface TaskCardSource extends Omit<
   readonly settleAll: (entries: ReadonlyArray<TaskCardEntry>) => Promise<Undo | null>;
   readonly answerQuestion: (questionId: string, optionId: string) => Promise<unknown>;
   readonly markRead: (entry: TaskCardEntry) => void;
+  /** An idea was started from the list, so a list that covers the conversation makes way. */
+  readonly onIdeaStarted: () => void;
+  /** Reads the statistics while it is drawn. Always the same component. */
+  readonly Statistics: ComponentType<{
+    readonly days: 7 | 30;
+    readonly children: (data: TaskStatsData) => ReactNode;
+  }>;
   readonly now?: number;
 }
 
@@ -96,6 +106,9 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
         setLevel(key, undefined);
         if (command.to === "start") notify(gt`“${{ title }}” has started`);
         if (command.to === "resume") notify(gt`“${{ title }}” goes on`);
+        if (command.to === "later") {
+          notify(gt`“${{ title }}” is now under Waiting`, { undo });
+        }
         if (command.to === "recall") notify(gt`“${{ title }}” is back in Ideas`, { undo });
         return;
       case "settle":
@@ -111,7 +124,17 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
       case "pullRequest":
         setLevel(key, undefined);
         return;
+      case "removeIdea":
+        setLevel(key, undefined);
+        notify(gt`“${{ title }}” is removed`, { undo });
+        return;
       case "dispatch":
+        if (card.status !== "idea") return;
+        setLevel(key, undefined);
+        useTaskCardStore.setState({ tab: "tasks", details: null });
+        source.onIdeaStarted();
+        return;
+      case "saveIdea":
       case "setAsk":
     }
   };
@@ -166,7 +189,8 @@ export function SuperWorkstation(props: {
   const { source } = props;
   const gt = useGT();
   const { attempt, undoing } = useAttempt();
-  const { tab, view, openedInList, rework, busy, notify, setLevel } = useTaskCardStore();
+  const { tab, view, ideas, stats, openedInList, rework, busy, notify, setLevel } =
+    useTaskCardStore();
   const clock = useNowAfterDeadlines(
     source.entries
       .filter(({ card }) => isTaskCardFinished(card))
@@ -193,12 +217,50 @@ export function SuperWorkstation(props: {
       { undo: undoing(keys, sent.value), forMs: 8_000 },
     );
   };
-  const ideas = source.entries.filter(({ card }) => card.status === "idea" && card.unread);
+  const newIdeas = source.entries.filter(({ card }) => card.status === "idea" && card.unread);
+  const ideaBoard = taskIdeaBoard({
+    entries: source.entries,
+    filter: ideas.filter,
+    sort: ideas.sort,
+  });
+  const goTo = (next: SuperWorkstationTab) => {
+    // Ideas that arrive while the user looks at them are seen by the time they leave.
+    if (next === "ideas" || tab === "ideas") newIdeas.forEach(source.markRead);
+    useTaskCardStore.setState({ tab: next });
+  };
   return (
     <SuperWorkstationView
       tab={tab}
-      onTabChange={(next) => useTaskCardStore.setState({ tab: next })}
-      newIdeas={ideas.length > 0}
+      onTabChange={goTo}
+      newIdeas={newIdeas.length > 0}
+      ideas={{
+        board: ideaBoard,
+        view: ideas,
+        onViewChange: (change) =>
+          useTaskCardStore.setState((state) => ({ ideas: { ...state.ideas, ...change } })),
+        levels: view.levels,
+        onLevelChange: setLevel,
+        details: source.details,
+        status: source.status,
+        onRetry: source.retry,
+        defaultMenuOpen: props.defaultMenuOpen ?? false,
+      }}
+      stats={
+        <source.Statistics days={stats.days}>
+          {(data) => (
+            <TaskStatsPage
+              data={data}
+              view={stats}
+              onViewChange={(change) =>
+                useTaskCardStore.setState((state) => ({ stats: { ...state.stats, ...change } }))
+              }
+              openTasks={openTaskCount(source.entries)}
+              ideas={ideaBoard}
+              onOpenIdeas={() => goTo("ideas")}
+            />
+          )}
+        </source.Statistics>
+      }
       board={board}
       view={view}
       onViewChange={(change) => {

@@ -237,7 +237,7 @@ function Details(props: {
               <T>Open thread</T>
             </Button>
           )}
-          {status === "draft" && <TaskDispatchButton entry={entry} />}
+          {(status === "draft" || status === "idea") && <TaskDispatchButton entry={entry} />}
           {asks && <TaskAnswers entry={entry} inDetails />}
           {status === "waiting" && <TaskWaitingButton entry={entry} size="card" />}
           {reworkable && (

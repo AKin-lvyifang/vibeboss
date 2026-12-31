@@ -48,13 +48,15 @@ export interface ChatState {
   readonly toolsMissing?: boolean;
   readonly handover?: "preparing" | "failed";
   readonly running?: boolean;
+  /** The Super Agent moves away while the user sends something. */
+  readonly moving?: boolean;
 }
 
 type Said =
-  | { readonly you: string; readonly id?: string; readonly by?: "agent"; readonly at?: string }
+  | { readonly you: string; readonly id?: string; readonly by?: "agent"; readonly yesterday?: true }
   | { readonly it: string; readonly streaming?: true }
   | { readonly did: Body; readonly recordId?: string }
-  | { readonly tool: Record<string, unknown> };
+  | { readonly ran: string };
 
 /** The projects of the sample cards, so their icons show. */
 export const PROJECTS = ["VibeBoss", "EchoInk", "Tripplanner"].map((title) => ({
@@ -180,6 +182,21 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   hd_failed: { cards: [isl], said: [{ you: "早" }], offline: true, handover: "failed" },
   tools_missing: { cards: [isl], said: [{ you: "早" }], toolsMissing: true },
   empty: { cards: [], said: [] },
+  talk: {
+    cards: [trip, isl],
+    said: [
+      { you: "我的行程首页出两版，明天要", yesterday: true },
+      { ran: "读取全局记忆" },
+      { ran: "新建任务，派给 Tripplanner 项目主控" },
+      { it: "已派给 Tripplanner。设计会用两家智能体各出一版，互不参考，完成后一起给你选。" },
+      cards(trip),
+      { you: "有人说手机上贴不了图，查一下" },
+      { ran: "新建任务，派给 VibeBoss 项目主控" },
+      { it: "已派给 VibeBoss 去查。修好以后停在发版前，由你决定什么时候发。" },
+      cards(isl),
+    ],
+  },
+  busy: { cards: [], said: [{ you: "灵动岛那件怎么样了" }], moving: true },
   thinking: { cards: [], said: [{ you: "灵动岛那件怎么样了" }], running: true },
   moved: {
     cards: [isl],
@@ -522,17 +539,24 @@ export function chatThread(
       status: "completed",
       requestedAt: at(minute),
       startedAt: at(minute),
-      completedAt: at(minute + 1),
+      completedAt: at(minute + 5 / 60),
       checkpointId: null,
       contextHandoffId: null,
     });
+  let minute = 0;
   const items = said.map((entry, ordinal) => {
     const itemId = ("you" in entry ? entry.id : undefined) ?? `${id}-${ordinal}`;
-    if ("you" in entry || runs.length === 0) open(itemId, ordinal * 2);
+    if ("you" in entry || runs.length === 0) {
+      minute = ordinal * 2 - ("yesterday" in entry ? 24 * 60 : 0);
+      open(itemId, minute);
+    }
+    // Everything a message set off took five seconds.
+    const time = at("you" in entry ? minute : minute + 5 / 60);
     const base = {
       id: TurnItemId.make(itemId),
       threadId,
-      runId: runs.at(-1)!.id,
+      // The server adds this line on its own, outside any turn.
+      runId: "did" in entry && entry.did.kind === "hostMoved" ? null : runs.at(-1)!.id,
       nodeId: null,
       providerThreadId: null,
       providerTurnId: null,
@@ -541,9 +565,9 @@ export function chatThread(
       ordinal,
       status: "completed",
       title: null,
-      startedAt: at(ordinal * 2),
-      completedAt: at(ordinal * 2 + 1),
-      updatedAt: at(ordinal * 2 + 1),
+      startedAt: time,
+      completedAt: time,
+      updatedAt: time,
     };
     const item =
       "you" in entry
@@ -576,7 +600,7 @@ export function chatThread(
                   body: entry.did,
                 },
               }
-            : { ...base, ...entry.tool };
+            : { ...base, type: "command_execution", input: entry.ran, output: "", exitCode: 0 };
     return decodeItem(item);
   });
   const last = runs.at(-1);

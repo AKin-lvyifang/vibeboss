@@ -4,9 +4,15 @@
 import "@fontsource-variable/inter";
 import "../src/index.css";
 
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { TaskCard } from "@t3tools/contracts/vibebossTaskCards";
-import { type TaskCardEntry, taskCardKey } from "@t3tools/client-runtime/vibeboss-task-cards";
+import type { QuotaReading, QuotaRing } from "@t3tools/client-runtime/vibeboss-quota-rings";
+import {
+  EMPTY_TASK_IDEA_FILTER,
+  type TaskCardEntry,
+  taskCardKey,
+} from "@t3tools/client-runtime/vibeboss-task-cards";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -14,8 +20,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { GTProvider, initializeGT, setLocale } from "gt-react";
-import { FolderIcon } from "lucide-react";
-import { useState } from "react";
+import { CpuIcon, FileTextIcon, FolderIcon, SquareDashedIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { ProviderInstanceIcon } from "../src/components/chat/ProviderInstanceIcon";
@@ -31,15 +37,18 @@ import {
 import { useTaskCardStore } from "../src/components/vibeboss/taskCards/taskCardStore";
 import { TaskChatCard } from "../src/components/vibeboss/taskCards/TaskChatCard";
 import { INITIAL_TASK_LIST_VIEW } from "../src/components/vibeboss/taskCards/TaskListPage";
+import type { TaskStatsData } from "../src/components/vibeboss/taskCards/TaskStatsPage";
 import { TaskThreadBar } from "../src/components/vibeboss/taskCards/TaskThreadBar";
 import { refreshTheme } from "../src/hooks/useTheme";
 import catalog from "../src/i18n/translations/zh.json";
 import {
   ENVIRONMENTS,
+  QUOTAS,
   sampleCards,
   TASK_CARD_STATES,
   type TaskCardState,
 } from "./fixtures/taskCards";
+import { SAMPLE_STATS } from "./fixtures/taskStats";
 import { SamplePanelTabs } from "./fixtures/panelTabs";
 
 const query = new URLSearchParams(location.search);
@@ -59,6 +68,13 @@ const keyOf = (key: string) => {
   const [machine, id] = key.split(":") as [keyof typeof ENVIRONMENTS, string];
   return taskCardKey(ENVIRONMENTS[machine].id, id);
 };
+const PROJECTS = [
+  { id: ProjectId.make("p-vibeboss"), title: "VibeBoss" },
+  { id: ProjectId.make("p-echoink"), title: "EchoInk" },
+  { id: ProjectId.make("p-trip"), title: "Tripplanner" },
+  { id: ProjectId.make("p-echoink-site"), title: "EchoInk 官网" },
+  { id: ProjectId.make("p-vibeboss-site"), title: "VibeBoss 官网" },
+];
 const say = (title: string) => void toastManager.add({ type: "info", title });
 
 /** What a click makes of a card, close enough to see the list move. */
@@ -89,9 +105,24 @@ function after(card: TaskCard, command: TaskCardCommand, now: string): Partial<T
       return { ...going, activity: "reworking", reworkCount: card.reworkCount + 1 };
     case "dispatch":
     case "move":
-      return command.kind === "move" && command.to === "recall"
-        ? { ...going, status: "idea" }
-        : going;
+      if (command.kind === "move" && command.to === "recall") return { ...going, status: "idea" };
+      if (command.kind === "move" && command.to === "later") {
+        return { ...waits("hold"), waiting: { reason: "user", autoStart: true } };
+      }
+      return going;
+    case "saveIdea": {
+      const { projectId, size, priority } = command.change;
+      return {
+        ...(size && { size }),
+        ...(projectId !== undefined && {
+          projectId,
+          projectTitle: PROJECTS.find(({ id }) => id === projectId)?.title ?? "",
+        }),
+        ...(priority && card.idea && { idea: { ...card.idea, priority, priorityPinned: true } }),
+      };
+    }
+    case "removeIdea":
+      return { status: "dropped", settledAt: now };
     case "settle":
       return { settledAt: command.settled ? now : null };
     case "follow":
@@ -115,8 +146,75 @@ function after(card: TaskCard, command: TaskCardCommand, now: string): Partial<T
   }
 }
 
+const reading = (percent: number, fast: boolean, resetsAt: string): QuotaReading => ({
+  percent,
+  warn: fast || (percent > 0 && percent <= 10),
+  resetsAt: Date.parse(resetsAt),
+  minutes: null,
+});
+const RESETS = {
+  claudeAgent: ["2026-12-23T16:10", "2026-12-24T09:00"],
+  codex: ["2026-12-23T16:10", "2026-12-26T09:00"],
+  antigravity: ["2026-12-23T18:00", "2026-12-27T09:00"],
+} as const;
+const AGENT_NAMES: Readonly<Record<string, string>> = {
+  claudeAgent: "Claude",
+  codex: "Codex",
+  antigravity: "Antigravity",
+};
+
+function SampleStatistics(props: {
+  readonly days: 7 | 30;
+  readonly children: (data: TaskStatsData) => ReactNode;
+}) {
+  const { statsStatus: status = "ready", quotas = QUOTAS, offline } = state!;
+  return props.children({
+    stats: status === "ready" ? SAMPLE_STATS[props.days] : null,
+    status,
+    retry: () => say("retry"),
+    behind:
+      offline === undefined
+        ? []
+        : [{ label: ENVIRONMENTS[offline].label, online: false, until: "2026-12-22" }],
+    quotas: (["claudeAgent", "codex", "antigravity"] as const).map((driver): QuotaRing => {
+      const { session, week, fast = false } = quotas[driver];
+      const [soon, late] = RESETS[driver];
+      return {
+        driver: ProviderDriverKind.make(driver),
+        accentColor: undefined,
+        session: session === null ? null : reading(session, fast, soon),
+        long: week === null ? null : { ...reading(week, fast, late), kind: "weekly" },
+      };
+    }),
+    agentName: (driver) => AGENT_NAMES[driver] ?? driver,
+    agentLogo: (driver) => (
+      <ProviderInstanceIcon driverKind={driver} displayName="" showBadge={false} />
+    ),
+    shareIcon: ({ driver }, by) =>
+      driver !== undefined ? (
+        <ProviderInstanceIcon
+          driverKind={ProviderDriverKind.make(driver)}
+          displayName=""
+          size="compact"
+          showBadge={false}
+        />
+      ) : by === "models" ? (
+        <CpuIcon aria-hidden />
+      ) : (
+        <FileTextIcon aria-hidden />
+      ),
+    modelName: (model) => model,
+    formatWhen: (iso) => new Date(iso).toTimeString().slice(0, 5),
+    openUsage: () => say("openUsage"),
+  });
+}
+
 function useSampleSource(state: TaskCardState): TaskCardSource {
-  const [cards, setCards] = useState(() => sampleCards(state));
+  const [cards, setCards] = useState(() =>
+    sampleCards(state).map((one) =>
+      state.unread?.includes(one.card.id) ? { ...one, card: { ...one.card, unread: true } } : one,
+    ),
+  );
   const [questions, setQuestions] = useState(state.questions ?? []);
   const [offline, setOffline] = useState(state.offline);
   const isOnline = (environmentId: string) =>
@@ -158,9 +256,14 @@ function useSampleSource(state: TaskCardState): TaskCardSource {
     projectIcon: ({ card }, className) =>
       card.projectTitle === "VibeBoss" ? (
         <img src="/apple-touch-icon.png" alt="" className={className} />
+      ) : card.projectId === null && card.projectTitle === "" ? (
+        <SquareDashedIcon aria-hidden className={className} />
       ) : (
         <FolderIcon aria-hidden className={className} />
       ),
+    projectsOf: () => PROJECTS,
+    Statistics: SampleStatistics,
+    onIdeaStarted: () => say("onIdeaStarted"),
     agentIcon: (_entry, { driver }) => (
       <ProviderInstanceIcon
         driverKind={ProviderDriverKind.make(driver ?? "codex")}
@@ -275,6 +378,9 @@ if (state !== undefined) {
         Object.entries(state.levels ?? {}).map(([key, level]) => [keyOf(key), level]),
       ),
     },
+    tab: state.tab ?? "tasks",
+    ideas: { filter: EMPTY_TASK_IDEA_FILTER, sort: "priority", reveal: null, ...state.ideas },
+    stats: { days: 7, by: "roles", allShown: false, ...state.stats },
     details: state.details ? { key: keyOf(state.details.key), report: state.details.report } : null,
     rework: state.reworking ? { key: keyOf(state.reworking), text: state.reworkText ?? "" } : null,
     busy: new Set(

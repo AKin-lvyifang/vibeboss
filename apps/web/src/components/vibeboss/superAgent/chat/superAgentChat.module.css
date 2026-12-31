@@ -16,8 +16,8 @@
   .line[data-wraps] {
     flex-wrap: wrap;
 
-    & > .actions {
-      margin-inline-start: 24px;
+    & > .actions[data-end] {
+      margin-inline-start: 0;
     }
   }
 }
@@ -39,6 +39,13 @@
 .words {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.day {
+  padding-block: 6px 18px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
 }
 .link {
   cursor: pointer;
@@ -635,6 +642,25 @@
   }
   & :global([data-message-role="assistant"]):has(:global([data-assistant-meta])) {
     padding-bottom: 0;
+  }
+  & :global([data-timeline-row-kind]):empty {
+    padding-bottom: 0;
+  }
+  & :global([data-timeline-row-kind="turn-fold"]) {
+    padding-bottom: 8px;
+
+    & > div {
+      padding: 2px 0 0;
+      border: 0;
+    }
+    & button {
+      padding: 2px 4px;
+      font-size: 13px;
+      line-height: 19.5px;
+    }
+  }
+  & :global([data-timeline-row-kind="working"]) > div {
+    border: 0;
   }
   & :global([data-chat-composer-body]) {
     padding: 14px 16px 0;

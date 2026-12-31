@@ -431,6 +431,7 @@
     margin-right: -2px;
   }
   &[data-fold~="machine"] [data-fact="machine"],
+  &[data-fold~="priority"] [data-fact="priority"],
   &[data-fold~="kind"] [data-fact="kind"] {
     gap: 0;
 
@@ -1139,6 +1140,12 @@ button.node {
     display: inline-flex;
     align-items: baseline;
     gap: 4px;
+
+    & > svg {
+      width: 13px;
+      height: 13px;
+      align-self: center;
+    }
   }
   & b {
     color: var(--muted-foreground);
@@ -1156,8 +1163,129 @@ button.node {
     0 1px 2px rgb(0 0 0 / 6%);
   transform-origin: 0 50%;
 }
-:global(.dark) .thumb {
+/* The same switch as a field: gray, with the chosen part raised. */
+.choice {
+  display: inline-flex;
+  height: 28px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--input) 40%, transparent);
+
+  & > button {
+    display: inline-flex;
+    height: 24px;
+    cursor: pointer;
+    align-items: center;
+    gap: 5px;
+    padding: 0 11px;
+    border-radius: 6px;
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+
+    &:hover,
+    &[aria-pressed="true"] {
+      color: var(--foreground);
+    }
+    &[aria-pressed="true"] {
+      background: var(--background);
+      box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+    }
+    &:disabled {
+      pointer-events: none;
+      opacity: 0.64;
+    }
+  }
+}
+:global(.dark) .choice > button[aria-pressed="true"] {
   background: rgb(255 255 255 / 8%);
+}
+
+/* Ideas: the filters in one line, then cards like the tasks have. */
+.ideaBar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+
+  & > .segments {
+    margin: 0;
+    flex: none;
+  }
+}
+.mentioned {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  line-height: 18px;
+}
+.tag[data-strong] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.ideaText {
+  padding: 11px 0;
+
+  & > p {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  & > ul {
+    margin: 6px 0 0;
+    padding: 0 0 0 16px;
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+    line-height: 1.65;
+    list-style: disc;
+  }
+}
+.ideaFields {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 10px;
+  padding: 11px 0;
+  font-size: 13px;
+
+  & > span {
+    align-self: start;
+    color: var(--muted-foreground);
+    line-height: 28px;
+  }
+  & > .choice {
+    justify-self: start;
+  }
+  & small {
+    display: block;
+    margin-top: 4px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  & [data-slot="select-trigger"] {
+    min-width: 125px;
+    border-radius: 8px;
+    font-size: 12.5px;
+  }
+}
+.ideaFoot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 11px 0;
+
+  & > button:first-child {
+    margin-left: -8px;
+    padding-inline: 8px;
+    font-size: 12.5px;
+  }
 }
 .waitingHead {
   display: flex;
@@ -1822,6 +1950,11 @@ button.node {
     margin-right: 0;
   }
 }
+@media (max-width: 430px) {
+  .ideaBar > .segments svg {
+    display: none;
+  }
+}
 @media (max-width: 767px) {
   .noticeBar {
     bottom: 150px;
@@ -1871,6 +2004,25 @@ button.node {
   }
   .waitingHead {
     height: 42px;
+  }
+  .choice {
+    height: 34px;
+
+    & > button {
+      height: 30px;
+      padding: 0 14px;
+    }
+  }
+  .ideaFields {
+    & > span {
+      line-height: 34px;
+    }
+    & [data-slot="select-trigger"] {
+      height: 34px;
+    }
+  }
+  .ideaFoot > button {
+    height: 36px;
   }
   .chatFrame {
     max-width: none;

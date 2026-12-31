@@ -33,6 +33,7 @@ import {
   TaskSizeLights,
   TaskStatusBadge,
   TaskStepPips,
+  useTaskProjectName,
 } from "./parts";
 import css from "./taskCards.module.css";
 import { useTaskCardHost } from "./taskCardHost";
@@ -228,6 +229,7 @@ export function TaskPanelCard(props: TaskPanelCardProps) {
   const m = useMessages();
   const host = useTaskCardHost();
   const factRow = useFactFold();
+  const project = useTaskProjectName(entry.card);
   const { card } = entry;
   const { title } = card;
   const finished = isTaskCardFinished(card);
@@ -294,10 +296,10 @@ export function TaskPanelCard(props: TaskPanelCardProps) {
         <div ref={factRow} className={css.factRow}>
           <TaskProjectIcon entry={entry} className={css.projectIcon!} />
           <SharedTooltipTrigger
-            label={card.projectTitle}
+            label={project}
             render={<span className={css.project} data-fact="project" dir="auto" />}
           >
-            {card.projectTitle}
+            {project}
           </SharedTooltipTrigger>
           <TaskMachineTag entry={entry} />
           <TaskKindTag kind={card.kind} />
