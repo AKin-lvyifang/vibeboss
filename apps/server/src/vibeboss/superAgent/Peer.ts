@@ -1,0 +1,165 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SuperAgentError } from "@t3tools/contracts/vibebossSuperAgent";
+import * as ByteSize from "effect/ByteSize";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as SqlClient from "effect/sql/SqlClient";
+import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
+import { ServerConfig } from "../../config.ts";
+import { LINK_EXPIRES_AT_HEADER } from "../../mcp/McpInvocationContext.ts";
+import { PeerLinks } from "../../peer/PeerLinks.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
+import { PeerHttpClient } from "../PeerHttpClient.ts";
+import { bindPeerSession } from "../SyncStore.ts";
+import { threadId } from "./Identity.ts";
+import * as Profile from "./Profile.ts";
+import * as Replica from "./Replica.ts";
+
+const path = "/api/links/super-agent";
+const Request = Schema.Struct({ action: Schema.Literal("exchange"), copy: Replica.Replica });
+const decode = Schema.decodeUnknownEffect(Request);
+const reply = Schema.decodeUnknownEffect(Replica.Replica);
+type Receive = (
+  request: typeof Request.Type,
+  session: string,
+) => Effect.Effect<unknown, SuperAgentError>;
+const endpoints = new Map<string, Receive>();
+const refused = (status: number) => HttpServerResponse.empty({ status });
+const endpoint = Effect.gen(function* () {
+  const req = yield* HttpServerRequest.HttpServerRequest;
+  if (
+    req.headers.origin !== undefined ||
+    (yield* ServerSettingsService).managedPolicy?.limits?.linkedEnvironments === false
+  )
+    return refused(403);
+  const auth = yield* (yield* EnvironmentAuth).authenticateMcpClient(req).pipe(Effect.option);
+  if (Option.isNone(auth)) return refused(401);
+  const { peerLink, access, sessionId, linkExpiresAt } = auth.value;
+  if (!peerLink || access !== "full-access") return refused(403);
+  const receive = endpoints.get((yield* ServerConfig).stateDir);
+  if (!receive) return refused(503);
+  const request = yield* req.json.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(10 * 1024 * 1024)),
+    Effect.flatMap(decode),
+  );
+  const result = yield* receive(request, sessionId);
+  return HttpServerResponse.jsonUnsafe(result, {
+    headers: {
+      "cache-control": "no-store",
+      ...(linkExpiresAt ? { [LINK_EXPIRES_AT_HEADER]: DateTime.formatIso(linkExpiresAt) } : {}),
+    },
+  });
+}).pipe(Effect.orElseSucceed(() => refused(400)));
+export const http = HttpRouter.addAll(Effect.succeed([HttpRouter.route("POST", path, endpoint)]));
+
+export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local) {
+  const links = yield* PeerLinks;
+  const sql = yield* SqlClient.SqlClient;
+  const client = yield* PeerHttpClient;
+  const bind = bindPeerSession(sql);
+  const store = yield* Replica.make(host);
+  const self = host.local.environmentId;
+  const linkDate = Effect.fn("SuperAgent.linkDate")(function* (id: EnvironmentId) {
+    const link = yield* links.get(id);
+    return !links.disabled &&
+      Option.isSome(link) &&
+      link.value.access === "full-access" &&
+      DateTime.isGreaterThan(link.value.expiresAt, yield* DateTime.now)
+      ? DateTime.formatIso(link.value.linkedAt)
+      : undefined;
+  });
+  const receive: Receive = Effect.fn("SuperAgent.receive")(function* (request, session) {
+    const { from, to } = request.copy;
+    if (self !== to || from === self) return yield* Profile.error("conflict", "关联电脑不匹配。");
+    yield* bind(session, from, true);
+    const date = yield* linkDate(from);
+    yield* store.accept(request.copy, date);
+    return yield* store.send(from, !!date);
+  }, Effect.mapError(Profile.failed));
+  yield* Effect.acquireRelease(
+    Effect.sync(() => endpoints.set(host.stateDir, receive)),
+    () =>
+      Effect.sync(() => {
+        if (endpoints.get(host.stateDir) === receive) endpoints.delete(host.stateDir);
+      }),
+  );
+  const skip = new Set<EnvironmentId>();
+  const exchange = Effect.fn("SuperAgent.exchange")(
+    function* (id: EnvironmentId) {
+      const target = yield* links.resolve(id, true);
+      if (!target.capabilities.linkSuperAgentV1 || target.link.access !== "full-access") {
+        skip.add(id);
+        return;
+      }
+      const request = HttpClientRequest.post(target.url + path).pipe(
+        HttpClientRequest.setHeader("authorization", "Bearer " + target.token),
+        HttpClientRequest.bodyJsonUnsafe({
+          action: "exchange",
+          copy: yield* store.send(id, true),
+        } satisfies typeof Request.Type),
+      );
+      const response = yield* HttpClient.withScope(client).execute(request);
+      if (response.status !== 200)
+        return yield* Profile.error("unavailable", "对方未接受主机信息。");
+      const renewed = Option.flatMap(
+        Option.fromNullishOr(response.headers[LINK_EXPIRES_AT_HEADER]),
+        DateTime.make,
+      );
+      if (Option.isSome(renewed)) yield* links.recordExpiry(id, renewed.value);
+      const incoming = yield* reply(yield* response.json);
+      if (incoming.from !== id) return yield* Profile.error("conflict", "关联电脑不匹配。");
+      yield* store.accept(incoming, DateTime.formatIso(target.link.linkedAt));
+      return incoming;
+    },
+    Effect.scoped,
+    Effect.timeout("5 seconds"),
+  );
+  const names = links.names.pipe(Effect.orElseSucceed(() => []));
+  const refresh = Effect.gen(function* () {
+    for (const { environmentId: id } of yield* names)
+      if (!skip.has(id)) yield* exchange(id).pipe(Effect.ignore);
+  });
+  const cards = Effect.gen(function* () {
+    const result = [];
+    for (const { environmentId: id } of yield* names) {
+      if (!(yield* linkDate(id))) continue;
+      const copy = yield* store.copy(id);
+      if (copy) result.push({ label: copy.label, cards: copy.cards });
+    }
+    return result;
+  }).pipe(Effect.orElseSucceed(() => []));
+  host.agent.attach({ refresh, cards });
+  const changes = Stream.fromPubSub(host.store.changes).pipe(
+    Stream.filter((e) => !!(e.agent || e.ids)),
+    Stream.map(() => undefined),
+  );
+  const messages = host.engine.streamDomainEvents.pipe(
+    Stream.filter(
+      (e) =>
+        (e.type === "message.updated" && e.payload.threadId === threadId && !e.payload.streaming) ||
+        (e.type === "run.updated" && e.payload.threadId === threadId && !!e.payload.completedAt),
+    ),
+    Stream.map(() => undefined),
+  );
+  const connected = (links.connectionChanges ?? Stream.empty).pipe(
+    Stream.map((id) => {
+      skip.delete(id);
+    }),
+  );
+  yield* Stream.merge(Stream.merge(changes, messages), connected).pipe(
+    Stream.debounce("150 millis"),
+    Stream.runForEach(() => refresh),
+    Effect.forkScoped,
+  );
+  yield* refresh.pipe(Effect.forkScoped);
+  return { ...store, exchange, refresh };
+});

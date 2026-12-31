@@ -65,7 +65,7 @@ export function driver(
         : undefined;
   return { providerInstanceId, driver: kind, label, available: !note, ...(note ? { note } : {}) };
 }
-type Host = {
+export type Host = {
   environmentId: EnvironmentId;
   label: Effect.Effect<string>;
   choices: Effect.Effect<
@@ -111,9 +111,17 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
       );
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   let service: { host: Host; profile: Effect.Success<ReturnType<typeof Profile.make>> } | undefined;
+  type Remote = {
+    refresh: Effect.Effect<void>;
+    cards: Effect.Effect<
+      readonly { label: string; cards: readonly import("./Replica.ts").Card[] }[]
+    >;
+  };
+  let remote: Remote | undefined;
   const open = (host: Host) =>
     serial(
       Effect.gen(function* () {
+        if (remote && !(yield* state).host) yield* remote.refresh;
         const config = yield* state;
         if (config.host && config.host.environmentId !== host.environmentId)
           return yield* notHost();
@@ -142,6 +150,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
         const label = config.host?.label ?? (yield* host.label);
         return yield* update((current) => ({
           ...current,
+          firstOpenedAt: current.firstOpenedAt ?? current.host?.claimedAt ?? claimedAt,
           host: current.host ?? {
             environmentId: host.environmentId,
             label,
@@ -160,6 +169,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
       Stream.unwrap(
         Effect.gen(function* () {
           const changes = yield* PubSub.subscribe(store.changes);
+          if (remote) yield* remote.refresh.pipe(Effect.forkScoped);
           return Stream.concat(
             Stream.fromEffect(state),
             Stream.fromSubscription(changes).pipe(
@@ -204,6 +214,10 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
     update,
     handlers,
     open,
+    attach: (r: Remote) => {
+      remote = r;
+    },
+    remoteCards: Effect.suspend(() => remote?.cards ?? Effect.succeed([])),
     connect: (host: Host, profile: Effect.Success<ReturnType<typeof Profile.make>>) => {
       service = { host, profile };
     },

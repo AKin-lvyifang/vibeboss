@@ -242,7 +242,10 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
       finishedCards: state.finishedCards ?? 0,
       knownDays: Math.max(
         1,
-        1 + Math.floor((Date.parse(at) - Date.parse(host.claimedAt)) / 86400000),
+        1 +
+          Math.floor(
+            (Date.parse(at) - Date.parse(state.firstOpenedAt ?? host.claimedAt)) / 86400000,
+          ),
       ),
     } satisfies SuperAgentProfile;
   });
@@ -271,6 +274,7 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
       ...data.log.changes.filter((c) => c.id !== change.id).map((c) => trackEdit(c, change)),
     ];
     yield* atomic(file, encode({ ...data.log, changes }));
+    if (chapter !== "about") yield* deps.store.notify({ agent: true });
     if (change.position) yield* deps.remember(change);
     return yield* present(yield* load);
   });

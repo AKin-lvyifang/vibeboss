@@ -114,49 +114,47 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         .pipe(Effect.asVoid, Effect.mapError(Profile.failed));
     },
   });
-  agent.connect(
-    {
-      environmentId,
-      label: environment.getDescriptor.pipe(Effect.map((d) => d.label)),
-      choices,
-      ensure: Effect.fn("SuperAgent.ensure")(function* (modelSelection) {
-        yield* fs.makeDirectory(root, { recursive: true });
-        const existing = yield* projects.getById(projectId);
-        if (Option.isNone(existing))
-          yield* projects.bootstrap({
-            commandId: CommandId.make("open:" + projectId),
-            projectId,
-            title: "Super Agent",
-            workspaceRoot: root,
-          });
-        else if (existing.value.workspaceRoot !== root)
-          return yield* Profile.error("conflict", "专属项目目录已变化。");
-        if (yield* engine.getThreadShell(threadId)) return;
-        const provider = (yield* registry.getProviders).find(
-          (p) => p.instanceId === modelSelection.instanceId,
-        );
-        const runtimeMode = yield* resolveRuntimeMode(
-          (yield* settings.getSettings).defaultRuntimeMode,
-          undefined,
-          { modelSelection, supportedRuntimeModes: provider?.supportedRuntimeModes },
-        );
-        yield* launches.launch({
-          threadId,
-          commandId: CommandId.make("open:" + threadId),
-          title: "Super Agent",
-          titleRenamed: true,
+  const local: import("./SuperAgent.ts").Host = {
+    environmentId,
+    label: environment.getDescriptor.pipe(Effect.map((d) => d.label)),
+    choices,
+    ensure: Effect.fn("SuperAgent.ensure")(function* (modelSelection) {
+      yield* fs.makeDirectory(root, { recursive: true });
+      const existing = yield* projects.getById(projectId);
+      if (Option.isNone(existing))
+        yield* projects.bootstrap({
+          commandId: CommandId.make("open:" + projectId),
           projectId,
-          modelSelection,
-          runtimeMode,
-          interactionMode: "default",
-          workspaceStrategy: { type: "root" },
-          createdBy: "user",
-          creationSource: "server",
+          title: "Super Agent",
+          workspaceRoot: root,
         });
-      }, Effect.mapError(Profile.failed)),
-    },
-    profile,
-  );
+      else if (existing.value.workspaceRoot !== root)
+        return yield* Profile.error("conflict", "专属项目目录已变化。");
+      if (yield* engine.getThreadShell(threadId)) return;
+      const provider = (yield* registry.getProviders).find(
+        (p) => p.instanceId === modelSelection.instanceId,
+      );
+      const runtimeMode = yield* resolveRuntimeMode(
+        (yield* settings.getSettings).defaultRuntimeMode,
+        undefined,
+        { modelSelection, supportedRuntimeModes: provider?.supportedRuntimeModes },
+      );
+      yield* launches.launch({
+        threadId,
+        commandId: CommandId.make("open:" + threadId),
+        title: "Super Agent",
+        titleRenamed: true,
+        projectId,
+        modelSelection,
+        runtimeMode,
+        interactionMode: "default",
+        workspaceStrategy: { type: "root" },
+        createdBy: "user",
+        creationSource: "server",
+      });
+    }, Effect.mapError(Profile.failed)),
+  };
+  agent.connect(local, profile);
   const visible = projects
     .listShells()
     .pipe(
@@ -343,6 +341,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         now,
         projects: projectList,
         cards,
+        remote: yield* agent.remoteCards,
         recent: options.messageId ? yield* recent(options.messageId) : [],
       });
       return yield* RuleDelivery.prepare(
@@ -372,6 +371,11 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     yield* Tools.fallback(runtime.tools.open, yield* visible, true, message);
   });
   return {
+    engine,
+    local,
+    store,
+    agent,
+    root,
     finalReply,
     stateDir,
     projections,

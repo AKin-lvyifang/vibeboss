@@ -238,6 +238,8 @@ import * as CommunityPolicy from "./vibeboss/CommunityPolicy.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
 import * as TaskCardLive from "./vibeboss/taskCards/TaskCardLive.ts";
 import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
+import * as SuperPeer from "./vibeboss/superAgent/Peer.ts";
+import * as SuperPeerHttp from "./vibeboss/PeerHttpClient.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
@@ -1117,12 +1119,13 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     VibeBossSync.http,
+    SuperPeer.http,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer,
+    Ws.layer.pipe(Layer.provide(SuperPeerHttp.layer)),
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ).pipe(Layer.provide(VibeBossSync.layer)),

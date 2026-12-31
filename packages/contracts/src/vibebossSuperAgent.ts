@@ -91,6 +91,7 @@ export const SuperAgentState = Schema.Struct({
   revision: NonNegativeInt,
   /** Null until someone opens the Super Agent for the first time. */
   host: Schema.NullOr(SuperAgentHost),
+  firstOpenedAt: Schema.optionalKey(IsoDateTime),
   /** Both null on machines that are not the host. */
   projectId: Schema.NullOr(ProjectId),
   threadId: Schema.NullOr(ThreadId),

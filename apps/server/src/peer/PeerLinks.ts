@@ -21,6 +21,8 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -106,6 +108,7 @@ export class PeerLinks extends Context.Service<
   PeerLinks,
   {
     /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
+    readonly connectionChanges?: Stream.Stream<EnvironmentId>;
     readonly disabled?: string | undefined;
     readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
     /**
@@ -298,6 +301,10 @@ const linkLimitsHold = (peer: { readonly capabilities: ExecutionEnvironmentCapab
   peer.capabilities.mcpModeLimitHeader === true && peer.capabilities.linkFence === true;
 
 const make = Effect.gen(function* () {
+  const changes = yield* PubSub.unbounded<EnvironmentId>();
+  const silent = new Set<EnvironmentId>();
+  const reached = (id: EnvironmentId) =>
+    silent.delete(id) ? PubSub.publish(changes, id) : Effect.void;
   const sql = yield* SqlClient.SqlClient;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const random = yield* SecureRandom.SecureRandom;
@@ -735,6 +742,7 @@ const make = Effect.gen(function* () {
         );
       }
     }
+    yield* PubSub.publish(changes, linked.environmentId);
     return { link: linked, alreadyLinked: false };
   });
 
@@ -766,7 +774,11 @@ const make = Effect.gen(function* () {
         ),
       ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
-    if (Option.isNone(answered)) return { ...link, status: "unreachable" };
+    if (Option.isNone(answered)) {
+      silent.add(link.environmentId);
+      return { ...link, status: "unreachable" };
+    }
+    yield* reached(link.environmentId);
     return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
   });
 
@@ -861,6 +873,8 @@ const make = Effect.gen(function* () {
           );
         }
       }
+      silent.delete(environmentId);
+      yield* PubSub.publish(changes, environmentId);
       return { removed: deleted.length > 0, endedThere };
     },
   );
@@ -936,8 +950,10 @@ const make = Effect.gen(function* () {
       }
     }
     if (Option.isNone(answered)) {
+      silent.add(link.environmentId);
       return yield* LinkedPeerSilent.at(link);
     }
+    yield* reached(link.environmentId);
     const { url, peer } = answered.value;
     // A link made before the peer had to fence linked work, or a peer moved
     // back to such a version, would carry work past those limits.
@@ -980,6 +996,7 @@ const make = Effect.gen(function* () {
     `.pipe(Effect.asVoid, Effect.ignoreCause({ log: true }));
 
   return PeerLinks.of({
+    connectionChanges: Stream.fromPubSub(changes),
     disabled,
     link,
     linkUnlessLinked,
