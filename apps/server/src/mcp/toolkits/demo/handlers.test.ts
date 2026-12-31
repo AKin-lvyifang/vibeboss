@@ -495,7 +495,7 @@ it.effect(
         [vibebossDemoSubscribe]: rpc.subscribe,
         [vibebossDemoVersions]: rpc.versions,
         [vibebossDemoArrange]: rpc.arrange,
-        [vibebossDemoAdopt]: rpc.adopt,
+        [vibebossDemoAdopt]: (input) => rpc.adopt(input),
         [vibebossDemoAnnotate]: rpc.annotate,
       });
       const reader = yield* RpcTest.makeClient(group).pipe(
