@@ -6,6 +6,8 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
+import * as Actions from "../taskCards/TaskCardActions.ts";
+import * as CardTools from "../taskCards/TaskCardTools.ts";
 import * as Store from "../taskCards/TaskCardStore.ts";
 import { threadId } from "./Identity.ts";
 import * as Tools from "./Tools.ts";
@@ -39,15 +41,39 @@ it("blocks dispatch and lead edits only in the dedicated conversation", () => {
   expect(denial(threadId, "t3_workflow", { action: "list" })).toBeUndefined();
   expect(denial(threadId, "vibeboss_rules_append")).toBeTruthy();
 });
+const fixture = Effect.gen(function* () {
+  yield* ensureVibeBossSchema();
+  const store = yield* Store.make;
+  const projects = [{ id: ProjectId.make("p"), title: "Blog" }];
+  const sent: string[] = [],
+    records: string[] = [];
+  const io: Actions.Ports = {
+    environmentId: EnvironmentId.make("local"),
+    projects: Effect.succeed(projects),
+    superThread: Effect.succeed(threadId),
+    prepare: (_c, id) =>
+      Effect.succeed({ threadId: ThreadId.make("lead:" + id), create: Effect.void }),
+    origin: () => Effect.succeed({ messages: [] }),
+    send: (m) =>
+      Effect.sync(() => {
+        sent.push(m.threadId);
+      }),
+    record: (r) =>
+      Effect.sync(() => {
+        records.push(r.recordId);
+      }),
+    stop: () => Effect.void,
+  };
+  const { open } = CardTools.make(store, yield* Actions.make(store, io), io);
+  return { store, open, projects, sent, records };
+});
 it.effect("only imports the final fallback block once and only after a failed MCP setup", () =>
   Effect.gen(function* () {
-    yield* ensureVibeBossSchema();
-    const store = yield* Store.make;
-    const projects = [{ id: ProjectId.make("p"), title: "Blog" }];
+    const { store, open, projects, sent, records } = yield* fixture;
     const text =
       'Ready.\n```taskcard\n{"project":"Blog","title":"Ship","description":"Write","kind":"doc","size":"small","idea":true}\n```';
     const submit = (missing: boolean, body: string) =>
-      Tools.fallback(store, projects, EnvironmentId.make("here"), missing, {
+      Tools.fallback(open, projects, missing, {
         id: "msg1",
         text: body,
       });
@@ -56,9 +82,50 @@ it.effect("only imports the final fallback block once and only after a failed MC
     expect(yield* submit(true, "```taskcard\n{}\n```")).toBeUndefined();
     const first = yield* submit(true, text);
     const repeat = yield* submit(true, text);
-    expect(first?.body.kind).toBe("cards");
+    expect(first?.cards[0]?.status).toBe("idea");
+    expect(sent).toHaveLength(0);
+    expect(records).toHaveLength(1);
     expect(first).toEqual(repeat);
     const snapshot = Option.getOrThrow(yield* store.subscribe().pipe(Stream.runHead));
     expect(snapshot).toMatchObject({ cards: [{ projectId: "p", title: "Ship", status: "idea" }] });
-  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  }).pipe(Effect.scoped, Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect(
+  "dispatches fallback small and medium cards once, leaving large tasks and ideas for the user",
+  () =>
+    Effect.gen(function* () {
+      const { store, open, projects, sent, records } = yield* fixture;
+      const submit = (title: string, size: string, idea = false) =>
+        Tools.fallback(open, projects, true, {
+          id: title,
+          text:
+            "```taskcard\n" +
+            JSON.stringify({
+              title,
+              size,
+              idea,
+              project: "Blog",
+              kind: "doc",
+              description: "Review",
+            }) +
+            "\n```",
+        });
+      yield* submit("Spring", "small");
+      yield* submit("Spring", "small");
+      yield* submit("Summer", "medium");
+      yield* submit("Autumn", "large");
+      yield* submit("Winter", "small", true);
+      const rows = yield* store.list(undefined);
+      expect(rows).toHaveLength(4);
+      expect(sent).toHaveLength(2);
+      expect(new Set(sent).size).toBe(2);
+      expect(records.filter((id) => id.startsWith("new:"))).toHaveLength(4);
+      expect(Object.fromEntries(rows.map((c) => [c.title, c.stage]))).toEqual({
+        Spring: "active",
+        Summer: "active",
+        Autumn: "draft",
+        Winter: "idea",
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

@@ -27,6 +27,7 @@ import * as Targets from "../RuleTargets.ts";
 import * as RuleDelivery from "../RuleDelivery.ts";
 import { atomic } from "../RulesVersions.ts";
 import type * as Cards from "../taskCards/TaskCards.ts";
+import { Runtime as TaskCardRuntime } from "../taskCards/TaskCardRuntime.ts";
 import * as Profile from "./Profile.ts";
 import * as ProjectPurpose from "./ProjectPurpose.ts";
 import * as Identity from "./Identity.ts";
@@ -40,6 +41,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
   agent,
 }: Effect.Success<ReturnType<typeof Cards.make>>) {
   const { stateDir } = yield* Config.ServerConfig;
+  const runtime = Option.getOrUndefined(yield* Effect.serviceOption(TaskCardRuntime));
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
   const root = yield* Identity.root;
@@ -356,24 +358,19 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
   );
   const finalReply = Effect.fn("SuperAgent.finalReply")(function* (ordinal: number) {
     const current = yield* agent.state;
-    if (!current.toolsMissing || current.host?.environmentId !== environmentId) return;
-    const { runs, messages } = yield* projections.getThreadRecords(threadId, ["runs", "messages"]);
+    if (!runtime || !current.toolsMissing || current.host?.environmentId !== environmentId) return;
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
     const run = runs.find((r) => r.ordinal === ordinal);
     if (!run?.rootNodeId) return;
+    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+      messageRoles: ["assistant"],
+      messageRunIds: [run.id],
+    });
     const message = messages.findLast(
       (m) => m.role === "assistant" && m.runId === run.id && m.nodeId === run.rootNodeId,
     );
     if (!message) return;
-    const record = yield* Tools.fallback(store, yield* visible, environmentId, true, message);
-    if (!record) return;
-    yield* engine.dispatch({
-      type: "task_card.record",
-      commandId: CommandId.make(record.recordId),
-      threadId,
-      runId: run.id,
-      nodeId: run.rootNodeId,
-      record,
-    });
+    yield* Tools.fallback(runtime.tools.open, yield* visible, true, message);
   });
   return {
     finalReply,

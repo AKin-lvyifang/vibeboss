@@ -1,17 +1,9 @@
-import {
-  TrimmedNonEmptyString,
-  type EnvironmentId,
-  type ProjectId,
-} from "@t3tools/contracts/baseSchemas";
-import {
-  TaskCardKind,
-  TaskCardSize,
-  type TaskCardRecord,
-} from "@t3tools/contracts/vibebossTaskCards";
-import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
+import { TrimmedNonEmptyString, type RunId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { TaskCardKind, TaskCardSize } from "@t3tools/contracts/vibebossTaskCards";
+import { superAgentThreadId, superAgentProjectId } from "@t3tools/contracts/vibebossSuperAgent";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { Store } from "../taskCards/TaskCardStore.ts";
+import type * as CardTools from "../taskCards/TaskCardTools.ts";
 import { hashOf } from "../ProjectMemory.ts";
 
 const line = TrimmedNonEmptyString.check(Schema.isMaxLength(300));
@@ -28,11 +20,11 @@ const decode = Schema.decodeUnknownOption(
   ),
 );
 export const fallback = Effect.fn("SuperAgent.fallback")(function* (
-  store: Store,
+  open: ReturnType<typeof CardTools.make>["open"],
   projects: readonly { id: ProjectId; title: string }[],
-  environmentId: EnvironmentId,
+
   missing: boolean,
-  message: { id: string; text: string },
+  message: { id: string; text: string; runId?: RunId | null },
 ) {
   if (!missing) return;
   const body = /(?:^|\n)```taskcard[ \t]*\r?\n([^`]+?)\r?\n```\s*$/u.exec(message.text)?.[1];
@@ -42,28 +34,22 @@ export const fallback = Effect.fn("SuperAgent.fallback")(function* (
   const { project, title, description, kind, size, idea } = input.value;
   const matches = projects.filter((p) => p.id === project || p.title === project);
   if (project && matches.length !== 1) return;
-  const id = hashOf(message.id);
-  const card = yield* store.create(
+  return yield* open(
     {
-      id,
-      projectId: matches[0]?.id ?? null,
-      projectTitle: matches[0]?.title ?? "",
+      threadId: superAgentThreadId,
+      projectId: superAgentProjectId,
+      title: "Super Agent",
+      role: "super",
+      ...(message.runId ? { runId: message.runId } : {}),
+    },
+    {
+      ...(matches[0] ? { project: matches[0].id } : {}),
       title,
       description,
       kind,
       size,
-      origin: "superAgent",
-      stage: idea ? "idea" : "draft",
+      idea,
+      clientRequestId: "fallback:" + hashOf(message.id),
     },
-    "fallback:" + id,
   );
-  return {
-    recordId: "fallback:" + id,
-    revision: 1,
-    threadId: superAgentThreadId,
-    body: {
-      kind: "cards",
-      cards: [{ environmentId, id: card.id, number: card.number, kind, size, title }],
-    },
-  } satisfies TaskCardRecord;
 });
