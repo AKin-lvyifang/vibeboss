@@ -422,8 +422,8 @@ const make = Effect.gen(function* () {
     }, Effect.mapError(failed)),
     superThread: host,
     projects: projects.listShells().pipe(Effect.mapError(failed)),
-    versions: (threadId, cardId) =>
-      demo.versionsForCard(threadId, cardId).pipe(Effect.mapError(failed)),
+    versions: (threadId, cardId, excludeAuthor) =>
+      demo.versionsForCard(threadId, cardId, excludeAuthor).pipe(Effect.mapError(failed)),
     readRecord: (threadId, id) =>
       item(threadId, id).pipe(
         Effect.flatMap((row) =>

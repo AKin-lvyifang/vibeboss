@@ -229,10 +229,31 @@ export function make(
   ) {
     if (c.stage !== "active" || c.ask || c.meta?.retry?.some((r) => r.eventId === id)) return;
     const retries = (yield* store.settings).retries;
+    const member = task ? c.roles.find((r) => r.taskId === task) : undefined;
+    const who = member?.name.trim().slice(0, 300).trimEnd();
+    const detail = reason?.trim().slice(0, 6000).trimEnd();
+    const step = stepId ?? Model.currentStep(c.steps)?.id ?? "";
+    const attempts = (s: Model.State) => s.meta?.retry?.find((r) => r.step === step)?.count ?? 0;
+    const versions =
+      member?.designRun !== undefined &&
+      attempts(c) >= retries &&
+      c.leadThreadId &&
+      actions.versions
+        ? yield* actions
+            .versions(c.leadThreadId, c.id, member.threadId)
+            .pipe(Effect.orElseSucceed(() => []))
+        : [];
+    const authors = new Set(
+      versions.length && member?.designRun
+        ? c.roles
+            .filter((r) => r.designRun === member.designRun && r.stepId === member.stepId)
+            .map((r) => r.threadId ?? r.taskId)
+        : [],
+    );
+    const draft = [...authors].indexOf(member?.threadId ?? task) + 1;
     const updated = yield* store.change({ kind: "stepFailure", input: { id: c.id } }, (s, at) => {
       if (s.stage !== "active" || s.ask) return s;
-      const step = stepId ?? Model.currentStep(s.steps)?.id ?? "";
-      const count = (s.meta?.retry?.find((r) => r.step === step)?.count ?? 0) + 1;
+      const count = attempts(s) + 1;
       const hint =
         task && count <= retries
           ? "#" +
@@ -256,11 +277,18 @@ export function make(
           ask: {
             id: "failure:" + id,
             gate: "error",
-            question: reason?.trim().slice(0, 300) || null,
+            question: null,
+            ...(detail ? { detail } : {}),
+            ...(versions.length
+              ? {
+                  cause: { kind: "draftMissing" as const, ...(draft ? { draft } : {}) },
+                  demoVersions: versions,
+                }
+              : { cause: { kind: "noResult" as const, ...(who ? { who } : {}) } }),
             askedAt: at,
             options: [
               { id: "retry", role: "primary" },
-              { id: "stop", role: "secondary" },
+              { id: versions.length ? "useReturned" : "stop", role: "secondary" },
             ],
           },
         };

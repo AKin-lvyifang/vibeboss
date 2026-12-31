@@ -443,6 +443,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
       ...(title ? { title } : {}),
       ...(brief ? { brief } : {}),
       ...(task.record ? Model.agentFields(task.record) : {}),
+      ...(task.role === "design" ? { designRun: p.runId ?? null } : {}),
       taskId: task.taskId,
       state: "running" as const,
       ...(task.threadId ? { threadId: task.threadId } : {}),

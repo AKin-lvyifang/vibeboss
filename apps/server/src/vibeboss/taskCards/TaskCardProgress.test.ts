@@ -21,7 +21,9 @@ const fixture = Effect.gen(function* () {
   yield* ensureVibeBossSchema();
   const store = yield* Store.make;
   const sent: Actions.Message[] = [];
+  const versions: { threadId: ThreadId; versionId: string; label: string }[] = [];
   const io: Actions.Ports = {
+    versions: () => Effect.succeed(versions),
     environmentId: EnvironmentId.make("local"),
     projects: Effect.succeed([]),
     origin: () => Effect.succeed({ messages: [] }),
@@ -80,6 +82,7 @@ const fixture = Effect.gen(function* () {
     flow.note(threadId, id, user, taskIds);
   return {
     setup,
+    versions,
     live,
     flow,
     api,
@@ -359,7 +362,7 @@ it.effect.each([0, 1, 2] as const)(
       yield* f.store.saveSettings({ kind: "retries", retries });
       for (let i = 0; i <= retries; i++) {
         const id = "t" + i;
-        yield* f.bind(id);
+        yield* f.api.attach(caller, { step: "s1" }, { taskId: id, name: "@QA：验收" });
         yield* f.task(id, "failed");
         yield* f.task(id, "failed");
         if (i < retries) {
@@ -371,7 +374,12 @@ it.effect.each([0, 1, 2] as const)(
       }
       expect(Model.toCard(yield* f.read)).toMatchObject({
         status: "error",
-        ask: { options: [{ id: "retry" }, { id: "stop" }] },
+        ask: {
+          question: null,
+          cause: { kind: "noResult", who: "QA" },
+          detail: "测试中断",
+          options: [{ id: "retry" }, { id: "stop" }],
+        },
       });
       expect(f.sent).toHaveLength(0);
     }).pipe(Effect.provide(db)),
@@ -395,8 +403,70 @@ it.effect(
       yield* f.end("f2", "failed");
       expect(f.sent).toHaveLength(2);
       yield* f.end("f3", "failed");
-      expect(Model.toCard(yield* f.read)).toMatchObject({ status: "error", statusLine: "出错了" });
+      const failed = Model.toCard(yield* f.read);
+      expect(failed).toMatchObject({ status: "error", ask: { question: null, detail: "出错了" } });
+      expect(failed.ask?.cause).toEqual({ kind: "noResult" });
     }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "numbers missing designs within a round, then asks the lead to pick only returned drafts",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* f.setup;
+      yield* f.store.saveSettings({ kind: "retries", retries: 0 });
+      const assign = (taskId: string, run = runId) =>
+        f.api.attach(
+          { ...caller, runId: run },
+          { step: "s1" },
+          { taskId, role: "design", name: "@" + taskId, threadId: ThreadId.make(taskId) },
+        );
+      yield* assign("old", RunId.make("old-round"));
+      yield* f.task("old", "completed");
+      for (const id of ["one", "two"]) {
+        yield* assign(id);
+        f.versions.push({ threadId, versionId: id, label: id });
+        yield* f.task(id, "completed");
+      }
+      yield* assign("three");
+      yield* f.task("three", "failed");
+      const { ask } = yield* f.read;
+      expect(ask).toMatchObject({
+        question: null,
+        detail: "测试中断",
+        cause: { kind: "draftMissing", draft: 3 },
+        demoVersions: f.versions,
+        options: [
+          { id: "retry", role: "primary" },
+          { id: "useReturned", role: "secondary" },
+        ],
+      });
+      yield* f.ops.card({
+        kind: "answer",
+        cardId: "a",
+        requestId: "choose",
+        input: { askId: ask?.id, optionId: "useReturned" },
+      });
+      expect(yield* f.read).toMatchObject({ ask: null, picks: [], stage: "active" });
+      expect(f.sent.at(-1)?.text).toBe("#1 只用已交回的稿子，请发起选稿");
+    }).pipe(Effect.provide(db)),
+);
+it.effect("offers to stop when no other designer has returned a draft", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup;
+    yield* f.store.saveSettings({ kind: "retries", retries: 0 });
+    yield* f.api.attach(
+      caller,
+      { step: "s1" },
+      { taskId: "one", role: "design", name: "@A: first" },
+    );
+    yield* f.task("one", "failed");
+    expect((yield* f.read).ask).toMatchObject({
+      cause: { kind: "noResult", who: "A" },
+      options: [{ id: "retry" }, { id: "stop" }],
+    });
+  }).pipe(Effect.provide(db)),
 );
 it.effect("leaves uncarded threads untouched and keeps the original idea number on dispatch", () =>
   Effect.gen(function* () {

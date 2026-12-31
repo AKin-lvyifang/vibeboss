@@ -111,7 +111,11 @@ export interface Ports {
     id: string,
     runId?: RunId,
   ) => Result<void>;
-  versions?: (threadId: ThreadId, cardId: string) => Result<readonly TaskCardDemoVersion[]>;
+  versions?: (
+    threadId: ThreadId,
+    cardId: string,
+    excludeAuthor?: string,
+  ) => Result<readonly TaskCardDemoVersion[]>;
   cancelMerge?: (card: Model.State) => Result<void>;
   recoverFile?: (id: string) => Result<unknown>;
   refresh?: (threadId: ThreadId) => Result<void>;
@@ -138,7 +142,7 @@ const reply: Readonly<Record<string, string>> = {
   retry: "再试一次",
   stop: "先停下",
   ship: "可以发版",
-  useReturned: "就用已经交回的",
+  useReturned: "只用已交回的稿子，请发起选稿",
   merge: "合并",
   hold: "暂不合并",
   resolve: "解决冲突",
@@ -1053,6 +1057,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
   });
   return {
     nativeQuestion,
+    versions: io.versions,
     cancelMerge: (c: Model.State) => io.cancelMerge?.(c) ?? Effect.void,
     scheduleAsk,
     card: execute,

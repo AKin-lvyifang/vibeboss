@@ -74,7 +74,7 @@ export type Meta = {
     progressLine?: string;
   };
 };
-export type Member = TaskCardRole & { title?: string };
+export type Member = TaskCardRole & { title?: string; designRun?: RunId | null };
 export function agentFields(task: OrchestrationV2Subagent) {
   const model = task.executedModel ?? task.model ?? task.modelSelection?.model;
   return {
@@ -494,7 +494,7 @@ export function toCard(input: State): TaskCard {
   const gates = visibleGates(card, steps);
   // Keep each assignment for stats and cancellation. The tree and summary show the latest per step.
   const latest = new Map<string, TaskCardRole>();
-  for (const { title, ...r } of card.roles) {
+  for (const { title, designRun: _designRun, ...r } of card.roles) {
     const member = namedMember(title) ?? r.threadId ?? r.taskId ?? latest.size;
     latest.set(`${r.stepId ?? ""}:${member}`, r);
   }

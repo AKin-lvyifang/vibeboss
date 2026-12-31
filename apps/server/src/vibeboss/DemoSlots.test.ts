@@ -1012,6 +1012,9 @@ it.effect("routes a task card pick through panel adoption and stops the other de
       yield* submit(panel, task, child);
     }
     const versions = yield* Library.versionsForCard(panel, c.id);
+    expect(yield* Library.versionsForCard(panel, c.id, ThreadId.make("child-one"))).toMatchObject([
+      { draftNumber: 2 },
+    ]);
     const versionId = versions.find((v) => v.draftNumber === 2)!.versionId;
     yield* store.change({ kind: "pick", input: { id: c.id } }, (s, at) => ({
       ...s,

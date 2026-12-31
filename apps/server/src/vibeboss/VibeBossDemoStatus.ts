@@ -117,8 +117,8 @@ const build = Effect.gen(function* () {
     adopt: (input: VibeBossDemoAdoptInput, adoptTaskCard?: Feedback.AdoptTaskCard) =>
       feedback(input, adoptTaskCard),
     versionsForCard: Effect.fn("VibeBossDemoStatus.versionsForCard")(
-      function* (threadId: ThreadId, cardId: string) {
-        return yield* Library.versionsForCard(yield* resolve(threadId), cardId);
+      function* (threadId: ThreadId, cardId: string, excludeAuthor?: string) {
+        return yield* Library.versionsForCard(yield* resolve(threadId), cardId, excludeAuthor);
       },
       Effect.mapError((cause) => new VibeBossError({ detail: "无法读取选稿列表", cause })),
     ),

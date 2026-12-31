@@ -537,13 +537,14 @@ const cardForDraft = Effect.fn("DemoLibrary.cardForDraft")(
 );
 
 export const versionsForCard = Effect.fn("DemoLibrary.versionsForCard")(
-  function* (p: Panel, cardId: string) {
+  function* (p: Panel, cardId: string, excludeAuthor?: string) {
     const state = yield* load(p);
     const ids = positions(state).filter((id): id is string => id !== null);
     const visible = yield* Effect.forEach(ids, (id) => readMeta(p, id));
     const choices = visible.filter(
       (v) =>
-        (!v.taskCardId || v.taskCardId === cardId) &&
+        v.authorId !== excludeAuthor &&
+        ((!excludeAuthor && !v.taskCardId) || v.taskCardId === cardId) &&
         !visible.some((other) => authorKey(other) === authorKey(v) && other.order > v.order),
     );
     const unassigned = choices.filter((v) => !v.taskCardId);
