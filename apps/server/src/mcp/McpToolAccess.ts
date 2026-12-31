@@ -1,3 +1,4 @@
+import { denial, mayRestrict } from "../vibeboss/superAgent/Access.ts";
 import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2LinkOrigin } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -473,6 +474,7 @@ const linksUnavailable = new OrchestratorMcpFailure({
 
 const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
+  McpInvocationContext.leadRuleTools,
   McpInvocationContext.hiddenWithoutBackgroundWait,
 ]);
 
@@ -531,10 +533,20 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
   }
   // The MCP result of a declared failure is its message, so its code is noted here for analytics.
   for (const [name, handle] of Object.entries(handlers)) {
+    const invoke = handle as (
+      params: unknown,
+    ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
+    const guarded = mayRestrict(name)
+      ? Effect.fnUntraced(function* (params: unknown) {
+          const scope = yield* McpInvocationContext.McpInvocationContext;
+          const refused = denial(scope.thread?.threadId, name, params);
+          if (refused)
+            return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refused });
+          return yield* invoke(params);
+        })
+      : invoke;
     handlers[name] = (params: unknown) =>
-      (handle as (params: unknown) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>)(
-        params,
-      ).pipe(
+      guarded(params).pipe(
         Effect.tapError(
           Effect.fnUntraced(function* (error) {
             const failure = yield* ToolFailures.ToolCallFailure;

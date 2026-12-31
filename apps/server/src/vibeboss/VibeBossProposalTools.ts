@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 // oxlint-disable effecttsgo/node-builtin-import -- stable trace identifiers.
 import { isDelegatedAppThread } from "@t3tools/contracts/orchestrationV2";
 import type { MemoryProposal, MemoryPropose } from "@t3tools/contracts/vibebossMemoryProposal";
@@ -18,7 +19,7 @@ import * as Proposals from "./VibeBossMemoryProposals.ts";
 import type * as Pitfall from "./VibeBossProposalPitfall.ts";
 import type { Origin } from "./VibeBossProposalTargets.ts";
 
-const caller = Effect.fn("MemoryProposal.caller")(function* (lead: boolean) {
+const caller = Effect.fn("MemoryProposal.caller")(function* (lead: boolean, personal = false) {
   const scope = yield* Invocation.McpInvocationContext;
   if (!scope.thread || scope.thread.subagent || scope.client)
     return yield* Versions.error("请把建议交回主控，在主会话提议。");
@@ -33,7 +34,9 @@ const caller = Effect.fn("MemoryProposal.caller")(function* (lead: boolean) {
     return yield* Versions.error("请把建议交回主控，在主会话提议。");
   if (
     lead &&
-    (yield* Rules.readConfig()).lead.providerInstanceId !== scope.thread.providerInstanceId
+    (isSuperAgent(scope.thread)
+      ? !personal
+      : (yield* Rules.readConfig()).lead.providerInstanceId !== scope.thread.providerInstanceId)
   )
     return yield* Versions.error("主控规则和旧个人记忆工具只供已配置的主控实例使用。");
   const records = yield* threads.getThreadRecords(shell.id, ["runs"], { messageRoles: [] });
@@ -57,6 +60,10 @@ export const propose = Effect.fn("MemoryProposal.tool")(function* (
   input: typeof MemoryPropose.Type,
 ) {
   const origin = yield* caller(input.items.some((i) => i.kind === "lead_rules"));
+  if (isSuperAgent(origin) && input.items.some((item) => item.kind === "project_memory"))
+    return yield* Versions.error(
+      "专属记忆请用 project_memory_write 写 current.md 或 decisions.md。",
+    );
   return pending(
     yield* Proposals.create(origin, input.items, {
       ...(input.clientRequestId ? { clientRequestId: input.clientRequestId } : {}),
@@ -102,7 +109,7 @@ export const rule = Effect.fn("MemoryProposal.ruleTool")(function* (
 export const personal = Effect.fn("MemoryProposal.personalTool")(function* (
   edit: Memory.UpdateInput,
 ) {
-  const origin = yield* caller(true);
+  const origin = yield* caller(true, true);
   const cfg = yield* Rules.readConfig(),
     before = cfg.sharedRules ?? "";
   const next = yield* Effect.try({

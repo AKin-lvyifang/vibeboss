@@ -1,3 +1,4 @@
+import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -652,6 +653,7 @@ it.effect(
 function callerLayer(
   provider: string,
   role: "main" | "native" | "delegated" | "linked" | "external",
+  id = origin.threadId,
 ) {
   const instance = ProviderInstanceId.make(provider);
   const scope: Invocation.McpInvocationScope = {
@@ -663,7 +665,7 @@ function callerLayer(
       role === "external"
         ? undefined
         : {
-            threadId: origin.threadId,
+            threadId: id,
             providerInstanceId: instance,
             providerSessionId: "test",
             subagent: role === "native",
@@ -674,7 +676,7 @@ function callerLayer(
         : undefined,
   };
   const shell = {
-    ...liveThreadShell(origin.threadId),
+    ...liveThreadShell(id),
     providerInstanceId: instance,
     projectId: origin.projectId,
     ...(role === "linked"
@@ -715,6 +717,30 @@ function callerLayer(
     }),
   );
 }
+it.effect(
+  "lets Super Agent save personal facts but refuses lead edits and ordinary project proposals",
+  () =>
+    fixture(({ root }) =>
+      Effect.gen(function* () {
+        const deps = callerLayer("other", "main", superAgentThreadId);
+        expect(
+          yield* Adapters.personal({ add: ["Likes blue"] }).pipe(Effect.provide(deps)),
+        ).toMatchObject({ status: "saved" });
+        expect((yield* Rules.readConfig()).sharedRules).toContain("Likes blue");
+        const refusal = yield* Adapters.propose({
+          items: [{ kind: "lead_rules", mode: "append", text: "Change" }],
+        }).pipe(Effect.provide(callerLayer("codex", "main", superAgentThreadId)), Effect.flip);
+        expect(refusal).toBeDefined();
+        yield* (yield* FileSystem.FileSystem).makeDirectory(
+          (yield* Path.Path).join(root, ".vibeboss-memory"),
+        );
+        const project = yield* Adapters.propose({
+          items: [{ kind: "project_memory", path: "decisions.md", text: "One" }],
+        }).pipe(Effect.provide(deps), Effect.flip);
+        expect(project).toMatchObject({ detail: expect.stringContaining("project_memory_write") });
+      }),
+    ),
+);
 it.effect(
   "offers the complete deferred tool schema and admits only eligible main callers for the entire proposal",
   () =>
