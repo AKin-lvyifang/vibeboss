@@ -374,17 +374,8 @@ const make = Effect.gen(function* () {
     running: (threadId) => shell(threadId).pipe(Effect.map((t) => t.activeRunId ?? null)),
     superThread: host,
     projects: projects.listShells().pipe(Effect.mapError(failed)),
-    versions: (threadId) =>
-      demo.versions({ threadId }).pipe(
-        Effect.map((r) =>
-          r.versions.map((v) => ({
-            threadId,
-            versionId: v.id,
-            label: (v.title ?? String(v.seq)).slice(0, 60),
-          })),
-        ),
-        Effect.mapError(failed),
-      ),
+    versions: (threadId, cardId) =>
+      demo.versionsForCard(threadId, cardId).pipe(Effect.mapError(failed)),
     readRecord: (threadId, id) =>
       item(threadId, id).pipe(
         Effect.flatMap((row) =>

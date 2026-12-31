@@ -68,7 +68,7 @@ export interface Ports {
     id: string,
     runId?: RunId,
   ) => Result<void>;
-  versions?: (threadId: ThreadId) => Result<readonly TaskCardDemoVersion[]>;
+  versions?: (threadId: ThreadId, cardId: string) => Result<readonly TaskCardDemoVersion[]>;
   cancelMerge?: (card: Model.State) => Result<void>;
   recoverFile?: (id: string) => Result<unknown>;
   refresh?: (threadId: ThreadId) => Result<void>;
@@ -104,7 +104,10 @@ const reply: Readonly<Record<string, string>> = {
   viewResult: "查看结果",
   viewDrafts: "查看稿件",
 };
+type Designer = { authorId: string | null; taskId?: string };
 type Input = {
+  selected?: Designer;
+  rejected?: readonly Designer[];
   to?: Model.Move;
   reason?: string;
   text?: string;
@@ -435,6 +438,24 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       option?.label ??
       (input.optionId ? reply[input.optionId] : undefined);
     if (!text) return yield* Model.invalid("Missing reply");
+    const stopDesigners: string[] = [];
+    const roles =
+      kind === "adopt"
+        ? c.roles.map((role) => {
+            const matches = (author: Designer) =>
+              (!!author.taskId && author.taskId === role.taskId) ||
+              (!!author.authorId && author.authorId === role.threadId);
+            if (input.selected && matches(input.selected)) return Struct.omit(role, ["notPicked"]);
+            if (!input.rejected?.some(matches)) return role;
+            const stop = role.state === "running" && role.taskId;
+            if (stop) stopDesigners.push(stop);
+            return {
+              ...role,
+              notPicked: true as const,
+              state: stop ? ("stopped" as const) : role.state,
+            };
+          })
+        : undefined;
     const delay = rework && (c.stage === "done" || c.ask?.gate === "check");
     const body: Message = {
       id: kind + ":" + key,
@@ -450,12 +471,13 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const updated = yield* store.change(
       { kind: "apply-" + kind, by, applying: key, input: edit, delivery: d },
       (s) => {
+        const repick = kind === "adopt" && s.ask?.gate !== "pick";
         const picks =
           version || kind === "adopt"
             ? [
                 ...s.picks,
                 {
-                  question: s.ask?.question ?? s.title,
+                  question: repick ? s.title : (s.ask?.question ?? s.title),
                   chosen: version?.label ?? input.chosen ?? text.slice(0, 60),
                   ...(input.versionId ? { versionId: input.versionId } : {}),
                   versions: s.ask?.demoVersions ?? [],
@@ -463,9 +485,12 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
                 },
               ]
             : s.picks;
+        // An adoption only answers a pick. It grants no other pending approval.
+        if (repick) return { ...s, roles: roles ?? s.roles, picks };
         const cleared = Struct.omit(s, ["undelivered", "reason"]);
         const change: Model.State = {
           ...cleared,
+          ...(roles ? { roles } : {}),
           picks,
           ...(input.source
             ? { meta: { ...s.meta, sources: [...(s.meta?.sources ?? []), input.source] } }
@@ -532,6 +557,12 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       },
     );
     yield* schedule(d);
+    if (stopDesigners.length)
+      yield* io
+        .stop(updated, stopDesigners, false, id)
+        .pipe(
+          Effect.catch((cause) => Effect.logWarning("Could not stop unselected Demo tasks", cause)),
+        );
     return Model.toCard(updated);
   });
 
@@ -596,20 +627,32 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       threadId,
       adoption,
       message,
+      draftNumber,
+      selected,
+      rejected,
     }: {
+      draftNumber?: number;
+      selected?: Designer;
+      rejected?: readonly Designer[];
       taskCardId: string;
       threadId: ThreadId;
       adoption: { requestId: string; versionId: string; slot: number };
       message: string;
     }) {
       const c = yield* store.get(taskCardId);
-      if (c.leadThreadId !== threadId || (c.ask && c.ask.gate !== "pick"))
-        return yield* Model.invalid("This draft does not match the card");
+      if (c.leadThreadId !== threadId)
+        return yield* Model.invalid("这份稿件不属于该任务卡的主控会话。");
       yield* execute({
         kind: "adopt",
         requestId: "demo:" + adoption.requestId,
         cardId: c.id,
-        input: { text: message, versionId: adoption.versionId, chosen: String(adoption.slot) },
+        input: {
+          text: c.ask?.gate === "pick" ? message : message.replace(/^采用第 /, "改为采用第 "),
+          versionId: adoption.versionId,
+          chosen: draftNumber ? `第 ${draftNumber} 稿` : String(adoption.slot),
+          selected,
+          rejected,
+        },
       });
     },
     Effect.mapError((e) => new VibeBossError({ detail: e.detail })),
