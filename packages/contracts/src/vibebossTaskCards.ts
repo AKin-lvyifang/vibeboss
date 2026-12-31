@@ -122,7 +122,13 @@ export const TaskCardPullRequest = Schema.Struct({
   changedFiles: Schema.NullOr(NonNegativeInt),
   additions: Schema.NullOr(NonNegativeInt),
   deletions: Schema.NullOr(NonNegativeInt),
-  checks: Schema.NullOr(Schema.Literals(["passed", "failed", "pending"])),
+  checks: Schema.NullOr(
+    Schema.Struct({
+      state: Schema.Literals(["passed", "failed", "pending"]),
+      passed: NonNegativeInt,
+      total: NonNegativeInt,
+    }),
+  ),
   conflictFiles: Schema.optionalKey(NonNegativeInt),
 });
 export type TaskCardPullRequest = typeof TaskCardPullRequest.Type;
@@ -152,6 +158,8 @@ export const TaskCardAsk = Schema.Struct({
   code: Schema.optionalKey(Text),
   options: Schema.Array(TaskCardAskOption).check(Schema.isMaxLength(12)),
   recommended: Schema.optionalKey(short(64)),
+  /** Items QA did not test, shown under the question. */
+  unverified: Schema.optionalKey(Schema.Array(Line)),
   /** Demo versions to choose from when gate is "pick". */
   demoVersions: Schema.optionalKey(Schema.Array(TaskCardDemoVersion)),
   askedAt: IsoDateTime,
