@@ -27,6 +27,7 @@ import { SkillRow, Source } from "./Catalog";
 import { kindsOf, skillState, syncedTarget } from "./community";
 import type { Community } from "./useCommunity";
 import { Reviews } from "./Reviews";
+import { Recommendation, SkillRepository } from "./Highlights";
 import css from "./Community.module.css";
 
 export function MarketDialog({
@@ -156,23 +157,16 @@ function Examples({ values }: { values: readonly string[] }) {
 }
 
 function Metadata({
-  author,
-  license,
-  version,
-  source,
-  date,
+  skill,
   bytes,
   files,
 }: {
-  author: string;
-  license: string;
-  version?: string | undefined;
-  source: string;
-  date: string;
+  skill: MarketSkill;
   bytes?: number | undefined;
   files?: number | undefined;
 }) {
   const gt = useGT();
+  const { author, license, displayVersion: version, updatedAt: date } = skill;
   return (
     <dl className={css.meta}>
       <dt>{gt`Author`}</dt>
@@ -181,18 +175,7 @@ function Metadata({
       <dd>{license}</dd>
       <dt>{gt`Repository`}</dt>
       <dd>
-        <a
-          className={css.jump}
-          target="_blank"
-          rel="noopener noreferrer"
-          href={source.startsWith("https://") ? source : undefined}
-        >
-          {source
-            .replace(/^https:\/\/github\.com\//u, "")
-            .split("/")
-            .slice(0, 2)
-            .join("/")}
-        </a>
+        <SkillRepository skill={skill} link />
       </dd>
       {version ? (
         <>
@@ -560,6 +543,7 @@ export function SkillDialog({ store, skill }: SkillProps) {
               </>
             ) : null}
           </Section>
+          <Recommendation item={"skill:" + id} label={skill.label} />
           {outdated.length ? <Changes skill={skill} store={store} items={outdated} /> : null}
           {skill.examples.length ? <Examples values={skill.examples.map(text)} /> : null}
           <Section title={gt`Skill source`}>
@@ -658,11 +642,7 @@ export function SkillDialog({ store, skill }: SkillProps) {
           </Section>
           <Section title={gt`Skill information`}>
             <Metadata
-              author={skill.author}
-              license={skill.license}
-              source={skill.source}
-              version={skill.displayVersion}
-              date={skill.updatedAt}
+              skill={skill}
               bytes={archives.reduce((sum, a) => sum + a.package.bytes, 0)}
               files={archives.reduce((sum, a) => sum + a.package.files, 0)}
             />
@@ -688,6 +668,7 @@ export function SkillUpdates({
         <SkillRow
           key={skill.id}
           skill={skill}
+          repository={<SkillRepository skill={skill} />}
           text={store.text}
           open={() => store.setPage({ mode: "detail", id: skill.id })}
           action={<SkillAction skill={skill} store={store} />}

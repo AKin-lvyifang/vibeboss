@@ -15377,5 +15377,11 @@
   "109ca6272ea8386e": "Du kan installera det igen från utvecklarcommunityn.",
   "dbb49fb83df45cb9": ["Då raderas även inloggningsuppgifterna på den här datorn. Ditt innehåll i ", ["provider"], " påverkas inte."],
   "fae4d32768f15c34": ["Då raderas även nyckeln på den här datorn. Ditt innehåll i ", ["provider"], " påverkas inte."],
-  "4963fd239f083311": [{ "i": 1, "v": "v" }, " erbjuder ännu inte webbinloggning. Skapa ", { "i": 2, "v": "v" }, " på ", { "i": 3, "v": "v" }, ". Nyckeln sparas bara på datorn som kör VibeBoss."]
+  "4963fd239f083311": [{ "i": 1, "v": "v" }, " erbjuder ännu inte webbinloggning. Skapa ", { "i": 2, "v": "v" }, " på ", { "i": 3, "v": "v" }, ". Nyckeln sparas bara på datorn som kör VibeBoss."],
+  "9df29a32fcdfbfe6": [["repo"], " · ", ["count"], " stjärnor på GitHub"],
+  "0fd1f9286cab2477": ["Visa originalinlägget på ", ["source"], " från ", ["date"]],
+  "9412614d0ff36bc8": "Därför rekommenderar vi det",
+  "893d321d292110a9": "Vad andra säger",
+  "ba57f3b082373f26": "Originalinlägg",
+  "dbe5588e98aeada9": "Omdömen från VibeBoss-användare"
 }

@@ -227,6 +227,7 @@
     "./VibeBossServicePluginCatalog": "./src/vibeboss/ServicePluginCatalog.ts",
     "./VibeBossPluginManifest": "./src/vibeboss/PluginManifest.ts",
     "./VibeBossCommunityCatalog": "./src/vibeboss/CommunityCatalog.ts",
+    "./VibeBossCommunityHighlights": "./src/vibeboss/CommunityHighlights.ts",
     "./VibeBossCommunityRules": "./src/vibeboss/CommunityRules.ts",
     "./VibeBossMarketTargets": "./src/vibeboss/MarketTargets.ts",
     "./VibeBossAgentDownload": "./src/vibeboss/AgentDownload.ts",

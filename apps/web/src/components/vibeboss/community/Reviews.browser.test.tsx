@@ -8,6 +8,7 @@ import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render, stubGlobal } from "../../../../test/render";
 import { FeedbackContext, type Feedback } from "./feedback";
+import { Recommendation, SkillRepository } from "./Highlights";
 import { Reviews } from "./Reviews";
 
 const item = "plugin:example.table";
@@ -35,6 +36,100 @@ const view = (api: Feedback) => (
   </FeedbackContext>
 );
 const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+function skillReviews(length: number, desktop?: Feedback["desktop"]) {
+  const key = "skill:example";
+  const voices = Array.from({ length }, (_, i) => ({
+    source: "Forum",
+    date: "2026-12-31",
+    url: "https://example.org/posts/" + i,
+    text: { zh: "留言 " + i, en: "Comment " + i },
+  }));
+  return (
+    <FeedbackContext
+      value={{
+        stats: {},
+        desktop,
+        read: async () => first,
+        highlights: {
+          format: 1,
+          updatedAt: "2026-12-31T00:00:00.000Z",
+          repos: {},
+          items: { [key]: { voices } },
+        },
+      }}
+    >
+      <Reviews item={key} name="Example" />
+    </FeedbackContext>
+  );
+}
+
+it("keeps external comments visible while the desktop account loads and after sign-out", async () => {
+  const status = Promise.withResolvers<{ account: { state: "signed-out" } }>();
+  using _bridge = stubGlobal("desktopBridge", {
+    getLocalEnvironmentBootstraps: () => [],
+    getLocalEnvironmentEnabled: () => true,
+    mobileAccess: () => status.promise,
+  });
+  const calls: DesktopCommunityCommand[] = [];
+  await using screen = await render(
+    skillReviews(3, async (command) => {
+      calls.push(command);
+      return { type: "error", reason: "login" };
+    }),
+  );
+  await expect.element(screen.getByText("What people are saying")).toBeVisible();
+  await expect.element(screen.getByText("Comment 0")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("VibeBoss user reviews");
+
+  status.resolve({ account: { state: "signed-out" } });
+  await expect.element(button("Sign in to VibeBoss")).toBeVisible();
+  await expect.element(screen.getByText("VibeBoss user reviews")).toBeVisible();
+  await expect.element(screen.getByText("Comment 0")).toBeVisible();
+  expect(screen.container.querySelectorAll("a")).toHaveLength(3);
+  expect(calls).toHaveLength(0);
+});
+
+it("distinguishes external references from ratings even when the same skill has both", async () => {
+  await using screen = await render(skillReviews(2));
+  await expect.element(screen.getByText("Useful tables")).toBeVisible();
+  expect(screen.container.querySelectorAll("a")).toHaveLength(0);
+  await screen.rerender(skillReviews(6));
+  const links = screen.container.querySelectorAll("a");
+  expect(links).toHaveLength(5);
+  expect(links[0]?.href).toBe("https://example.org/posts/0");
+  await expect.element(screen.getByText("VibeBoss user reviews")).toBeVisible();
+  await expect.element(screen.getByText("4.0", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Useful tables")).toBeVisible();
+});
+
+it("shows a zero-star repository for a community submission without endorsing it", async () => {
+  const key = "skill:example.table";
+  const highlights = {
+    format: 1 as const,
+    updatedAt: "2026-12-31T00:00:00.000Z",
+    repos: { "example/tools": { stars: 0 } },
+    items: { [key]: { reason: { zh: "适合写报告", en: "For reports" } } },
+  };
+  const details = (label: "community" | "official" | "verified") => (
+    <FeedbackContext value={{ stats: {}, highlights }}>
+      <Recommendation item={key} label={label} />
+      <SkillRepository
+        skill={{ label, source: "https://github.com/Example/Tools/tree/main/tables" }}
+        link
+      />
+    </FeedbackContext>
+  );
+  await using screen = await render(details("community"));
+  expect(screen.container.textContent).not.toContain("For reports");
+  await expect.element(screen.getByText("0", { exact: true })).toBeVisible();
+  await screen.rerender(details("official"));
+  await expect.element(screen.getByText("For reports")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("0");
+  await screen.rerender(details("verified"));
+  await expect.element(screen.getByText("For reports")).toBeVisible();
+  await expect.element(screen.getByText("0", { exact: true })).toBeVisible();
+});
 
 it("paginates without a desktop bridge and never exposes account actions", async () => {
   await using screen = await render(

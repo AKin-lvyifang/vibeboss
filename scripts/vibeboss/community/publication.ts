@@ -62,7 +62,7 @@ export function empty(kind: Kind): Catalog {
 }
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 export async function signedIndex(
-  kind: Kind,
+  kind: Kind | "highlights",
   scope: "official" | "community",
   payload: string,
   sign: Publish["sign"],

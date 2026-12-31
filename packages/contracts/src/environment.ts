@@ -117,6 +117,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   vibebossPlugins: Schema.optionalKey(Schema.Literal(1)),
   vibebossBuiltinSkills: Schema.optionalKey(Schema.Array(Schema.String)),
   vibebossCommunity: Schema.optionalKey(Schema.Boolean),
+  vibebossCommunityHighlights: Schema.optionalKey(Schema.Boolean),
   vibebossSkillMarket: Schema.optionalKey(Schema.Boolean),
   vibebossDemoStatus: Schema.optionalKey(Schema.Boolean),
   vibebossDemoVersions: Schema.optionalKey(Schema.Boolean),

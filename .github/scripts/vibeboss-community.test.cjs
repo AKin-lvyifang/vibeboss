@@ -10,13 +10,15 @@ const fromScripts = require("node:module").createRequire(
 );
 const sharp = fromScripts("sharp");
 const {
+  main,
   runCheck,
   checkPlan,
   publishPlan,
   gitFiles,
   projection,
 } = require("./vibeboss-community.cjs");
-const { empty } = fromScripts("./vibeboss/community/publication.ts");
+const { empty, signedIndex } = fromScripts("./vibeboss/community/publication.ts");
+const { verifyHighlights } = fromScripts("@t3tools/shared/VibeBossCommunityHighlights");
 const { discover } = fromScripts("./vibeboss/community/discover.ts");
 const { parseCatalog, verifyIndex } = fromScripts("@t3tools/shared/VibeBossCommunityCatalog");
 
@@ -61,6 +63,168 @@ const skill = (version = rev.version) =>
   ]);
 const silent = { virus: async () => null, blocked: async () => false };
 const bi = (s) => ({ zh: s, en: s });
+
+test("daily highlights publish independently of both byte-compatible indexes, with verified star fallback", async (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "vb-highlights-test-"));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const keys = crypto.generateKeyPairSync("ed25519");
+  const publicKey = keys.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const sign = async (bytes) => crypto.sign(null, bytes, keys.privateKey);
+  const env = {
+    COMMUNITY_PUBLIC_KEY: publicKey,
+    COMMUNITY_SIGNING_KEY: keys.privateKey,
+    COMMUNITY_WORK: work,
+    COMMUNITY_DAILY: "true",
+    COMMUNITY_CONTENT_SHA: "b".repeat(40),
+    GITHUB_REPOSITORY: "AKin-lvyifang/vibeboss-plugins",
+    GITHUB_REF: "refs/heads/main",
+  };
+  const objects = new Map(),
+    writes = [];
+  const store = (kind) => ({
+    put: async (key, bytes) => {
+      writes.push(kind + "/" + key);
+      objects.set(kind + "/" + key, bytes);
+    },
+    remove: async (key) => objects.delete(kind + "/" + key),
+  });
+  const index = (kind, data) =>
+    signedIndex(kind, "community", JSON.stringify(data), sign, publicKey);
+  const removed = "a".repeat(64) + ".webp";
+  for (const kind of ["skill", "plugin"]) {
+    objects.set(kind + "/index.json", await index(kind, empty(kind)));
+  }
+  const voices = Array.from({ length: 6 }, (_, i) => ({
+    source: "Example",
+    date,
+    url: "https://example.org/" + i,
+    text: bi("Example " + i),
+  }));
+  const good = JSON.stringify({
+    format: 1,
+    items: {
+      "skill:lark": { reason: bi("Meetings"), voices },
+      "plugin:vibeboss.board": { reason: bi("Planning"), voices: voices.slice(0, 2) },
+    },
+  });
+  let source = good,
+    stars = 12;
+  const request = async (url, _headers, allowMissing) => {
+    if (url.endsWith("/vibeboss-skills/main/catalog.json"))
+      return JSON.stringify({
+        groups: [],
+        skills: [
+          {
+            id: "lark",
+            label: "verified",
+            via: "lark-cli",
+            source: "https://github.com/LarkSuite/CLI",
+          },
+        ],
+      });
+    if (url.includes("/search/repositories?"))
+      return JSON.stringify({ items: [], total_count: 0, incomplete_results: false });
+    if (url.toLowerCase().endsWith("/repos/larksuite/cli")) {
+      if (stars === null) throw new Error("GitHub unavailable");
+      return JSON.stringify({
+        id: 42,
+        owner: { id: 3 },
+        full_name: "LarkSuite/CLI",
+        stargazers_count: stars,
+        private: false,
+        topics: [],
+        default_branch: "main",
+      });
+    }
+    if (url.includes("raw.githubusercontent.com/") && url.endsWith("/highlights.json")) {
+      assert.ok(
+        url.endsWith("/vibeboss-plugins/" + env.COMMUNITY_CONTENT_SHA + "/highlights.json"),
+      );
+      if (source === null) throw new Error("404");
+      return source;
+    }
+    if (url.endsWith("/community/policy")) return JSON.stringify({ revision: 1, entries: [] });
+    const match = /\/(skill|plugin)s\/community\/(index|highlights)\.json$/u.exec(url);
+    assert.ok(match, url);
+    const bytes = objects.get(match[1] + "/" + match[2] + ".json");
+    if (!bytes && allowMissing) return null;
+    return Buffer.from(bytes).toString();
+  };
+  const readHighlights = () =>
+    verifyHighlights(Buffer.from(objects.get("skill/highlights.json")).toString(), publicKey);
+  const run = async (id, fail = false) => {
+    writes.length = 0;
+    for (const phase of ["discover", "check", "publish"]) {
+      const call = main(
+        { ...env, COMMUNITY_RUN: id, COMMUNITY_PHASE: phase },
+        { request, store, now },
+      );
+      if (fail && phase === "publish") await assert.rejects(call, /highlights/u);
+      else await call;
+    }
+    for (const kind of ["skill", "plugin"]) {
+      // The legacy publisher emits schema field order, which differs from the empty seed.
+      const payload = JSON.stringify({
+        kind,
+        format: 1,
+        run: id,
+        checkedAt: now,
+        items: [],
+        results: [],
+        bindings: [],
+        garbage: [],
+      });
+      const signature = (await sign(txt("vibeboss/community/" + kind + "/1\n" + payload))).toString(
+        "base64",
+      );
+      assert.equal(
+        Buffer.from(objects.get(kind + "/index.json")).toString(),
+        JSON.stringify({ payload, signature }),
+      );
+    }
+  };
+  stars = null;
+  await run("first");
+  assert.deepEqual((await readHighlights()).repos, {});
+  stars = 12;
+  await run("second");
+  assert.deepEqual(writes, ["skill/index.json", "plugin/index.json", "skill/highlights.json"]);
+  const result = await readHighlights();
+  assert.equal(result.updatedAt, now);
+  assert.deepEqual(result.repos, { "larksuite/cli": { stars: 12 } });
+  assert.deepEqual(result.items["skill:lark"].voices, voices.slice(0, 5));
+  assert.deepEqual(result.items["plugin:vibeboss.board"], { reason: bi("Planning") });
+  stars = null;
+  await run("third");
+  assert.deepEqual((await readHighlights()).repos, result.repos);
+  stars = 0;
+  await run("fourth");
+  assert.equal((await readHighlights()).repos["larksuite/cli"].stars, 0);
+  const prior = objects.get("skill/highlights.json");
+  objects.set("skill/" + removed, txt("unused"));
+  objects.set("skill/index.json", await index("skill", { ...empty("skill"), garbage: [removed] }));
+  source = null;
+  await run("missing", true);
+  assert.equal(objects.has("skill/" + removed), false);
+  assert.equal(objects.get("skill/highlights.json"), prior);
+  source = JSON.stringify({ format: 1, items: { "skill:lark": { reason: { en: "Only" } } } });
+  await run("invalid", true);
+  assert.equal(objects.get("skill/highlights.json"), prior);
+  source = JSON.stringify({ format: 1, items: {} });
+  await run("empty", true);
+  assert.equal(objects.get("skill/highlights.json"), prior);
+  env.COMMUNITY_DAILY = "false";
+  await run("hourly");
+  assert.deepEqual(writes, ["skill/index.json", "plugin/index.json"]);
+  source = good;
+  env.COMMUNITY_DAILY = "true";
+  const unsigned = txt(
+    JSON.stringify({ ...JSON.parse(Buffer.from(prior).toString()), signature: "invalid" }),
+  );
+  objects.set("skill/highlights.json", unsigned);
+  await run("bad-signature", true);
+  assert.equal(objects.get("skill/highlights.json"), unsigned);
+});
 async function plugin(runtime = "quickjs") {
   const files = skill();
   files.delete("scripts/note.js");
@@ -606,6 +770,7 @@ test("daily verification uses the pinned owner, ignores unrelated commits, prese
             id: 33,
             full_name: repo,
             owner: { id: owner },
+            stargazers_count: 77,
             private: false,
             default_branch: "main",
             topics: [],
@@ -666,6 +831,9 @@ test("daily verification uses the pinned owner, ignores unrelated commits, prese
   assert.equal(updated.category, "office");
   assert.deepEqual(updated.entry.summary, bi("Original source text"));
   assert.equal(updated.commit, current);
+  const unchanged = await discover({ get, previous, daily: true, now, catalog });
+  assert.equal(unchanged.updates.length, 0);
+  assert.deepEqual(unchanged.stars, { [repo]: 77 });
   write(folder + "/reference.md", "update");
   current = commit();
   assert.equal((await step(true)).results[0].issues[0].code, "identity");

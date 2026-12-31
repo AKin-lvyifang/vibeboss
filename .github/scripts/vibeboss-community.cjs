@@ -12,12 +12,14 @@ const NodeCrypto = fromScripts("@effect/platform-node/NodeCrypto");
 const { check, inspect, validRevision } = fromScripts("./vibeboss/community/check.ts");
 const { includeSkillLicense } = fromScripts("./vibeboss/skill-market/build.ts");
 const { discover } = fromScripts("./vibeboss/community/discover.ts");
+const { checkHighlights, publishHighlights } = fromScripts("./vibeboss/community/highlights.ts");
 const { publish, empty, signedIndex } = fromScripts("./vibeboss/community/publication.ts");
 const { safeName, issue, maxBytes } = fromScripts("@t3tools/shared/VibeBossCommunityRules");
 const { parseCatalog, verifyIndex, mergeSkills, mergePlugins, storageOrigin } = fromScripts(
   "@t3tools/shared/VibeBossCommunityCatalog",
 );
 const kinds = ["skill", "plugin"];
+class HighlightsError extends Error {}
 const sha = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 function atomic(file, bytes) {
@@ -304,17 +306,17 @@ async function get(url, headers = {}, allowMissing = false) {
   if (!response.ok) throw new Error("Remote read failed (" + response.status + ")");
   return response.text();
 }
-async function github(route) {
-  const raw = await get(
+async function github(route, request, token) {
+  const raw = await request(
     "https://api.github.com/" + route,
-    { Authorization: "Bearer " + process.env.GH_TOKEN, Accept: "application/vnd.github+json" },
+    { Authorization: "Bearer " + token, Accept: "application/vnd.github+json" },
     true,
   );
   return raw === null ? null : JSON.parse(raw);
 }
 const remote = (kind) => storageOrigin + kind + "s/community/";
-async function previous(kind, publicKey) {
-  const raw = await get(remote(kind) + "index.json", {}, true);
+async function previous(kind, publicKey, request = get) {
+  const raw = await request(remote(kind) + "index.json", {}, true);
   if (raw === null && process.env.INITIAL_PUBLICATION === "true") return empty(kind);
   if (!raw) throw new Error("Missing signed index");
   return parseCatalog(await verifyIndex(raw, publicKey, kind, "community"));
@@ -416,12 +418,21 @@ async function official(kind, folder, scanner = scan) {
     }
   }
 }
-async function main() {
-  const env = process.env,
-    phase = env.COMMUNITY_PHASE,
+async function main(
+  env = process.env,
+  { request = get, store = oss, now = new Date().toISOString() } = {},
+) {
+  const phase = env.COMMUNITY_PHASE,
     run = env.COMMUNITY_RUN,
     work = env.COMMUNITY_WORK ?? ".",
-    now = new Date().toISOString();
+    daily = env.COMMUNITY_DAILY === "true";
+  if (phase === "highlights-check") {
+    try {
+      return checkHighlights(JSON.parse(git(env.COMMUNITY_SOURCE, "show", "HEAD:highlights.json")));
+    } catch {
+      throw new HighlightsError("Missing or invalid highlights.json in the plugin repository");
+    }
+  }
   if (phase === "sign-official") {
     const kind = env.COMMUNITY_KIND;
     if (!kinds.includes(kind) || env.GITHUB_ACTIONS || env.COMMUNITY_SIGNING_KEY)
@@ -461,6 +472,8 @@ async function main() {
     );
   if (!run || !["discover", "check", "publish"].includes(phase))
     throw new Error("Missing phase or run");
+  const sign = async (bytes) => crypto.sign(null, bytes, env.COMMUNITY_SIGNING_KEY);
+  let highlights;
   for (const kind of kinds) {
     const dir = path.join(work, "checked", kind),
       file = path.join(work, "plan", kind + ".json");
@@ -470,20 +483,36 @@ async function main() {
       await checkPlan(plan, dir);
       continue;
     }
-    const prior = await previous(kind, env.COMMUNITY_PUBLIC_KEY);
+    const prior = await previous(kind, env.COMMUNITY_PUBLIC_KEY, request);
     if (phase === "discover") {
       const catalog = JSON.parse(
-        await get(
+        await request(
           "https://raw.githubusercontent.com/AKin-lvyifang/vibeboss-skills/main/catalog.json",
         ),
       );
-      const plan = await discover({
-        get: github,
+      const { stars, ...plan } = await discover({
+        get: (route) => github(route, request, env.GH_TOKEN),
         previous: prior,
         now,
         catalog,
-        daily: env.COMMUNITY_DAILY === "true",
+        daily,
       });
+      if (stars) {
+        try {
+          const sha = env.COMMUNITY_CONTENT_SHA;
+          if (!/^[a-f0-9]{40}$/u.test(sha)) throw new Error("Missing content revision");
+          const raw = await request(
+            "https://raw.githubusercontent.com/AKin-lvyifang/vibeboss-plugins/" +
+              sha +
+              "/highlights.json",
+          );
+          plan.highlights = { source: checkHighlights(JSON.parse(raw)), stars };
+        } catch {
+          console.warn(
+            "Missing or invalid highlights.json at the workflow revision. Continuing both catalogs.",
+          );
+        }
+      }
       if (!plan.complete)
         console.warn("Incomplete discovery. No removals based on missing search results.");
       save(file, { ...plan, run, kind, priorRun: prior.run });
@@ -496,19 +525,40 @@ async function main() {
       env.GITHUB_REF !== "refs/heads/main"
     )
       throw new Error("Refused release");
-    const policy = JSON.parse(await get("https://vibeboss.io/api/vb/community/policy"));
+    const policy = JSON.parse(await request("https://vibeboss.io/api/vb/community/policy"));
     await publishPlan(plan, dir, {
       previous: prior,
       run,
       now,
       publicKey: env.COMMUNITY_PUBLIC_KEY,
       policy,
-      store: oss(kind),
-      sign: async (bytes) => crypto.sign(null, bytes, env.COMMUNITY_SIGNING_KEY),
+      store: store(kind),
+      sign,
     });
+    if (kind === "skill") highlights = plan.highlights;
+  }
+  if (phase === "publish" && daily) {
+    if (!highlights)
+      throw new HighlightsError(
+        "Both catalogs published. Missing or invalid highlights.json, previous copy retained",
+      );
+    try {
+      const prior = await request(remote("skill") + "highlights.json", {}, true);
+      await publishHighlights(highlights, prior, {
+        now,
+        sign,
+        publicKey: env.COMMUNITY_PUBLIC_KEY,
+        store: store("skill"),
+      });
+    } catch {
+      throw new HighlightsError(
+        "Both catalogs published. Check highlights.json validation, signature and upload",
+      );
+    }
   }
 }
 module.exports = {
+  main,
   fromGit,
   evaluateDependencies,
   gitFiles,
@@ -521,9 +571,11 @@ module.exports = {
   previous,
 };
 if (require.main === module)
-  main().catch(() => {
+  main().catch((error) => {
     console.error(
-      "Community job failed. Verify the phase, planned revision, public keys, and service access.",
+      error instanceof HighlightsError
+        ? error.message
+        : "Community job failed. Verify the phase, planned revision, public keys, and service access.",
     );
     process.exitCode = 1;
   });

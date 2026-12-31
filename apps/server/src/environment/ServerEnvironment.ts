@@ -249,6 +249,7 @@ export const make = Effect.gen(function* () {
       vibebossPlugins: 1,
       vibebossBuiltinSkills: availableGuides,
       vibebossCommunity: true,
+      vibebossCommunityHighlights: true,
       vibebossSkillMarket: true,
       vibebossDemoStatus: true,
       vibebossDemoVersions: true,

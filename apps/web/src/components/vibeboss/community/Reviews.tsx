@@ -15,6 +15,7 @@ import { hasLocalAccount, useOpenVibeBossAccount, useVibeBossAccount } from "../
 import { useCommunityError } from "../useCommunityError";
 import { ReviewIdentity } from "./ReviewIdentity";
 import { FeedbackContext } from "./feedback";
+import { Voices } from "./Highlights";
 import { MarketDialog, Warning } from "./SkillDialog";
 import { Metrics } from "./Catalog";
 import css from "./Community.module.css";
@@ -194,8 +195,26 @@ function Editor({
 }
 
 type ReviewProps = { item: string; name: string; plugin?: boolean };
+type UserReviewProps = ReviewProps & { title: string };
 
-export function Reviews(props: ReviewProps) {
+export function Reviews({ showRatings = true, ...props }: ReviewProps & { showRatings?: boolean }) {
+  const gt = useGT();
+  const voices = use(FeedbackContext).highlights?.items[props.item]?.voices;
+  const hasVoices = !!voices && voices.length >= 3;
+  const title = props.plugin
+    ? gt`Ratings and reviews`
+    : hasVoices
+      ? gt`VibeBoss user reviews`
+      : gt`Reviews`;
+  return (
+    <>
+      {hasVoices ? <Voices voices={voices} /> : null}
+      {showRatings ? <UserReviews {...props} title={title} /> : null}
+    </>
+  );
+}
+
+function UserReviews(props: UserReviewProps) {
   const account = useVibeBossAccount();
   if (account === undefined) return null;
   const signedOut = account?.state === "signed-out" || account?.state === "pending";
@@ -212,10 +231,11 @@ export function Reviews(props: ReviewProps) {
 function ReviewPage({
   item,
   name,
+  title,
   plugin = false,
   profile,
   signedOut,
-}: ReviewProps & {
+}: UserReviewProps & {
   profile: VibeBossProfile | undefined;
   signedOut: boolean;
 }) {
@@ -364,7 +384,7 @@ function ReviewPage({
   return (
     <section ref={heading} className={css.reviews} data-plugin={plugin}>
       <div className={css.reviewHead}>
-        <h3>{plugin ? gt`Ratings and reviews` : gt`Reviews`}</h3>
+        <h3>{title}</h3>
         {plugin ? write : null}
       </div>
       {!plugin ? (

@@ -92,13 +92,18 @@ export const parseCatalog = Schema.decodeSync(Schema.fromJsonString(Catalog), {
 const envelope = Schema.decodeSync(
   Schema.fromJsonString(Schema.Struct({ payload: Schema.String, signature: Schema.String })),
 );
-export function bytesToSign(kind: Kind, scope: "official" | "community", payload: string) {
+type SignaturePurpose = Kind | "highlights";
+export function bytesToSign(
+  kind: SignaturePurpose,
+  scope: "official" | "community",
+  payload: string,
+) {
   return new TextEncoder().encode("vibeboss/" + scope + "/" + kind + "/1\n" + payload);
 }
 export async function verifyIndex(
   raw: string,
   key: string,
-  kind: Kind,
+  kind: SignaturePurpose,
   scope: "official" | "community",
 ) {
   if (!key) throw new Error("Unconfigured trust root");

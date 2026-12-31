@@ -276,11 +276,65 @@
   flex: 1;
   gap: 3px;
 }
-.name > span:first-child,
 .description {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+}
+.summaryText {
+  flex: 1;
+  min-width: 0;
+}
+.name > span:first-child,
+.summaryText {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.repoCount,
+.repoLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.repoCount {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.repoCount svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.description .repoCount {
+  color: var(--muted-foreground);
+  gap: 4px;
+  font-size: 12px;
+}
+.description .repoCount svg {
+  width: 13px;
+  height: 13px;
+}
+.repoLink {
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-height: 24px;
+  gap: 2px 12px;
+  color: var(--info-foreground);
+}
+.repoLink > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.repoLink:hover > span:first-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.repoLink:hover .repoCount {
+  color: inherit;
 }
 .name > span:first-child {
   font-weight: 500;
@@ -593,6 +647,38 @@
   margin-top: 20px;
   padding-top: 20px;
 }
+.popBody .reason h3 {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  color: var(--warning-foreground);
+  font-weight: 650;
+}
+.reason h3 svg {
+  flex: none;
+  width: 18px;
+  height: 24px;
+}
+.reason h3 svg:last-child {
+  transform: scaleX(-1);
+}
+.dialog[data-store="true"] .reason h3 svg {
+  width: 21px;
+  height: 28px;
+}
+.columns:has(.reason) .detailSection {
+  gap: 8px;
+}
+.columns:has(.reason) .detailSection + .detailSection {
+  margin-top: 15px;
+  padding-top: 15px;
+}
+.meta:has(.repoLink) {
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+}
 .example {
   line-height: 22px;
   gap: 10px;
@@ -678,6 +764,9 @@
   }
 }
 @container work (max-width:710px) {
+  .description {
+    gap: 8px;
+  }
   .inner {
     padding: 20px 16px;
   }
@@ -847,6 +936,14 @@
   }
 }
 @container detail (max-width:650px) {
+  .meta:has(.repoLink) {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .repoLink {
+    gap: 9px;
+    min-height: 36px;
+  }
   .columns {
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
@@ -1117,6 +1214,12 @@
   padding-top: 22px;
   border-top: 1px solid var(--border);
 }
+.dialog[data-store="true"] .popBody > .reason {
+  margin-top: 0;
+  border: 0;
+  padding-top: 18px;
+  gap: 8px;
+}
 .about {
   display: grid;
   gap: 10px;
@@ -1338,6 +1441,83 @@
   margin-top: 22px;
   padding-top: 20px;
   border-top: 1px solid var(--border);
+}
+.readings,
+.readings + .reviews {
+  margin-top: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.readings h3 {
+  margin-bottom: 4px;
+}
+.readings article {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  padding: 12px 0;
+}
+.readings article + article {
+  border-top: 1px solid var(--border);
+}
+.readings article:last-child {
+  padding-bottom: 2px;
+}
+.origin {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-self: start;
+}
+.origin b {
+  font-size: 13px;
+  font-weight: 550;
+}
+.origin time {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.readings .jump {
+  align-self: center;
+  min-height: 32px;
+  gap: 6px;
+  white-space: nowrap;
+}
+.readings .jump svg {
+  width: 13px;
+  height: 13px;
+}
+.readings p {
+  line-height: 1.62;
+  text-wrap: pretty;
+}
+.readings article:last-child p {
+  text-wrap: balance;
+}
+@container detail (max-width:650px) {
+  .readings article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    padding: 10px 0 14px;
+  }
+  .origin {
+    align-items: center;
+    align-self: center;
+    flex-flow: row wrap;
+    gap: 2px 12px;
+  }
+  .readings .jump {
+    min-height: 38px;
+    justify-self: end;
+  }
+  .readings p {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
 }
 .reviewHead {
   justify-content: space-between;

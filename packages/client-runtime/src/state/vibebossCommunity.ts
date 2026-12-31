@@ -5,6 +5,10 @@ import { createEnvironmentRpcCommand } from "./runtime.ts";
 
 export function createCommunityAtoms<R, E>(runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>) {
   return {
+    highlights: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:community.highlights",
+      tag: WS_METHODS.vibebossCommunityHighlights,
+    }),
     stats: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:community.stats",
       tag: WS_METHODS.vibebossCommunityStats,

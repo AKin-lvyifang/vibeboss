@@ -1,12 +1,47 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { NonNegativeInt, PositiveInt } from "./baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { MarketDate } from "./vibebossMarket.ts";
 import { VibeBossProfile } from "./vibebossMobileAccess.ts";
 
 export const CommunityItem = Schema.String.check(
   Schema.isPattern(/^(?:skill|plugin):[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/u),
 );
+const highlightText = TrimmedNonEmptyString.check(Schema.isMaxLength(1000));
+const bilingual = Schema.Struct({ zh: highlightText, en: highlightText });
+export const CommunityVoice = Schema.Struct({
+  source: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  date: MarketDate,
+  url: Schema.String.check(
+    Schema.isMaxLength(2048),
+    Schema.isPattern(/^https:\/\/[^\s]+$/u),
+    Schema.makeFilter((value) => {
+      const url = URL.parse(value);
+      return !!url && url.protocol === "https:" && !url.username && !url.password;
+    }),
+  ),
+  text: bilingual,
+});
+export type CommunityVoice = typeof CommunityVoice.Type;
+export const CommunityHighlight = Schema.Struct({
+  reason: Schema.optionalKey(bilingual),
+  voices: Schema.optionalKey(
+    Schema.Array(CommunityVoice).check(Schema.isMinLength(3), Schema.isMaxLength(5)),
+  ),
+});
+export type CommunityHighlight = typeof CommunityHighlight.Type;
+export const CommunityHighlights = Schema.Struct({
+  format: Schema.Literal(1),
+  updatedAt: IsoDateTime,
+  items: Schema.Record(CommunityItem, CommunityHighlight),
+  repos: Schema.Record(
+    Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/u)),
+    Schema.Struct({ stars: NonNegativeInt }),
+  ),
+});
+export type CommunityHighlights = typeof CommunityHighlights.Type;
+
 const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 const Score = Schema.NullOr(Schema.Number);
 const Stars = Schema.Literals([1, 2, 3, 4, 5]);
@@ -174,12 +209,18 @@ export class CommunityUnavailable extends Schema.TaggedError<CommunityUnavailabl
   {},
 ) {}
 export const COMMUNITY_METHODS = {
+  vibebossCommunityHighlights: "vibeboss.community.highlights",
   vibebossCommunityStats: "vibeboss.community.stats",
   vibebossCommunityReviews: "vibeboss.community.reviews",
   vibebossCommunityPolicy: "vibeboss.community.policy",
 } as const;
 const error = Schema.Union([CommunityUnavailable, EnvironmentAuthorizationError]);
 export const communityRpcs = [
+  Rpc.make(COMMUNITY_METHODS.vibebossCommunityHighlights, {
+    payload: Schema.Struct({}),
+    success: CommunityHighlights,
+    error,
+  }),
   Rpc.make(COMMUNITY_METHODS.vibebossCommunityStats, {
     payload: Schema.Struct({}),
     success: CommunityStats,

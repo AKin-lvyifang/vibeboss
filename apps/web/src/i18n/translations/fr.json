@@ -15687,5 +15687,11 @@
   "109ca6272ea8386e": "Vous pourrez le réinstaller depuis la communauté des développeurs.",
   "dbb49fb83df45cb9": ["Les informations de connexion sur cet ordinateur seront également supprimées. Votre contenu dans ", ["provider"], " n’est pas affecté."],
   "fae4d32768f15c34": ["La clé sur cet ordinateur sera également supprimée. Votre contenu dans ", ["provider"], " n’est pas affecté."],
-  "4963fd239f083311": [{ "i": 1, "v": "v" }, " ne propose pas encore de connexion web. Créez ", { "i": 2, "v": "v" }, " sur ", { "i": 3, "v": "v" }, ". La clé est enregistrée uniquement sur l’ordinateur qui exécute VibeBoss."]
+  "4963fd239f083311": [{ "i": 1, "v": "v" }, " ne propose pas encore de connexion web. Créez ", { "i": 2, "v": "v" }, " sur ", { "i": 3, "v": "v" }, ". La clé est enregistrée uniquement sur l’ordinateur qui exécute VibeBoss."],
+  "9df29a32fcdfbfe6": [["repo"], " · ", ["count"], " étoiles sur GitHub"],
+  "0fd1f9286cab2477": ["Voir la publication originale sur ", ["source"], " du ", ["date"]],
+  "9412614d0ff36bc8": "Notre recommandation",
+  "893d321d292110a9": "Ce qu’en disent les internautes",
+  "ba57f3b082373f26": "Voir l’original",
+  "dbe5588e98aeada9": "Avis des utilisateurs de VibeBoss"
 }
