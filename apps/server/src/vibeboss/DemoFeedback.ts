@@ -21,7 +21,13 @@ import {
 import * as Library from "./DemoLibrary.ts";
 import type { Panel } from "./DemoSlots.ts";
 
+type Designer = { authorId: string | null; taskId?: string };
+const designer = ({ authorId, taskId }: Designer) => ({ authorId, ...(taskId ? { taskId } : {}) });
+
 export type AdoptTaskCard = (input: {
+  selected: Designer;
+  rejected: readonly Designer[];
+  draftNumber: number;
   taskCardId: string;
   threadId: ThreadId;
   adoption: DemoAdoption;
@@ -135,9 +141,22 @@ export const record = Effect.fn("DemoFeedback.record")(
         source,
         `未采用：${others.map(label).join("，") || "无"}`,
       ].join("\n");
-      if (taskCardId && adoptTaskCard)
-        yield* adoptTaskCard({ taskCardId, threadId, adoption, message });
-      else yield* send(message, []);
+      if (taskCardId && adoptTaskCard) {
+        const rejected = others.map(designer);
+        if (previous && previous.versionId !== versionId && !ids.includes(previous.versionId)) {
+          const prior = yield* Library.readMeta(p, previous.versionId);
+          rejected.push(designer(prior));
+        }
+        yield* adoptTaskCard({
+          taskCardId,
+          threadId,
+          adoption,
+          message,
+          draftNumber: version.draftNumber ?? version.order,
+          selected: designer(version),
+          rejected,
+        });
+      } else yield* send(message, []);
       next.adoptions = [...state.adoptions, adoption];
     }
     yield* Library.save(p, next);

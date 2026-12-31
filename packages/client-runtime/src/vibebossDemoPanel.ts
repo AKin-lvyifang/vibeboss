@@ -301,7 +301,10 @@ export function demoDecision({
 export const demoLabelFor = (
   card: Pick<TaskCardSummary, "ask"> | null | undefined,
   versionId: string,
-) => card?.ask?.demoVersions?.find((entry) => entry.versionId === versionId)?.label ?? null;
+) => {
+  const version = card?.ask?.demoVersions?.find((entry) => entry.versionId === versionId);
+  return version?.draftNumber === undefined ? (version?.label ?? null) : null;
+};
 
 /** Whether a newer version of the same draft exists. */
 export const isOldDemoVersion = (

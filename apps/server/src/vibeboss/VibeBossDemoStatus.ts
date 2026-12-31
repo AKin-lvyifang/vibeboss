@@ -8,8 +8,10 @@ import {
   type VibeBossDemoSnapshot,
   type VibeBossDemoSubscribeInput,
 } from "@t3tools/contracts/vibebossDemo";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
@@ -43,9 +45,7 @@ export const subscribe = (panel: Panel) =>
     Stream.changesWith(sameDemoSnapshot),
   );
 
-export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")(function* (
-  adoptTaskCard?: Feedback.AdoptTaskCard,
-) {
+const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const db = yield* SqlClient.SqlClient;
@@ -71,7 +71,10 @@ export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")
     };
   });
   const feedback = Effect.fn("VibeBossDemoStatus.feedback")(
-    function* (input: VibeBossDemoAdoptInput | VibeBossDemoAnnotateInput) {
+    function* (
+      input: VibeBossDemoAdoptInput | VibeBossDemoAnnotateInput,
+      adoptTaskCard?: Feedback.AdoptTaskCard,
+    ) {
       const panel = yield* resolve(input.threadId);
       // A retry after dispatch but before panel.json was replaced replays the same command.
       const id = `demo:${input.threadId.length}:${input.threadId}:${input.requestId}`;
@@ -111,7 +114,14 @@ export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")
     ),
   );
   return {
-    adopt: (input: VibeBossDemoAdoptInput) => feedback(input),
+    adopt: (input: VibeBossDemoAdoptInput, adoptTaskCard?: Feedback.AdoptTaskCard) =>
+      feedback(input, adoptTaskCard),
+    versionsForCard: Effect.fn("VibeBossDemoStatus.versionsForCard")(
+      function* (threadId: ThreadId, cardId: string) {
+        return yield* Library.versionsForCard(yield* resolve(threadId), cardId);
+      },
+      Effect.mapError((cause) => new VibeBossError({ detail: "无法读取选稿列表", cause })),
+    ),
     annotate: (input: VibeBossDemoAnnotateInput) => feedback(input),
     subscribe: ({ threadId }: VibeBossDemoSubscribeInput) =>
       Stream.unwrap(
@@ -145,6 +155,18 @@ export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")
       Effect.mapError((cause) => new VibeBossError({ detail: "无法更新 Demo 布局", cause })),
     ),
   };
+});
+
+// Both the task card tools and WebSocket handlers use the same server-scoped library.
+class Demo extends Context.Service<Demo, Effect.Success<typeof build>>()(
+  "t3/vibeboss/VibeBossDemoStatus/Demo",
+) {}
+export const layer = Layer.effect(Demo, build);
+export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")(function* (
+  adoptTaskCard?: Feedback.AdoptTaskCard,
+) {
+  const demo = Option.getOrUndefined(yield* Effect.serviceOption(Demo)) ?? (yield* build);
+  return { ...demo, adopt: (input: VibeBossDemoAdoptInput) => demo.adopt(input, adoptTaskCard) };
 });
 
 export const make = makeWithAdoption();

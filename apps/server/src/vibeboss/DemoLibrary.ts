@@ -19,6 +19,7 @@ import {
   type VibeBossDemoArrangeInput,
   type VibeBossDemoSnapshot,
 } from "@t3tools/contracts/vibebossDemo";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -224,7 +225,7 @@ const archive = Effect.fn("DemoLibrary.archive")(
   function* (
     p: Panel,
     source: Parameters<typeof stageSubmission>[1],
-    author: Pick<Meta, "agent" | "authorId" | "taskId" | "migratedFrom">,
+    author: Pick<Meta, "agent" | "authorId" | "taskId" | "migratedFrom" | "taskCardId">,
     items: readonly Meta[],
     order: number,
     options?: {
@@ -511,6 +512,52 @@ export const arrange = Effect.fn("DemoLibrary.arrange")(
   (effect, p) => locked(p.folder, effect),
 );
 
+const cardForDraft = Effect.fn("DemoLibrary.cardForDraft")(
+  function* (p: Panel, draft: Draft, previous: Meta | undefined) {
+    if (isSuperAgent({ threadId: draft.authorId })) return;
+    const db = p.db;
+    const candidates = yield* db<{ id: string; member: number }>`
+      SELECT c.id, EXISTS (
+        SELECT 1 FROM vibeboss_task_card_threads t
+        WHERE t.card_id=c.id AND t.role!='lead'
+          AND (t.thread_id=${draft.authorId} OR t.task_id=${draft.taskId ?? null})
+      ) AS member FROM vibeboss_task_cards c
+      WHERE c.lead_thread_id=${p.threadId} AND c.stage IN ('active','waiting')`;
+    const bound = candidates.filter((c) => c.member);
+    if (bound.length === 1) return bound[0]?.id;
+    if (previous?.taskCardId && candidates.some((c) => c.id === previous.taskCardId))
+      return previous.taskCardId;
+    return candidates.length === 1 ? candidates[0]?.id : undefined;
+  },
+  Effect.catch((cause) =>
+    Effect.logWarning("Could not associate Demo with a task card", cause).pipe(
+      Effect.as(undefined),
+    ),
+  ),
+);
+
+export const versionsForCard = Effect.fn("DemoLibrary.versionsForCard")(
+  function* (p: Panel, cardId: string) {
+    const state = yield* load(p);
+    const ids = positions(state).filter((id): id is string => id !== null);
+    const visible = yield* Effect.forEach(ids, (id) => readMeta(p, id));
+    const choices = visible.filter(
+      (v) =>
+        (!v.taskCardId || v.taskCardId === cardId) &&
+        !visible.some((other) => authorKey(other) === authorKey(v) && other.order > v.order),
+    );
+    const unassigned = choices.filter((v) => !v.taskCardId);
+    for (const v of unassigned) yield* updateMeta(p, { ...v, taskCardId: cardId });
+    if (unassigned.length)
+      yield* save(p, { ...state, metadataRevision: (state.metadataRevision ?? 0) + 1 });
+    return choices.map((v) => {
+      const draftNumber = v.draftNumber ?? v.order;
+      return { threadId: p.threadId, versionId: v.id, label: `第 ${draftNumber} 稿`, draftNumber };
+    });
+  },
+  (effect, p) => locked(p.folder, effect),
+);
+
 export const submit = Effect.fn("DemoLibrary.submit")(function* (
   p: Panel,
   state: State,
@@ -523,13 +570,14 @@ export const submit = Effect.fn("DemoLibrary.submit")(function* (
   if (automatic && draft.taskId && items.some((item) => item.taskId === draft.taskId)) return null;
   const previous = items.find((item) => item.authorId === draft.authorId);
   const { authorId, agent, taskId } = draft;
+  const taskCardId = yield* cardForDraft(p, draft, previous);
   const source = draft.legacySlot
     ? { legacyDirectory: p.path.join(p.folder, String(draft.legacySlot)) }
     : { cwd, draftId: draft.id };
   const version = yield* archive(
     p,
     source,
-    { authorId, agent, ...(taskId ? { taskId } : {}) },
+    { authorId, agent, ...(taskId ? { taskId } : {}), ...(taskCardId ? { taskCardId } : {}) },
     items,
     state.libraryRevision + 1,
     { mobile },
