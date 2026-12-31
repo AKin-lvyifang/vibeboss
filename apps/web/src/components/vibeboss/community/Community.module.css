@@ -1121,6 +1121,10 @@
 .viewer {
   overflow-x: auto;
 }
+.shots::-webkit-scrollbar,
+.viewer::-webkit-scrollbar {
+  height: var(--app-scrollbar-width);
+}
 .viewer .image {
   min-width: 640px;
   aspect-ratio: 880/520;
@@ -1272,6 +1276,10 @@
   }
   .facts > div {
     padding: 0 3px;
+  }
+  .shots,
+  .viewer {
+    scrollbar-width: none;
   }
   .shots {
     margin-inline: -16px;
