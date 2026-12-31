@@ -1,0 +1,9 @@
+/* A published wallpaper overrides the bundled drawing. Only the matching preset
+   refers to this property, so other themes never request an illustration. */
+html[data-theme-id="vb-mecha"] {
+  --vb-style-art: url("./mecha.svg");
+}
+
+html[data-theme-id="vb-salvage"] {
+  --vb-style-art: url("./salvage.svg");
+}

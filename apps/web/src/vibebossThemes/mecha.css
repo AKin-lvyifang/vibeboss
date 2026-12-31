@@ -1,0 +1,304 @@
+/* Cold white ceramic armour, graphite joints, orange safety latches. */
+:root {
+  --vb-question-edge: var(--mech-edge);
+  --vb-question-divider: 2px solid var(--mech-rail);
+  --vb-question-heading: linear-gradient(115deg, var(--mech-face) 0 85%, transparent 85%);
+  --vb-question-selected: linear-gradient(
+    110deg,
+    var(--sidebar-row-selected) 0 79%,
+    var(--mech-face) 79%
+  );
+  --vb-question-pressed: inset 5px 0 var(--mech-rail), inset 0 0 0 1px var(--mech-edge);
+  --vb-question-corner: 2px 10px;
+  --mech-body: #132d47;
+  --mech-face: #d7edfc;
+  --mech-edge: #214663;
+  --mech-signal: #ff7626;
+  --mech-glow: #0be6fc;
+  --mech-rail: #127b9e;
+  --mech-grid: #07659914;
+  --mech-slit: repeating-linear-gradient(116deg, var(--mech-body) 0 6px, transparent 6px 9px);
+  --mech-light: linear-gradient(90deg, #0082a6, #16ebff 15% 72%, #0082a6);
+  --mech-stud: radial-gradient(circle, #142639 1.5px, #82afc8 2px 3px, transparent 3.5px);
+  --brand-band: var(--mech-face);
+  --brand-band-soft: var(--sidebar);
+  --radius: 0.3rem;
+}
+:root.dark {
+  --mech-face: #1c3e55;
+  --mech-body: #071421;
+  --mech-edge: #569bc0;
+  --mech-rail: #35c5ec;
+  --mech-grid: #27cff919;
+}
+
+[data-vibeboss-rail] {
+  background:
+    var(--mech-slit) left bottom / 100% 10px no-repeat,
+    linear-gradient(90deg, #14283e, #1d405c 90%, #091728 90% 96%, #12d6f5 96%);
+  color: #b6e8ff;
+}
+[data-vibeboss-rail] :is(button, a, [data-slot="sidebar-menu-button"]) {
+  color: #cbeeff;
+  border-radius: 2px 7px;
+}
+[data-vibeboss-rail]
+  :is(button, a, [data-slot="sidebar-menu-button"]):is(:hover, [data-active="true"]) {
+  color: #0a2335;
+  background-color: var(--mech-glow);
+  box-shadow: 0 0 14px #2ce3ff88;
+}
+
+[data-slot="sidebar-inner"],
+[data-vibeboss-split-column] {
+  background-image:
+    linear-gradient(126deg, var(--mech-edge) 0 31%, var(--mech-glow) 31% 35%, transparent 35%),
+    linear-gradient(315deg, var(--mech-body) 0 27%, var(--mech-signal) 27% 32%, transparent 32%),
+    repeating-linear-gradient(135deg, var(--mech-edge) 0 6px, var(--mech-body) 6px 11px),
+    linear-gradient(125deg, var(--mech-face) 0 24%, transparent 24% 72%, var(--mech-face) 72%);
+  background-size:
+    110px 40px,
+    185px 80px,
+    5px 100%,
+    100% 100%;
+  background-position:
+    left top,
+    right bottom,
+    right top,
+    center;
+  box-shadow:
+    inset -6px 0 var(--mech-body),
+    inset -8px 0 var(--mech-rail);
+}
+
+[data-sidebar-row][aria-current]:not([aria-current="false"]) {
+  border-radius: 2px 16px 2px 9px;
+  background:
+    linear-gradient(
+      225deg,
+      var(--mech-signal) 0 11px,
+      var(--mech-body) 11px 15px,
+      transparent 15px
+    ),
+    linear-gradient(90deg, var(--sidebar-row-selected), var(--sidebar-row-active));
+  box-shadow:
+    inset 6px 0 var(--mech-rail),
+    inset 0 0 0 2px var(--mech-edge),
+    0 2px var(--mech-body);
+}
+[data-chat-header] {
+  background:
+    var(--mech-light) left 21% bottom 2px / 18% 3px no-repeat,
+    var(--mech-slit) left 58% bottom / 82px 6px no-repeat,
+    linear-gradient(
+        116deg,
+        var(--mech-body) 0 41%,
+        transparent 41% 54%,
+        var(--mech-signal) 54% 60%,
+        var(--mech-body) 60%
+      )
+      left bottom / 100% 6px no-repeat,
+    linear-gradient(116deg, var(--card) 0 42%, var(--mech-face) 42% 60%, var(--card) 60%);
+}
+[data-chat-header] [data-slot="workspace-breadcrumb-text"],
+[data-settings-page-scroll] h2,
+.chat-markdown :is(h1, h2, h3) {
+  font-family: "DIN Alternate", "Bahnschrift", "Avenir Next", var(--font-sans);
+  font-weight: 700;
+  letter-spacing: 0.045em;
+}
+
+[data-workspace-area="conversation"],
+[data-vb-chat-preview] {
+  background-color: var(--background);
+  background-image:
+    linear-gradient(
+      135deg,
+      var(--mech-body) 0 27%,
+      var(--mech-signal) 27% 31%,
+      transparent 31% 37%,
+      var(--mech-rail) 37% 39%,
+      transparent 39%
+    ),
+    linear-gradient(
+      315deg,
+      var(--mech-body) 0 27%,
+      var(--mech-signal) 27% 31%,
+      transparent 31% 37%,
+      var(--mech-rail) 37% 39%,
+      transparent 39%
+    ),
+    repeating-linear-gradient(to bottom, var(--mech-rail) 0 1px, transparent 1px 9px),
+    linear-gradient(var(--mech-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mech-grid) 1px, transparent 1px),
+    radial-gradient(circle at 1px 1px, var(--mech-rail) 1.2px, transparent 1.8px),
+    linear-gradient(110deg, var(--mech-face), transparent 25% 80%, var(--mech-face));
+  background-size:
+    88px 82px,
+    88px 82px,
+    7px 100%,
+    32px 32px,
+    32px 32px,
+    128px 128px,
+    100% 100%;
+  background-position:
+    left top,
+    right bottom,
+    left top,
+    left top,
+    left top,
+    left top,
+    center;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat, repeat, no-repeat;
+  box-shadow:
+    inset 2px 0 var(--mech-rail),
+    inset -2px 0 var(--mech-rail);
+}
+
+[data-user-message-bubble],
+[data-slot="composer-host"],
+[data-thread-details-card],
+[data-slot="toast"],
+[data-slot="tooltip-popup"] {
+  border-radius: 3px 19px 3px 17px;
+  background-image:
+    linear-gradient(
+      225deg,
+      var(--mech-signal) 0 12px,
+      var(--mech-body) 12px 15px,
+      transparent 15px 19px,
+      var(--mech-edge) 19px 21px,
+      transparent 21px
+    ),
+    linear-gradient(45deg, var(--mech-edge) 0 11px, transparent 11px);
+  box-shadow:
+    inset 0 0 0 2px var(--mech-edge),
+    3px 4px 0 var(--mech-body),
+    3px 6px 0 var(--mech-rail);
+}
+[data-slot="composer-host"] {
+  background-color: var(--card);
+  background-image:
+    linear-gradient(
+      225deg,
+      var(--mech-signal) 0 15px,
+      var(--mech-body) 15px 19px,
+      transparent 19px 22px,
+      var(--mech-edge) 22px 24px,
+      transparent 24px
+    ),
+    linear-gradient(45deg, var(--mech-edge) 0 12px, transparent 12px), var(--mech-light),
+    var(--mech-slit), var(--mech-stud), var(--mech-stud),
+    linear-gradient(90deg, var(--mech-edge) 0 6px, transparent 6px);
+  background-repeat: no-repeat;
+  background-size:
+    100% 100%,
+    100% 100%,
+    24% 4px,
+    64px 5px,
+    12px 12px,
+    12px 12px,
+    100% 100%;
+  background-position:
+    center,
+    center,
+    left 24px top 2px,
+    right 32px top 2px,
+    left 4px top 3px,
+    right 3px bottom 3px,
+    center;
+  box-shadow:
+    inset 0 0 0 2px var(--mech-edge),
+    0 5px 0 var(--mech-body),
+    0 7px 0 var(--mech-rail);
+}
+[data-slot="composer-host"]:focus-within {
+  box-shadow:
+    inset 0 0 0 2px var(--mech-rail),
+    0 4px 0 var(--mech-body),
+    0 6px 0 var(--mech-glow),
+    0 6px 22px #00bcdf55;
+}
+[data-slot="composer-host"]::after {
+  border-color: var(--mech-edge);
+}
+.chat-markdown-codeblock,
+[data-slot="dialog-popup"],
+[data-slot="popover-popup"],
+[data-slot="menu-popup"] {
+  border-radius: 3px 14px 3px 14px;
+  border-color: var(--mech-edge);
+  box-shadow:
+    0 3px 0 var(--mech-body),
+    0 5px 0 var(--mech-rail);
+}
+[data-slot="input"],
+[data-slot="button"],
+[data-slot="select-trigger"] {
+  border-radius: 2px 7px;
+}
+[data-slot="scroll-area-thumb"] {
+  border-radius: 1px;
+  background-color: var(--mech-rail);
+}
+svg.lucide {
+  stroke-linecap: square;
+  stroke-linejoin: bevel;
+}
+@media (max-width: 700px) {
+  [data-workspace-area="conversation"] {
+    background-size:
+      20px 20px,
+      20px 20px,
+      2px 100%,
+      32px 32px,
+      32px 32px,
+      128px 128px,
+      100% 100%;
+  }
+}
+
+/* The badge sits in the gutter. Fade to a watermark where a line of type might cross it. */
+[data-workspace-area="conversation"]::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  background: var(--theme-background-image, var(--vb-style-art, none)) no-repeat right 12px bottom
+    23%;
+  background-size: clamp(
+      142px,
+      calc((100% - var(--chat-content-max-width, 46rem)) / 2 - 20px),
+      346px
+    )
+    auto;
+  mask-image: linear-gradient(
+    to left,
+    #000 calc((100% - var(--chat-content-max-width, 46rem)) / 2 - 28px),
+    #0001 calc((100% - var(--chat-content-max-width, 46rem)) / 2)
+  );
+}
+
+[data-slot="sidebar-inner"],
+[data-vibeboss-split-column] {
+  background-repeat: no-repeat;
+}
+
+@media (max-width: 700px), (forced-colors: active) {
+  [data-workspace-area="conversation"]::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is([data-slot="button"], [data-slot="sidebar-menu-button"]):not(:disabled) {
+    transition:
+      background-color 140ms,
+      color 140ms,
+      box-shadow 140ms,
+      scale 120ms;
+  }
+  :is([data-slot="button"], [data-slot="sidebar-menu-button"]):not(:disabled):active {
+    scale: 0.95;
+  }
+}
