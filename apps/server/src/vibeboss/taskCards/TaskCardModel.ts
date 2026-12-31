@@ -27,6 +27,7 @@ type Derived =
   | "status"
   | "activity"
   | "statusLine"
+  | "working"
   | "stepsDone"
   | "stepsTotal"
   | "asksAt"
@@ -236,41 +237,22 @@ function activity(card: State): TaskCardActivity | undefined {
   if (card.reworking || card.qa?.verdict === "failed") return "reworking";
   return undefined;
 }
-function statusLine(
-  card: State,
-  state: TaskCardStatus,
-  step?: TaskCardStep,
-  action?: TaskCardActivity,
-) {
+function line(text?: string | null) {
+  return text?.trim().slice(0, 300).trimEnd() || null;
+}
+function statusLine(card: State, state: TaskCardStatus, step?: TaskCardStep) {
   switch (state) {
     case "idea":
     case "draft":
-      return card.description;
+      return line(card.description);
     case "done":
-      return card.report?.outcome ?? "已完成";
-    case "dropped":
-      return card.reason ?? "已取消";
+      return line(card.report?.outcome);
     case "waiting":
-      return card.waiting?.note ?? "等待继续";
-    case "error":
-      return card.undelivered ?? card.ask?.question ?? card.reason ?? "需要处理异常";
-    case "conflict":
-      return card.ask?.question ?? "需要解决合并冲突";
-    case "approve":
-      return card.ask?.question ?? "等待批准";
-    case "check":
-      return card.ask?.question ?? "等待验收";
-    case "confirm":
-      return card.ask?.question ?? "等待确认";
+      return line(card.waiting?.note);
     case "running":
-      if (action === "resolving") return "正在解决冲突";
-      if (action === "merging") return "正在合并";
-      return (
-        card.unrecorded ??
-        card.reason ??
-        step?.title ??
-        (action === "reworking" ? "正在返工" : "正在处理")
-      );
+      return line(card.reason ?? step?.title);
+    default:
+      return line(card.ask?.question ?? card.reason);
   }
 }
 function primaryPr(prs: readonly TaskCardPullRequest[]) {
@@ -301,7 +283,13 @@ export function toCard(card: State): TaskCard {
     steps,
     status: state,
     ...(action ? { activity: action } : {}),
-    statusLine: statusLine(card, state, current, action),
+    statusLine: statusLine(card, state, current),
+    working: card.roles
+      .filter((r) => r.state === "running")
+      .map((r) => {
+        const doing = line(r.brief);
+        return { name: r.name, ...(doing ? { doing } : {}) };
+      }),
     stepsDone: steps.filter((s) => s.state === "done").length,
     stepsTotal: steps.filter((s) => s.state !== "cut").length,
     asksAt: asksAt(card, steps),
@@ -324,7 +312,6 @@ export const summary = (card: TaskCard): TaskCardSummary =>
     "roles",
     "lead",
     "pullRequests",
-    "reworkCount",
     "undelivered",
     "unrecorded",
     "undoableUntil",
@@ -384,7 +371,11 @@ export function replan(
     const retained = old.map((s) => {
       if (!pending(s) || keep.has(s.id)) return s;
       removed.push(s.title);
-      return { ...s, state: "cut" as const, cutReason: input.cutReason ?? "方案已调整" };
+      return {
+        ...s,
+        state: "cut" as const,
+        ...(input.cutReason ? { cutReason: input.cutReason } : {}),
+      };
     });
     const steps = retained.filter((s) => !pending(s));
     for (const draft of drafts) {
@@ -494,8 +485,8 @@ export function move(card: State, to: Move, at: string, reason?: string): State 
           ...next,
           stage: "waiting",
           waiting: {
-            reason: queued ? "queued" : "paused",
-            note: reason ?? (queued ? "有空再做" : "已暂停"),
+            reason: queued ? "user" : "paused",
+            ...(reason ? { note: reason } : {}),
             autoStart: queued,
           },
         },

@@ -221,3 +221,23 @@ it("undo restores the prior state within the actual time limit", () => {
   expect(Model.toCard(valid(Model.undo(waiting, at))).status).toBe("running");
   expect(Model.undo(waiting, "2027-01-01T00:00:16.000Z")).toBeInstanceOf(TaskCardError);
 });
+it("leaves system wording to clients, lists only active workers and keeps the rework count", () => {
+  const card = {
+    ...base(),
+    reworkCount: 2,
+    roles: [
+      { name: "dev", state: "running" as const, brief: "Build" },
+      { name: "qa", state: "done" as const },
+    ],
+  };
+  expect(Model.summary(Model.toCard(card))).toMatchObject({
+    statusLine: null,
+    working: [{ name: "dev", doing: "Build" }],
+    reworkCount: 2,
+  });
+  const waiting = valid(Model.move({ ...card, stage: "idea" }, "later", at));
+  expect(Model.toCard(waiting)).toMatchObject({
+    statusLine: null,
+    waiting: { reason: "user", autoStart: true },
+  });
+});
