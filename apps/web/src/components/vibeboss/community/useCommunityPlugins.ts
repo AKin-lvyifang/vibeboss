@@ -5,9 +5,11 @@ import type { ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
+import { environmentCatalog } from "../../../connection/catalog";
 import { useStableCallback } from "../../../hooks/useStableCallback";
 import { usePluginActivation } from "../plugins/PluginActivation";
 import { usePluginSnapshot, usePluginText } from "../plugins/usePlugins";
+import { useEnvironmentConnection } from "../../../state/presentation";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../../state/vibeboss";
 import { toastManager } from "../../ui/toast";
@@ -38,6 +40,11 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
   const canWrite = useAtomValue(commands.install.permissionAtom(environmentId));
   const canOpen = useAtomValue(commands.open.permissionAtom(environmentId));
   const supported = api.plugins && canRead;
+  // Cached capabilities can select the plugin tab before the RPC session is ready.
+  const { connection } = useEnvironmentConnection(environmentId);
+  const connected = connection?.phase === "connected";
+  const unavailable = connection?.phase === "offline" || connection?.error != null;
+  const reconnect = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
   const live = usePluginSnapshot(supported ? environmentId : null);
   const blocked =
     live.data?.installed
@@ -69,12 +76,12 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- query the selected server when its plugin service is available
   useEffect(() => {
-    if (!supported) return;
+    if (!supported || !connected) return;
     const controller = new AbortController();
     void load(controller.signal, attempt);
     return () => controller.abort();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the server filters blocked versions out of the catalog, so removing a block also needs a new list.
-  }, [load, supported, attempt, blocked]);
+  }, [load, supported, connected, attempt, blocked]);
 
   const show = (plugin?: string) => {
     activation.clear();
@@ -200,9 +207,9 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
     serviceItems: catalog?.services ?? [],
     items: catalog?.plugins.filter((p) => p.label !== "trial") ?? [],
     installed: (id: string) => snapshot?.installed.find((i) => i.plugin.id === id),
-    offline: !!catalog?.offline || failed,
-    loading: !catalog && !failed,
-    retry: () => retry((n) => n + 1),
+    offline: !!catalog?.offline || failed || unavailable,
+    loading: !catalog && !failed && !unavailable,
+    retry: () => (connected ? retry((n) => n + 1) : void reconnect(environmentId)),
   };
 }
 export type CommunityPlugins = ReturnType<typeof useCommunityPlugins>;
