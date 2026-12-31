@@ -99,7 +99,7 @@ function validate(r: Revision, item: Entry, options: Publish) {
     entry.repoId !== r.repoId ||
     entry.ownerId !== r.ownerId ||
     entry.commit !== r.commit ||
-    entry.author !== owner ||
+    entry.author !== (verified?.author ?? owner) ||
     item.version !== r.version ||
     item.repo !== r.repo ||
     item.commit !== r.commit ||

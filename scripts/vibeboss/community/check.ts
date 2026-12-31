@@ -34,7 +34,7 @@ export interface Revision {
   commit: string;
   date: string;
   version: string;
-  verified?: {
+  verified?: Partial<Pick<MarketSkill, "name" | "author" | "agents" | "needs" | "examples">> & {
     id: string;
     folder: string;
     path: string;
@@ -292,7 +292,7 @@ export const check = Effect.fn("Community.check")(function* (
       .toString("utf8")
       .trim();
   const verified = rev.verified;
-  const author = rev.repo.split("/")[0]!;
+  const author = verified?.author ?? rev.repo.split("/")[0]!;
   const plugin = rev.kind === "plugin";
   const metadata = plugin ? "plugin.json" : "market/listing.json";
   const manifest = plugin
@@ -422,13 +422,14 @@ export const check = Effect.fn("Community.check")(function* (
         via: "zip",
         folder,
         package: zip.info,
-        name: skill?.name ?? plain(headers.name),
+        name: verified?.name ?? skill?.name ?? plain(headers.name),
+        ...(verified?.agents ? { agents: verified.agents } : {}),
         ...(verified?.exceptions?.length ? { safetyNotes: notes(verified.exceptions) } : {}),
         summary: plain(headers.description),
         detail: verified ? plain("") : detail,
         tags: verified?.tags ?? skill?.tags ?? [],
-        needs: skill?.needs ?? [],
-        examples: skill?.examples ?? [],
+        needs: verified?.needs ?? skill?.needs ?? [],
+        examples: verified?.examples ?? skill?.examples ?? [],
         displayVersion: verified ? rev.commit.slice(0, 12) : rev.version,
       }),
     );
