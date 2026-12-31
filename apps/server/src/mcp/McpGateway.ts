@@ -334,7 +334,11 @@ const make = Effect.gen(function* () {
     policyChanged,
     serverChanged: Effect.fn("McpGateway.serverChanged")(function* (name: string) {
       if (name.startsWith("@"))
-        for (const binding of (yield* Ref.get(bindings)).values()) binding.sessions.delete(name);
+        for (const binding of (yield* Ref.get(bindings)).values()) {
+          binding.sessions.delete(name);
+          binding.stdio.get(name)?.close();
+          binding.stdio.delete(name);
+        }
       const ended = yield* Ref.modify(serverEpochs, (current) => {
         const next = new Map(current);
         next.delete(name);

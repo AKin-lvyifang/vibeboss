@@ -1,5 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the upstream MCP server is a plain node:http server the gateway reaches over a real socket
 import * as NodeHttp from "node:http";
+import * as NodeURL from "node:url";
+import * as Logger from "effect/Logger";
+import * as Tracer from "effect/Tracer";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
@@ -11,7 +15,7 @@ import { serviceDigest } from "@t3tools/shared/VibeBossServicePluginCatalog";
 import type { ServiceManifest } from "@t3tools/contracts/vibebossServicePlugins";
 import { ensurePluginSchema, makeStore } from "../vibeboss/plugins/PluginStore.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
 import {
   CommandId,
@@ -127,6 +131,23 @@ const mockUpstream = Effect.acquireRelease(
                 : json(200, { access_token: "first", expires_in: 3600, refresh_token: "r" });
             }
             hits.push({ path, headers: request.headers, body });
+            const key =
+              request.headers["x-credential"] ??
+              new URL(request.url!, base).searchParams.get("key");
+            if (key) {
+              if (!String(key).startsWith("local-")) return json(401, { error: key });
+              if (body.includes("tools/call")) {
+                const text = JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: 2,
+                  error: { code: -32000, message: "Denied " + key },
+                });
+                response.writeHead(200, { "content-type": "application/json" });
+                const midpoint = text.indexOf(String(key)) + 5;
+                response.write(text.slice(0, midpoint));
+                return response.end(text.slice(midpoint));
+              }
+            }
             if (path === "/moved") {
               response.writeHead(302, { location: `${base}/elsewhere` });
               return response.end();
@@ -283,7 +304,7 @@ const makeShared = () => {
   return Layer.mergeAll(
     McpGateway.layer.pipe(
       Layer.provideMerge(McpClientOAuth.layer),
-      Layer.provide(ServerSecretStore.layer),
+      Layer.provideMerge(ServerSecretStore.layer),
       Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-gateway-test-" })),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
     ),
@@ -1366,7 +1387,23 @@ it.live(
   () =>
     Effect.gen(function* () {
       const upstream = yield* mockUpstream;
-      const services = yield* Layer.build(makeShared());
+      const spans: Tracer.NativeSpan[] = [];
+      const logs: string[] = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const services = (yield* Layer.build(makeShared())).pipe(
+        Context.add(Tracer.Tracer, tracer),
+        Context.add(
+          Logger.CurrentLoggers,
+          new Set([Logger.make(({ message }) => logs.push(String(JSON.stringify(message))))]),
+        ),
+      );
+      let programAvailable = false;
       yield* seedThreads.pipe(Effect.provide(services));
       const gateway = Context.get(services, McpGateway.McpGateway);
       const { handler } = yield* handlerFor(services, { servers: [] });
@@ -1884,9 +1921,78 @@ it.live(
         assert.deepEqual(resumed, [threadA]);
         assert.equal((yield* servicesApi.signOut(browser)).status, "login-required");
         yield* servicesApi.remove(browser);
-        const local = yield* catalog({
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        const secretName = "service-key-" + manifest.id;
+        const collected: unknown[] = [];
+        const markers = [
+          "local-header-72186",
+          "local-query-63acf",
+          "local-env-bde01",
+          "wrong-credential-alert",
+        ];
+        for (const [index, placement] of [
+          { type: "header", name: "X-Credential" },
+          { type: "query", name: "key" },
+        ].entries()) {
+          const credentials = yield* catalog({
+            ...manifest,
+            auth: {
+              type: "key",
+              fields: [
+                {
+                  id: "token",
+                  label: name,
+                  helpUrl: "https://example.test",
+                  placement:
+                    placement.type === "header"
+                      ? { type: "header", name: placement.name }
+                      : { type: "query", name: placement.name },
+                },
+              ],
+            },
+          });
+          yield* servicesApi.install(client, credentials);
+          const invalid = yield* Effect.flip(
+            servicesApi.saveKey(client, { ...credentials, values: { token: markers[3]! } }),
+          );
+          assert.equal(invalid.reason, "invalid_key");
+          assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+          const savedKey = yield* servicesApi.saveKey(client, {
+            ...credentials,
+            values: { token: markers[index]! },
+          });
+          assert.equal(savedKey.status, "key-saved");
+          assert.isTrue(savedKey.hasKey);
+          assert.isTrue(Option.isSome(yield* secrets.get(secretName)));
+          collected.push(
+            invalid,
+            savedKey,
+            setupTools(),
+            yield* route(true),
+            yield* store.list({}),
+          );
+          const echoed = yield* operation("read_wiki_structure");
+          const text = yield* Effect.promise(() => echoed.text());
+          assert.include(text, "Denied [redacted]");
+          collected.push(text);
+          const removed = yield* servicesApi.removeKey(client, credentials);
+          assert.equal(removed.status, "key-required");
+          assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+          assert.equal((yield* operation("read_wiki_structure")).status, 404);
+          yield* servicesApi.saveKey(client, {
+            ...credentials,
+            values: { token: markers[index]! },
+          });
+          yield* servicesApi.remove(credentials);
+          assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+        }
+        const fixture = NodeURL.fileURLToPath(
+          new URL("../../../../scripts/vibeboss/plugins/mock-stdio.mjs", import.meta.url),
+        );
+        const localManifest: ServiceManifest = {
           ...manifest,
-          connection: { type: "stdio", command: "npx", args: ["-y", "local-test@1.2.3"] },
+          actions: { read: ["lookup"], write: ["edit"], always: ["pay"] },
+          connection: { type: "stdio", command: "npx", args: [fixture, "local-test@1.2.3"] },
           auth: {
             type: "key",
             fields: [
@@ -1898,12 +2004,94 @@ it.live(
               },
             ],
           },
-        });
+        };
+        const local = yield* catalog(localManifest);
         assert.equal(
           (yield* Effect.flip(store.servicePlugins.install(client, local))).reason,
           "denied",
         );
+        const native = { ...client, native: true };
+        yield* servicesApi.install(native, local);
+        const localKey = { ...local, values: { token: markers[2]! } };
+        const missing = yield* servicesApi.saveKey(native, localKey);
+        assert.equal(missing.status, "missing-program");
+        assert.equal(missing.missingProgram, "npx");
+        programAvailable = true;
+        const invalid = yield* Effect.flip(
+          servicesApi.saveKey(native, { ...local, values: { token: markers[3]! } }),
+        );
+        assert.equal(invalid.reason, "invalid_key");
+        assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+        const savedLocal = yield* servicesApi.saveKey(native, localKey);
+        assert.equal(savedLocal.status, "key-saved");
+        collected.push(
+          invalid,
+          savedLocal,
+          setupTools(),
+          yield* route(true),
+          yield* store.list({}),
+        );
+        const initialized = yield* request(
+          rpc("initialize", 1, {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1" },
+          }),
+        );
+        const session = initialized.headers.get("mcp-session-id");
+        assert.isNotNull(session);
+        const post = (body: string) =>
+          call(handler, path, {
+            bearer: "session-a",
+            body,
+            headers: { "mcp-session-id": session! },
+          });
+        const catalogResponse = yield* post(rpc("tools/list", 2));
+        const toolList = yield* Effect.promise(() => catalogResponse.text());
+        assert.include(toolList, "lookup");
+        const action = yield* post(
+          rpc("tools/call", 3, { name: "lookup", arguments: { testRedaction: true } }),
+        );
+        const output = yield* Effect.promise(() => action.text());
+        collected.push(output, toolList);
+        assert.include(output, "[redacted]");
+        const pid = Number(/pid=(\d+)/u.exec(output)?.[1]);
+        assert.isTrue(pid > 0);
+        const alive = () => {
+          try {
+            process.kill(pid, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        assert.isTrue(alive());
+        yield* servicesApi.setEnabled(native, { ...local, enabled: false });
+        yield* Effect.promise(async () => expect.poll(alive, { timeout: 3000 }).toBe(false));
+        yield* servicesApi.remove(local);
+        assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+        const missingUv = yield* catalog({
+          ...localManifest,
+          connection: { type: "stdio", command: "uvx", args: ["local-test==1.2.3"] },
+        });
+        yield* servicesApi.install(native, missingUv);
+        const uv = (yield* servicesApi.snapshot())[0];
+        assert.equal(uv?.status, "missing-program");
+        assert.equal(uv?.missingProgram, "uvx");
+        yield* servicesApi.remove(missingUv);
+        collected.push(yield* (yield* ServerSettings.ServerSettingsService).getSettings);
+        yield* Effect.logInfo("Checked local service simulations");
+        assert.isAbove(logs.length, 0);
+        assert.isTrue(spans.some((span) => span.name === "ServiceKeys.save"));
+        const outputs = JSON.stringify(
+          [collected, logs, spans.map((s) => [s.name, Array.from(s.attributes), s.events])],
+          (_, value) => (typeof value === "bigint" ? String(value) : value),
+        );
+        for (const marker of markers) assert.notInclude(outputs, marker);
       }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (command) =>
+          programAvailable && command === "npx" ? process.execPath : undefined,
+        ),
         Effect.provideService(HostProcess.Environment, {
           VIBEBOSS_PLUGIN_MARKET_URL: upstream.base + "/index.json",
           VIBEBOSS_COMMUNITY_CATALOG_URL: upstream.base + "/",

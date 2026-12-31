@@ -9,6 +9,7 @@ import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 import { ServiceApprovals } from "./ServiceApprovals.ts";
+import type { KeyRoute } from "./ServiceKeys.ts";
 import type { McpGatewayUpstream } from "../../mcp/McpGateway.ts";
 
 type Thread = { projectId: ProjectId | null; toolOverrides?: ThreadToolOverrides | undefined };
@@ -17,6 +18,7 @@ export type ServiceOAuth = {
   expired: (threadId?: ThreadId) => Effect.Effect<void>;
 };
 export type ServiceRoute = {
+  key?: KeyRoute;
   oauth?: ServiceOAuth;
   id: string;
   digest: string;
@@ -46,20 +48,26 @@ export class ServiceRoutes {
     plugin: ServiceListing | undefined,
     credentialVersion: string,
     oauth?: ServiceOAuth,
+    key?: KeyRoute,
   ) {
     this.approvals.reset(name, plugin);
-    if (!plugin || plugin.connection.type !== "http" || (plugin.auth.type !== "none" && !oauth)) {
+    if (!plugin || (plugin.auth.type !== "none" && !oauth && !key)) {
       this.routes.delete(name);
       return;
     }
     this.routes.set(name, {
       name,
-      transport: { type: "http", url: plugin.connection.url, headers: [] },
+      transport: {
+        type: "http",
+        url: plugin.connection.type === "http" ? plugin.connection.url : "stdio:" + name,
+        headers: [],
+      },
       service: {
         id: plugin.id,
         digest: plugin.digest,
         credentialVersion,
         ...(oauth ? { oauth } : {}),
+        ...(key ? { key } : {}),
       },
     });
   }
@@ -83,7 +91,10 @@ export class ServiceRoutes {
       .filter((name) => switches(settings, thread, name)?.enabled)
       .sort();
     if (!serviceNames.length) return tools;
-    const versions = serviceNames.map((name) => [name, this.routes.get(name)?.service]);
+    const versions = serviceNames.map((name) => {
+      const service = this.routes.get(name)?.service;
+      return [name, service?.id, service?.digest, service?.credentialVersion];
+    });
     return { ...tools, serviceNames, fingerprint: JSON.stringify([tools.fingerprint, versions]) };
   }
 

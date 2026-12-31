@@ -17,6 +17,7 @@ import * as Settings from "../../serverSettings.ts";
 import * as Policy from "../CommunityPolicy.ts";
 import type { Catalog } from "./PluginPackages.ts";
 import type { Client } from "./PluginStore.ts";
+import { makeKeys } from "./ServiceKeys.ts";
 import { makeLogin } from "./ServiceLogin.ts";
 import { routeKey } from "./ServiceRoutes.ts";
 
@@ -25,6 +26,7 @@ const record = Schema.Struct({
   serverName: McpServerName,
   enabled: Schema.Boolean,
   credentialVersion: Schema.String,
+  hasKey: Schema.optionalKey(Schema.Boolean),
   login: Schema.optionalKey(Schema.Literals(["signed-in", "expired", "login-required"])),
   blockedReason: Schema.optionalKey(Schema.String),
 });
@@ -58,12 +60,17 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
   const lock = Semaphore.makeUnsafe(1).withPermits(1);
   const items = new Map<string, Installation>();
   const consents = new Map<string, { id: string; from: string; to: string; ref: string }>();
+  const keys = yield* makeKeys;
   const route = (item: Installation) => {
     gateway?.servicePlugins.update(
       item.serverName,
       available && item.enabled && !item.blockedReason ? item.plugin : undefined,
       item.credentialVersion,
       login.route(item),
+      keys.route(item, (line) => {
+        if (items.get(item.plugin.id) === item)
+          gateway?.servicePlugins.approvals.observe(item.serverName, line);
+      }),
     );
   };
   const save = Effect.fn("ServicePlugins.save")(function* (
@@ -78,6 +85,8 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
         previous.plugin.digest !== item.plugin.digest ||
         (previous.enabled && !item.enabled))
     ) {
+      if (previous.hasKey && (remove || previous.plugin.digest !== item.plugin.digest))
+        yield* keys.remove(previous).pipe(Effect.mapError(failed));
       yield* login
         .cancel(previous, remove || previous.plugin.digest !== item.plugin.digest)
         .pipe(Effect.mapError(failed));
@@ -151,19 +160,31 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
   ): Effect.fn.Return<ServiceInstalled[], PluginError> {
     yield* load;
     const rules = policy && items.size ? yield* policy.snapshot() : undefined;
-    return Array.from(
+    return yield* Effect.forEach(
       items.values(),
-      ({ plugin, enabled, serverName, blockedReason, login: loginState }): ServiceInstalled => {
+      Effect.fnUntraced(function* ({
+        plugin,
+        enabled,
+        serverName,
+        blockedReason,
+        login: loginState,
+        hasKey,
+      }: Installation): Effect.fn.Return<ServiceInstalled> {
+        const missingProgram = yield* keys.missing(plugin);
         const status =
           !available || blockedReason
             ? "unavailable"
-            : plugin.auth.type === "none"
-              ? "no-login"
-              : plugin.auth.type === "oauth"
-                ? login.connecting(plugin.id)
-                  ? "signing-in"
-                  : (loginState ?? "login-required")
-                : "key-required";
+            : missingProgram
+              ? "missing-program"
+              : plugin.auth.type === "none"
+                ? "no-login"
+                : plugin.auth.type === "oauth"
+                  ? login.connecting(plugin.id)
+                    ? "signing-in"
+                    : (loginState ?? "login-required")
+                  : hasKey
+                    ? "key-saved"
+                    : "key-required";
         const delisted =
           (listed && !listed.has(plugin.id)) ||
           (rules && Policy.restriction(rules, target(plugin))?.action === "delist");
@@ -172,7 +193,8 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
           enabled,
           serverName,
           status,
-          hasKey: false,
+          hasKey: hasKey ?? false,
+          ...(missingProgram ? { missingProgram } : {}),
           ...(blockedReason ? { blockedReason } : {}),
           ...(delisted ? { delisted: true } : {}),
           operations:
@@ -181,7 +203,7 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
               plugin.actions[level].map((name) => ({ name, level })),
             ),
         };
-      },
+      }),
     );
   });
   const list = Effect.fn("ServicePlugins.list")(function* (catalog: Catalog | undefined) {
@@ -282,8 +304,47 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
     yield* save(item, true);
     yield* store.managed();
   }, lock);
+  const updateKey = Effect.fn("ServicePlugins.updateKey")(function* (
+    client: Client,
+    input: Selection,
+    values?: Readonly<Record<string, string>>,
+  ) {
+    yield* load.pipe(Effect.mapError(authFailure));
+    const item = items.get(input.id);
+    if (
+      !item ||
+      item.plugin.digest !== input.digest ||
+      !["key", "github"].includes(item.plugin.auth.type)
+    )
+      return yield* new ServicePluginError({ reason: "invalid_input" });
+    if (item.plugin.connection.type === "stdio" && !client.native)
+      return yield* new ServicePluginError({ reason: "denied" });
+    if (values) {
+      if (!available || item.blockedReason || !item.enabled)
+        return yield* new ServicePluginError({ reason: "unavailable" });
+      if (!(yield* keys.missing(item.plugin))) {
+        yield* keys.save(item, values);
+        yield* save({ ...item, credentialVersion: yield* store.nonce, hasKey: true }).pipe(
+          Effect.mapError(authFailure),
+        );
+      }
+    } else {
+      yield* keys.remove(item);
+      yield* save({ ...item, credentialVersion: yield* store.nonce, hasKey: false }).pipe(
+        Effect.mapError(authFailure),
+      );
+    }
+    const result = (yield* snapshot().pipe(Effect.mapError(authFailure))).find(
+      (x) => x.plugin.id === input.id,
+    );
+    if (!result) return yield* authFailure();
+    return result;
+  }, lock);
   return {
     list,
+    saveKey: (client: Client, input: Selection & { values: Readonly<Record<string, string>> }) =>
+      updateKey(client, input, input.values),
+    removeKey: (client: Client, input: Selection) => updateKey(client, input),
     signInStart: (input: Parameters<typeof login.signInStart>[0]) => lock(login.signInStart(input)),
     signInStatus: login.signInStatus,
     signInComplete: login.signInComplete,

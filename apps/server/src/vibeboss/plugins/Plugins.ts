@@ -316,7 +316,6 @@ export const connection = Effect.fn("Plugins.connection")(function* (
   };
   const refuse = () => Effect.fail(unavailable());
   const authUnavailable = () => Effect.fail(new ServicePluginError({ reason: "unavailable" }));
-  const pending = () => Effect.fail(new ServicePluginError({ reason: "not_implemented" }));
   if (engine) yield* Effect.addFinalizer(() => Effect.sync(() => engine.release(client)));
   return {
     [M.vibebossServicePrepare]: (input: Selection) =>
@@ -343,8 +342,10 @@ export const connection = Effect.fn("Plugins.connection")(function* (
       engine?.store.servicePlugins.signInComplete ?? authUnavailable,
     [M.vibebossServiceSignInCancel]: engine?.store.servicePlugins.signInCancel ?? authUnavailable,
     [M.vibebossServiceSignOut]: engine?.store.servicePlugins.signOut ?? authUnavailable,
-    [M.vibebossServiceSaveKey]: pending,
-    [M.vibebossServiceRemoveKey]: pending,
+    [M.vibebossServiceSaveKey]: (input: Selection & { values: Readonly<Record<string, string>> }) =>
+      engine ? engine.store.servicePlugins.saveKey(client, input) : authUnavailable(),
+    [M.vibebossServiceRemoveKey]: (input: Selection) =>
+      engine ? engine.store.servicePlugins.removeKey(client, input) : authUnavailable(),
     [M.vibebossPluginsList]: (i: { refresh?: boolean }) =>
       engine ? engine.store.list(i) : refuse(),
     [M.vibebossPluginsSubscribe]: () =>

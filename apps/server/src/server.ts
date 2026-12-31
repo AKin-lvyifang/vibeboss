@@ -1150,7 +1150,7 @@ const layerMakeRoutes = Layer.mergeAll(
 ).pipe(
   Layer.provide(
     Layer.merge(
-      VibeBossPlugins.layer,
+      VibeBossPlugins.layer.pipe(Layer.provide(ServerSecretStore.layer)),
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
     ),
   ),

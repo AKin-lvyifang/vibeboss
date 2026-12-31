@@ -19,6 +19,7 @@ import {
   makeServiceApprovalHandler,
   serviceRequest,
 } from "../vibeboss/plugins/ServiceApprovals.ts";
+import { redactSecrets } from "../vibeboss/plugins/ServiceKeys.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
@@ -168,7 +169,12 @@ const makeHandler = Effect.gen(function* () {
     // An upstream session belongs to the credential it was created for; an unknown one is
     // answered as expired, so the agent starts its own.
     const sessionId = request.headers[SESSION_HEADER];
-    if (sessionId !== undefined && "ownsSession" in route && !route.ownsSession(sessionId)) {
+    if (
+      sessionId !== undefined &&
+      "ownsSession" in route &&
+      !route.upstream.service?.key?.stdio &&
+      !route.ownsSession(sessionId)
+    ) {
       return HttpServerResponse.empty({ status: 404 });
     }
 
@@ -218,9 +224,13 @@ const makeHandler = Effect.gen(function* () {
     );
     // Scoped to this request, so an agent that hangs up cancels the upstream call too.
     const http = HttpClient.withScope(client);
-    const send = (token: string | undefined) => {
-      let outgoing = HttpClientRequest.make(method)(upstream.transport.url).pipe(
+    const send = (
+      token: string | undefined,
+      key?: { url: string | undefined; headers: Record<string, string> },
+    ) => {
+      let outgoing = HttpClientRequest.make(method)(key?.url ?? upstream.transport.url).pipe(
         HttpClientRequest.setHeaders({ ...configured, ...forwarded }),
+        HttpClientRequest.setHeaders(key?.headers ?? {}),
       );
       if (token !== undefined) outgoing = HttpClientRequest.bearerToken(outgoing, token);
       if (body !== undefined) {
@@ -299,6 +309,15 @@ const makeHandler = Effect.gen(function* () {
               error: { code: -32000, message: "service_request_denied" },
             });
     }
+    const credentials = upstream.service?.key;
+    if (credentials?.stdio) {
+      const commands = yield* gateway.stdio(threadId, providerSessionId);
+      if (!commands || !(yield* authorized)) return revokedResponse;
+      const command = commands.get(name) ?? (yield* credentials.stdio(threadId));
+      commands.set(name, command);
+      const reply = yield* whileRouted(command.handle(method, sessionId, body));
+      return reply?.value ?? revokedResponse;
+    }
     const login = upstream.service?.oauth;
     const expired = Effect.gen(function* () {
       if (!login) return yield* signInRequired;
@@ -318,8 +337,9 @@ const makeHandler = Effect.gen(function* () {
         : yield* whileRouted(oauth.accessToken(upstream));
     if (token === undefined) return revokedResponse;
     if ((!upstream.service || login) && token.value === undefined) return yield* expired;
+    const key = credentials?.http ? yield* credentials.http() : undefined;
     if (!(yield* authorized)) return revokedResponse;
-    const sent = yield* whileRouted(send(token.value));
+    const sent = yield* whileRouted(send(token.value, key));
     if (sent === undefined) return revokedResponse;
     let response = sent.value;
     if (login && response.status === 401) return yield* expired;
@@ -344,6 +364,7 @@ const makeHandler = Effect.gen(function* () {
       return refuse(502, "mcp_upstream_redirect", `${name} answered with a redirect.`);
     }
     if (!(yield* route.active)) return revokedResponse;
+    const clean = key?.clean ?? (login && token.value ? redactSecrets([token.value]) : undefined);
     const issued = response.headers[SESSION_HEADER];
     if (issued !== undefined && response.status < 300) route.claimSession(issued);
     if (response.status < 300) route.setSignInRequired(false);
@@ -355,9 +376,18 @@ const makeHandler = Effect.gen(function* () {
       "cache-control": "no-store, no-transform",
     };
     for (const [header, value] of Object.entries(response.headers)) {
-      if (value !== undefined && isForwardedResponseHeader(header)) headers[header] = value;
+      if (value !== undefined && isForwardedResponseHeader(header))
+        headers[header] = clean ? clean(value) : value;
     }
-    let stream = response.stream;
+    // A JSON body or an SSE line may be split across network chunks.
+    let stream = clean
+      ? response.stream.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.map((line) => clean(line) + "\n"),
+          Stream.encodeText,
+        )
+      : response.stream;
     if (upstream.service && message?.method === "tools/list" && response.status === 200) {
       const decoder = new TextDecoder();
       let raw = "";

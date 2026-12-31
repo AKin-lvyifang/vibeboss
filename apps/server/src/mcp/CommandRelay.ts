@@ -34,24 +34,22 @@ export class CommandRelay extends Context.Service<
   }
 >()("t3/mcp/CommandRelay") {}
 
-const make = Effect.gen(function* () {
-  const gateway = yield* McpGateway.McpGateway;
+export const makeCommandLauncher = Effect.gen(function* () {
   const agentScope = yield* AgentScope;
   const platform = yield* HostProcess.Platform;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const path = yield* Path.Path;
-  const directory = path.join((yield* ServerConfig.ServerConfig).stateDir, "mcp-catalogs");
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const runFork = Effect.runForkWith(context);
   const launch =
     platform === "linux" ? LaunchedChild.makeLaunch(spawner) : LaunchedChild.spawnNative;
 
   const start = Effect.fn("CommandRelay.start")(function* (
-    session: McpProviderSessionConfig,
+    session: { threadId?: string },
     { transport }: StdioServer,
-    { agent, cwd }: McpCommandHost,
+    { agent, cwd }: Pick<McpCommandHost, "agent" | "cwd">,
     env: NodeJS.ProcessEnv,
     push: Parameters<Connect>[0],
+    clean?: (line: string) => string,
   ) {
     const command = yield* resolveSpawnCommand(transport.command, transport.args, { env });
     // Its own scope: an agent several threads share must not hold one thread's servers.
@@ -83,9 +81,18 @@ const make = Effect.gen(function* () {
     if (unit) {
       child.once("exit", () => runFork(agentScope.stop(unit, { stopDelay: "2 seconds" })));
     }
-    return connectStdio(child, push);
+    return connectStdio(child, push, clean);
   });
 
+  return start;
+});
+
+const make = Effect.gen(function* () {
+  const gateway = yield* McpGateway.McpGateway;
+  const path = yield* Path.Path;
+  const directory = path.join((yield* ServerConfig.ServerConfig).stateDir, "mcp-catalogs");
+  const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const start = yield* makeCommandLauncher;
   return CommandRelay.of({
     relay: Effect.fn("CommandRelay.relay")(function* (session, host) {
       const { tools } = session;
