@@ -18,6 +18,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -31,7 +32,11 @@ const REQUEST_TIMEOUT = Duration.seconds(15);
 // Refresh ahead of expiry so a token never lapses between the check and a long request.
 const REFRESH_MARGIN_MS = Duration.toMillis(Duration.minutes(5));
 
+const newLoginId = Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4()).pipe(
+  Effect.provide(SecureRandom.layerWebCrypto),
+);
 const GitHubAppSession = Schema.Struct({
+  loginId: Schema.optionalKey(Schema.String),
   accessToken: Schema.String,
   /** Null when the app hands out tokens that do not expire. */
   accessTokenExpiresAt: Schema.NullOr(Schema.Number),
@@ -79,6 +84,8 @@ export class GitHubAppSignIn extends Context.Service<
   {
     /** Whether the server is configured with the app's client ID. */
     readonly enabled: boolean;
+    readonly sessionId: (host: string) => Effect.Effect<string | undefined>;
+    readonly signOut: (host: string) => Effect.Effect<void, GitHubAppSessionError>;
     /** The signed-in access token for `host`, refreshed when due; none when not signed in. */
     readonly token: (host: string) => Effect.Effect<Option.Option<string>, GitHubAppSessionError>;
     /** Refreshes on the next `token` when `rejected` is the token GitHub just refused. */
@@ -105,7 +112,7 @@ const signInError = (host: string, reason: SourceControlSignInFailure, detail: s
 export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const httpClient = yield* HttpClient.HttpClient;
-  // Unset turns the app sign-in off: no app tokens, no sign-in, nothing for clients to show.
+  // An explicit empty client id turns off app sign-in.
   const clientId = Option.getOrElse((yield* FeatureFlags.FeatureFlags).githubAppClientId, () => "");
   const enabled = clientId !== "";
   const scope = yield* Effect.scope;
@@ -224,10 +231,10 @@ export const make = Effect.gen(function* () {
         cause: new Error(`GitHub did not refresh the sign-in (${response.error ?? "no token"}).`),
       });
     }
-    const next = sessionFrom(now, {
-      ...response,
-      access_token: response.access_token,
-    });
+    const next = {
+      ...sessionFrom(now, { ...response, access_token: response.access_token }),
+      ...(session.loginId ? { loginId: session.loginId } : {}),
+    };
     // GitHub has retired the old pair, so an unsaved new one is still the only usable token.
     return yield* writeSession(host, next, session).pipe(
       Effect.retry({ times: 2, schedule: Schedule.spaced(Duration.millis(250)) }),
@@ -329,13 +336,13 @@ export const make = Effect.gen(function* () {
         return yield* Effect.uninterruptible(
           Effect.gen(function* () {
             if (yield* Ref.get(cancelled)) return;
-            yield* writeSession(
-              host,
-              sessionFrom(yield* Clock.currentTimeMillis, {
+            yield* writeSession(host, {
+              ...sessionFrom(yield* Clock.currentTimeMillis, {
                 ...response,
                 access_token: accessToken,
               }),
-            );
+              loginId: yield* newLoginId,
+            });
             yield* Ref.set(refused, new Set());
             yield* Deferred.succeed(deferred, undefined);
           }),
@@ -488,7 +495,33 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  return GitHubAppSignIn.of({ enabled, token, invalidate, start, wait, cancel });
+  const sessionId = (host: string) =>
+    isAppHost(host)
+      ? readSession(host).pipe(
+          Effect.map(
+            Option.match({
+              onNone: () => undefined,
+              onSome: (session) => session.loginId ?? "legacy",
+            }),
+          ),
+        )
+      : Effect.undefined;
+  const signOut = Effect.fn("GitHubAppSignIn.signOut")(function* (host: string) {
+    yield* cancel(host);
+    yield* writeSession(host, null).pipe(
+      Effect.mapError((cause) => new GitHubAppSessionError({ host, cause })),
+    );
+  });
+  return GitHubAppSignIn.of({
+    enabled,
+    token,
+    invalidate,
+    start,
+    wait,
+    cancel,
+    sessionId,
+    signOut,
+  });
 });
 
 export const layer = Layer.effect(GitHubAppSignIn, make);

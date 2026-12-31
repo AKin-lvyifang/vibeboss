@@ -3603,6 +3603,9 @@ function claudeHttpMcpServer(transport: Extract<ResolvedMcpServer["transport"], 
   return {
     type: "http" as const,
     url: transport.url,
+    ...(McpProviderSession.isServicePluginUrl(transport.url)
+      ? { timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS }
+      : {}),
     headers: mcpServerVariableRecord(transport.headers),
     ...(oauth === undefined
       ? {}

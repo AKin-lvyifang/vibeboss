@@ -12,6 +12,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
+import type * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
 import type * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -69,7 +70,16 @@ export interface CommunityPublisher {
     input: CommunityRelease,
   ) => Effect.Effect<{ repoId: number; commit: string }, string>;
 }
+/** Server-only access to the driver's own login. A token refresh preserves the session id. */
+export interface ServiceSignIn {
+  readonly enabled: boolean;
+  readonly sessionId: (host: string) => Effect.Effect<string | undefined>;
+  readonly token: (host: string) => Effect.Effect<Option.Option<string>, Error>;
+  readonly invalidate: (host: string, rejected: string) => Effect.Effect<void>;
+  readonly signOut: (host: string) => Effect.Effect<void, Error>;
+}
 export interface SourceControlDriverInstance {
+  readonly serviceSignIn?: ServiceSignIn;
   readonly communityPublisher?: CommunityPublisher;
   readonly sourceControl: SourceControlProvider.SourceControlProvider["Service"];
   readonly discovery: SourceControlProviderDiscoverySpec;

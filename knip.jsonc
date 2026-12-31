@@ -56,6 +56,8 @@
         "vibeboss/community/discover.ts",
         "vibeboss/community/publication.ts",
         "vibeboss/plugins/build.ts",
+        // Run directly for local service login and approval checks.
+        "vibeboss/plugins/mock-services.mjs",
       ],
       // The `t3` npm package's files: copied into the package, never imported.
       "ignore": ["npm-launcher/**"],

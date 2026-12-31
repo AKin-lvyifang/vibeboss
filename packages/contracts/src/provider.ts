@@ -53,7 +53,33 @@ export const ProviderMcpSignInStartInput = Schema.Struct({
 });
 export type ProviderMcpSignInStartInput = typeof ProviderMcpSignInStartInput.Type;
 
+/** Identifies one VibeBoss callback listener. It never contains an OAuth URL or state. */
+const McpSignInAttemptId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+export const McpSignInAttemptInput = Schema.Struct({
+  attemptId: McpSignInAttemptId,
+  action: Schema.Literals(["status", "cancel"]),
+});
+export type McpSignInAttemptInput = typeof McpSignInAttemptInput.Type;
+export const McpSignInAttemptResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literals(["pending", "finishing", "cancelled", "expired", "declined"]),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("failed"),
+    /** Only the sanitized OAuth error. Never a URL, token or upstream response. */
+    detail: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("succeeded"),
+    signedInAt: IsoDateTime,
+    threadId: Schema.optionalKey(ThreadId),
+    server: McpServerName,
+  }),
+]);
+export type McpSignInAttemptResult = typeof McpSignInAttemptResult.Type;
+
 export const ProviderMcpSignInStartResult = Schema.Struct({
+  attemptId: Schema.optionalKey(McpSignInAttemptId),
   /** The page to approve the sign-in on; null when the server needs none any more. */
   authorizationUrl: Schema.NullOr(SignInUrl),
   /** The environment's time when it found the server already signed in. */
@@ -158,7 +184,10 @@ export const McpGatewaySignOutInput = Schema.Struct({
 });
 export type McpGatewaySignOutInput = typeof McpGatewaySignOutInput.Type;
 
-export const McpGatewaySignInStartResult = Schema.Struct({ authorizationUrl: SignInUrl });
+export const McpGatewaySignInStartResult = Schema.Struct({
+  authorizationUrl: SignInUrl,
+  attemptId: Schema.optionalKey(McpSignInAttemptId),
+});
 export type McpGatewaySignInStartResult = typeof McpGatewaySignInStartResult.Type;
 
 export const McpGatewaySignInCompleteInput = Schema.Struct({

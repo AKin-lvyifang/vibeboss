@@ -10,6 +10,7 @@ import {
   type PluginView,
   type PluginListing,
 } from "@t3tools/contracts/vibebossPlugins";
+import { ServicePluginError } from "@t3tools/contracts/vibebossServicePlugins";
 import { injectMcpAppCsp } from "@t3tools/shared/mcpApp";
 import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Clock from "effect/Clock";
@@ -22,6 +23,8 @@ import * as Effect from "effect/Effect";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Projects from "../../project/ProjectService.ts";
 import type * as AssetSigner from "../../assets/AssetSigner.ts";
+import { GitHubLogin, driverLogin } from "./ServiceGitHub.ts";
+import { ResumeThread, makeResume } from "./ServiceResume.ts";
 import { makeStore, type Client } from "./PluginStore.ts";
 
 // Stop is also available to the user in another open view of the same environment.
@@ -46,7 +49,10 @@ const decodeCard = Schema.decodeUnknownEffect(
   Schema.Struct({ result: Schema.Struct({ structuredContent: PluginOutput }) }),
 );
 export const make = Effect.gen(function* () {
-  const store = yield* makeStore;
+  const store = yield* makeStore.pipe(
+    Effect.provideService(ResumeThread, yield* makeResume),
+    Effect.provideService(GitHubLogin, yield* driverLogin),
+  );
   const signing = yield* Effect.context<AssetSigner.AssetSigner>();
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* Projects.ProjectService;
@@ -313,9 +319,38 @@ export const connection = Effect.fn("Plugins.connection")(function* (
     readFiles: scopes.includes("filesystem:read"),
   };
   const refuse = () => Effect.fail(unavailable());
+  const authUnavailable = () => Effect.fail(new ServicePluginError({ reason: "unavailable" }));
   if (engine) yield* Effect.addFinalizer(() => Effect.sync(() => engine.release(client)));
   return {
-    [M.vibebossPluginsList]: (i: { refresh?: boolean }) =>
+    [M.vibebossServicePrepare]: (input: Selection) =>
+      engine ? engine.store.servicePlugins.prepare(client, input) : refuse(),
+    [M.vibebossServiceInstall]: (input: Selection & { consentRef?: string }) =>
+      engine
+        ? engine.store.servicePlugins
+            .install(client, input)
+            .pipe(Effect.andThen(engine.store.snapshot()))
+        : refuse(),
+    [M.vibebossServiceSetEnabled]: (input: Selection & { enabled: boolean }) =>
+      engine
+        ? engine.store.servicePlugins
+            .setEnabled(client, input)
+            .pipe(Effect.andThen(engine.store.snapshot()))
+        : refuse(),
+    [M.vibebossServiceRemove]: (input: Selection) =>
+      engine
+        ? engine.store.servicePlugins.remove(input).pipe(Effect.andThen(engine.store.snapshot()))
+        : refuse(),
+    [M.vibebossServiceSignInStart]: engine?.store.servicePlugins.signInStart ?? authUnavailable,
+    [M.vibebossServiceSignInStatus]: engine?.store.servicePlugins.signInStatus ?? authUnavailable,
+    [M.vibebossServiceSignInComplete]:
+      engine?.store.servicePlugins.signInComplete ?? authUnavailable,
+    [M.vibebossServiceSignInCancel]: engine?.store.servicePlugins.signInCancel ?? authUnavailable,
+    [M.vibebossServiceSignOut]: engine?.store.servicePlugins.signOut ?? authUnavailable,
+    [M.vibebossServiceSaveKey]: (input: Selection & { values: Readonly<Record<string, string>> }) =>
+      engine ? engine.store.servicePlugins.saveKey(client, input) : authUnavailable(),
+    [M.vibebossServiceRemoveKey]: (input: Selection) =>
+      engine ? engine.store.servicePlugins.removeKey(client, input) : authUnavailable(),
+    [M.vibebossPluginsList]: (i: { refresh?: boolean; serviceId?: string }) =>
       engine ? engine.store.list(i) : refuse(),
     [M.vibebossPluginsSubscribe]: () =>
       engine ? engine.store.subscribe : Stream.fromEffect(refuse()),

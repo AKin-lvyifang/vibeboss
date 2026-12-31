@@ -4,10 +4,9 @@ import type { McpStartupFailure } from "@t3tools/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff, isT3McpServer } from "@t3tools/shared/agentTools";
-import { getMessages, T, useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { type KeyboardEvent } from "react";
 
-import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
@@ -119,34 +118,7 @@ export function McpSessionSignIn({
   readonly server: string;
 }) {
   const gt = useGT();
-  const start = useAtomCommand(threadEnvironment.mcpSignInStart, { reportFailure: false });
-  const complete = useAtomCommand(threadEnvironment.mcpSignInComplete, { reportFailure: false });
-  const input = target && { ...target, server };
-  const { begin, dialog } = useMcpSignInDialog(
-    input
-      ? {
-          server,
-          start: async () => {
-            const result = await start({ environmentId, input });
-            return result._tag === "Failure"
-              ? {
-                  ok: false,
-                  message: formatEnvironmentQueryError(result.cause, await getMessages()),
-                }
-              : { ok: true, value: result.value.authorizationUrl };
-          },
-          complete: async (callbackUrl) => {
-            const result = await complete({ environmentId, input: { ...input, callbackUrl } });
-            return result._tag === "Failure"
-              ? {
-                  ok: false,
-                  message: formatEnvironmentQueryError(result.cause, await getMessages()),
-                }
-              : { ok: true, value: result.value };
-          },
-        }
-      : null,
-  );
+  const { begin, dialog } = useMcpSignInDialog(environmentId, target && { ...target, server });
   return (
     <>
       {target ? (

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 import {
@@ -16,6 +17,8 @@ import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { isServiceApproval } from "../vibeboss/serviceApproval";
+import { ServiceApprovalCard } from "../vibeboss/ServiceApprovalCard";
 import { ApprovalText } from "./ApprovalText";
 import { InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
@@ -40,6 +43,50 @@ function ChildApproval({
       {entry.title}
     </InlineButton>
   );
+  const answer = async (
+    requestId: typeof approval.requestId,
+    decision: ProviderApprovalDecision,
+  ) => {
+    if (!canRespond || responding) return;
+    setResponding(true);
+    setError(null);
+    const result = await respond({
+      environmentId: entry.thread.environmentId,
+      input: { threadId: entry.thread.threadId, requestId, decision },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      setError(
+        failure instanceof Error ? failure.message : gt`Failed to submit approval decision.`,
+      );
+    }
+    setResponding(false);
+    return result;
+  };
+  const problem =
+    error !== null ? (
+      <p role="alert" className="mt-2 text-destructive">
+        {error}
+      </p>
+    ) : null;
+  if (isServiceApproval(approval))
+    return (
+      <section aria-label={gt`Approval from ${{ title: entry.title }}`}>
+        <ServiceApprovalCard
+          environmentId={entry.thread.environmentId}
+          approval={approval}
+          disabled={!canRespond || responding}
+          respond={(decision) => void answer(approval.requestId, decision)}
+        >
+          <p className="text-muted-foreground">
+            <T>
+              Approval needed from <Var>{childLink}</Var>
+            </T>
+          </p>
+        </ServiceApprovalCard>
+        {problem}
+      </section>
+    );
   return (
     <section
       aria-label={gt`Approval from ${{ title: entry.title }}`}
@@ -78,32 +125,10 @@ function ChildApproval({
           canRespond={approval.responseCapability === "live"}
           disabled={!canRespond}
           options={approval.options}
-          onRespondToApproval={async (requestId, decision) => {
-            if (!canRespond || responding) return;
-            setResponding(true);
-            setError(null);
-            const result = await respond({
-              environmentId: entry.thread.environmentId,
-              input: { threadId: entry.thread.threadId, requestId, decision },
-            });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const failure = squashAtomCommandFailure(result);
-              setError(
-                failure instanceof Error
-                  ? failure.message
-                  : gt`Failed to submit approval decision.`,
-              );
-            }
-            setResponding(false);
-            return result;
-          }}
+          onRespondToApproval={answer}
         />
       </div>
-      {error !== null ? (
-        <p role="alert" className="mt-2 text-destructive">
-          {error}
-        </p>
-      ) : null}
+      {problem}
     </section>
   );
 }

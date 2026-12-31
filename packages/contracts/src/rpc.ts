@@ -326,6 +326,8 @@ import {
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
+  McpSignInAttemptInput,
+  McpSignInAttemptResult,
   ProviderMcpSignInCompleteInput,
   ProviderMcpSignInCompleteResult,
   ProviderMcpSignInError,
@@ -814,6 +816,7 @@ export const WS_METHODS = {
   mcpGatewaySignInComplete: "mcpGateway.signIn.complete",
   mcpGatewaySignOut: "mcpGateway.signOut",
   providerMcpSignInComplete: "provider.mcpSignIn.complete",
+  providerMcpSignInAttempt: "provider.mcpSignIn.attempt",
   providerAuthStart: "provider.auth.start",
   providerConsumeResetCredit: "provider.consumeResetCredit",
   providerAuthComplete: "provider.auth.complete",
@@ -2905,6 +2908,12 @@ const WsProviderMcpSignInStartRpc = Rpc.make(WS_METHODS.providerMcpSignInStart, 
   error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
 });
 
+const WsProviderMcpSignInAttemptRpc = Rpc.make(WS_METHODS.providerMcpSignInAttempt, {
+  payload: McpSignInAttemptInput,
+  success: McpSignInAttemptResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsProviderMcpSignInCompleteRpc = Rpc.make(WS_METHODS.providerMcpSignInComplete, {
   payload: ProviderMcpSignInCompleteInput,
   success: ProviderMcpSignInCompleteResult,
@@ -3977,6 +3986,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,
+  WsProviderMcpSignInAttemptRpc,
   WsMcpGatewayServersRpc,
   WsMcpServerIconsRpc,
   WsMcpGatewaySignInStartRpc,

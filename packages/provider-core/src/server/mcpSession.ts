@@ -23,6 +23,10 @@ export const CODEX_DIRECT_ONLY_T3_TOOL_SET: ReadonlySet<string> = new Set(
   CODEX_DIRECT_ONLY_T3_TOOLS,
 );
 
+/** Only VibeBoss gateway service routes wait for interactive approval. */
+export const isServicePluginUrl = (url: string) =>
+  URL.parse(url)?.pathname.startsWith("/mcp/up/@") === true;
+
 export type McpToolExposureMode = "deferred" | "deferred-proxy";
 
 export function parseMcpToolExposureMode(

@@ -1,6 +1,7 @@
 import { CopilotClient } from "@microsoft/copilot-sdk";
 import { assert, describe, it, vi } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -734,6 +735,39 @@ describe("CopilotAdapter", () => {
           copilot.openElsewhere = false;
           assert.equal((yield* thread.turn("Again")).terminal.status, "completed");
           assert.lengthOf(copilot.sessions, 2);
+        }),
+      ),
+    );
+
+    it.effect("allows 65 minutes for service plugin approvals", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { copilot, thread } = yield* open({});
+          yield* (yield* McpProviderSessions.McpProviderSessions).set({
+            threadId: thread.threadId,
+            environmentId: EnvironmentId.make("local"),
+            providerSessionId: "test",
+            providerInstanceId: MODEL.instanceId,
+            endpoint: "http://127.0.0.1:43123/mcp",
+            authorizationHeader: "Bearer test",
+            browserToolsAvailable: false,
+            tools: {
+              servers: [
+                {
+                  name: "plugin",
+                  transport: {
+                    type: "http",
+                    url: "http://127.0.0.1:43123/mcp/up/@plugin",
+                    headers: [],
+                  },
+                },
+              ],
+              disabledSkills: [],
+              fingerprint: "plugin",
+            },
+          });
+          yield* thread.turn("Hello");
+          assert.equal(copilot.session.options.mcp?.servers?.plugin?.timeout, 3900000);
         }),
       ),
     );

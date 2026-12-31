@@ -9,6 +9,8 @@ import {
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import {
+  type McpSignInAttemptInput,
+  type McpSignInAttemptResult,
   type McpGatewayServerInput,
   type McpGatewayServers,
   type McpGatewayServersInput,
@@ -62,6 +64,7 @@ import * as ServerSettings from "../serverSettings.ts";
 export class McpSignIn extends Context.Service<
   McpSignIn,
   {
+    readonly attempt: (input: McpSignInAttemptInput) => Effect.Effect<McpSignInAttemptResult>;
     readonly start: (
       input: ProviderMcpSignInStartInput,
     ) => Effect.Effect<ProviderMcpSignInStartResult, ProviderMcpSignInError>;
@@ -332,10 +335,18 @@ const make = Effect.gen(function* () {
       const key = ownerKey(input);
       const target = yield* gatewayTarget(input);
       if (target !== undefined) {
-        const started = yield* target.oauth.start(target.server).pipe(Effect.result);
+        const started = yield* target.oauth
+          .start(target.server, {
+            dialog: { threadId: input.threadId },
+            onAutomatic: signedIn(input.server, input).pipe(
+              Effect.andThen(connectSignedIn(input)),
+              Effect.ignoreCause,
+            ),
+          })
+          .pipe(Effect.result);
         if (started._tag === "Success") {
           owners.set(key, { owner: "t3" });
-          return { authorizationUrl: started.success.authorizationUrl, signedInAt: null };
+          return { ...started.success, signedInAt: null };
         }
         // VibeBoss refused where the server sends its sign-in: nothing else may sign it in either.
         if (started.failure.untrusted === true) {
@@ -624,23 +635,10 @@ const make = Effect.gen(function* () {
     return { server, oauth: oauth.value };
   });
 
-  const gatewaySignInStart = Effect.fn("McpSignIn.gatewaySignInStart")(function* (
+  const gatewayConnected = Effect.fnUntraced(function* (
     input: McpGatewayServerInput,
+    client: typeof McpClientOAuth.McpClientOAuth.Service,
   ) {
-    const { server, oauth: client } = yield* gatewayServer(input);
-    const { authorizationUrl } = yield* client
-      .start(server)
-      .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
-    return { authorizationUrl };
-  });
-
-  const gatewaySignInComplete = Effect.fn("McpSignIn.gatewaySignInComplete")(function* (
-    input: McpGatewaySignInCompleteInput,
-  ) {
-    const { server, oauth: client } = yield* gatewayServer(input);
-    yield* client
-      .complete(server, input.callbackUrl)
-      .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
     yield* signedIn(input.server, input);
     // Live sessions offered the server connect it now, as after a thread's own sign-in. Each is
     // best effort: one that can't still picks the sign-in up when it next opens.
@@ -678,6 +676,27 @@ const make = Effect.gen(function* () {
         { discard: true },
       );
     }
+  });
+  const gatewaySignInStart = Effect.fn("McpSignIn.gatewaySignInStart")(function* (
+    input: McpGatewayServerInput,
+  ) {
+    const { server, oauth: client } = yield* gatewayServer(input);
+    return yield* client
+      .start(server, {
+        dialog: {},
+        onAutomatic: gatewayConnected(input, client).pipe(Effect.ignoreCause),
+      })
+      .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
+  });
+
+  const gatewaySignInComplete = Effect.fn("McpSignIn.gatewaySignInComplete")(function* (
+    input: McpGatewaySignInCompleteInput,
+  ) {
+    const { server, oauth: client } = yield* gatewayServer(input);
+    yield* client
+      .complete(server, input.callbackUrl)
+      .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
+    yield* gatewayConnected(input, client);
     return { signedInAt: DateTime.formatIso(yield* DateTime.now) };
   });
 
@@ -879,6 +898,11 @@ const make = Effect.gen(function* () {
   });
 
   return McpSignIn.of({
+    attempt: Effect.fn("McpSignIn.attempt")((input: McpSignInAttemptInput) =>
+      Option.isSome(oauth) && oauth.value.attempt
+        ? oauth.value.attempt(input)
+        : Effect.succeed({ status: "expired" } as const),
+    ),
     start,
     complete,
     gatewayServers,

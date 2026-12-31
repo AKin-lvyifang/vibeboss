@@ -13,13 +13,9 @@ import {
   ChevronDownIcon,
   CopyIcon,
   EllipsisIcon,
-  KeyRoundIcon,
   LayersIcon,
   MessageSquareCodeIcon,
-  MinusIcon,
-  PencilIcon,
   PlusIcon,
-  Trash2Icon,
   TriangleAlertIcon,
 } from "lucide-react";
 import { useContext, useState } from "react";
@@ -67,15 +63,24 @@ import {
 } from "./CapabilitiesPage.logic";
 import { useMarketAgents } from "./community/useMarketAgents";
 import { usePluginSnapshot } from "./plugins/usePlugins";
-import { InstalledPlugins, DelistedSkillAction } from "./InstalledCommunityItems";
+import { DelistedSkillAction } from "./InstalledCommunityItems";
+import { InstalledPluginList } from "./InstalledPluginList";
 import { LarkMcpDialog } from "./LarkMcpDialog";
 import { McpFailureBadge, McpFailureNotice } from "./McpFailureMarks";
 import { UnifiedMcpPanel, type UnifiedPanelMode, type UnifiedSubmit } from "./UnifiedMcpPanel";
 import { ProviderIcon, providerName, useVibeBossStateFor, VibeBossPage } from "./VibeBossShared";
 
+/** Each agent's own MCP servers sit on the plugins tab. */
+export type PageSection = Exclude<VibeBossCapabilitySection, "mcpServers">;
+const PAGE_SECTIONS: ReadonlyArray<PageSection> = ["skills", "plugins"];
+const TARGETS: Record<PageSection, ReadonlyArray<VibeBossCapabilitySection>> = {
+  skills: ["skills"],
+  plugins: ["mcpServers", "plugins"],
+};
+
 type Filter = "all" | "shared" | "own" | "differs";
 
-const SECTION_LABEL: Record<Exclude<VibeBossCapabilitySection, "mcpServers">, string | Msg> = {
+const SECTION_LABEL: Record<PageSection, string | Msg> = {
   skills: msg`Skills`,
   plugins: msg`Plugins`,
 };
@@ -240,7 +245,7 @@ export function CapabilitiesPage({
   initialSection = "skills",
 }: {
   environmentId: EnvironmentId | null;
-  initialSection?: VibeBossCapabilitySection | undefined;
+  initialSection?: PageSection | undefined;
 }) {
   const navigate = useNavigate();
   const gt = useGT();
@@ -274,6 +279,7 @@ export function CapabilitiesPage({
       : null,
   );
   const plugins = installed.data?.installed ?? [];
+  const services = installed.data?.installedServices ?? [];
   const mcpFailureEntries = useAtomValue(mcpFailuresByEnvironmentAtom);
   const registry = useContext(RegistryContext);
   const agents = serverConfig
@@ -293,14 +299,14 @@ export function CapabilitiesPage({
     agents.find((agent) => agent.key === picked) ??
     agents.find((agent) => agent.key === leadKey) ??
     agents[0];
-  const [section, setSection] = useState<VibeBossCapabilitySection>(initialSection);
+  const [section, setSection] = useState<PageSection>(initialSection);
   const [filter, setFilter] = useState<Filter>("all");
   const [byUsage, setByUsage] = useState(false);
   const [showTop, setShowTop] = useState(false);
   const saveSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
   const agentServersQuery = useEnvironmentQuery(
-    environmentId === null || section !== "mcpServers"
+    environmentId === null || section !== "plugins"
       ? null
       : serverEnvironment.agentMcpServers({ environmentId, input: {} }),
   );
@@ -417,8 +423,6 @@ export function CapabilitiesPage({
         return agent ? [providerName(agent.provider)] : [];
       })
       .join(gt({ context: "list separator" })`, `);
-  const unreachedLabel = (agent: PageAgent) =>
-    gt`VibeBoss can only hand ${{ agent: providerName(agent.provider) }} MCP servers it starts by command`;
 
   const openPanel = (mode: UnifiedPanelMode) => {
     setPanelCount((count) => count + 1);
@@ -793,21 +797,17 @@ export function CapabilitiesPage({
       })
     : [];
   const mcpFailures = mcpFailurePlacement(
-    (mcpFailureEntries.find((entry) => entry.environmentId === environmentId)?.failures ?? []).map(
-      (failure) => {
+    (mcpFailureEntries.find((entry) => entry.environmentId === environmentId)?.failures ?? [])
+      // The plugin's own row offers this sign-in.
+      .filter((failure) => !failure.signIn || !services.some((s) => s.serverName === failure.name))
+      .map((failure) => {
         const agent = agentForInstance(agents, failure.instanceId);
         return { ...failure, agent: agent ? providerName(agent.provider) : failure.provider };
-      },
-    ),
+      }),
     unifiedNames,
     items.mcpServers.map((item) => item.name),
     selected,
   );
-  const mcpCount = new Set([
-    ...unifiedNames,
-    ...items.mcpServers.map((item) => unifiedNameOf(item.name)),
-  ]).size;
-
   const unifiedSwitch = (name: string, config: McpServerConfig) => (
     <SharedTooltipTrigger
       label={
@@ -826,124 +826,27 @@ export function CapabilitiesPage({
     </SharedTooltipTrigger>
   );
 
-  const unifiedRow = (name: string) => {
+  const added = unifiedNames.map((name) => {
     const config = unified[name]!;
-    const tokens = unifiedTokens(items.mcpServers, name);
-    const reached = selected ? receivesUnified(selected, config.transport) : false;
-    const variables =
-      config.transport.type === "stdio" ? config.transport.env : config.transport.headers;
-    return (
-      <div key={name} className={capabilityRowClass}>
-        <span
-          className={cn(
-            "min-w-20 flex-1 truncate text-sm @max-2xl/mcp:min-w-0",
-            !config.enabled && "text-muted-foreground",
-          )}
-        >
-          {name}
-        </span>
-        <div className={mcpDetailsClass}>
-          <Badge variant="outline">
-            {config.transport.type === "stdio" ? (
-              <T context="MCP connection kind">Command</T>
-            ) : (
-              <T context="MCP connection kind">URL</T>
-            )}
-          </Badge>
-          {variables.some((variable) => variable.valueRedacted === true) ? (
-            <Badge variant="outline">
-              <KeyRoundIcon />
-              <T>Secret saved</T>
-            </Badge>
-          ) : null}
-          {environmentId && config.enabled ? (
-            <McpFailureBadge
-              environmentId={environmentId}
-              failures={mcpFailures.unified.get(name)}
-            />
-          ) : null}
-          <span className="flex items-center">
-            {agents.map((agent) => {
-              const receives = receivesUnified(agent, config.transport);
-              return (
-                <SharedTooltipTrigger
-                  key={agent.key}
-                  label={
-                    !receives
-                      ? unreachedLabel(agent)
-                      : config.enabled
-                        ? providerName(agent.provider)
-                        : gt`${{ agent: providerName(agent.provider) }} · off`
-                  }
-                  render={
-                    <span
-                      className={cn(
-                        "relative isolate ml-1.5 rounded-sm bg-background",
-                        (!receives || !config.enabled) && "opacity-30 grayscale",
-                      )}
-                    />
-                  }
-                >
-                  <ProviderIcon environmentId={environmentId} provider={agent.provider} />
-                </SharedTooltipTrigger>
-              );
-            })}
-          </span>
-          {!selected ? (
-            <span className="w-16" />
-          ) : !reached ? (
-            <SharedTooltipTrigger
-              label={unreachedLabel(selected)}
-              render={<span className="flex w-16 justify-end text-muted-foreground" />}
-            >
-              <MinusIcon className="size-3.5" />
-            </SharedTooltipTrigger>
-          ) : tokens === null ? (
-            <SharedTooltipTrigger
-              label={gt`Shown after a session has used it`}
-              render={<span className="w-16 text-right text-muted-foreground text-xs" />}
-            >
-              <T>Unknown</T>
-            </SharedTooltipTrigger>
-          ) : (
-            <span
-              className={cn(
-                "w-16 text-right text-xs tabular-nums",
-                config.enabled ? "text-muted-foreground" : "text-muted-foreground/50",
-              )}
-            >
-              {formatNumber(tokens)}
-            </span>
-          )}
-        </div>
-        {unifiedSwitch(name, config)}
-        <Menu>
-          <MenuTrigger
-            render={<Button size="icon-xs" variant="ghost" aria-label={gt`More for ${{ name }}`} />}
-          >
-            <EllipsisIcon />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem onClick={() => openPanel({ kind: "edit", name, config })}>
-              <PencilIcon />
-              <T>Edit</T>
-            </MenuItem>
-            <MenuItem variant="destructive" onClick={() => void removeUnified(name, config)}>
-              <Trash2Icon />
-              <T>Remove</T>
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
-      </div>
-    );
-  };
+    return {
+      name,
+      config,
+      failures: mcpFailures.unified.get(name),
+      control: unifiedSwitch(name, config),
+      edit: () => openPanel({ kind: "edit", name, config }),
+      remove: () => void removeUnified(name, config),
+    };
+  });
 
   const usage = selected ? agentUsage(items, selected.key, unifiedUsage) : null;
   const guides = data?.skills.filter((skill) => skill.builtin) ?? [];
   const showGuides = section === "skills" && filter === "all";
   const extraBuiltins =
-    filter === "all" ? missingBuiltins(builtins ?? null, items[section], section, kind) : [];
-  const showPlugins = section === "plugins" && filter === "all" && plugins.length > 0;
+    filter === "all"
+      ? TARGETS[section].flatMap((target) =>
+          missingBuiltins(builtins ?? null, items[target], target, kind),
+        )
+      : [];
   const removedSkills = data?.marketDelistedSkills ?? data?.delistedSkills ?? [];
   const hiddenSkills = removedSkills.filter(
     (skill) =>
@@ -951,12 +854,13 @@ export function CapabilitiesPage({
       !skill.folders.some((folder) => items.skills.some((item) => item.name === folder)),
   );
   const showHidden = showGuides && hiddenSkills.length > 0;
-  const list = items[section]
-    .filter((item) => matches(item, filter))
+  const own = TARGETS[section].flatMap((target) => items[target].map((item) => ({ target, item })));
+  const list = own
+    .filter(({ item }) => matches(item, filter))
     .toSorted((left, right) =>
       byUsage && selected
-        ? (installOf(right, selected.key)?.tokens ?? -1) -
-          (installOf(left, selected.key)?.tokens ?? -1)
+        ? (installOf(right.item, selected.key)?.tokens ?? -1) -
+          (installOf(left.item, selected.key)?.tokens ?? -1)
         : 0,
     );
 
@@ -1025,13 +929,43 @@ export function CapabilitiesPage({
     );
   };
 
+  const filters = (
+    <>
+      <ToggleGroup
+        value={[filter]}
+        onValueChange={(value) => {
+          const next = value[0] as Filter | undefined;
+          if (next) setFilter(next);
+        }}
+      >
+        {(Object.keys(FILTER_LABEL) as Array<Filter>).map((key) => (
+          <ToggleGroupItem key={key} value={key}>
+            {m(FILTER_LABEL[key])}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <button
+        type="button"
+        aria-pressed={byUsage}
+        onClick={() => setByUsage((value) => !value)}
+        className={cn(
+          "flex h-8 items-center gap-1.5 rounded-md px-2.5 text-muted-foreground text-sm hover:bg-accent",
+          byUsage && "bg-accent text-foreground",
+        )}
+      >
+        <ArrowDownWideNarrowIcon className="size-4" />
+        <T>Sort by usage</T>
+      </button>
+    </>
+  );
+
   const pageError =
     selected?.kind === null ? instances.errorOf(selected.provider.instanceId) : error;
   const high = usage && selected ? usage.total / selected.window > HIGH_USAGE_SHARE : false;
 
   return (
     <VibeBossPage
-      title={gt`Skills, MCP & plugins`}
+      title={gt`Skills & plugins`}
       wrapActions
       asideOverWide
       aside={
@@ -1128,7 +1062,7 @@ export function CapabilitiesPage({
                 key={key}
                 type="button"
                 className="flex items-center gap-1.5 rounded px-1 -mx-1 hover:bg-accent"
-                onClick={() => setSection(key)}
+                onClick={() => setSection(key === "skills" ? "skills" : "plugins")}
               >
                 <span className={cn("size-2 rounded-full", SEGMENT_CLASS[key])} />
                 {sectionLabel(key)}
@@ -1179,98 +1113,66 @@ export function CapabilitiesPage({
         <ToggleGroup
           value={[section]}
           onValueChange={(value) => {
-            const next = value[0] as VibeBossCapabilitySection | undefined;
+            const next = value[0] as PageSection | undefined;
             if (next) setSection(next);
           }}
         >
-          {SECTIONS.map((key) => (
+          {PAGE_SECTIONS.map((key) => (
             <ToggleGroupItem key={key} value={key}>
               {sectionLabel(key)}
               <span className="text-muted-foreground">
-                {key === "mcpServers"
-                  ? mcpCount
-                  : items[key].length +
-                    (key === "skills" ? guides.length + hiddenSkills.length : plugins.length)}
+                {key === "skills"
+                  ? items.skills.length + guides.length + hiddenSkills.length
+                  : services.length +
+                    plugins.length +
+                    unifiedNames.length +
+                    items.mcpServers.length +
+                    items.plugins.length}
               </span>
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
         <span className="flex-1" />
-        <ToggleGroup
-          value={[filter]}
-          onValueChange={(value) => {
-            const next = value[0] as Filter | undefined;
-            if (next) setFilter(next);
-          }}
-        >
-          {(Object.keys(FILTER_LABEL) as Array<Filter>).map((key) => (
-            <ToggleGroupItem key={key} value={key}>
-              {m(FILTER_LABEL[key])}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <button
-          type="button"
-          aria-pressed={byUsage}
-          onClick={() => setByUsage((value) => !value)}
-          className={cn(
-            "flex h-8 items-center gap-1.5 rounded-md px-2.5 text-muted-foreground text-sm hover:bg-accent",
-            byUsage && "bg-accent text-foreground",
-          )}
-        >
-          <ArrowDownWideNarrowIcon className="size-4" />
-          <T>Sort by usage</T>
-        </button>
+        {section === "skills" ? (
+          filters
+        ) : (
+          <Button size="sm" variant="outline" onClick={() => openPanel({ kind: "add" })}>
+            <PlusIcon />
+            {gt`Add your own`}
+          </Button>
+        )}
       </div>
-      {section === "mcpServers" && environmentId ? (
+      {section === "plugins" && environmentId ? (
         <McpFailureNotice environmentId={environmentId} failures={mcpFailures.unmatched} />
       ) : null}
-      {section === "mcpServers" ? (
-        <section className="@container/mcp overflow-hidden rounded-xl border">
-          <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
-            <LayersIcon className="size-4 text-muted-foreground" />
-            <h2 className="font-medium text-sm">
-              <T context="group of MCP servers every agent gets">Unified</T>
-            </h2>
-            <span className="text-muted-foreground text-xs tabular-nums">
-              {unifiedNames.length}
-            </span>
-            <span className="flex-1" />
-            <Button size="xs" variant="outline" onClick={() => openPanel({ kind: "add" })}>
-              <PlusIcon />
-              <T context="verb, adds a unified MCP server">Add</T>
-            </Button>
-          </div>
-          {unifiedNames.length === 0 ? (
-            <p className="px-4 py-6 text-center text-muted-foreground text-sm">
-              <T>Click Add, or choose Make unified from ⋯ on any row below</T>
-            </p>
-          ) : (
-            unifiedNames.map(unifiedRow)
-          )}
-        </section>
+      {section === "plugins" && environmentId ? (
+        <InstalledPluginList
+          environmentId={environmentId}
+          services={services}
+          plugins={plugins}
+          added={added}
+        />
       ) : null}
-      {showPlugins && environmentId ? (
-        <InstalledPlugins environmentId={environmentId} items={plugins} />
+      {section === "plugins" ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="flex items-center gap-2 font-medium text-sm">
+            <BotIcon className="size-4 text-muted-foreground" />
+            <T>Installed by each agent</T>
+            <span className="font-normal text-muted-foreground text-xs tabular-nums">
+              {own.length}
+            </span>
+          </h2>
+          <span className="flex-1" />
+          {filters}
+        </div>
       ) : null}
       <section
         className={cn(
           "overflow-hidden rounded-xl border",
-          section === "mcpServers" && "@container/mcp",
+          section === "plugins" && "@container/mcp",
           section === "skills" && "@container/skills",
         )}
       >
-        {section === "mcpServers" || showPlugins ? (
-          <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
-            <BotIcon className="size-4 text-muted-foreground" />
-            <h2 className="font-medium text-sm">
-              <T>Installed by each agent</T>
-            </h2>
-            <span className="text-muted-foreground text-xs tabular-nums">
-              {items[section].length}
-            </span>
-          </div>
-        ) : null}
         {showGuides
           ? guides.map(({ name }) => (
               <div key={name} className={capabilityRowClass}>
@@ -1326,7 +1228,7 @@ export function CapabilitiesPage({
             <T>Nothing here</T>
           </p>
         ) : (
-          list.map((item) => {
+          list.map(({ target, item }) => {
             const install = selected ? installOf(item, selected.key) : undefined;
             const itemId = install && "id" in install.target ? install.target.id : null;
             const removed =
@@ -1342,7 +1244,7 @@ export function CapabilitiesPage({
             );
             return (
               <div
-                key={item.key}
+                key={`${target}:${item.key}`}
                 className={cn(
                   capabilityRowClass,
                   section === "skills" &&
@@ -1367,14 +1269,17 @@ export function CapabilitiesPage({
                   {removed ? (
                     <span className="shrink-0 text-muted-foreground text-xs">{gt`Delisted`}</span>
                   ) : null}
+                  {target === "mcpServers" ? (
+                    <span className="shrink-0 text-muted-foreground text-xs">MCP</span>
+                  ) : null}
                   {item.differs ? (
                     <Badge variant="warning">
                       <T>Versions differ</T>
                     </Badge>
                   ) : null}
                   {builtinBadge(item.name)}
-                  {section === "mcpServers" ? markFor(item) : null}
-                  {section === "mcpServers" && environmentId && install?.enabled !== false ? (
+                  {target === "mcpServers" ? markFor(item) : null}
+                  {target === "mcpServers" && environmentId && install?.enabled !== false ? (
                     <McpFailureBadge
                       environmentId={environmentId}
                       failures={mcpFailures.agent.get(item.name)}
@@ -1383,7 +1288,7 @@ export function CapabilitiesPage({
                   <InstallIcons environmentId={environmentId} item={item} agents={agents} />
                   {tokensFor(item)}
                 </div>
-                {switchFor(section, item)}
+                {switchFor(target, item)}
                 {removed && environmentId ? (
                   <DelistedSkillAction
                     skill={removed}
@@ -1392,7 +1297,11 @@ export function CapabilitiesPage({
                     refresh={() => market.refreshAgents([removed.kind], serverConfig?.cwd)}
                   />
                 ) : null}
-                {section === "mcpServers" ? promoteMenu(item) : null}
+                {target === "mcpServers" ? (
+                  promoteMenu(item)
+                ) : section === "plugins" ? (
+                  <span className="w-6 shrink-0" />
+                ) : null}
               </div>
             );
           })

@@ -1,3 +1,9 @@
+import {
+  ServiceCatalogEntry,
+  type ServiceListing,
+} from "@t3tools/contracts/vibebossServicePlugins";
+import { ForwardCompatibleArray } from "@t3tools/contracts/baseSchemas";
+import { serviceDigest } from "@t3tools/shared/VibeBossServicePluginCatalog";
 import { manifestProblem } from "@t3tools/shared/VibeBossPluginManifest";
 export { manifestProblem };
 import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
@@ -18,6 +24,7 @@ import { openZipArchive } from "../../zipArchive.ts";
 const isPluginError = Schema.is(PluginError);
 const catalogSchema = Schema.Struct({
   plugins: Schema.Array(PluginListing),
+  services: Schema.optionalKey(ForwardCompatibleArray(ServiceCatalogEntry)),
 });
 export type Catalog = typeof catalogSchema.Type;
 
@@ -191,9 +198,19 @@ export const makePackages = Effect.gen(function* () {
       ...(p.cover ? { cover: image(p.cover) } : {}),
       screenshots: p.screenshots.map((s) => ({ ...s, url: image(s.url) })),
     }));
-    if (!extra) return { plugins };
+    // A local unsigned preview may contain ordinary plugins, never host commands or service routes.
+    const taken = new Set(plugins.map((plugin) => plugin.id));
+    const services: ServiceListing[] = [];
+    if (api.official) {
+      for (const service of result.services ?? []) {
+        if (taken.has(service.id) || (yield* serviceDigest(service)) !== service.digest) continue;
+        taken.add(service.id);
+        services.push(service.icon ? { ...service, icon: image(service.icon) } : service);
+      }
+    }
+    if (!extra) return { plugins, services };
     return yield* Effect.try({
-      try: () => ({ plugins: api.mergePlugins(plugins, extra.catalog, extra.root) }),
+      try: () => ({ plugins: api.mergePlugins(plugins, extra.catalog, extra.root), services }),
       catch: (e) => (isPluginError(e) ? e : bad()),
     });
   }, Effect.scoped);

@@ -1,7 +1,9 @@
 // HTTP routes relay bytes verbatim, except Antigravity's quoted argument keys, and add the upstream
 // token on the last hop.
 // Claude command routes use the same session check before bridging JSON-RPC to stdio.
+import * as NodeUtil from "node:util";
 import { mcpServerVariableRecord } from "@t3tools/contracts/agentTools";
+import type { ServerSettings as Settings } from "@t3tools/contracts/settings";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -15,6 +17,12 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
+import {
+  makeServiceApprovalHandler,
+  serviceRequest,
+} from "../vibeboss/plugins/ServiceApprovals.ts";
+import { signInTool } from "../vibeboss/plugins/ServiceSignInTool.ts";
+import { redactSecrets } from "../vibeboss/plugins/ServiceKeys.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
@@ -101,15 +109,16 @@ const makeHandler = Effect.gen(function* () {
    */
   const stillAllowed = Effect.fn("McpGatewayHttp.stillAllowed")(
     function* (threadId: ThreadId, upstream: Parameters<typeof gatewayStillAllows>[2]) {
-      return gatewayStillAllows(
-        yield* settings.getSettings,
-        yield* projections.getThreadShell(threadId),
-        upstream,
-      );
+      const current = yield* settings.getSettings;
+      const thread = yield* projections.getThreadShell(threadId);
+      return "service" in upstream && upstream.service
+        ? gateway.servicePlugins.allows(current, thread, upstream)
+        : gatewayStillAllows(current, thread, upstream);
     },
     (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
   );
 
+  const authorizeService = yield* makeServiceApprovalHandler(gateway.servicePlugins.approvals);
   const notices = yield* McpSignInNotices.McpSignInNotices;
 
   return Effect.gen(function* () {
@@ -163,7 +172,12 @@ const makeHandler = Effect.gen(function* () {
     // An upstream session belongs to the credential it was created for; an unknown one is
     // answered as expired, so the agent starts its own.
     const sessionId = request.headers[SESSION_HEADER];
-    if (sessionId !== undefined && "ownsSession" in route && !route.ownsSession(sessionId)) {
+    if (
+      sessionId !== undefined &&
+      "ownsSession" in route &&
+      !route.upstream.service?.key?.stdio &&
+      !route.ownsSession(sessionId)
+    ) {
       return HttpServerResponse.empty({ status: 404 });
     }
 
@@ -197,6 +211,9 @@ const makeHandler = Effect.gen(function* () {
       return yield* route.handle(method, sessionId, body);
     }
     const { upstream } = route;
+    const message = upstream.service && body !== undefined ? serviceRequest(body) : undefined;
+    if (upstream.service && body !== undefined && !message)
+      return HttpServerResponse.empty({ status: 400 });
     const forwarded: Record<string, string> = {};
     for (const [header, value] of Object.entries(request.headers)) {
       if (value !== undefined && isForwardedRequestHeader(header)) forwarded[header] = value;
@@ -205,15 +222,19 @@ const makeHandler = Effect.gen(function* () {
     // Header names are case-insensitive; the configured Authorization must not outlive the token.
     const configured = Object.fromEntries(
       Object.entries(mcpServerVariableRecord(upstream.transport.headers)).filter(
-        ([header]) => header.toLowerCase() !== "authorization",
+        ([header]) => !!upstream.service || header.toLowerCase() !== "authorization",
       ),
     );
     // Scoped to this request, so an agent that hangs up cancels the upstream call too.
     const http = HttpClient.withScope(client);
-    const send = (token: string) => {
-      let outgoing = HttpClientRequest.make(method)(upstream.transport.url).pipe(
-        HttpClientRequest.setHeaders({ ...configured, ...forwarded }),
-        HttpClientRequest.bearerToken(token),
+    const send = (
+      token: string | undefined,
+      key?: { url: string | undefined; headers: Record<string, string> },
+    ) => {
+      let outgoing = HttpClientRequest.make(method)(key?.url ?? upstream.transport.url).pipe(
+        HttpClientRequest.setHeaders(
+          upstream.service ? forwarded : { ...configured, ...forwarded },
+        ),
       );
       if (body !== undefined) {
         outgoing = HttpClientRequest.bodyUint8Array(
@@ -222,6 +243,10 @@ const makeHandler = Effect.gen(function* () {
           request.headers["content-type"] ?? "application/json",
         );
       }
+      // Apply signed headers after the request body, which can also set Content-Type.
+      if (upstream.service)
+        outgoing = HttpClientRequest.setHeaders(outgoing, key?.headers ?? configured);
+      if (token !== undefined) outgoing = HttpClientRequest.bearerToken(outgoing, token);
       return http.execute(outgoing).pipe(
         // A redirect would carry the token to an address nobody configured.
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
@@ -271,14 +296,98 @@ const makeHandler = Effect.gen(function* () {
       }),
     ).pipe(Effect.map((result) => result?.value ?? revokedResponse));
 
-    const token = yield* whileRouted(oauth.accessToken(upstream));
+    if (upstream.service?.signIn) {
+      if (!(yield* authorized)) return revokedResponse;
+      const result = yield* whileRouted(
+        signInTool(
+          upstream.service.signIn,
+          message,
+          threadId,
+          notices.announce(threadId, upstream.name),
+        ),
+      );
+      return result?.value ?? revokedResponse;
+    }
+    if (upstream.service && message) {
+      const result = yield* whileRouted(
+        authorizeService({
+          threadId,
+          server: upstream.name,
+          version: upstream.service.credentialVersion,
+          session: sessionId,
+          message,
+        }),
+      );
+      if (!result) return revokedResponse;
+      if (!result.value)
+        return message.method === "notifications/cancelled"
+          ? HttpServerResponse.empty({ status: 202 })
+          : HttpServerResponse.jsonUnsafe({
+              jsonrpc: "2.0",
+              id: message.id ?? null,
+              error: { code: -32000, message: "service_request_denied" },
+            });
+    }
+    const credentials = upstream.service?.key;
+    if (credentials?.stdio) {
+      const commands = yield* gateway.stdio(threadId, providerSessionId);
+      if (!commands || !(yield* authorized)) return revokedResponse;
+      const command = commands.get(name) ?? (yield* credentials.stdio(threadId));
+      commands.set(name, command);
+      const reply = yield* whileRouted(command.handle(method, sessionId, body));
+      return reply?.value ?? revokedResponse;
+    }
+    const login = upstream.service?.oauth;
+    const github = upstream.service?.github;
+    const expired = Effect.gen(function* () {
+      if (!login && !github) return yield* signInRequired;
+      const paused = message?.method === "tools/call";
+      if (login) yield* login.expired();
+      const local = (yield* gateway.upstream(scope, name))?.upstream;
+      if (local?.service?.signIn && (yield* stillAllowed(threadId, local))) {
+        if (!paused)
+          return yield* signInTool(
+            local.service.signIn,
+            message,
+            threadId,
+            notices.announce(threadId, upstream.name),
+          );
+        local.service.signIn.pause(threadId);
+      }
+      if (paused) yield* notices.announce(threadId, upstream.name);
+      return refuse(
+        401,
+        "mcp_sign_in_required",
+        "Sign in to " + upstream.name + " in VibeBoss, then try again.",
+      );
+    });
+    const token = github
+      ? { value: yield* github() }
+      : login
+        ? yield* whileRouted(oauth.accessToken(login.server))
+        : upstream.service
+          ? { value: undefined }
+          : yield* whileRouted(oauth.accessToken(upstream));
     if (token === undefined) return revokedResponse;
-    if (token.value === undefined) return yield* signInRequired;
+    if ((!upstream.service || login || github) && token.value === undefined) return yield* expired;
+    const key = credentials?.http ? yield* credentials.http() : undefined;
     if (!(yield* authorized)) return revokedResponse;
-    const sent = yield* whileRouted(send(token.value));
+    const sent = yield* whileRouted(send(token.value, key));
     if (sent === undefined) return revokedResponse;
     let response = sent.value;
-    if (response.status === 401) {
+    let used = token.value;
+    if (github && response.status === 401) {
+      // Only a definitive HTTP authentication rejection is safe to retry, including for writes.
+      const next = yield* github(used).pipe(Effect.orElseSucceed(() => undefined));
+      if (!next || next === used) return yield* expired;
+      if (!(yield* authorized)) return revokedResponse;
+      const retried = yield* whileRouted(send(next));
+      if (!retried) return revokedResponse;
+      response = retried.value;
+      used = next;
+    }
+    if ((login || github) && response.status === 401) return yield* expired;
+    if (!upstream.service && response.status === 401) {
       // The upstream may have revoked it early: refresh once, then ask for a new sign-in.
       const next = yield* whileRouted(oauth.accessToken(upstream, token.value));
       if (next === undefined) return revokedResponse;
@@ -299,6 +408,9 @@ const makeHandler = Effect.gen(function* () {
       return refuse(502, "mcp_upstream_redirect", `${name} answered with a redirect.`);
     }
     if (!(yield* route.active)) return revokedResponse;
+    const clean =
+      key?.clean ??
+      ((login || github) && used ? redactSecrets([used, token.value ?? ""]) : undefined);
     const issued = response.headers[SESSION_HEADER];
     if (issued !== undefined && response.status < 300) route.claimSession(issued);
     if (response.status < 300) route.setSignInRequired(false);
@@ -310,11 +422,38 @@ const makeHandler = Effect.gen(function* () {
       "cache-control": "no-store, no-transform",
     };
     for (const [header, value] of Object.entries(response.headers)) {
-      if (value !== undefined && isForwardedResponseHeader(header)) headers[header] = value;
+      if (value !== undefined && isForwardedResponseHeader(header))
+        headers[header] = clean ? clean(value) : value;
+    }
+    // A JSON body or an SSE line may be split across network chunks.
+    let stream = clean
+      ? response.stream.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.map((line) => clean(line) + "\n"),
+          Stream.encodeText,
+        )
+      : response.stream;
+    if (upstream.service && message?.method === "tools/list" && response.status === 200) {
+      const decoder = new TextDecoder();
+      let raw = "";
+      stream = stream.pipe(
+        Stream.tap((chunk) =>
+          Effect.sync(() => {
+            if (raw.length < MAX_REQUEST_BYTES) raw += decoder.decode(chunk, { stream: true });
+          }),
+        ),
+        Stream.onEnd(
+          Effect.sync(() => {
+            if (gateway.servicePlugins.get(upstream.name) === upstream)
+              gateway.servicePlugins.approvals.observe(upstream.name, raw + decoder.decode());
+          }),
+        ),
+      );
     }
     return HttpServerResponse.stream(
       // Revoking the credential or changing settings ends a stream already open.
-      response.stream.pipe(Stream.interruptWhen(route.ended)),
+      stream.pipe(Stream.interruptWhen(route.ended)),
       {
         status: response.status,
         headers,
@@ -338,7 +477,25 @@ const layerPolicyWatch = Layer.effectDiscard(
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     const gateway = yield* McpGateway.McpGateway;
-    yield* settings.streamChanges.pipe(Stream.runForEach(gateway.policyChanged), Effect.forkScoped);
+    // GitHub writes each refresh back to settings. Its plugin watches the login id separately.
+    const changes = yield* settings.subscribeChanges;
+    const policy = ({ sourceControlHosts, ...rest }: Settings) => {
+      const { github, ...others } = sourceControlHosts;
+      return {
+        ...rest,
+        sourceControlHosts: { ...others, github: { ...github, signIns: undefined } },
+      };
+    };
+    let previous = yield* settings.getSettings.pipe(Effect.map(policy), Effect.orDie);
+    yield* changes.pipe(
+      Stream.runForEach((next) => {
+        const current = policy(next);
+        if (NodeUtil.isDeepStrictEqual(previous, current)) return Effect.void;
+        previous = current;
+        return gateway.policyChanged(next);
+      }),
+      Effect.forkScoped,
+    );
   }),
 );
 

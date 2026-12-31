@@ -16,7 +16,7 @@ const config = Config.all({
   secretProviders: Config.Boolean("secret_providers").pipe(Config.withDefault(false)),
   /** Agent-made phone Home Screen widgets, which only the unreleased Nitro app can place yet. */
   homeWidgets: Config.Boolean("home_widgets").pipe(Config.withDefault(false)),
-  /** The public client ID of the VibeBoss for GitHub app; unset turns its sign-in off. */
+  /** Use the public VibeBoss app by default. An explicit empty override disables sign-in. */
   githubAppClientId: Config.option(Config.String("github_app_client_id")),
 });
 
@@ -38,13 +38,20 @@ function parseList(list: string | undefined): Record<string, string> {
   return record;
 }
 
-const parse = (record: Record<string, string>) => config.parse(ConfigProvider.fromUnknown(record));
+// Config treats an empty string as missing, so supply the default before parsing.
+const parse = (record: Record<string, string>) =>
+  config.parse(
+    ConfigProvider.fromUnknown({ github_app_client_id: "Iv23lizWMNSW2E0qsFdM", ...record }),
+  );
 
 export const resolve = Effect.fn("FeatureFlags.resolve")(function* (list: string | undefined) {
-  return yield* parse(parseList(list)).pipe(
+  const flags = parseList(list);
+  return yield* parse(flags).pipe(
     Effect.catch((error) =>
-      Effect.logWarning(`Ignoring invalid ${VARIABLE}; every flag is off.`, error).pipe(
-        Effect.andThen(parse({})),
+      Effect.logWarning(`Ignoring invalid ${VARIABLE}; using default flags.`, error).pipe(
+        Effect.andThen(
+          parse(flags.github_app_client_id === "" ? { github_app_client_id: "" } : {}),
+        ),
       ),
     ),
   );

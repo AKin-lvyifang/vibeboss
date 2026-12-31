@@ -51,6 +51,7 @@ const pageKey = (message: Message) => JSON.stringify([message.method, message.pa
 export function connectStdio(
   child: ReturnType<LaunchedChild.Spawn | typeof SpawnWorker.spawnPiped>,
   push: (message: Message) => void,
+  clean?: (line: string) => string,
 ) {
   const pending = new Map<Message["id"], ReturnType<typeof Promise.withResolvers<Message>>>();
   let closed = false;
@@ -107,7 +108,7 @@ export function connectStdio(
       lines[0] = partial + lines[0];
       partial = lines.pop()!;
       for (const line of lines) {
-        const message = Option.getOrUndefined(parse(line));
+        const message = Option.getOrUndefined(parse(clean ? clean(line) : line));
         if (!message) continue;
         if (message.method !== undefined) push(message);
         else {

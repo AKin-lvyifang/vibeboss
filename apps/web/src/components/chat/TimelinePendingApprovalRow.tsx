@@ -10,6 +10,8 @@ import { memo, use } from "react";
 import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { isServiceApproval } from "../vibeboss/serviceApproval";
+import { ServiceApprovalCard } from "../vibeboss/ServiceApprovalCard";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
@@ -40,6 +42,18 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   const { pushHooks } = approval;
   const label = pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : presentation.label;
   const canRespond = approval.responseCapability === "live";
+  if (isServiceApproval(approval))
+    return (
+      <ServiceApprovalCard
+        environmentId={activeThreadEnvironmentId}
+        approval={approval}
+        disabled={!canOperateThread || respondingRequestIds.includes(approval.requestId)}
+        respond={
+          onRespondToApproval &&
+          ((decision) => void onRespondToApproval(approval.requestId, decision))
+        }
+      />
+    );
   return (
     <div
       role="group"

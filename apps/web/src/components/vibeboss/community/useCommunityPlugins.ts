@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PluginListing, PluginSnapshot } from "@t3tools/contracts/vibebossPlugins";
+import type { ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
@@ -13,6 +14,7 @@ import { toastManager } from "../../ui/toast";
 import type { Community } from "./useCommunity";
 import { installRestriction } from "./installRestriction";
 import { unwrap } from "./useCommunityApi";
+import { useServicePlugins } from "./useServicePlugins";
 
 type Preview = {
   current: PluginListing;
@@ -20,7 +22,11 @@ type Preview = {
   changedFiles: readonly string[];
   consentRef: string;
 };
-type Catalog = PluginSnapshot & { plugins: readonly PluginListing[]; offline: boolean };
+type Catalog = PluginSnapshot & {
+  plugins: readonly PluginListing[];
+  services?: readonly ServiceListing[];
+  offline: boolean;
+};
 const commands = vibeBossEnvironment.plugins;
 export function useCommunityPlugins(environmentId: EnvironmentId, community: Community) {
   const { api, text } = community;
@@ -94,6 +100,12 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
       void api.openDraft("", id);
     }
   };
+  const snapshot = live.data ?? catalog;
+  const services = useServicePlugins(environmentId, snapshot?.installedServices ?? [], {
+    show,
+    open: (prompt) => void api.openDraft(prompt),
+    reload: () => retry((n) => n + 1),
+  });
   const run = async (
     plugin: PluginListing,
     action: "prepare" | "install" | "update" | "enable" | "disable" | "remove",
@@ -184,8 +196,10 @@ export function useCommunityPlugins(environmentId: EnvironmentId, community: Com
       setPreview(undefined);
       setRemoving(undefined);
     },
+    services,
+    serviceItems: catalog?.services ?? [],
     items: catalog?.plugins.filter((p) => p.label !== "trial") ?? [],
-    installed: (id: string) => (live.data ?? catalog)?.installed.find((i) => i.plugin.id === id),
+    installed: (id: string) => snapshot?.installed.find((i) => i.plugin.id === id),
     offline: !!catalog?.offline || failed,
     loading: !catalog && !failed,
     retry: () => retry((n) => n + 1),

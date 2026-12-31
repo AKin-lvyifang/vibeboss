@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { ServiceRoutes, routeKey, type ServiceRoute } from "../vibeboss/plugins/ServiceRoutes.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -24,6 +25,7 @@ export const MCP_GATEWAY_PATH_PREFIX = "/mcp/up/";
 export interface McpGatewayUpstream {
   readonly name: ResolvedMcpServer["name"];
   readonly transport: McpHttpTransport;
+  readonly service?: ServiceRoute;
 }
 
 interface ThreadBinding {
@@ -52,6 +54,7 @@ export interface McpGatewayRouteInput {
   readonly endpoint: string;
   readonly authorizationHeader: string;
   readonly tools: McpProviderSessionTools;
+  readonly serviceNames?: readonly string[] | undefined;
 }
 
 export interface McpGatewayRoute {
@@ -75,6 +78,7 @@ export class McpGateway extends Context.Service<
      * for pointed at the gateway. Off, or for another provider, the tools come back unchanged.
      */
     readonly route: (input: McpGatewayRouteInput) => Effect.Effect<McpProviderSessionTools>;
+    readonly servicePlugins: ServiceRoutes;
     /** Command servers join once their adapter knows what environment the agent gives them. */
     readonly stdio: (
       threadId: ThreadId,
@@ -127,6 +131,7 @@ const withoutConfiguredSecret = (server: ResolvedMcpServer): ResolvedMcpServer =
 
 const make = Effect.gen(function* () {
   const oauth = yield* McpClientOAuth.McpClientOAuth;
+  const servicePlugins = new ServiceRoutes();
   const bindings = yield* Ref.make(new Map<ThreadId, ThreadBinding>());
   const policyEpoch = yield* Ref.make(yield* Deferred.make<void>());
   const serverEpochs = yield* Ref.make(new Map<string, Deferred.Deferred<void>>());
@@ -172,6 +177,17 @@ const make = Effect.gen(function* () {
     const candidates = new Map<string, McpGatewayUpstream>();
     const routed = new Set<string>();
     const servers: Array<ResolvedMcpServer> = [];
+    const addRoute = (name: string, key: string) => {
+      routed.add(key);
+      servers.push({
+        name,
+        transport: {
+          type: "http",
+          url: `${input.endpoint}/up/${key}`,
+          headers: [{ name: "Authorization", value: input.authorizationHeader, sensitive: true }],
+        },
+      });
+    };
     for (const server of input.tools.servers) {
       const upstream = asUpstream(server);
       if (upstream === undefined) {
@@ -183,15 +199,14 @@ const make = Effect.gen(function* () {
         servers.push(withoutConfiguredSecret(server));
         continue;
       }
-      routed.add(server.name);
-      servers.push({
-        name: server.name,
-        transport: {
-          type: "http",
-          url: `${input.endpoint}/up/${server.name}`,
-          headers: [{ name: "Authorization", value: input.authorizationHeader, sensitive: true }],
-        },
-      });
+      addRoute(server.name, server.name);
+    }
+    for (const name of input.serviceNames ?? []) {
+      const upstream = servicePlugins.get(name);
+      if (!upstream || candidates.has(name)) continue;
+      const key = routeKey(name);
+      candidates.set(key, upstream);
+      addRoute(name, key);
     }
     const freshRevoked = yield* Deferred.make<void>();
     const displaced = yield* Ref.modify(bindings, (map) => {
@@ -244,12 +259,19 @@ const make = Effect.gen(function* () {
     if (!binding.routed.has(name)) return undefined;
     const target = binding.candidates.get(name);
     if (target === undefined) return undefined;
+    // When discovery finds an expired login the same client must still be able to
+    // list and call the local sign-in tool. Never upgrade an old binding to new credentials.
+    const current = target.service && servicePlugins.get(target.name);
+    const local =
+      current?.service?.signIn &&
+      current.service.id === target.service?.id &&
+      current.service.digest === target.service.digest;
     const epoch = yield* Ref.get(policyEpoch);
     const serverEnded = yield* serverEpoch(name);
     const sessions = binding.sessions.get(name) ?? new Set<string>();
     binding.sessions.set(name, sessions);
     return {
-      upstream: target,
+      upstream: local ? current : target,
       ended: Effect.raceAll([
         Deferred.await(binding.revoked),
         Deferred.await(epoch),
@@ -292,6 +314,7 @@ const make = Effect.gen(function* () {
   });
 
   return McpGateway.of({
+    servicePlugins,
     route,
     stdio: Effect.fn("McpGateway.stdio")(function* (threadId, credentialId) {
       const binding = (yield* Ref.get(bindings)).get(threadId);
@@ -317,6 +340,12 @@ const make = Effect.gen(function* () {
     }),
     policyChanged,
     serverChanged: Effect.fn("McpGateway.serverChanged")(function* (name: string) {
+      if (name.startsWith("@"))
+        for (const binding of (yield* Ref.get(bindings)).values()) {
+          binding.sessions.delete(name);
+          binding.stdio.get(name)?.close();
+          binding.stdio.delete(name);
+        }
       const ended = yield* Ref.modify(serverEpochs, (current) => {
         const next = new Map(current);
         next.delete(name);

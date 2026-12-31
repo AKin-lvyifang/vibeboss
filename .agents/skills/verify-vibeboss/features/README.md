@@ -6,3 +6,4 @@
 4. [Markdown 预览选中加入对话](markdown-selection.md)
 5. [首次启动安装引导](first-run-guide.md)
 6. [个人记忆生成与整理](personal-memory.md)
+7. [服务插件与登录](service-plugins.md)

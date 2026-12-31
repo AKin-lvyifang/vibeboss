@@ -1,9 +1,22 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the upstream MCP server is a plain node:http server the gateway reaches over a real socket
 import * as NodeHttp from "node:http";
+import * as NodeURL from "node:url";
+import { GitHubLogin } from "../vibeboss/plugins/ServiceGitHub.ts";
+import * as Logger from "effect/Logger";
+import * as Tracer from "effect/Tracer";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
+import * as Stream from "effect/Stream";
+import * as Option from "effect/Option";
+import { makeServiceApprovalHandler, serviceLevel } from "../vibeboss/plugins/ServiceApprovals.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { bytesToSign } from "@t3tools/shared/VibeBossCommunityCatalog";
+import { serviceDigest } from "@t3tools/shared/VibeBossServicePluginCatalog";
+import type { ServiceManifest } from "@t3tools/contracts/vibebossServicePlugins";
+import { ensurePluginSchema, makeStore } from "../vibeboss/plugins/PluginStore.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it, vi } from "@effect/vitest";
 import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
 import {
   CommandId,
@@ -12,6 +25,7 @@ import {
   MessageId,
   ProjectId,
   ProviderThreadId,
+  ProviderSessionId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
@@ -23,6 +37,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as HttpClient from "effect/http/HttpClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -33,6 +48,8 @@ import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as McpSignInNotices from "./McpSignInNotices.ts";
+import * as RuntimeRequestService from "../orchestration-v2/RuntimeRequestService.ts";
+import { ResumeThread } from "../vibeboss/plugins/ServiceResume.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -62,6 +79,7 @@ const mockUpstream = Effect.acquireRelease(
     () =>
       new Promise<{
         readonly base: string;
+        readonly catalogs: Map<string, string>;
         readonly hits: Array<UpstreamHit>;
         /** Access tokens /mcp refuses as if the upstream revoked them. */
         readonly refused: Set<string>;
@@ -72,6 +90,7 @@ const mockUpstream = Effect.acquireRelease(
         readonly releaseHeld: () => void;
         readonly close: () => void;
       }>((resolve) => {
+        const catalogs = new Map<string, string>();
         const hits: Array<UpstreamHit> = [];
         const refused = new Set<string>();
         let held: NodeHttp.ServerResponse | undefined;
@@ -89,6 +108,10 @@ const mockUpstream = Effect.acquireRelease(
               response.end(JSON.stringify(value));
             };
             const path = (request.url ?? "").split("?")[0] ?? "";
+            if (catalogs.has(path)) {
+              response.writeHead(200, { "content-type": "application/json" });
+              return response.end(catalogs.get(path));
+            }
             if (path.startsWith("/.well-known/oauth-protected-resource")) {
               const resource = path.slice("/.well-known/oauth-protected-resource".length) || "/mcp";
               return json(200, { resource: `${base}${resource}`, authorization_servers: [base] });
@@ -109,6 +132,23 @@ const mockUpstream = Effect.acquireRelease(
                 : json(200, { access_token: "first", expires_in: 3600, refresh_token: "r" });
             }
             hits.push({ path, headers: request.headers, body });
+            const key =
+              request.headers["x-credential"] ??
+              new URL(request.url!, base).searchParams.get("key");
+            if (key) {
+              if (!String(key).startsWith("local-")) return json(401, { error: key });
+              if (body.includes("tools/call")) {
+                const text = JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: 2,
+                  error: { code: -32000, message: "Denied " + key },
+                });
+                response.writeHead(200, { "content-type": "application/json" });
+                const midpoint = text.indexOf(String(key)) + 5;
+                response.write(text.slice(0, midpoint));
+                return response.end(text.slice(midpoint));
+              }
+            }
             if (path === "/moved") {
               response.writeHead(302, { location: `${base}/elsewhere` });
               return response.end();
@@ -198,6 +238,7 @@ const mockUpstream = Effect.acquireRelease(
           resolve({
             base: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
             hits,
+            catalogs,
             refused,
             heldClosed,
             stallArrived,
@@ -264,7 +305,7 @@ const makeShared = () => {
   return Layer.mergeAll(
     McpGateway.layer.pipe(
       Layer.provideMerge(McpClientOAuth.layer),
-      Layer.provide(ServerSecretStore.layer),
+      Layer.provideMerge(ServerSecretStore.layer),
       Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-gateway-test-" })),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
     ),
@@ -352,7 +393,10 @@ const handlerFor = (
     | EventSink.EventSinkV2
     | IdAllocator.IdAllocatorV2
   >,
-  options: { readonly servers: ReadonlyArray<ResolvedMcpServer> },
+  options: {
+    readonly servers: ReadonlyArray<ResolvedMcpServer>;
+    settings?: ServerSettings.ServerSettingsService["Service"];
+  },
 ) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -363,14 +407,16 @@ const handlerFor = (
           Layer.provide(registry),
           Layer.provide(McpSignInNotices.layer.pipe(Layer.provide(layerServices))),
           Layer.provide(
-            ServerSettings.ServerSettingsService.layerTest({
-              mcpServers: Object.fromEntries(
-                options.servers.map((server) => [
-                  server.name,
-                  { enabled: true, transport: server.transport },
-                ]),
-              ),
-            }),
+            options.settings
+              ? Layer.succeed(ServerSettings.ServerSettingsService, options.settings)
+              : ServerSettings.ServerSettingsService.layerTest({
+                  mcpServers: Object.fromEntries(
+                    options.servers.map((server) => [
+                      server.name,
+                      { enabled: true, transport: server.transport },
+                    ]),
+                  ),
+                }),
           ),
         ),
         { disableLogger: true },
@@ -1340,4 +1386,1052 @@ it.live(
       assert.isTrue((yield* Effect.promise(() => reader.read())).done);
       assert.strictEqual((yield* call(handler, path, { ...auth, body })).status, 404);
     }).pipe(Effect.scoped),
+);
+
+it.live(
+  "routes only approved service installations and revokes their access independently of manual servers",
+  () =>
+    Effect.gen(function* () {
+      const upstream = yield* mockUpstream;
+      const spans: Tracer.NativeSpan[] = [];
+      const logs: string[] = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const services = (yield* Layer.build(makeShared())).pipe(
+        Context.add(Tracer.Tracer, tracer),
+        Context.add(
+          Logger.CurrentLoggers,
+          new Set([Logger.make(({ message }) => logs.push(String(JSON.stringify(message))))]),
+        ),
+      );
+      let programAvailable = false;
+      yield* seedThreads.pipe(Effect.provide(services));
+      const gateway = Context.get(services, McpGateway.McpGateway);
+      const key = yield* Effect.promise(() =>
+        crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]),
+      );
+      assert("publicKey" in key);
+      const pub = yield* Effect.promise(() => crypto.subtle.exportKey("spki", key.publicKey));
+      const publish = Effect.fnUntraced(function* (scope: "community" | "official", body: unknown) {
+        const payload = JSON.stringify(body);
+        const signature = yield* Effect.promise(() =>
+          crypto.subtle.sign("Ed25519", key.privateKey, bytesToSign("plugin", scope, payload)),
+        );
+        upstream.catalogs.set(
+          scope === "official" ? "/index.json" : "/plugins/community/index.json",
+          JSON.stringify({ payload, signature: Buffer.from(signature).toString("base64") }),
+        );
+      });
+      yield* publish("community", {
+        format: 1,
+        kind: "plugin",
+        run: "test",
+        checkedAt: "now",
+        items: [],
+        results: [],
+        bindings: [],
+        garbage: [],
+      });
+      const name = { zh: "公开文档", en: "DeepWiki" };
+      const manifest: ServiceManifest = {
+        id: "vibeboss.deepwiki",
+        version: "1.0.0",
+        author: "Cognition",
+        name,
+        summary: name,
+        example: name,
+        about: name,
+        icon: "a".repeat(64) + ".webp",
+        category: "know",
+        connection: {
+          type: "http",
+          url: upstream.base + "/mcp",
+          headers: { "X-Tavily-Access-Mode": "keyless", "Mcp-Simulation": "signed" },
+        },
+        auth: { type: "none" },
+        actions: { read: ["read_wiki_structure"], write: ["edit"], always: ["pay"] },
+      };
+      const catalog = Effect.fnUntraced(function* (service: ServiceManifest) {
+        const digest = yield* serviceDigest(service);
+        assert.isDefined(digest);
+        yield* publish("official", {
+          plugins: [],
+          services: [
+            { id: "broken" },
+            { ...service, digest },
+            { ...service, id: "vibeboss.tampered", digest },
+          ],
+        });
+        return { id: service.id, digest };
+      });
+      const selection = yield* catalog(manifest);
+      const reordered = {
+        ...manifest,
+        connection: {
+          type: "http" as const,
+          url: upstream.base + "/mcp",
+          headers: { "Mcp-Simulation": "signed", "X-Tavily-Access-Mode": "keyless" },
+        },
+      };
+      assert.equal(yield* serviceDigest(reordered), selection.digest);
+      const summarized = { ...reordered, actionCounts: { read: 999, write: 0, always: 0 } };
+      assert.equal(yield* serviceDigest(summarized), selection.digest);
+      assert.notEqual(
+        yield* serviceDigest({
+          ...manifest,
+          connection: { type: "http", url: upstream.base + "/mcp" },
+        }),
+        selection.digest,
+      );
+      const client = { key: "client", native: false, readFiles: false };
+      const manual = {
+        enabled: true,
+        transport: { type: "http" as const, url: upstream.base + "/manual", headers: [] },
+      };
+      const projectId = ProjectId.make("project:gateway-test");
+      const configured = {
+        mcpServers: { "vibeboss-deepwiki": manual },
+        projectSettingsOverrides: {
+          [projectId]: { mcpServers: { "vibeboss-deepwiki-2": manual } },
+        },
+      };
+      yield* Effect.gen(function* () {
+        yield* ensurePluginSchema;
+        const resumed: ThreadId[] = [];
+        const config = yield* ServerSettings.ServerSettingsService;
+        const { handler } = yield* handlerFor(services, { servers: [], settings: config });
+        let account: string | undefined;
+        let githubToken = "";
+        let refreshes = 0;
+        let renewalDenied = false;
+        const changeAccount = Effect.fnUntraced(function* (id?: string) {
+          account = id;
+          githubToken = id ? "fake-github-" + id + "-" + refreshes : "";
+          yield* config.updateSettings({
+            sourceControlHosts: { github: { signIns: id ? { "github.com": githubToken } : {} } },
+          });
+        });
+        const store = yield* makeStore.pipe(
+          Effect.provideService(
+            GitHubLogin,
+            Effect.succeed({
+              enabled: true,
+              sessionId: () => Effect.sync(() => account),
+              token: (host) => {
+                assert.equal(host, "github.com");
+                return Effect.succeed(Option.fromNullishOr(account && githubToken));
+              },
+              invalidate: Effect.fnUntraced(function* (host, rejected) {
+                assert.equal(host, "github.com");
+                assert.equal(rejected, githubToken);
+                refreshes++;
+                yield* changeAccount(renewalDenied ? undefined : account).pipe(Effect.orDie);
+              }),
+              signOut: () => changeAccount(),
+            }),
+          ),
+          Effect.provideService(ResumeThread, (id) =>
+            Effect.sync(() => {
+              resumed.push(id);
+              return "resumed" as const;
+            }),
+          ),
+        );
+        const list = yield* store.list({ refresh: true });
+        assert.deepEqual(
+          list.services.map((p) => p.id),
+          [selection.id],
+        );
+        yield* store.servicePlugins.install(client, selection);
+        const cached = yield* store.list({});
+        assert.deepEqual(cached.services, list.services);
+        const item = cached.installedServices?.[0];
+        assert.isDefined(item);
+        assert.equal(item.serverName, "vibeboss-deepwiki-3");
+        assert.equal(item.status, "no-login");
+        const empty = { read: [], write: [], always: [] };
+        const icon = upstream.base + "/" + manifest.icon;
+        assert.equal(item.plugin.icon, icon);
+        assert.equal(list.services[0]?.icon, icon);
+        assert.deepEqual(item.plugin.actions, empty);
+        assert.deepEqual(item.operations, []);
+        assert.deepEqual(list.services[0]?.actions, empty);
+        assert.deepEqual(item.plugin.actionCounts, { read: 1, write: 1, always: 1 });
+        const subscription = Option.getOrThrow(yield* store.subscribe.pipe(Stream.runHead));
+        assert.deepEqual(subscription.installedServices?.[0]?.plugin.actions, empty);
+        assert.deepEqual(subscription.installedServices?.[0]?.operations, []);
+        const detail = yield* store.list({ serviceId: selection.id });
+        assert.deepEqual(detail.services[0]?.actions, manifest.actions);
+        assert.equal(detail.services[0]?.icon, icon);
+        assert.deepEqual(detail.installedServices?.[0]?.plugin.actions, manifest.actions);
+        assert.lengthOf(detail.installedServices?.[0]?.operations ?? [], 3);
+        assert.deepEqual(
+          (yield* store.list({ serviceId: "vibeboss.other" })).installedServices?.[0]?.plugin
+            .actions,
+          empty,
+        );
+        const locked = yield* makeStore.pipe(
+          Effect.provide(
+            ServerSettings.layerTest(configured, {
+              organization: "test",
+              lockedSettings: [],
+              limits: { mcpGateway: false },
+            }),
+          ),
+        );
+        assert.equal((yield* locked.snapshot()).installedServices?.[0]?.status, "unavailable");
+        assert.isUndefined(gateway.servicePlugins.get(item.serverName));
+        const restored = yield* makeStore;
+        assert.deepEqual((yield* restored.snapshot()).installedServices, [item]);
+        const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+        assert.deepEqual(settings.mcpServers, configured.mcpServers);
+        const thread = { projectId };
+        const setupTools = () =>
+          gateway.servicePlugins.configure(agentTools([], []), settings, thread);
+        const tools = setupTools();
+        const route = (enabled: boolean) =>
+          gateway.route({
+            enabled,
+            threadId: threadA,
+            providerInstanceId: claude,
+            credentialId: "credential-a",
+            endpoint: "http://127.0.0.1:3773/mcp",
+            authorizationHeader: "Bearer session-a",
+            tools,
+            serviceNames: tools.serviceNames,
+          });
+        assert.deepEqual((yield* route(false)).servers, []);
+        const routed = yield* route(true);
+        assert.notInclude(JSON.stringify(routed), upstream.base);
+        const path = "/mcp/up/@" + item.serverName;
+        assert.deepEqual(routed.servers, [
+          {
+            name: item.serverName,
+            transport: {
+              type: "http",
+              url: "http://127.0.0.1:3773" + path,
+              headers: [{ name: "Authorization", value: "Bearer session-a", sensitive: true }],
+            },
+          },
+        ]);
+        const request = (body: string) =>
+          call(handler, path, {
+            bearer: "session-a",
+            body,
+            headers: { "mcp-simulation": "agent", "x-tavily-access-mode": "agent" },
+          });
+        const init = yield* request(rpc("initialize"));
+        assert.equal(init.status, 200);
+        assert.include(yield* Effect.promise(() => init.text()), "protocolVersion");
+        const listed = yield* request(rpc("tools/list", 2));
+        assert.equal(listed.status, 200);
+        assert.include(yield* Effect.promise(() => listed.text()), '"tools"');
+        assert.isTrue(upstream.hits.every((hit) => hit.headers.authorization === undefined));
+        assert.equal((yield* request("[" + rpc("tools/list") + "]")).status, 400);
+        assert.include(
+          yield* Effect.promise(async () =>
+            (
+              await handler(
+                new Request("http://t3.local" + path, {
+                  method: "POST",
+                  headers: { authorization: "Bearer session-a" },
+                  body: rpc("tools/call"),
+                }),
+              )
+            ).text(),
+          ),
+          "service_request_denied",
+        );
+        assert.equal(
+          (yield* call(handler, "/mcp/up/" + item.serverName, { bearer: "session-a" })).status,
+          404,
+        );
+        const { handler: shadowed } = yield* handlerFor(services, {
+          servers: [{ name: item.serverName, transport: manual.transport }],
+        });
+        assert.equal((yield* call(shadowed, path, { bearer: "session-a" })).status, 404);
+        const overridden = {
+          ...settings,
+          projectSettingsOverrides: { [projectId]: { mcpServers: { [item.serverName]: manual } } },
+        };
+        assert.isUndefined(
+          gateway.servicePlugins.configure(agentTools([], []), overridden, thread).serviceNames,
+        );
+        const installed = gateway.servicePlugins.get(item.serverName);
+        assert.isDefined(installed);
+        assert.isFalse(gateway.servicePlugins.allows(overridden, thread, installed));
+        const off = {
+          ...thread,
+          toolOverrides: { mcpServers: { [item.serverName]: false } },
+        };
+        const disabled = gateway.servicePlugins.configure(agentTools([], []), settings, off);
+        assert.isUndefined(disabled.serviceNames);
+        assert.isFalse(gateway.servicePlugins.allows(settings, off, installed));
+        assert.deepEqual(store.servicePlugins.tools?.list(settings, off), [
+          {
+            name: item.serverName,
+            summary: selection.id,
+            definedBy: "settings",
+            settingsEnabled: true,
+            enabled: false,
+          },
+        ]);
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: false });
+        assert.equal((yield* request(rpc("initialize"))).status, 404);
+        assert.isUndefined(setupTools().serviceNames);
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: true });
+        assert.equal((yield* request(rpc("initialize"))).status, 200);
+        const eventSink = Context.get(services, EventSink.EventSinkV2);
+        const projections = Context.get(services, ProjectionStore.ProjectionStoreV2);
+        const now = yield* DateTime.now;
+        const driver = ProviderDriverKind.make("claudeAgent");
+        const sessionId = ProviderSessionId.make("provider-session");
+        const providerThreadId = ProviderThreadId.make("provider-thread-a");
+        yield* eventSink.write({
+          events: [
+            {
+              type: "provider-thread.updated",
+              threadId: threadA,
+              id: EventId.make("event:active-provider"),
+              occurredAt: now,
+              providerInstanceId: claude,
+              driver,
+              payload: {
+                id: providerThreadId,
+                driver,
+                providerInstanceId: claude,
+                providerSessionId: sessionId,
+                appThreadId: threadA,
+                ownerNodeId: null,
+                nativeThreadRef: null,
+                nativeConversationHeadRef: null,
+                status: "active",
+                firstRunOrdinal: 1,
+                lastRunOrdinal: 1,
+                handoffIds: [],
+                forkedFrom: null,
+                pendingBackgroundTasks: [],
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        const approvals = gateway.servicePlugins.approvals;
+        const full = approvals.plugins.get(item.serverName);
+        assert.isDefined(full);
+        assert.deepEqual(full.actions, manifest.actions);
+        assert.deepEqual(item.plugin.actions, empty);
+        assert.equal(serviceLevel(full, "pay", { readOnlyHint: true }), "always");
+        assert.equal(serviceLevel(full, "edit", { readOnlyHint: true }), "write");
+        assert.equal(serviceLevel(full, "query", { readOnlyHint: true }), "read");
+        assert.equal(serviceLevel(full, "add", { destructiveHint: false }), "write");
+        assert.equal(serviceLevel(full, "unknown"), "always");
+        assert.equal(
+          serviceLevel(full, "read_wiki_structure", { destructiveHint: true }),
+          "always",
+        );
+        let i = 10;
+        const operation = (name: string) =>
+          request(
+            rpc("tools/call", ++i, { name, arguments: { amount: 120, token: "test-not-visible" } }),
+          );
+        const count = () => upstream.hits.length - 3;
+        const ask = Effect.fnUntraced(function* (tool: string) {
+          const afterSequence = yield* eventSink.latestSequence({ threadId: threadA });
+          const pending = yield* operation(tool).pipe(Effect.forkChild);
+          const first = yield* eventSink
+            .stream({ threadId: threadA, afterSequence, eventType: "turn-item.updated" })
+            .pipe(Stream.runHead, Effect.timeout("3 seconds"));
+          const event = Option.getOrThrow(first).event;
+          if (event.type !== "turn-item.updated" || event.payload.type !== "approval_request")
+            return yield* Effect.die("Missing approval");
+          const card = event.payload;
+          assert.equal(card.appName, "DeepWiki");
+          assert.include(card.prompt ?? "", tool);
+          assert.include(card.prompt ?? "", "120");
+          assert.notInclude(card.prompt ?? "", "test-not-visible");
+          const decision = (decision: "accept" | "decline" | "acceptForSession") =>
+            approvals.respond({
+              threadId: threadA,
+              providerSessionId: sessionId,
+              requestId: card.requestId,
+              decision,
+            });
+          const finish = Effect.gen(function* () {
+            const response = yield* Fiber.join(pending);
+            return yield* Effect.promise(() => response.text());
+          });
+          return { card, decision, finish };
+        });
+        const rejected = yield* ask("edit");
+        assert.equal(rejected.card.reason, "service-write");
+        assert.lengthOf(rejected.card.options ?? [], 3);
+        assert.isTrue(yield* rejected.decision("decline"));
+        assert.include(yield* rejected.finish, "denied");
+        assert.isFalse(yield* rejected.decision("accept"));
+        const stopped = yield* ask("pay");
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: false });
+        yield* stopped.finish;
+        assert.isFalse(yield* stopped.decision("accept"));
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: true });
+        const disconnected = yield* ask("pay");
+        yield* gateway.forgetThread(threadA);
+        yield* disconnected.finish;
+        assert.isFalse(yield* disconnected.decision("accept"));
+        yield* route(true);
+        const authorize = yield* makeServiceApprovalHandler(approvals).pipe(
+          Effect.provide(services),
+        );
+        assert.isFalse(
+          yield* authorize({
+            threadId: threadA,
+            server: item.serverName,
+            version: "timeout",
+            timeout: 1,
+            message: { id: 997, method: "tools/call", params: { name: "pay" } },
+          }),
+        );
+        assert.equal(approvals.pending.size, 0);
+        const cancelled = yield* ask("pay");
+        yield* request(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            method: "notifications/cancelled",
+            params: { requestId: i },
+          }),
+        );
+        yield* cancelled.finish;
+        assert.isFalse(yield* cancelled.decision("accept"));
+        assert.equal(count(), 0);
+        const edit = yield* ask("edit");
+        const runtime = RuntimeRequestService.make(projections, gateway, () =>
+          Effect.die("Service decisions must not go to the provider"),
+        );
+        const requestId = edit.card.requestId;
+        const saved = yield* projections.getRuntimeRequest(threadA, requestId);
+        assert.isDefined(saved);
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("approved:edit"),
+              threadId: threadA,
+              occurredAt: now,
+              nodeId: saved.nodeId,
+              type: "runtime-request.updated",
+              payload: {
+                ...saved,
+                status: "resolved",
+                decision: "acceptForSession",
+                resolvedAt: now,
+              },
+            },
+          ],
+        });
+        const respond = runtime.respond({
+          threadId: threadA,
+          requestId,
+          providerSessionId: sessionId,
+          decision: "acceptForSession",
+        });
+        yield* respond;
+        assert.include(yield* edit.finish, "done");
+        assert.equal(count(), 1);
+        assert.equal((yield* Effect.flip(respond)).reason, "request-not-resumable");
+        assert.equal((yield* operation("edit")).status, 200);
+        assert.equal(count(), 2);
+        for (let n = 0; n < 2; n++) {
+          const payment = yield* ask("pay");
+          assert.equal(payment.card.reason, "service-always");
+          assert.lengthOf(payment.card.options ?? [], 2);
+          assert.isFalse(yield* payment.decision("acceptForSession"));
+          assert.isTrue(yield* payment.decision("accept"));
+          yield* payment.finish;
+          assert.equal(count(), 3 + n);
+        }
+        const current = yield* projections.getThreadRecords(threadA, ["runs", "providerThreads"]);
+        const runB = RunId.make("run-b");
+        const idB = ProviderThreadId.make("provider-thread-b");
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("event:active-b"),
+              occurredAt: now,
+              threadId: threadB,
+              type: "provider-thread.updated",
+              providerInstanceId: claude,
+              driver,
+              payload: {
+                ...current.providerThreads[0]!,
+                id: idB,
+                appThreadId: threadB,
+                providerSessionId: ProviderSessionId.make("session-b"),
+              },
+            },
+            {
+              id: EventId.make("event:run-b"),
+              occurredAt: now,
+              threadId: threadB,
+              type: "run.updated",
+              runId: runB,
+              payload: {
+                ...current.runs[0]!,
+                id: runB,
+                threadId: threadB,
+                providerThreadId: idB,
+                userMessageId: MessageId.make("message-b"),
+              },
+            },
+          ],
+        });
+        assert.isFalse(
+          yield* authorize({
+            threadId: threadB,
+            server: item.serverName,
+            version: gateway.servicePlugins.get(item.serverName)!.service!.credentialVersion,
+            timeout: 5,
+            message: { id: 998, method: "tools/call", params: { name: "edit" } },
+          }),
+        );
+        assert.lengthOf(
+          (yield* projections.getThreadRecords(threadB, ["runtimeRequests"])).runtimeRequests,
+          1,
+        );
+        assert.isFalse(
+          yield* authorize({
+            threadId: threadA,
+            server: item.serverName,
+            version: "rotated",
+            timeout: 5,
+            message: { id: 999, method: "tools/call", params: { name: "edit" } },
+          }),
+        );
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: false });
+        yield* store.servicePlugins.setEnabled(client, { ...selection, enabled: true });
+        const paused = yield* ask("edit");
+        const run = (yield* projections.getThreadRecords(threadA, ["runs"])).runs[0]!;
+        yield* eventSink.write({
+          events: [
+            {
+              type: "run.updated",
+              threadId: threadA,
+              runId: run.id,
+              id: EventId.make("stop:run"),
+              occurredAt: now,
+              payload: { ...run, status: "interrupted", completedAt: now },
+            },
+          ],
+        });
+        yield* paused.finish;
+        assert.isFalse(yield* paused.decision("accept"));
+        assert.equal(count(), 4);
+        const update = yield* catalog({ ...manifest, version: "2.0.0" });
+        const {
+          consentRef,
+          current: previousPlugin,
+          target,
+        } = yield* store.servicePlugins.prepare(client, update);
+        assert.deepEqual(previousPlugin.actions, manifest.actions);
+        assert.deepEqual(target.actions, manifest.actions);
+        const wrong = yield* Effect.flip(
+          store.servicePlugins.install({ ...client, key: "other" }, { ...update, consentRef }),
+        );
+        assert.equal(wrong.reason, "changed");
+        yield* store.servicePlugins.install(client, { ...update, consentRef });
+        assert.notEqual(setupTools().fingerprint, tools.fingerprint);
+        assert.equal((yield* request(rpc("initialize"))).status, 404);
+        yield* store.servicePlugins.remove(update);
+        assert.deepEqual((yield* store.snapshot()).installedServices, []);
+        assert.equal((yield* request(rpc("initialize"))).status, 404);
+        assert.equal(upstream.hits.length, 7);
+        assert.isTrue(
+          upstream.hits.every(
+            (hit) =>
+              hit.headers["x-tavily-access-mode"] === "keyless" &&
+              hit.headers["mcp-simulation"] === "signed",
+          ),
+        );
+        assert.deepEqual((yield* (yield* makeStore).snapshot()).installedServices, []);
+        yield* eventSink.write({
+          events: [
+            {
+              type: "run.updated",
+              threadId: threadA,
+              runId: run.id,
+              id: EventId.make("restart:run"),
+              occurredAt: now,
+              payload: run,
+            },
+          ],
+        });
+        const browser = yield* catalog({ ...manifest, auth: { type: "oauth" } });
+        const servicesApi = store.servicePlugins;
+        yield* servicesApi.install(client, browser);
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "login-required");
+        const begin = Effect.fnUntraced(function* (threadId?: ThreadId) {
+          const { authorizationUrl, attemptId } = yield* servicesApi.signInStart({
+            ...browser,
+            ...(threadId ? { threadId } : {}),
+          });
+          const params = new URL(authorizationUrl).searchParams;
+          const cb = new URL(params.get("redirect_uri")!);
+          cb.searchParams.set("state", params.get("state")!);
+          cb.searchParams.set("code", "ok");
+          return { ...browser, attemptId, callbackUrl: cb.href };
+        });
+        // Each invocation starts a fresh simulated turn. Discovery must be silent,
+        // and the local tool must not produce an operation approval or an upstream request.
+        let ordinal = run.ordinal;
+        const loginTool = Effect.fnUntraced(function* (scenario: string) {
+          const id = RunId.make("run:" + scenario);
+          yield* eventSink.write({
+            events: [
+              {
+                type: "run.updated",
+                threadId: threadA,
+                runId: id,
+                id: EventId.make("start:" + scenario),
+                occurredAt: now,
+                payload: {
+                  ...run,
+                  id,
+                  ordinal: ++ordinal,
+                  userMessageId: MessageId.make(scenario),
+                },
+              },
+            ],
+          });
+          const cards = Effect.gen(function* () {
+            const { turnItems } = yield* projections.getThreadRecords(threadA, ["turnItems"]);
+            return turnItems.filter((t) => t.runId === id && t.type === "system_notice");
+          });
+          const count = upstream.hits.length;
+          const before = setupTools();
+          assert.deepEqual(before.serviceNames, [item.serverName], scenario);
+          yield* route(true);
+          const init = yield* request(rpc("initialize", ++i, { protocolVersion: "2025-06-18" }));
+          assert.equal(init.status, 200);
+          assert.include(yield* Effect.promise(() => init.text()), "2025-06-18");
+          const ready = yield* request(
+            JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+          );
+          assert.equal(ready.status, 202);
+          const discovered = yield* request(rpc("tools/list", ++i));
+          const tools = (yield* Effect.promise(() => discovered.json())) as {
+            result: { tools: { name: string; description: string }[] };
+          };
+          assert.deepEqual(
+            tools.result.tools.map((tool) => tool.name),
+            ["sign_in"],
+          );
+          assert.include(tools.result.tools[0]!.description, name.en);
+          const refused = yield* operation("edit").pipe(Effect.timeout("2 seconds"));
+          assert.include(yield* Effect.promise(() => refused.text()), "error");
+          assert.deepEqual(yield* cards, []);
+          for (let n = 0; n < 2; n++) {
+            const reply = yield* request(
+              rpc("tools/call", ++i, { name: "sign_in", arguments: {} }),
+            ).pipe(Effect.timeout("2 seconds"));
+            assert.equal(reply.status, 200);
+            assert.include(yield* Effect.promise(() => reply.text()), "content");
+            const notices = yield* cards;
+            assert.lengthOf(notices, 1, scenario);
+            assert.deepInclude(notices[0]!, { mcpSignIn: { server: item.serverName } });
+          }
+          assert.equal(upstream.hits.length, count);
+          return before.fingerprint;
+        });
+        const restoredTools = Effect.fnUntraced(function* (before: string) {
+          assert.notEqual(setupTools().fingerprint, before);
+          yield* route(true);
+          const real = yield* request(rpc("tools/list", ++i));
+          assert.equal(real.status, 200);
+          assert.include(yield* Effect.promise(() => real.text()), '"echo"');
+        });
+        const firstLogin = yield* loginTool("never-signed-in");
+        assert.deepEqual(resumed, []);
+        const firstAttempt = yield* begin(threadA);
+        yield* servicesApi.signInComplete(firstAttempt);
+        yield* servicesApi.signInStatus(firstAttempt);
+        assert.deepEqual(resumed.splice(0), [threadA]);
+        yield* restoredTools(firstLogin);
+        // A 401 on discovery is also silent and leaves this session able to request sign-in.
+        upstream.refused.add("first");
+        const expiredInit = yield* request(rpc("initialize", ++i));
+        assert.equal(expiredInit.status, 200);
+        const localList = yield* request(rpc("tools/list", ++i));
+        assert.include(yield* Effect.promise(() => localList.text()), "sign_in");
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "expired");
+        upstream.refused.clear();
+        const expiredLogin = yield* loginTool("expired-before-session");
+        yield* servicesApi.signInComplete(yield* begin(threadA));
+        assert.deepEqual(resumed.splice(0), [threadA]);
+        yield* restoredTools(expiredLogin);
+        yield* servicesApi.signOut(browser);
+        const cancelledLogin = yield* begin();
+        yield* servicesApi.signInCancel(cancelledLogin);
+        assert.equal((yield* servicesApi.signInStatus(cancelledLogin)).state, "cancelled");
+        const initial = yield* begin();
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "signing-in");
+        assert.equal((yield* HttpClient.get(initial.callbackUrl)).status, 200);
+        assert.equal((yield* servicesApi.signInStatus(initial)).state, "succeeded");
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "signed-in");
+        assert.deepEqual(resumed, []);
+        yield* route(true);
+        assert.equal((yield* operation("read_wiki_structure")).status, 200);
+        assert.equal(upstream.hits.at(-1)?.headers.authorization, "Bearer first");
+        upstream.refused.add("first");
+        const hits = upstream.hits.length;
+        assert.equal((yield* operation("read_wiki_structure")).status, 401);
+        assert.equal(upstream.hits.length, hits + 1);
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "expired");
+        const notices = (yield* projections.getThreadRecords(threadA, [
+          "turnItems",
+        ])).turnItems.filter((t) => t.type === "system_notice");
+        assert.deepInclude(notices.at(-1) ?? {}, { mcpSignIn: { server: item.serverName } });
+        upstream.refused.clear();
+        const recover = yield* begin(threadA);
+        assert.deepEqual(yield* servicesApi.signInComplete(recover), {
+          state: "succeeded",
+          connected: true,
+        });
+        yield* Effect.flip(servicesApi.signInComplete(recover));
+        yield* servicesApi.signInStatus(recover);
+        assert.deepEqual(resumed, [threadA]);
+        yield* route(true);
+        upstream.refused.add("first");
+        assert.equal((yield* operation("read_wiki_structure")).status, 401);
+        upstream.refused.clear();
+        yield* servicesApi.signInComplete(yield* begin());
+        assert.deepEqual(resumed.splice(0), [threadA]);
+        assert.equal((yield* servicesApi.signOut(browser)).status, "login-required");
+        yield* servicesApi.remove(browser);
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        const secretName = "service-key-" + manifest.id;
+        const collected: unknown[] = [];
+        const markers = [
+          "local-header-72186",
+          "local-query-63acf",
+          "local-env-bde01",
+          "wrong-credential-alert",
+        ];
+        const githubUrl = "https://api.githubcopilot.com/mcp/";
+        assert.isUndefined(yield* serviceDigest({ ...manifest, auth: { type: "github" } }));
+        const github = yield* catalog({
+          ...manifest,
+          auth: { type: "github" },
+          connection: { type: "http", url: githubUrl },
+        });
+        yield* servicesApi.install(client, github);
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "login-required");
+        const githubLogin = yield* Effect.gen(function* () {
+          const denied = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValue(new Error("Unexpected request before login"));
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              denied.mockRestore();
+            }),
+          );
+          const before = yield* loginTool("github-signed-out");
+          assert.equal(denied.mock.calls.length, 0);
+          return before;
+        }).pipe(Effect.scoped);
+        const pendingGitHub = yield* servicesApi.signInStart({ ...github, threadId: threadA });
+        assert.deepEqual(resumed, []);
+        const waitFor = (status: string, version?: string) =>
+          store.subscribe.pipe(
+            Stream.filter(
+              (data) =>
+                data.installedServices?.[0]?.status === status &&
+                (!version ||
+                  gateway.servicePlugins.get(item.serverName)?.service?.credentialVersion !==
+                    version),
+            ),
+            Stream.runHead,
+            Effect.timeout("3 seconds"),
+          );
+        yield* changeAccount("A");
+        yield* waitFor("signed-in");
+        assert.equal(
+          (yield* servicesApi.signInStatus({ ...github, attemptId: pendingGitHub.attemptId }))
+            .state,
+          "succeeded",
+        );
+        assert.deepEqual(resumed.splice(0), [threadA]);
+        const version = gateway.servicePlugins.get(item.serverName)?.service?.credentialVersion;
+        assert.isDefined(version);
+        collected.push(
+          yield* route(true),
+          yield* store.list({}),
+          ServerSettings.redactServerSettingsForClient(yield* config.getSettings, {
+            secretReferences: true,
+          }),
+        );
+        assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+        yield* Effect.gen(function* () {
+          const attempts: string[] = [];
+          const replies: number[] = [];
+          const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+            assert.equal(String(url), githubUrl);
+            const authorization = new Headers(init?.headers).get("authorization") ?? "";
+            if ((await new Response(init?.body).text()).includes("tools/list"))
+              return Response.json({ result: { tools: [{ name: "echo" }] } });
+            attempts.push(authorization);
+            return new Response(JSON.stringify({ echo: authorization }), {
+              status: replies.shift() ?? 200,
+              headers: { "content-type": "application/json" },
+            });
+          });
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              mock.mockRestore();
+            }),
+          );
+          yield* restoredTools(githubLogin);
+          replies.push(401, 200);
+          const write = yield* ask("edit");
+          assert.isTrue(yield* write.decision("acceptForSession"));
+          collected.push(yield* write.finish);
+          assert.deepEqual(attempts, ["Bearer fake-github-A-0", "Bearer fake-github-A-1"]);
+          assert.equal(refreshes, 1);
+          assert.equal(
+            gateway.servicePlugins.get(item.serverName)?.service?.credentialVersion,
+            version,
+          );
+          assert.isTrue(approvals.grants.has(item.serverName));
+          const run = Effect.fnUntraced(function* (status: number) {
+            const response = yield* operation("edit").pipe(Effect.timeout("3 seconds"));
+            assert.equal(response.status, status);
+            collected.push(yield* Effect.promise(() => response.text()));
+          });
+          replies.push(403, 500);
+          yield* run(403);
+          yield* run(500);
+          assert.equal(attempts.length, 4);
+          assert.equal(refreshes, 1);
+          replies.push(401, 401);
+          yield* run(401);
+          assert.equal(attempts.length, 6);
+          assert.equal(refreshes, 2);
+          const old = yield* ask("pay");
+          yield* changeAccount("B");
+          yield* waitFor("signed-in", version);
+          yield* old.finish;
+          assert.isFalse(yield* old.decision("accept"));
+          assert.isFalse(approvals.grants.has(item.serverName));
+          assert.equal((yield* operation("read_wiki_structure")).status, 404);
+          collected.push(yield* route(true));
+          const newWrite = yield* ask("edit");
+          assert.isTrue(yield* newWrite.decision("acceptForSession"));
+          collected.push(yield* newWrite.finish);
+          assert.equal(attempts.at(-1), "Bearer fake-github-B-2");
+          renewalDenied = true;
+          replies.push(401);
+          yield* run(401);
+          assert.equal(attempts.length, 8);
+          yield* waitFor("login-required");
+          assert.isFalse(approvals.grants.has(item.serverName));
+          assert.deepEqual(setupTools().serviceNames, [item.serverName]);
+          const cancelled = yield* servicesApi.signInStart({ ...github, threadId: threadA });
+          yield* servicesApi.signInCancel({ ...github, attemptId: cancelled.attemptId });
+          yield* changeAccount("C");
+          yield* waitFor("signed-in");
+          assert.equal((yield* servicesApi.signOut(github)).status, "login-required");
+          assert.isUndefined(account);
+          yield* changeAccount("D");
+          yield* waitFor("signed-in");
+          yield* servicesApi.setEnabled(client, { ...github, enabled: false });
+          assert.equal(account, "D");
+          yield* servicesApi.remove(github);
+          assert.equal(account, "D");
+          assert.deepEqual(resumed, []);
+          yield* changeAccount();
+        }).pipe(Effect.scoped);
+        markers.push("fake-github-");
+        for (const [index, placement] of [
+          { type: "header", name: "X-Credential" },
+          { type: "query", name: "key" },
+        ].entries()) {
+          const credentials = yield* catalog({
+            ...manifest,
+            auth: {
+              type: "key",
+              fields: [
+                {
+                  id: "token",
+                  label: name,
+                  helpUrl: "https://example.test",
+                  placement:
+                    placement.type === "header"
+                      ? { type: "header", name: placement.name }
+                      : { type: "query", name: placement.name },
+                },
+              ],
+            },
+          });
+          yield* servicesApi.install(client, credentials);
+          const invalid = yield* Effect.flip(
+            servicesApi.saveKey(client, { ...credentials, values: { token: markers[3]! } }),
+          );
+          assert.equal(invalid.reason, "invalid_key");
+          assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+          const savedKey = yield* servicesApi.saveKey(client, {
+            ...credentials,
+            values: { token: markers[index]! },
+          });
+          assert.equal(savedKey.status, "key-saved");
+          assert.isTrue(savedKey.hasKey);
+          assert.isTrue(Option.isSome(yield* secrets.get(secretName)));
+          collected.push(
+            invalid,
+            savedKey,
+            setupTools(),
+            yield* route(true),
+            yield* store.list({}),
+          );
+          const echoed = yield* operation("read_wiki_structure");
+          const text = yield* Effect.promise(() => echoed.text());
+          assert.include(text, "Denied [redacted]");
+          collected.push(text);
+          const removed = yield* servicesApi.removeKey(client, credentials);
+          assert.equal(removed.status, "key-required");
+          assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+          assert.equal((yield* operation("read_wiki_structure")).status, 404);
+          yield* servicesApi.saveKey(client, {
+            ...credentials,
+            values: { token: markers[index]! },
+          });
+          yield* servicesApi.remove(credentials);
+          assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+        }
+        const fixture = NodeURL.fileURLToPath(
+          new URL("../../../../scripts/vibeboss/plugins/mock-stdio.mjs", import.meta.url),
+        );
+        assert.isTrue(
+          upstream.hits.every((hit) => hit.headers["x-tavily-access-mode"] === "keyless"),
+        );
+        const { icon: _icon, ...noIcon } = manifest;
+        const localManifest: ServiceManifest = {
+          ...noIcon,
+          actions: { read: ["lookup"], write: ["edit"], always: ["pay"] },
+          connection: { type: "stdio", command: "npx", args: [fixture, "local-test@1.2.3"] },
+          auth: {
+            type: "key",
+            fields: [
+              {
+                id: "token",
+                label: name,
+                helpUrl: "https://example.test",
+                placement: { type: "env", name: "TEST_KEY" },
+              },
+            ],
+          },
+        };
+        const local = yield* catalog(localManifest);
+        assert.equal(
+          (yield* Effect.flip(store.servicePlugins.install(client, local))).reason,
+          "denied",
+        );
+        const native = { ...client, native: true };
+        yield* servicesApi.install(native, local);
+        const localKey = { ...local, values: { token: markers[2]! } };
+        const missing = yield* servicesApi.saveKey(native, localKey);
+        assert.isFalse("icon" in missing.plugin);
+        assert.isFalse("icon" in (yield* store.list({ serviceId: local.id })).services[0]!);
+        assert.equal(missing.status, "missing-program");
+        assert.equal(missing.missingProgram, "npx");
+        programAvailable = true;
+        const invalid = yield* Effect.flip(
+          servicesApi.saveKey(native, { ...local, values: { token: markers[3]! } }),
+        );
+        assert.equal(invalid.reason, "invalid_key");
+        assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+        const savedLocal = yield* servicesApi.saveKey(native, localKey);
+        assert.equal(savedLocal.status, "key-saved");
+        collected.push(
+          invalid,
+          savedLocal,
+          setupTools(),
+          yield* route(true),
+          yield* store.list({}),
+        );
+        const initialized = yield* request(
+          rpc("initialize", 1, {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1" },
+          }),
+        );
+        const session = initialized.headers.get("mcp-session-id");
+        assert.isNotNull(session);
+        const post = (body: string) =>
+          call(handler, path, {
+            bearer: "session-a",
+            body,
+            headers: { "mcp-session-id": session! },
+          });
+        const catalogResponse = yield* post(rpc("tools/list", 2));
+        const toolList = yield* Effect.promise(() => catalogResponse.text());
+        assert.include(toolList, "lookup");
+        const action = yield* post(
+          rpc("tools/call", 3, { name: "lookup", arguments: { testRedaction: true } }),
+        );
+        const output = yield* Effect.promise(() => action.text());
+        collected.push(output, toolList);
+        assert.include(output, "[redacted]");
+        const pid = Number(/pid=(\d+)/u.exec(output)?.[1]);
+        assert.isTrue(pid > 0);
+        const alive = () => {
+          try {
+            process.kill(pid, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        assert.isTrue(alive());
+        yield* servicesApi.setEnabled(native, { ...local, enabled: false });
+        yield* Effect.promise(async () => expect.poll(alive, { timeout: 3000 }).toBe(false));
+        yield* servicesApi.remove(local);
+        assert.isTrue(Option.isNone(yield* secrets.get(secretName)));
+        const missingUv = yield* catalog({
+          ...localManifest,
+          connection: { type: "stdio", command: "uvx", args: ["local-test==1.2.3"] },
+        });
+        yield* servicesApi.install(native, missingUv);
+        const uv = (yield* servicesApi.snapshot())[0];
+        assert.equal(uv?.status, "missing-program");
+        assert.equal(uv?.missingProgram, "uvx");
+        yield* servicesApi.remove(missingUv);
+        collected.push(yield* (yield* ServerSettings.ServerSettingsService).getSettings);
+        yield* Effect.logInfo("Checked local service simulations");
+        assert.isAbove(logs.length, 0);
+        assert.isTrue(spans.some((span) => span.name === "ServiceKeys.save"));
+        const outputs = JSON.stringify(
+          [collected, logs, spans.map((s) => [s.name, Array.from(s.attributes), s.events])],
+          (_, value) => (typeof value === "bigint" ? String(value) : value),
+        );
+        for (const marker of markers) assert.notInclude(outputs, marker);
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (command) =>
+          programAvailable && command === "npx" ? process.execPath : undefined,
+        ),
+        Effect.provideService(HostProcess.Environment, {
+          VIBEBOSS_PLUGIN_MARKET_URL: upstream.base + "/index.json",
+          VIBEBOSS_COMMUNITY_CATALOG_URL: upstream.base + "/",
+          VIBEBOSS_COMMUNITY_TEST_PUBLIC_KEY: Buffer.from(pub).toString("base64"),
+        }),
+        Effect.provide([
+          ServerSettings.layerTest(configured),
+          ServerConfig.layerTest(".", { prefix: "vb-service-test-" }),
+          Layer.succeedContext(services),
+        ]),
+      );
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
 );

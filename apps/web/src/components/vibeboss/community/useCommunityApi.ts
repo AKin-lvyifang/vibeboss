@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   type AtomCommandResult,
   squashAtomCommandFailure,
@@ -12,18 +11,14 @@ import type {
   MarketReadInput,
   MarketUndoRemoveInput,
 } from "@t3tools/contracts/vibebossMarket";
-import { useRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
 import { isElectron } from "../../../env";
 import { useRemoteOpenResolution } from "../../../remoteOpen";
 import { shellEnvironment } from "../../../state/shell";
-import { useHandleNewThread } from "../../../hooks/useHandleNewThread";
-import { useScratchProject } from "../../../hooks/useScratchProject";
 import { readProject } from "../../../state/entities";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../../state/vibeboss";
-import { toastManager } from "../../ui/toast";
 import { useMarketAgents } from "./useMarketAgents";
+import { useOpenDraft } from "./useOpenDraft";
 
 export function unwrap<A, E>(result: AtomCommandResult<A, E>): A {
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
@@ -31,10 +26,7 @@ export function unwrap<A, E>(result: AtomCommandResult<A, E>): A {
 }
 
 export function useCommunityApi(environmentId: EnvironmentId) {
-  const gt = useGT();
-  const router = useRouter();
-  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
-  const { openScratchProject } = useScratchProject();
+  const { openDraft, localProject } = useOpenDraft(environmentId);
   const targets = useMarketAgents(environmentId);
   const { config } = targets;
   const remote = useRemoteOpenResolution(environmentId);
@@ -48,8 +40,6 @@ export function useCommunityApi(environmentId: EnvironmentId) {
   const undo = useAtomCommand(market.undoRemove, { reportFailure: false });
   const canWrite = useAtomValue(market.install.permissionAtom(environmentId));
   const canRead = useAtomValue(market.list.permissionAtom(environmentId));
-  const localProject =
-    defaultProjectRef?.environmentId === environmentId ? defaultProjectRef : null;
   return {
     ...targets,
     openBackup:
@@ -83,24 +73,6 @@ export function useCommunityApi(environmentId: EnvironmentId) {
         cwd ?? undefined,
       );
     },
-    async openDraft(prompt: string, pluginPanel?: string) {
-      const href = router.state.location.href;
-      const project = localProject ?? (await openScratchProject(environmentId));
-      if (!project || href !== router.state.location.href) return;
-      const ref = "projectId" in project ? project : scopeProjectRef(environmentId, project.id);
-      const draft = await handleNewThread(ref, { prompt, environmentSelection: "manual" }).catch(
-        () => {
-          toastManager.add({ type: "error", title: gt`VibeBoss could not open a new thread.` });
-        },
-      );
-      if (pluginPanel && draft && router.state.location.pathname === "/draft/" + draft.draftId) {
-        await router.navigate({
-          to: "/draft/$draftId",
-          params: { draftId: draft.draftId },
-          search: (prev) => ({ ...prev, pluginPanel }),
-          replace: true,
-        });
-      }
-    },
+    openDraft,
   };
 }

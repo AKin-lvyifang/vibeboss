@@ -1,6 +1,6 @@
 ---
 name: verify-vibeboss
-description: VibeBoss 本地验收，适用于首次启动安装引导、ACP 内置工具、豆包账户、今天页、Markdown 预览选中加入对话和个人记忆生成与整理。在待验工作副本执行，使用临时数据。
+description: VibeBoss 本地验收，适用于首次启动安装引导、ACP 内置工具、服务插件与登录、豆包账户、今天页、Markdown 预览选中加入对话和个人记忆生成与整理。在待验工作副本执行，使用临时数据。
 ---
 
 ## 1. 启动
@@ -28,7 +28,7 @@ grep -F "HEAD $(git rev-parse HEAD) http://127.0.0.1:" "$proof/mcp.log" | grep '
 
 ## 3. 操作
 
-按 [功能清单](features/README.md) 的入口逐项验。第一步已经用真正的标准输入输出发过两套协议。再跑账户和今天页。
+按 [功能清单](features/README.md) 的入口逐项验。第一步已经用真正的标准输入输出发过两套协议。验收插件、登录或网关时读 [服务插件与登录](features/service-plugins.md)。账户和今天页改动用下面两条命令。
 
 ```sh
 (cd apps/server && node --input-type=module < "$verify/account.mjs") 2>&1 | tee "$proof/account.log"

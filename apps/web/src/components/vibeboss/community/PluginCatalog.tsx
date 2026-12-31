@@ -1,4 +1,5 @@
 import type { PluginListing } from "@t3tools/contracts/vibebossPlugins";
+import type { ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
 import { useGT } from "gt-react";
 import { ChevronRightIcon, TagIcon } from "lucide-react";
 import { use, useRef, useState, type ReactNode } from "react";
@@ -12,27 +13,41 @@ import {
   CatalogControls,
   Empty,
   Pager,
+  Picker,
   SortPicker,
   Source,
   Metrics,
   Standings,
   SkillRow,
 } from "./Catalog";
+import { ServiceAction, SignInStatus } from "./ServiceAction";
+import { ServiceIcon } from "./ServiceIcon";
+import { isService, signInKind, type SignInKind } from "./services";
 import { Warning } from "./SkillDialog";
 import { FeedbackContext } from "./feedback";
 import type { Rank, Sort } from "./community";
 import type { CommunityPlugins } from "./useCommunityPlugins";
 import css from "./Community.module.css";
 
+type Listing = PluginListing | ServiceListing;
+/** Always offered; the rest appear once the catalog has something in them. */
+const classic = new Set(["project", "canvas", "data", "office", "video", "design"]);
+const updatedAt = (plugin: Listing) => (isService(plugin) ? "" : plugin.updatedAt);
+const labelOf = (plugin: Listing) => (isService(plugin) ? "official" : plugin.label);
+
 export function useCategories() {
   const gt = useGT();
   return {
-    project: gt`Project management`,
-    canvas: gt`Graphics and canvas`,
-    data: gt`Data analysis`,
+    know: gt`Search and reference`,
     office: gt`Documents and office`,
-    video: gt`Video production`,
+    project: gt`Project management`,
+    dev: gt`Developer tools`,
+    data: gt`Data analysis`,
     design: gt`Interface design`,
+    video: gt`Video production`,
+    canvas: gt`Graphics and canvas`,
+    map: gt`Maps and travel`,
+    biz: gt`Customers and payments`,
   };
 }
 
@@ -75,8 +90,16 @@ export function PluginImage({
     </span>
   );
 }
-export function Artwork({ plugin, cover = false }: { plugin: PluginListing; cover?: boolean }) {
+export function Artwork({ plugin, cover = false }: { plugin: Listing; cover?: boolean }) {
   const icon = <PluginIcon plugin={{ id: plugin.id }} />;
+  if (isService(plugin))
+    return (
+      <span className={cover ? css.cover : css.art} aria-hidden="true">
+        <span className={css.logo}>
+          <ServiceIcon plugin={plugin} className="size-full" />
+        </span>
+      </span>
+    );
   const fallback = plugin.icon ? (
     <PluginImage key={plugin.icon} src={plugin.icon} fallback={icon} />
   ) : (
@@ -144,13 +167,29 @@ export function PluginAction({
   );
 }
 
+function CatalogAction({
+  store,
+  plugin,
+  origin,
+}: {
+  store: CommunityPlugins;
+  plugin: Listing;
+  origin: string;
+}) {
+  return isService(plugin) ? (
+    <ServiceAction store={store.services} plugin={plugin} offline={store.offline} />
+  ) : (
+    <PluginAction store={store} plugin={plugin} origin={origin} />
+  );
+}
+
 function PluginCard({
   plugin,
   store,
   recent,
   number,
 }: {
-  plugin: PluginListing;
+  plugin: Listing;
   store: CommunityPlugins;
   recent: boolean;
   number: number;
@@ -160,6 +199,9 @@ function PluginCard({
   const origin = number ? "trending" : "catalog";
   const stat = use(FeedbackContext).stats["plugin:" + plugin.id];
   const name = text(plugin.name);
+  const service = isService(plugin);
+  const entry = service ? store.services.installed(plugin.id) : undefined;
+  const local = service ? undefined : store.installed(plugin.id);
   return (
     <article className={cn(css.card, css.plugin)}>
       <Artwork plugin={plugin} cover />
@@ -167,16 +209,16 @@ function PluginCard({
         <div className={css.name}>
           {number > 0 ? <b className={css.ordinal}>{number}</b> : null}
           <span>{name}</span>
-          <Source label={plugin.label} />
+          <Source label={labelOf(plugin)} />
         </div>
         <p>{text(plugin.summary)}</p>
-        {plugin.tags?.length ? (
+        {!service && plugin.tags?.length ? (
           <div className={css.tags}>
             <TagIcon size={13} />
             {plugin.tags.map(text).join(" · ")}
           </div>
         ) : null}
-        <Trust plugin={plugin} />
+        {service ? null : <Trust plugin={plugin} />}
         <button
           className={css.hit}
           type="button"
@@ -184,15 +226,16 @@ function PluginCard({
           onClick={() => store.show(plugin.id)}
         />
         <div className={css.between}>
-          <span className={css.tags}>
+          <span className={cn(css.tags, css.cardStatus)}>
+            <SignInStatus plugin={plugin} entry={entry ?? (local && "plugin")} />
             <Metrics count={number ? stat?.week : stat?.total} score={stat?.score} />
-            {recent ? plugin.updatedAt.slice(5) : null}
+            {recent ? updatedAt(plugin).slice(5) : null}
           </span>
           <div className={css.action}>
-            <PluginAction store={store} plugin={plugin} origin={origin} />
+            <CatalogAction store={store} plugin={plugin} origin={origin} />
           </div>
         </div>
-        {store.feedback(store.installed(plugin.id), origin)}
+        {store.feedback(local, origin)}
       </div>
     </article>
   );
@@ -215,31 +258,35 @@ export function PluginCatalog({
   const [source, setSource] = useState("");
   const [group, setGroup] = useState("");
   const [sort, setSort] = useState<Sort>("default");
+  const [signIn, setSignIn] = useState<SignInKind | "">("");
   const [page, setPage] = useState(0);
   const [capacity, setSize] = useState(9);
   const size = rank ? 9 : capacity;
   const term = query.trim().toLowerCase();
-  const home = !rank && !term && !group && !source;
+  const home = !rank && !term && !group && !source && !signIn;
   const [rankPage, setRankPage] = useState(0);
   const { stats } = use(FeedbackContext);
-  const metric = (p: PluginListing) => stats["plugin:" + p.id];
-  const rating = store.items.some((p) => metric(p)?.score != null);
-  const by = (key: Rank | "score") => (a: PluginListing, b: PluginListing) =>
+  const all: readonly Listing[] = [...store.serviceItems, ...store.items];
+  const metric = (p: Listing) => stats["plugin:" + p.id];
+  const rating = all.some((p) => metric(p)?.score != null);
+  const by = (key: Rank | "score") => (a: Listing, b: Listing) =>
     (metric(b)?.[key] ?? 0) - (metric(a)?.[key] ?? 0);
-  const ordered = (key: Rank) =>
-    store.items.filter((p) => (metric(p)?.[key] ?? 0) > 0).sort(by(key));
+  const ordered = (key: Rank) => all.filter((p) => (metric(p)?.[key] ?? 0) > 0).sort(by(key));
   const week = ordered("week");
   const total = ordered("total");
   const hot = week.slice(0, 3);
-  const filtered = store.items.filter((p) => {
-    if ((source && p.label !== source) || (group && p.category !== group)) return false;
+  const filtered = all.filter((p) => {
+    if (
+      (source && labelOf(p) !== source) ||
+      (group && p.category !== group) ||
+      (signIn && signInKind(p) !== signIn)
+    )
+      return false;
     const values = [
       p.name,
       p.summary,
       p.example,
-      p.detail,
-      ...(p.tags ?? []),
-      ...(p.features ?? []),
+      ...(isService(p) ? [p.about] : [p.detail, ...(p.tags ?? []), ...(p.features ?? [])]),
     ];
     return (
       !term ||
@@ -248,7 +295,7 @@ export function PluginCatalog({
       )
     );
   });
-  const newest = [...filtered].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const newest = [...filtered].sort((a, b) => updatedAt(b).localeCompare(updatedAt(a)));
   const items =
     rank === "week"
       ? week
@@ -259,7 +306,7 @@ export function PluginCatalog({
           : sort === "default"
             ? filtered
             : filtered.sort(by(sort));
-  const recent = newest.filter((p) => !hot.includes(p)).slice(0, 3);
+  const recent = newest.filter((p) => updatedAt(p) && !hot.includes(p)).slice(0, 3);
   const current = Math.max(0, Math.min(rank ? rankPage : page, Math.ceil(items.length / size) - 1));
   const ref = useRef<HTMLElement>(null);
   const pager = {
@@ -279,7 +326,7 @@ export function PluginCatalog({
           : 0;
     },
   };
-  const grid = (plugins: readonly PluginListing[], recent = false, numbered = false) => (
+  const grid = (plugins: readonly Listing[], recent = false, numbered = false) => (
     <div className={css.grid}>
       {plugins.map((plugin, i) => (
         <PluginCard
@@ -292,18 +339,18 @@ export function PluginCatalog({
       ))}
     </div>
   );
-  const standings = (list: readonly PluginListing[], period: Rank, offset = 0) => (
+  const standings = (list: readonly Listing[], period: Rank, offset = 0) => (
     <Standings period={period} plugins ratings={rating}>
       {list.map((plugin, index) => (
         <SkillRow
           key={plugin.id}
-          skill={plugin}
+          skill={{ ...plugin, label: labelOf(plugin), updatedAt: updatedAt(plugin) }}
           kind={period}
           number={offset + index + 1}
           text={store.text}
           open={() => store.show(plugin.id)}
-          action={<PluginAction store={store} plugin={plugin} origin={period} />}
-          feedback={store.feedback(store.installed(plugin.id), period)}
+          action={<CatalogAction store={store} plugin={plugin} origin={period} />}
+          feedback={isService(plugin) ? null : store.feedback(store.installed(plugin.id), period)}
           art={<Artwork plugin={plugin} />}
           score={metric(plugin)?.score}
           count={metric(plugin)?.[period]}
@@ -334,7 +381,7 @@ export function PluginCatalog({
   const title = term
     ? gt`Search results`
     : group
-      ? categories[group as PluginListing["category"]]
+      ? categories[group as Listing["category"]]
       : source === "official"
         ? gt`Official plugins`
         : source === "verified"
@@ -357,6 +404,7 @@ export function PluginCatalog({
             source={source}
             setSource={(value) => {
               setSource(value);
+              setSignIn("");
               setGroup("");
               setPage(0);
             }}
@@ -365,7 +413,9 @@ export function PluginCatalog({
               setGroup(value);
               setPage(0);
             }}
-            categories={Object.entries(categories).map(([id, label]) => ({ id, label }))}
+            categories={Object.entries(categories)
+              .filter(([id]) => classic.has(id) || all.some((p) => p.category === id))
+              .map(([id, label]) => ({ id, label }))}
           >
             {children}
           </CatalogControls>
@@ -418,6 +468,22 @@ export function PluginCatalog({
                 {rank ? gt`Plugins` : title}
                 <small>{rank ? period(rank) : items.length}</small>
               </h2>
+              {!rank && store.serviceItems.length ? (
+                <Picker
+                  label={gt`Sign-in method`}
+                  value={signIn}
+                  options={{
+                    "": gt`All sign-in methods`,
+                    none: gt`No sign-in needed`,
+                    login: gt`Sign-in required`,
+                    key: gt`Key required`,
+                  }}
+                  onChange={(value) => {
+                    setSignIn(value);
+                    setPage(0);
+                  }}
+                />
+              ) : null}
               {!rank ? (
                 <SortPicker
                   sort={sort}
@@ -450,6 +516,7 @@ export function PluginCatalog({
               variant="outline"
               onClick={() => {
                 setSource("");
+                setSignIn("");
                 setGroup("");
                 setQuery("");
                 setPage(0);

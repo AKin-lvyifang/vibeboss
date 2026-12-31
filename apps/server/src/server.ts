@@ -1127,6 +1127,8 @@ const layerMakeRoutes = Layer.mergeAll(
   McpGatewayHttp.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        RuntimeLayer.layerEventSink,
+        IdAllocator.layer,
         ProjectionStoreV2.layer,
         McpSignInNotices.layer.pipe(
           Layer.provide(
@@ -1154,7 +1156,7 @@ const layerMakeRoutes = Layer.mergeAll(
 ).pipe(
   Layer.provide(
     Layer.merge(
-      VibeBossPlugins.layer,
+      VibeBossPlugins.layer.pipe(Layer.provide(ServerSecretStore.layer)),
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
     ),
   ),
