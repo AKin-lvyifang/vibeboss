@@ -122,7 +122,7 @@ function finishes(sql: SqlClient.SqlClient, since: string, end: string) {
 }
 
 function assignments(sql: SqlClient.SqlClient, start: string, end: string) {
-  // The binding supplies a card and role. Older delegations have only the orchestrator record.
+  // The binding is a fallback only for missing records. Older bindings stored the full title.
   return sql<Assignment>`
     WITH events AS (
       SELECT card_id, kind, at, lead(at) OVER (PARTITION BY card_id ORDER BY at,seq) AS until
@@ -131,8 +131,9 @@ function assignments(sql: SqlClient.SqlClient, start: string, end: string) {
     SELECT unixepoch(coalesce(b.created_at,s.started_at),'subsec')*1000 AS at,
       coalesce(b.thread_id,s.child_thread_id,CASE WHEN s.started_at>=${start}
         THEN s.payload_json->>'$.remoteChild.threadId' END) AS thread,
-      b.role, coalesce(s.driver,s.provider,member.value->>'driver') AS driver,
-      CASE WHEN b.role IS NULL AND s.started_at>=${start} THEN s.payload_json->>'title' END AS title,
+      CASE WHEN s.subagent_id IS NULL THEN b.role END AS role,
+      coalesce(s.driver,s.provider,member.value->>'driver') AS driver,
+      CASE WHEN coalesce(b.created_at,s.started_at)>=${start} THEN s.payload_json->>'title' END AS title,
       CASE WHEN coalesce(b.created_at,s.started_at)>=${start} THEN
         coalesce(s.payload_json->>'executedModel',s.payload_json->>'model',
           s.payload_json->>'$.modelSelection.model',member.value->>'model') END AS model,

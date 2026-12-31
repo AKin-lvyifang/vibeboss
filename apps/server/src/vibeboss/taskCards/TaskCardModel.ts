@@ -1,5 +1,9 @@
 import * as Schema from "effect/Schema";
-import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import { namedMember } from "../SyncMembers.ts";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Subagent,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ProjectId, RunId, ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   TASK_CARD_GATES,
@@ -11,6 +15,7 @@ import {
   type TaskCardGrant,
   type TaskCardPullRequest,
   type TaskCardQa,
+  type TaskCardRole,
   type TaskCardSettings,
   type TaskCardSettingsPatch,
   type TaskCardSize,
@@ -69,7 +74,17 @@ export type Meta = {
     progressLine?: string;
   };
 };
-export type State = Omit<TaskCard, Derived> & {
+export type Member = TaskCardRole & { title?: string };
+export function agentFields(task: OrchestrationV2Subagent) {
+  const model = task.executedModel ?? task.model ?? task.modelSelection?.model;
+  return {
+    ...(task.driver ? { driver: task.driver } : {}),
+    ...(task.providerInstanceId ? { providerInstanceId: task.providerInstanceId } : {}),
+    ...(model ? { model } : {}),
+  };
+}
+export type State = Omit<TaskCard, Derived | "roles"> & {
+  roles: readonly Member[];
   stage: "idea" | "draft" | "active" | "waiting" | "done" | "dropped";
   grants: readonly Grant[];
   plannedGates?: readonly TaskCardGate[];
@@ -477,13 +492,21 @@ export function toCard(input: State): TaskCard {
   const state = status(card, current);
   const action = state === "running" ? activity(card) : undefined;
   const gates = visibleGates(card, steps);
-  const workers = card.roles.filter((r) => r.state === "running");
+  // Keep each assignment for stats and cancellation. The tree and summary show the latest per step.
+  const latest = new Map<string, TaskCardRole>();
+  for (const { title, ...r } of card.roles) {
+    const member = namedMember(title) ?? r.threadId ?? r.taskId ?? latest.size;
+    latest.set(`${r.stepId ?? ""}:${member}`, r);
+  }
+  const roles = [...latest.values()];
+  const workers = roles.filter((r) => r.state === "running");
   const lead = card.lead?.running && (workers.length > 0 || current?.state === "doing");
   const asked = card.ask
     ? (allSteps(steps).find((s) => s.gate === card.ask?.gate && pending(s)) ?? current)
     : undefined;
   return {
     ...rest,
+    roles,
     steps,
     status: state,
     ...(action ? { activity: action } : {}),

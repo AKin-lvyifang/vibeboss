@@ -13,6 +13,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import { namedMember } from "../SyncMembers.ts";
 import { tokenize } from "../KnowledgeIndex.ts";
 import * as Model from "./TaskCardModel.ts";
 import type { Store } from "./TaskCardStore.ts";
@@ -32,6 +34,8 @@ type Assignment = {
   threadId?: ThreadId;
   role?: string | undefined;
   name?: string | undefined;
+  brief?: string | undefined;
+  record?: OrchestrationV2Subagent | undefined;
   environmentId?: EnvironmentId | undefined;
 };
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -428,8 +432,17 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (prior) return yield* store.get(prior.id);
     const binding = yield* resolve(p, input, task.threadId);
     const c = binding.card ? yield* store.get(binding.card) : yield* automatic(p, task.role);
-    const role = {
-      name: task.name ?? task.role ?? "member",
+    const previous = task.threadId
+      ? c?.roles.findLast((r) => r.threadId === task.threadId)
+      : undefined;
+    const title = previous?.title ?? task.name?.trim();
+    const brief = task.brief?.trim() || title?.match(/[:：](.*)/u)?.[1]?.trim();
+    const role: Model.Member = {
+      ...(previous ? Struct.omit(previous, ["stepId", "notPicked", "brief"]) : {}),
+      name: previous?.name ?? namedMember(title) ?? title ?? task.role ?? "member",
+      ...(title ? { title } : {}),
+      ...(brief ? { brief } : {}),
+      ...(task.record ? Model.agentFields(task.record) : {}),
       taskId: task.taskId,
       state: "running" as const,
       ...(task.threadId ? { threadId: task.threadId } : {}),

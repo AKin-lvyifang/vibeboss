@@ -215,11 +215,7 @@ export const make = Effect.gen(function* () {
           yield* putPref("thread:" + id, { ...pref, assignments: [...assignments, assignment] });
       }),
     );
-  const endDeferred = (
-    threadId: ThreadId,
-    taskId: string,
-    status: Model.State["roles"][number]["state"],
-  ) =>
+  const updateDeferred = (threadId: ThreadId, taskId: string, patch: Partial<Model.Member>) =>
     transaction(
       Effect.gen(function* () {
         const pref = yield* awaiting(threadId);
@@ -228,7 +224,7 @@ export const make = Effect.gen(function* () {
           yield* putPref("thread:" + threadId, {
             ...pref,
             assignments: pref.assignments.map((a) =>
-              a === matching ? { ...a, role: { ...a.role, state: status } } : a,
+              a === matching ? { ...a, role: { ...a.role, ...patch } } : a,
             ),
           });
       }),
@@ -292,8 +288,8 @@ export const make = Effect.gen(function* () {
     if (!updated.length) return yield* conflict();
     if (old.leadThreadId !== card.leadThreadId) yield* bindLead(card);
     if (card.roles !== old.roles) {
-      for (const role of card.roles) {
-        if (!role.taskId) continue;
+      for (const [index, role] of card.roles.entries()) {
+        if (!role.taskId || role === old.roles[index]) continue;
         const binding =
           yield* sql`INSERT INTO vibeboss_task_card_threads(task_id,card_id,thread_id,environment_id,step_id,role,ended_at,created_at)
           VALUES(${role.taskId},${card.id},${role.threadId ?? null},${card.meta?.remote?.[role.taskId] ?? null},${role.stepId ?? null},${role.name},${role.state === "running" ? null : at},${at})
@@ -622,7 +618,7 @@ export const make = Effect.gen(function* () {
     thread,
     choose,
     defer,
-    endDeferred,
+    updateDeferred,
     settings,
     lastButtonReply,
     saveSettings,
