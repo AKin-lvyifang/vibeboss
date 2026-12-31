@@ -59,17 +59,21 @@
 !macroend
 
 # VibeBoss: updating and uninstalling delete everything in the install folder. If the chosen folder
-# already holds other files, install into a subfolder of it instead.
+# already holds other files, go down into VibeBoss subfolders until one is empty, new or ours.
 !macro customPageAfterChangeDir
   Page custom vibebossProtectChosenDir
 
   Function vibebossProtectChosenDir
-    ${IfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-      ${DirState} "$INSTDIR" $0
-      ${If} $0 == 1
-        StrCpy $INSTDIR "$INSTDIR\${APP_FILENAME}"
+    ${Do}
+      ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+        ${Break}
       ${EndIf}
-    ${EndIf}
+      ${DirState} "$INSTDIR" $0
+      ${If} $0 != 1
+        ${Break}
+      ${EndIf}
+      StrCpy $INSTDIR "$INSTDIR\${APP_FILENAME}"
+    ${Loop}
     Abort
   FunctionEnd
 !macroend
