@@ -224,6 +224,13 @@ it.effect("writes unrelated files normally and uses the lead's summary for the b
     expect((yield* f.store.get("a")).meta?.taskFile?.path).toBe(path);
     yield* f.write({ path, state: "暂停", summary: "等消息" });
     expect((yield* f.store.get("a")).waiting?.reason).toBe("paused");
+    yield* f.write({ path, state: "进行中", summary: "开始联调" });
+    expect(yield* f.store.get("a")).toMatchObject({
+      stage: "active",
+      waiting: null,
+      reason: "开始联调",
+    });
+    expect((yield* Memory.readFile(f.root, path)).content).toContain("进行中｜开始联调");
   }).pipe(Effect.provide(suite)),
 );
 it.effect("preserves another live card's marker, then takes over after it ends", () =>
@@ -241,6 +248,14 @@ it.effect("preserves another live card's marker, then takes over after it ends",
     const v2 = (yield* Memory.readFile(f.root, path)).content;
     expect(v2).toContain("v2");
     expect(v2).toContain("local #1");
+    yield* f.store.change({ kind: "note", input: { id: "a" } }, (s) => ({
+      ...s,
+      reason: "第一张卡进度更新",
+    }));
+    yield* f.files.refresh("a");
+    const restarted = yield* Files.make(yield* Store.make, env);
+    yield* restarted.refresh("a");
+    expect((yield* Memory.readFile(f.root, path)).content).toBe(v2);
     yield* f.store.change({ kind: "finish", input: { id: "a" } }, (s) => ({ ...s, stage: "done" }));
     yield* f.write({ path, oldText: "v2", newText: "v3", state: "进行中", summary: "继续" }, other);
     const v3 = (yield* Memory.readFile(f.root, path)).content;
@@ -287,7 +302,9 @@ it.effect(
       yield* TestClock.adjust("16 seconds");
       expect(f.sent).toEqual([]);
       expect((yield* f.store.get("a")).stage).toBe("done");
-      expect((yield* Memory.readFile(f.root, "archive/work.md")).content).toContain("design");
+      const archived = (yield* Memory.readFile(f.root, "archive/work.md")).content;
+      expect(archived).toContain("design");
+      expect(archived.match(/完成备注：/gu)).toHaveLength(1);
     }).pipe(Effect.provide(suite)),
 );
 
@@ -369,5 +386,63 @@ it.effect("will not apply a stale undo to a different operation", () =>
     );
     expect(err.code).toBe("conflict");
     expect((yield* f.store.get("a")).revision).toBe(drop.revision);
+  }).pipe(Effect.provide(suite)),
+);
+it.effect(
+  "refreshes only the owned progress line after a body edit and keeps the note on delegation",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* f.store.create(seed);
+      yield* f.write({ path, content: "原内容", summary: "剩联调" });
+      yield* f.tools.attach(
+        { threadId, projectId, role: "lead", title: "任务" },
+        { card: "a" },
+        { taskId: "one" },
+      );
+      expect((yield* f.store.get("a")).reason).toBe("剩联调");
+      yield* f.write(
+        { path, oldText: "原内容", newText: "第二个会话改过正文" },
+        ThreadId.make("other"),
+      );
+      yield* f.store.change({ kind: "note", input: { id: "a" } }, (s) => ({
+        ...s,
+        reason: "开始联调",
+      }));
+      yield* f.files.refresh("a");
+      const content = (yield* Memory.readFile(f.root, path)).content;
+      expect(content).toContain("第二个会话改过正文");
+      expect(content).toContain("进行中｜开始联调");
+    }).pipe(Effect.provide(suite)),
+);
+it.effect.each(["blocked", "user", "time", "hold"] as const)(
+  "handles a progress edit while waiting for %s",
+  (reason) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* f.store.create(seed);
+      yield* f.write({ path, content: "正文", summary: "开始" });
+      yield* f.store.change({ kind: "wait", input: { id: "a" } }, (s) => ({
+        ...s,
+        stage: "waiting",
+        waiting: { reason, autoStart: false },
+      }));
+      yield* f.write({ path, state: "进行中", summary: "进度更新" });
+      const c = yield* f.store.get("a");
+      if (reason === "blocked") expect(c.stage).toBe("active");
+      else expect(c.waiting?.reason).toBe(reason);
+    }).pipe(Effect.provide(suite)),
+);
+it.effect("returns the original validation detail on an unbound task file", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const e = yield* Effect.flip(
+      f.files.write(
+        { root: f.root, threadId, author: "agent", source: "test" },
+        { path, content: "正文" },
+        () => Effect.void,
+      ),
+    );
+    expect(e.detail).toMatch(/^tasks\/work\.md 未保存。任务状态/u);
   }).pipe(Effect.provide(suite)),
 );

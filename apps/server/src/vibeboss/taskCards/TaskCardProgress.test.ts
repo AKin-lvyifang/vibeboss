@@ -156,8 +156,10 @@ it.effect("ticks only a successful commit for one unambiguous ordinary remaining
     expect(f.sent).toHaveLength(0);
     yield* f.commit("bad", 1);
     expect(Model.currentStep((yield* f.read).steps)?.id).toBe("s2");
+    yield* f.api.update(caller, { reason: "正在测试" });
     yield* f.commit("ok");
     yield* f.commit("ok");
+    expect((yield* f.read).reason).toBeUndefined();
     yield* f.end();
     expect(Model.toCard(yield* f.read).stepsDone).toBe(2);
     expect(f.sent[0]?.text).toContain("report");
@@ -189,8 +191,12 @@ it.effect(
       yield* f.end();
       yield* f.stop("Stopped for task card #2");
       expect((yield* f.read).stage).toBe("active");
+      yield* f.api.update(caller, { reason: "等待回复" });
       yield* f.stop();
-      expect(yield* f.read).toMatchObject({ stage: "waiting", waiting: { reason: "paused" } });
+      expect(yield* f.read).toMatchObject({
+        stage: "waiting",
+        waiting: { reason: "paused", note: "等待回复" },
+      });
       yield* f.note("next");
       expect((yield* f.read).stage).toBe("waiting");
       yield* f.ops.card({ kind: "resume", requestId: "go", cardId: "a", input: { to: "resume" } });
@@ -452,5 +458,28 @@ it.effect("finish wins when both start and finish name one step", () =>
     yield* f.setup;
     yield* f.api.update(caller, { start: ["s1"], finish: [{ step: "s1" }] });
     expect((yield* f.read).steps[0]?.state).toBe("done");
+  }).pipe(Effect.provide(db)),
+);
+it.effect.each(["question", "report"] as const)("resumes after Stop on only a %s", (what) =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup;
+    yield* f.store.change({ kind: "follow", input: { id: "a" } }, (s) => ({
+      ...s,
+      followed: true,
+    }));
+    if (what === "report") yield* f.api.update(caller, { finish });
+    yield* f.api.update(caller, { reason: "已准备" });
+    yield* f.stop();
+    expect((yield* f.read).stage).toBe("waiting");
+    yield* f.api.update(
+      caller,
+      what === "report" ? { report } : { ask: { question: "需要调整吗" } },
+    );
+    const c = yield* f.read;
+    expect(Model.toCard(c).status).toBe(what === "report" ? "done" : "confirm");
+    expect(c.waiting).toBeNull();
+    if (what === "question") expect(c.reason).toBe("已准备");
+    expect(f.sent.at(-1)?.text).toContain(what === "report" ? "已完成" : "等用户确认");
   }).pipe(Effect.provide(db)),
 );

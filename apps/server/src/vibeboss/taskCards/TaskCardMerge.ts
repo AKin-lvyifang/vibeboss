@@ -174,10 +174,11 @@ function syncState(c: Model.State, fresh: readonly TaskCardPullRequest[], at: st
         text: "#" + moved.number + " 有新提交，重新验收后再合。",
       };
   }
+  const steps = done ? c.steps.map(tick) : c.steps;
   let synced: Model.State = {
-    ...(resolved ? Struct.omit(c, ["reason"]) : c),
+    ...(resolved || ticked ? Struct.omit(c, ["reason"]) : c),
     pullRequests,
-    ...(done ? { steps: c.steps.map(tick) } : {}),
+    steps,
     ...(resolved || (stale && c.ask?.gate === "merge") ? { ask: null } : {}),
     meta,
   };

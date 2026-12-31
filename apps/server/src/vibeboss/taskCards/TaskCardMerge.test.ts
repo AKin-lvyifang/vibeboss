@@ -294,10 +294,12 @@ it.effect("keeps a single pending continuation when more work follows a confirme
     yield* f.init;
     yield* f.store.change({ kind: "plan", input: { id: "a" } }, (s) => ({
       ...s,
+      reason: "正在合并",
       steps: [...s.steps, { id: "s2", title: "部署", state: "todo", ask: false }],
     }));
     yield* f.api.sync(threadId, ref, true);
     yield* f.api.sync(threadId, ref, true);
+    expect((yield* f.store.get("a")).reason).toBeUndefined();
     expect(yield* f.store.get("a")).toMatchObject({
       stage: "active",
       meta: { wake: { kind: "merge", text: expect.stringMatching(/#1.*#2.*部署/u) } },

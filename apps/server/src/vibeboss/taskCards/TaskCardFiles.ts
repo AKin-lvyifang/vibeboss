@@ -1,10 +1,12 @@
+import { VibeBossError } from "@t3tools/contracts/vibeboss";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type { ServerConfig } from "../../config.ts";
 import * as Memory from "../ProjectMemory.ts";
-import { taskCardLine, taskProgress, MAX_SUMMARY } from "../ProjectMemoryText.ts";
+import { taskCardLine, taskProgress, taskProgressLine, MAX_SUMMARY } from "../ProjectMemoryText.ts";
 import { agentContent, type AgentWrite } from "../ProjectMemoryWrite.ts";
 import { error, type Result } from "./TaskCardActions.ts";
 import * as Model from "./TaskCardModel.ts";
@@ -20,7 +22,9 @@ type FileWrite = {
   number: number;
 };
 const versionOf = (s: string | null) => (s === null ? null : Memory.hashOf(s));
-const failed = (e: unknown) => (Model.isError(e) ? e : error("failed", String(e)));
+const isMemoryError = Schema.is(VibeBossError);
+const failed = (e: unknown) =>
+  Model.isError(e) ? e : error("failed", isMemoryError(e) ? e.detail : String(e));
 export const make = Effect.fn("TaskCardFiles.make")(function* (
   store: Store,
   environmentId: EnvironmentId,
@@ -50,15 +54,20 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
       const before = yield* Memory.readOptional(folder, source);
       const existing = before?.match(taskCardLine)?.[0];
       if (refresh && existing !== marker) return "";
+      if (refresh && !archive && bound?.progressLine !== taskProgressLine(before ?? "")) return "";
       if (existing && existing !== marker && existing !== previousMarker)
         return yield* error("conflict", "文件属于另一张任务卡。");
       const progress = input.summary?.trim();
       const pause = input.state === "暂停" && s.stage === "active";
+      const resume = input.state === "进行中" && Model.canContinue(s);
       const c = Model.toCard(s);
       const state =
         s.stage === "done"
           ? "等实测"
-          : pause || s.stage === "dropped" || s.stage === "waiting" || s.stage === "idea"
+          : pause ||
+              s.stage === "dropped" ||
+              (s.stage === "waiting" && !resume) ||
+              s.stage === "idea"
             ? "暂停"
             : s.ask || c.status === "error" || c.status === "conflict"
               ? "等你定"
@@ -85,8 +94,8 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
       const note = archive
         ? "\n\n完成备注：" + (s.finishedAt ?? s.updatedAt).slice(0, 10) + " " + summary
         : "";
-      const content =
-        result.content.replace(taskCardLine, "").trimEnd() + note + "\n\n" + marker + "\n";
+      const bodyText = result.content.replace(taskCardLine, "").trimEnd();
+      const content = bodyText + (bodyText.endsWith(note) ? "" : note) + "\n\n" + marker + "\n";
       if (new TextEncoder().encode(content).byteLength > 65536)
         return yield* Model.invalid("任务文件超过 64 KB，请拆分。");
       if (refresh && source === target && content === before) return "";
@@ -119,15 +128,18 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
                   ...(progress ? { note: progress } : {}),
                 },
               }
-            : old.waiting && progress
-              ? { waiting: { ...old.waiting, note: progress } }
-              : {}),
+            : resume
+              ? { stage: "active", waiting: null }
+              : old.waiting && progress
+                ? { waiting: { ...old.waiting, note: progress } }
+                : {}),
           meta: {
             ...old.meta,
             taskFile: {
               root,
               path,
               version: Memory.hashOf(content),
+              progressLine: taskProgressLine(content),
               ...(archive ? { archive: target } : {}),
             },
           },

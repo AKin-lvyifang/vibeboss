@@ -145,7 +145,7 @@ export function make(
           step.id === only.id ? { ...step, state: "done" as const, doneAt: at } : step;
         return Model.completeIfReady(
           {
-            ...s,
+            ...Struct.omit(s, ["reason"]),
             steps: s.steps.map((step) =>
               step.children ? { ...step, children: step.children.map(tick) } : tick(step),
             ),
@@ -303,7 +303,11 @@ export function make(
                 : {
                     ...s,
                     stage: "waiting",
-                    waiting: { reason: "paused", autoStart: false },
+                    waiting: {
+                      reason: "paused",
+                      autoStart: false,
+                      ...(s.reason ? { note: s.reason } : {}),
+                    },
                     lead: { ...s.lead, running: false },
                     meta: Struct.omit(s.meta ?? {}, ["wake"]),
                   },

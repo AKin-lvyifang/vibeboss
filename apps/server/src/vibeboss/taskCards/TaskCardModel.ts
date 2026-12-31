@@ -61,7 +61,13 @@ export type Meta = {
   lastRun?: RunId;
   remote?: Record<string, EnvironmentId>;
   runtime?: { requestId: string; questionId?: string; threadId: ThreadId; multiple?: boolean };
-  taskFile?: { root: string; path: string; archive?: string; version?: string };
+  taskFile?: {
+    root: string;
+    path: string;
+    archive?: string;
+    version?: string;
+    progressLine?: string;
+  };
 };
 export type State = Omit<TaskCard, Derived> & {
   stage: "idea" | "draft" | "active" | "waiting" | "done" | "dropped";
@@ -354,6 +360,8 @@ function visibleGates(card: State, steps: readonly TaskCardStep[]) {
           : ["merge"]));
   return card.gates.filter((g) => planned.includes(g.gate));
 }
+export const canContinue = (c: State) =>
+  c.waiting?.reason === "paused" || c.waiting?.reason === "blocked";
 export function normalize(card: State): State {
   if (
     card.meta?.pendingMerges?.length &&

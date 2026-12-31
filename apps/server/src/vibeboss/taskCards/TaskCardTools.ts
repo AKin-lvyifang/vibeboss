@@ -41,8 +41,6 @@ const uuid = Effect.flatMap(SecureRandom.SecureRandom, (r) => r.uuidV4()).pipe(
 const denied = () => error("forbidden", "Only the owning lead may modify this card.");
 const matches = (c: Model.State, id: string | number) => c.id === id || c.number === id;
 const live = (c: Model.State) => c.stage === "active" || c.stage === "waiting";
-const canContinue = (c: Model.State) =>
-  c.waiting?.reason === "paused" || c.waiting?.reason === "blocked";
 const { clean, verified } = Model;
 function approvalSource(
   sources: readonly Model.Source[],
@@ -195,7 +193,7 @@ function apply(
       : (i.state ??
         (i.progress?.state === "waiting"
           ? "waiting"
-          : advancing && canContinue(c)
+          : (advancing || i.ask || i.report) && Model.canContinue(c)
             ? "active"
             : c.stage));
   if (
@@ -445,8 +443,8 @@ export function make(store: Store, actions: Actions, io: Ports) {
     return yield* store.change(
       { kind: "bind", input: { id, clientRequestId: "bind:" + task.taskId } },
       (s) => ({
-        ...Struct.omit(s, ["reason"]),
-        ...(canContinue(s) ? { stage: "active" as const, waiting: null } : {}),
+        ...(s.steps.length ? Struct.omit(s, ["reason"]) : s),
+        ...(Model.canContinue(s) ? { stage: "active" as const, waiting: null } : {}),
         lead: { ...s.lead, ...p.lead, running: true },
         meta: {
           ...s.meta,
