@@ -1,3 +1,4 @@
+import { superAgentProjectId, superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import * as Organization from "./RuleOrganization.ts";
 import * as Generation from "./RuleGeneration.ts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -1110,4 +1111,75 @@ it.effect("never sends organization to a substitute for the selected model", () 
     );
     assert.equal(output, "answer");
   }),
+);
+
+it.effect(
+  "separates Super Agent instructions from all four global files, preserving worker and review instructions",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const agents = [
+          ...providers.filter((p) => p.enabled),
+          provider("antigravity", "antigravity"),
+        ];
+        const fs = yield* FileSystem.FileSystem;
+        const settings = yield* Settings.ServerSettingsService;
+        const paths = yield* Rules.resolvePaths;
+        assert.isTrue(paths.previewOnly);
+        const thread = {
+          id: superAgentThreadId,
+          projectId: superAgentProjectId,
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: superAgentThreadId,
+          },
+        };
+        for (const [instance, target] of [
+          ["claudeAgent", "claude"],
+          ["codex", "codex"],
+          ["antigravity", "agy"],
+          ["hermes-agent", "hermes"],
+        ] as const) {
+          yield* Rules.saveConfig(
+            {
+              ...config,
+              lead: { ...config.lead, providerInstanceId: instance },
+              sharedRules: "User fact",
+              commonRules: "General",
+            },
+            agents,
+          );
+          const text = yield* fs.readFileString(paths.target(target));
+          for (const expected of [
+            "User fact",
+            "General",
+            Rules.MEMORY_PROPOSAL_RULE,
+            "## 被派活时",
+          ])
+            assert.include(text, expected);
+          for (const hidden of [
+            "@worker",
+            "## 主控规则",
+            "派活一律调用",
+            Rules.PERSONAL_MEMORY_RULE,
+          ])
+            assert.notInclude(text, hidden);
+          assert.isUndefined(yield* Delivery.forInstance(instance, agents, settings, thread));
+        }
+      }).pipe(
+        Effect.provideService(Rules.LeadRulesBySession, true),
+        Effect.provide(
+          Settings.layerTest({
+            providerInstances: {
+              [ProviderInstanceId.make("hermes-agent")]: {
+                driver: ProviderDriverKind.make("acpRegistry"),
+                enabled: true,
+                config: { agentId: "hermes-agent" },
+              },
+            },
+          }),
+        ),
+      ),
+    ),
 );

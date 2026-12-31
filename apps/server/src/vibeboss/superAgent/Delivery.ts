@@ -1,0 +1,108 @@
+import {
+  DEFAULT_HANDOFF_TOKEN_CAP,
+  handoffByteCap,
+} from "@t3tools/provider-core/server/handoffBudget";
+import type { SuperAgentProfile } from "@t3tools/contracts/vibebossSuperAgent";
+import type { TaskCardSummary } from "@t3tools/contracts/vibebossTaskCards";
+import { SUPER_AGENT_ROLE, SUPER_AGENT_REMINDER, TASK_CARD_FALLBACK } from "./SuperAgentText.ts";
+
+const clip = (s: string, max: number) => Array.from(s).slice(0, max).join("");
+const day = 86400000;
+export const activeWindow = 14 * day;
+interface Input {
+  chapters: SuperAgentProfile["chapters"];
+  common: string;
+  about: string;
+  files: boolean;
+  toolsMissing: boolean;
+  now: number;
+  projects: readonly { id: string; title: string; purpose: string; lastActivityAt: number }[];
+  cards: readonly Pick<
+    TaskCardSummary,
+    "number" | "title" | "updatedAt" | "projectId" | "status"
+  >[];
+  recent?: readonly string[];
+}
+function recentExcerpt(messages: readonly string[]) {
+  const bytes = Buffer.from(messages.slice(-20).join("\n"));
+  let from = Math.max(0, bytes.length - handoffByteCap(DEFAULT_HANDOFF_TOKEN_CAP));
+  while (from < bytes.length && (bytes[from]! & 0xc0) === 0x80) from++;
+  return bytes.toString("utf8", from);
+}
+export function pack(input: Input) {
+  const { chapters, cards, projects } = input;
+  const since = input.now - activeWindow;
+  const unfinished = cards.filter((c) => c.status !== "done" && c.status !== "dropped");
+  const activeIds = new Set<string | null>(
+    [...unfinished, ...cards.filter((c) => Date.parse(c.updatedAt) >= since)].map(
+      (c) => c.projectId,
+    ),
+  );
+  const active = projects.filter((p) => p.lastActivityAt >= since || activeIds.has(p.id));
+  const numbered = (items: typeof chapters.about) =>
+    items.map((p) => p.text + "（编号 " + p.id + "）").join("\n\n");
+  const index = chapters.about.map((p, i) => i + 1 + " → 编号 " + p.id).join("，");
+  const about = input.files
+    ? index
+      ? ["关于用户（全局文件里每条个人记忆按原顺序）", index].join("\n")
+      : ""
+    : input.about;
+  const cardLines = unfinished.map(
+    (c) =>
+      "#" +
+      c.number +
+      " " +
+      (projects.find((p) => p.id === c.projectId)?.title ?? "") +
+      " " +
+      c.title +
+      " [" +
+      c.status +
+      "]",
+  );
+  const sections = {
+    role: SUPER_AGENT_ROLE,
+    manner: "我怎么做事\n" + clip(numbered(chapters.manner), 4000),
+    common: input.files ? "" : input.common,
+    about,
+    story: "一起做过的事\n" + numbered(chapters.story.slice(-5)),
+    projects: [
+      "在进行的项目",
+      ...active.map((p) => p.title + "（" + p.id + "） " + p.purpose.replaceAll(/\s+/gu, " ")),
+      "另有 " + (projects.length - active.length) + " 个没列，听到不认识的先查，不要说没有",
+    ].join("\n"),
+    cards: "没做完的卡\n" + clip(cardLines.join("\n") || "无", 4000),
+    tools: input.toolsMissing ? TASK_CARD_FALLBACK : "",
+  };
+  const recent = input.recent?.length ? "最近对话\n" + recentExcerpt(input.recent) : "";
+  return { sections, reminder: SUPER_AGENT_REMINDER, recent };
+}
+export function needsFresh(input: {
+  steering: boolean;
+  driverChanged: boolean;
+  compacts: boolean;
+  age: number;
+  chars: number;
+  usage: { usedTokens: number; maxTokens?: number | undefined } | null;
+}) {
+  const { usage } = input;
+  return (
+    !input.steering &&
+    (input.driverChanged ||
+      (!input.compacts && input.age > day) ||
+      (usage?.maxTokens ? usage.usedTokens > 0.6 * usage.maxTokens : input.chars > 400000))
+  );
+}
+export function recentMessages(
+  messages: readonly { id: string; text: string; role: string }[],
+  currentId: string,
+  clearId?: string,
+) {
+  const last = messages.findIndex((m) => m.id === currentId);
+  const first = clearId ? messages.findIndex((m) => m.id === clearId) : 0;
+  if (first < 0 || last <= first) return [];
+  return messages
+    .slice(first, last)
+    .filter((m) => m.role === "user" || m.role === "assistant")
+    .slice(-20)
+    .map((m) => m.role + ": " + m.text);
+}

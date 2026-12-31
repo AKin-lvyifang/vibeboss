@@ -25,6 +25,7 @@ const receipt = Schema.fromJsonString(
     resetRunId: Schema.NullOr(Schema.String),
     attemptId: Schema.String,
     commonHash: Schema.optional(Schema.String),
+    sections: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     leadHash: Schema.optional(Schema.String),
   }),
 );
@@ -61,6 +62,7 @@ export const drop = Effect.fn("RuleDelivery.drop")(function* (
 
 type RuleThread = Pick<OrchestrationV2AppThread, "id" | "projectId" | "lineage" | "delegatedFrom">;
 type InlineRules =
+  | { sections: Record<string, string>; reminder: string; recent: string; steer?: boolean }
   | { providers: readonly ServerProvider[]; target: RuleTarget }
   | { common: string; lead: string };
 type Delivery = { inline?: InlineRules; nativeLead?: string };
@@ -127,6 +129,37 @@ export const prepare = Effect.fn("RuleDelivery.prepare")(
       (previous.nativeThreadId === null || previous.nativeThreadId === session.nativeThreadId) &&
       previous.resetRunId === session.resetRunId &&
       previous.compactionId === session.compactionId;
+    if ("sections" in input) {
+      const env = yield* Effect.context<
+        FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+      >();
+      const sections: Record<string, string> = {};
+      const notes: string[] = [];
+      for (const [key, value] of Object.entries(input.sections)) {
+        sections[key] = fingerprint(value);
+        if (
+          (!sameSession || previous.sections?.[key] !== sections[key]) &&
+          (!input.steer || (sameSession && key !== "role"))
+        ) {
+          if (value) notes.push(value);
+          else if (sameSession && previous.sections?.[key])
+            notes.push(key === "tools" ? "任务卡工具已恢复。" : "该段已清空：" + key);
+        }
+      }
+      if (!input.steer && !sameSession && input.recent) notes.push(input.recent);
+      notes.push(input.reminder);
+      return {
+        note: notes.join("\n\n"),
+        accepted:
+          input.steer && !sameSession
+            ? Effect.void
+            : atomic(file, encode({ ...session, sections })).pipe(
+                Effect.provide(env),
+                Effect.ignore,
+              ),
+        dropped: drop(destination, [session.attemptId]).pipe(Effect.provide(env)),
+      };
+    }
     const hashes =
       "common" in input
         ? { commonHash: fingerprint(input.common), leadHash: fingerprint(input.lead) }

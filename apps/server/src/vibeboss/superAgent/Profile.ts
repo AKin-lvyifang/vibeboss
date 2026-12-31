@@ -1,3 +1,4 @@
+import * as History from "../PersonalMemoryHistory.ts";
 import type { EnvironmentId, RunId, NodeId } from "@t3tools/contracts/baseSchemas";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
@@ -105,10 +106,34 @@ function difference(before: string, after: string, chapter: SuperAgentChapter) {
   };
 }
 function locate(change: Change, body: string) {
+  if (!change.undoable) return -1;
   const raw = change.undone ? change.beforeRaw : change.afterRaw;
-  if (!raw) return Math.min(change.offset, body.length);
-  const start = body.indexOf(raw);
-  return start === body.lastIndexOf(raw) ? start : -1;
+  const start = change.offset;
+  if (start > body.length || !body.startsWith(raw, start)) return -1;
+  if (!raw) return start;
+  const text = raw.trim();
+  const end = start + raw.length;
+  // Never undo a substring of a passage that was later extended outside this page.
+  const entries = passages(change.chapter, body);
+  const from = start + raw.indexOf(text);
+  return (entries.some((p) => p.offset === from) &&
+    entries.some((p) => p.offset + p.text.length === from + text.length)) ||
+    (change.position &&
+      (!start || body[start - 1] === "\n") &&
+      (end === body.length || body[end] === "\n" || raw.endsWith("\n")))
+    ? start
+    : -1;
+}
+
+function trackEdit(old: Change, edit: Change): Change {
+  if (!old.undoable || old.chapter !== edit.chapter) return old;
+  const removed = edit.undone ? edit.afterRaw : edit.beforeRaw;
+  const added = edit.undone ? edit.beforeRaw : edit.afterRaw;
+  const end = old.offset + (old.undone ? old.beforeRaw : old.afterRaw).length;
+  if (edit.offset >= end) return old;
+  if (edit.offset + removed.length <= old.offset)
+    return { ...old, offset: old.offset + added.length - removed.length };
+  return { ...old, undoable: false };
 }
 
 export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
@@ -161,6 +186,9 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
       story: [],
     };
     let dirty = false;
+    const personalHistory = yield* Effect.cached(
+      Effect.flatMap(Rules.resolvePaths, (paths) => History.readLog(paths.dir)),
+    );
     for (const chapter of SuperAgentChapter.literals) {
       for (const { text, id } of passages(chapter, bodies[chapter])) {
         const number =
@@ -173,11 +201,17 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
         const card = row ? yield* deps.store.get(row.id, true) : undefined;
         const ref = card ? { environmentId: deps.environmentId, id: card.id } : undefined;
         if (!citations[id]) {
+          const origin =
+            chapter === "about"
+              ? (yield* personalHistory).find((entry) =>
+                  entry.added.some((line) => line.replace(/^[-*]\s+/u, "") === text),
+                )
+              : undefined;
           citations[id] = {
             id,
             text,
-            at,
-            source: card?.projectTitle || titles[chapter],
+            at: origin?.at ?? at,
+            source: origin?.source || card?.projectTitle || titles[chapter],
             ...(ref ? { card: ref } : {}),
           };
           dirty = true;
@@ -232,7 +266,10 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
       if (Buffer.byteLength(body) > 65536) return yield* error("failed", "记忆文件超过 64 KB。");
       yield* atomic(path.join(folder, files[chapter]), body);
     }
-    const changes = [change, ...data.log.changes.filter((c) => c.id !== change.id)];
+    const changes = [
+      change,
+      ...data.log.changes.filter((c) => c.id !== change.id).map((c) => trackEdit(c, change)),
+    ];
     yield* atomic(file, encode({ ...data.log, changes }));
     if (change.position) yield* deps.remember(change);
     return yield* present(yield* load);

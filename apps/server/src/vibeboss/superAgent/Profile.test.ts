@@ -181,3 +181,29 @@ it.effect("edits one personal memory line without dropping other lines or headin
     expect((yield* Effect.flip(profile.citation("missing"))).code).toBe("not_found");
   }).pipe(Effect.provide(env)),
 );
+
+it.effect(
+  "rejects undo if the same passage was later extended or the old text only appears in another passage",
+  () =>
+    Effect.gen(function* () {
+      const { profile } = yield* setup;
+      yield* profile.write({ path: "current.md", content: "Old" });
+      const a = yield* profile.get;
+      const b = yield* profile.save({
+        chapter: "manner",
+        passageId: a.chapters.manner[0]!.id,
+        text: "New",
+        expectedRevision: a.revision,
+      });
+      const changeId = (yield* profile.history)[0]!.id;
+      const c = yield* profile.save({
+        chapter: "manner",
+        passageId: b.chapters.manner[0]!.id,
+        text: "New with extra information",
+        expectedRevision: b.revision,
+      });
+      expect(
+        (yield* Effect.flip(profile.undo({ changeId, expectedRevision: c.revision }))).code,
+      ).toBe("conflict");
+    }).pipe(Effect.provide(env)),
+);
