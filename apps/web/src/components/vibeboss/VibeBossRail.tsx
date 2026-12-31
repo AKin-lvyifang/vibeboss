@@ -38,6 +38,8 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebar, useSidebarMobile } from
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import { usePluginNavigation } from "./plugins/PluginNavigation";
 import styles from "./VibeBossRail.module.css";
+import { VibeBossAvatar } from "./VibeBossAvatar";
+import { hasLocalAccount, useOpenVibeBossAccount, useVibeBossAccount } from "./useVibeBossAccount";
 import { VibeBossRailTip } from "./VibeBossRailTip";
 
 type VibeBossNavTarget =
@@ -190,6 +192,65 @@ function RailItem({
         </Tooltip>
       </li>
     </AnimateIcon>
+  );
+}
+
+function LoginArrow() {
+  const { controls } = useAnimateIconContext();
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <motion.path
+        d="m10 17 5-5-5-5M15 12H3"
+        initial="initial"
+        animate={controls ?? "initial"}
+        variants={{
+          initial: { x: 0 },
+          animate: { x: [0, 2.5, 0], transition: { duration: 0.42, ease: "easeInOut" } },
+        }}
+      />
+      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+    </svg>
+  );
+}
+
+export function VibeBossAccountItem() {
+  const gt = useGT();
+  const account = useVibeBossAccount();
+  const open = useOpenVibeBossAccount();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  if (!hasLocalAccount()) return null;
+  const checking =
+    !account ||
+    account.state === "pending" ||
+    (account.state === "unknown" && !account.profile) ||
+    (account.state === "signed-out" && (account.refreshing || account.problem === "storage"));
+  const signedOut = !checking && account.state === "signed-out";
+  const profile = checking || signedOut ? undefined : account.profile;
+  const label = checking
+    ? gt`VibeBoss account`
+    : signedOut
+      ? gt`Sign in to VibeBoss`
+      : profile?.nickname
+        ? gt`VibeBoss account · ${{ nickname: profile.nickname }}`
+        : gt`VibeBoss account · Signed in`;
+  return (
+    <RailItem
+      icon={signedOut ? <LoginArrow /> : <VibeBossAvatar rail {...profile} />}
+      label={label}
+      active={false}
+      onClick={() => {
+        if (isMobile) setOpenMobile(false);
+        open();
+      }}
+    />
   );
 }
 
@@ -412,7 +473,12 @@ function DesktopRail({ plugins }: { plugins: readonly RailPlugin[] }) {
   });
 
   // The title bar is fixed in pixels. Buttons and gaps scale with the interface font.
-  const available = ((height - 52) * 16) / fontSize - 24 - 64 - (hasUpdater ? 36 : 0);
+  const available =
+    ((height - 52) * 16) / fontSize -
+    24 -
+    64 -
+    (hasUpdater ? 36 : 0) -
+    (hasLocalAccount() ? 36 : 0);
   const slots = Math.max(0, Math.floor(available / 36));
   const visibleTools = tools.filter((item) => item.visible).slice(0, slots);
   const visiblePages = pages.filter((item) => item.visible).slice(0, slots - visibleTools.length);
@@ -475,6 +541,7 @@ function DesktopRail({ plugins }: { plugins: readonly RailPlugin[] }) {
           active={pathname.startsWith("/settings") && pathname !== "/settings/scheduled-tasks"}
           onClick={() => void navigate({ to: "/settings" })}
         />
+        <VibeBossAccountItem />
       </ul>
     </nav>
   );

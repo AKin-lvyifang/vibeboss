@@ -123,9 +123,13 @@ export function avatarCropBounds(aspect: number) {
 }
 
 /** Keeps the square inside an image whose height is `aspect` times its width. */
-export function clampHudAvatarCrop(crop: HudAvatarCrop, aspect: number): HudAvatarCrop {
+export function clampHudAvatarCrop(
+  crop: HudAvatarCrop,
+  aspect: number,
+  minimum?: number,
+): HudAvatarCrop {
   const { min, max } = avatarCropBounds(aspect);
-  const size = Math.max(min, Math.min(crop.size, max));
+  const size = Math.max(minimum ?? min, Math.min(crop.size, max));
   const halfX = size / 2;
   const halfY = size / (2 * aspect);
   return {

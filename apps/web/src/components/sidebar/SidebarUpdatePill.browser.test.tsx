@@ -1,3 +1,7 @@
+import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { getMessages } from "gt-react";
 import type { CSSProperties } from "react";
@@ -272,4 +276,43 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
       expect(buttonBounds.right).toBeLessThanOrEqual(bounds.right);
     }
   });
+});
+
+it("keeps the desktop account and settings reachable on a short rail and leaves remote access settings for this computer", async () => {
+  await page.viewport(960, 328);
+  const update = nightlyUpdate([]);
+  setup(update);
+  let checking = true;
+  using _bridge = stubGlobal("desktopBridge", {
+    getLocalEnvironmentEnabled: () => true,
+    getLocalEnvironmentBootstraps: () => [],
+    getClientSettings: async () => ({}),
+    getUpdateState: async () => update,
+    onUpdateState: () => () => {},
+    mobileAccess: async () => ({ account: { state: "signed-out", refreshing: checking } }),
+  });
+  const registry = AtomRegistry.make({
+    initialValues: [[primaryEnvironmentIdAtom, EnvironmentId.make("local-desktop")]],
+  });
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <SidebarProvider>
+        <VibeBossRail />
+      </SidebarProvider>
+    </RegistryContext>,
+    { router: "/settings/access?machine=remote-computer" },
+  );
+  await expect.element(screen.getByRole("button", { name: "VibeBoss account" })).toBeVisible();
+  checking = false;
+  window.dispatchEvent(new Event("vibeboss:account-changed"));
+  const login = screen.getByRole("button", { name: "Sign in to VibeBoss" });
+  await expect.element(login).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /0\.0\.50-nightly\.2/ })).toBeVisible();
+  const rail = login.element().closest("nav")!;
+  expect(rail.scrollHeight).toBeLessThanOrEqual(rail.clientHeight);
+  await login.click();
+  await expect
+    .poll(() => screen.router?.state.location.href)
+    .toBe("/settings/access?machine=local-desktop#vibeboss-account");
 });

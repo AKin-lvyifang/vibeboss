@@ -1,5 +1,16 @@
 import * as Schema from "effect/Schema";
 
+export const VibeBossProfile = Schema.Struct({
+  nickname: Schema.NullOr(Schema.NonEmptyString),
+  avatarUrl: Schema.NullOr(
+    Schema.String.check(
+      Schema.isPattern(/^https:\/\/api\.echoink\.cn\/avatars\/vb-[a-f0-9-]{36}\.webp$/u),
+    ),
+  ),
+  color: Schema.Literals([0, 1, 2, 3]),
+});
+export type VibeBossProfile = typeof VibeBossProfile.Type;
+
 export const VibeBossAccountView = Schema.Struct({
   state: Schema.Literals([
     "signed-out",
@@ -14,6 +25,7 @@ export const VibeBossAccountView = Schema.Struct({
   code: Schema.optionalKey(Schema.String),
   authorizationUrl: Schema.optionalKey(Schema.String),
   email: Schema.optionalKey(Schema.String),
+  profile: Schema.optionalKey(VibeBossProfile),
   endsAt: Schema.optionalKey(Schema.Int),
   nextStartsAt: Schema.optionalKey(Schema.Int),
   remainingMinutes: Schema.optionalKey(Schema.Int),
