@@ -410,6 +410,8 @@ import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import { TaskCardError } from "@t3tools/contracts/vibebossTaskCards";
+import { confirmedOrigin } from "./vibeboss/SyncTransport.ts";
+import { PeerHttpClient as SuperClient } from "./vibeboss/PeerHttpClient.ts";
 import * as SuperPeer from "./vibeboss/superAgent/Peer.ts";
 import * as SuperAgentHost from "./vibeboss/superAgent/Host.ts";
 import * as SuperAgentRuntime from "./vibeboss/superAgent/Runtime.ts";
@@ -6078,7 +6080,10 @@ export const layer = Layer.unwrap(
     const demo = yield* VibeBossDemoStatus.makeWithAdoption(runtime?.executor.adopt);
     const host = yield* SuperAgentHost.make(cards);
     yield* SuperAgentRuntime.install(host);
-    yield* SuperPeer.start(host);
+    yield* SuperPeer.start(
+      host,
+      syncRuntime ? confirmedOrigin(syncRuntime, yield* SuperClient).verified : undefined,
+    );
     const community = yield* CommunityPolicy.Runtime;
     const market = yield* SkillMarket.make;
     const planUsage = yield* VibeBossPlanUsage.make;

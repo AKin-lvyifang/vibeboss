@@ -1,6 +1,6 @@
 import { EnvironmentId, IsoDateTime, MessageId, PositiveInt } from "@t3tools/contracts/baseSchemas";
 import { SuperAgentHost, SuperAgentState } from "@t3tools/contracts/vibebossSuperAgent";
-import { TaskCardSummary } from "@t3tools/contracts/vibebossTaskCards";
+import { TaskCardSize, TaskCardSummary } from "@t3tools/contracts/vibebossTaskCards";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -37,6 +37,7 @@ export const Snapshot = Schema.Struct({
   host: SuperAgentHost,
   firstOpenedAt: IsoDateTime,
   ...Struct.pick(SuperAgentState.fields, ["robot", "robotChosen", "autoStart", "modelSelection"]),
+  log: Schema.optionalKey(Profile.ProfileLog),
   current: Schema.String,
   decisions: Schema.String,
   recent: Schema.Array(Message).check(Schema.isMaxLength(20)),
@@ -50,6 +51,8 @@ export const Replica = Schema.Struct({
   seq: PositiveInt,
   reverse: Schema.Boolean,
   cards: Schema.Array(Card),
+  retired: Schema.optionalKey(Schema.Boolean),
+  finished: Schema.optionalKey(Schema.Array(TaskCardSize)),
   snapshot: Schema.NullOr(Snapshot),
 });
 export type Replica = typeof Replica.Type;
@@ -60,9 +63,22 @@ function wins(candidate: SuperAgentHost, current: SuperAgentHost | null) {
     (candidate.epoch === current.epoch && candidate.environmentId < current.environmentId)
   );
 }
+const decodeOwner = Schema.decodeEffect(Schema.fromJsonString(SuperAgentHost));
 const decode = Schema.decodeEffect(Schema.fromJsonString(Replica));
 
-export const messages = Effect.fn("SuperAgent.messages")(function* (host: Local, limit: number) {
+export const messages = Effect.fn("SuperAgent.messages")(function* (
+  host: {
+    engine: import("../../orchestration-v2/Orchestrator.ts").OrchestratorV2["Service"];
+    projections: import("../../orchestration-v2/ProjectionStore.ts").ProjectionStoreV2["Service"];
+    isAuto: (id: MessageId) => Effect.Effect<boolean>;
+    local: Pick<import("./SuperAgent.ts").Host, "label">;
+  },
+  limit: number,
+  currentId?: MessageId,
+) {
+  let skip =
+    currentId && (yield* host.projections.getMessagesById(threadId, [currentId])).has(currentId);
+  const label = yield* host.local.label;
   const newest: (typeof Message.Type)[] = [];
   let beforePosition = Number.POSITIVE_INFINITY;
   let cleared: MessageId | null = null;
@@ -76,12 +92,18 @@ export const messages = Effect.fn("SuperAgent.messages")(function* (host: Local,
     for (const { item } of page.items.toReversed()) {
       if (item.type !== "user_message" && item.type !== "assistant_message") continue;
       if (item.type === "assistant_message" && item.streaming) continue;
-      if (item.text.trim()) {
+      if (skip) {
+        if (item.messageId === currentId) skip = false;
+        continue;
+      }
+      const image =
+        item.type === "user_message" && item.attachments.some((a) => a.type === "image");
+      if (item.text.trim() || image) {
         const row = {
           ordinal: item.ordinal,
           id: item.messageId,
           role: item.type === "user_message" ? ("user" as const) : ("assistant" as const),
-          text: item.text.slice(0, 200000),
+          text: item.text.slice(0, 200000) + (image ? "（图片在" + label + "电脑上）" : ""),
           createdAt: DateTime.formatIso(item.startedAt ?? item.updatedAt),
         };
         bytes += Buffer.byteLength(json(row)) + 1;
@@ -110,18 +132,29 @@ export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
   const fs = yield* Effect.context<
     import("effect/FileSystem").FileSystem | import("effect/Path").Path
   >();
-  const snapshot = Effect.gen(function* () {
+  const snapshotFor = Effect.fn("SuperAgent.snapshot")(function* (onlyHost: boolean) {
     const state = yield* host.agent.state;
-    if (state.host?.environmentId !== self) return null;
+    if (!state.host || (onlyHost && state.host.environmentId !== self)) return null;
     return {
       host: state.host,
       firstOpenedAt: state.firstOpenedAt ?? state.host.claimedAt,
       ...Struct.pick(state, ["modelSelection", "robot", "robotChosen", "autoStart"]),
+      log: yield* host.profile.exportLog,
       current: (yield* Memory.readOptional(folder, "current.md")) ?? "",
       decisions: (yield* Memory.readOptional(folder, "decisions.md")) ?? "",
-      ...(yield* messages(host, 20)),
+      ...((yield* host.engine.getThreadShell(threadId))
+        ? yield* messages(host, 20)
+        : { recent: [], cleared: null }),
     } satisfies Snapshot;
-  }).pipe(Effect.provide(fs));
+  }, Effect.provide(fs));
+  const snapshot = snapshotFor(true);
+  const localSnapshot = snapshotFor(false);
+  const retired = Effect.fn("SuperAgent.retired")(function* (peer: EnvironmentId) {
+    const [row] = yield* sql<{
+      previous: string | null;
+    }>`SELECT json_extract(pending,'$.retired') AS previous FROM vibeboss_super_agent_peer WHERE peer=${peer}`;
+    return row?.previous ? yield* decodeOwner(row.previous) : null;
+  }, Effect.mapError(Profile.failed));
   const send = Effect.fn("SuperAgent.sendCopy")(function* (peer: EnvironmentId, reverse: boolean) {
     const [seq] = yield* sql<{
       sent: number;
@@ -139,6 +172,8 @@ export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
         .filter((c) => c.status !== "done" && c.status !== "dropped")
         .map((c) => Struct.pick(c, fields)),
       snapshot: yield* snapshot,
+      retired: !!(yield* retired(peer)),
+      finished: yield* host.store.finished,
     } satisfies Replica;
   }, Effect.mapError(Profile.failed));
   const copy = Effect.fn("SuperAgent.copy")(function* (peer: EnvironmentId) {
@@ -152,15 +187,19 @@ export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
       const { from, to, seq, snapshot } = incoming;
       if (to !== self || from === self || (snapshot && snapshot.host.environmentId !== from))
         return yield* Profile.error("conflict", "主机编号不匹配。");
+      const previous = yield* copy(from);
       const rows = yield* sql`INSERT INTO vibeboss_super_agent_peer(peer,received,replica,linked_at)
         VALUES(${from},${seq},${json(incoming)},${linkedAt ?? null}) ON CONFLICT(peer) DO UPDATE SET
         received=excluded.received,replica=excluded.replica,linked_at=excluded.linked_at
         WHERE received<excluded.received RETURNING peer`;
       if (!rows.length) return;
+      if (json(previous?.finished ?? []) !== json(incoming.finished ?? []))
+        yield* host.store.notify({ level: true });
       const state = yield* host.agent.state;
       if (state.handover?.phase === "preparing") return;
       if (snapshot && wins(snapshot.host, state.host)) {
-        yield* sql`UPDATE vibeboss_super_agent_peer SET pending=NULL WHERE peer=${from}`;
+        if (state.host?.environmentId === self && state.threadId === threadId)
+          yield* sql`UPDATE vibeboss_super_agent_peer SET pending=${json({ retired: state.host })} WHERE peer=${from}`;
         yield* host.agent.update((s) => ({
           ...Struct.omit(s, ["handover"]),
           host: snapshot.host,
@@ -177,5 +216,5 @@ export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
     host.admission,
     Effect.mapError(Profile.failed),
   );
-  return { send, accept, copy, snapshot };
+  return { send, accept, copy, snapshot, localSnapshot, retired };
 });

@@ -18,6 +18,7 @@ const Move = Schema.Struct({
   label: Schema.String,
   moveId: TrimmedNonEmptyString,
   offline: Schema.Boolean,
+  alone: Schema.optionalKey(Schema.Boolean),
   expectedEpoch: PositiveInt,
 });
 type Move = typeof Move.Type;
@@ -28,6 +29,7 @@ export const Request = Schema.Struct({
 });
 type Request = typeof Request.Type;
 const Decision = Schema.Struct({
+  cancelPending: Schema.optionalKey(Schema.Boolean),
   move: Move,
   phase: Schema.Literals(["asking", "offered", "ready", "committed", "failed"]),
   host: Schema.optionalKey(SuperAgentHost),
@@ -50,13 +52,16 @@ export const make = Effect.fn("SuperAgent.move")(function* (
   probe: (
     peer: EnvironmentId,
     takeover: boolean,
-  ) => Effect.Effect<{ copy: Replica.Replica; offline: boolean }, SuperAgentError>,
+  ) => Effect.Effect<
+    { snapshot: Replica.Snapshot | null; offline: boolean; alone: boolean },
+    SuperAgentError
+  >,
 ) {
   const self = host.local.environmentId;
   const { agent } = host;
   const scope = yield* Effect.scope;
   const sql = yield* SqlClient.SqlClient;
-  const stage = yield* Transfer.make(host);
+  const { stage, supplement, append } = yield* Transfer.make(host);
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   const read = Effect.fn("SuperAgent.readMove")(function* (peer: EnvironmentId) {
     const [row] = yield* sql<{
@@ -70,12 +75,12 @@ export const make = Effect.fn("SuperAgent.move")(function* (
       ON CONFLICT(peer) DO UPDATE SET decision=excluded.decision`;
   };
   const failed = Effect.fn("SuperAgent.abortMove")(
-    function* (move: Move, detail: string) {
+    function* (move: Move, detail: string, cancelPending = false) {
       const target = move.from === self;
       const known = yield* read(target ? move.to : move.from);
       if (!known || known.move.moveId !== move.moveId) return yield* conflict();
       if (known.phase === "committed" || known.phase === "failed") return known;
-      const decision = { phase: "failed" as const, move, detail };
+      const decision = { phase: "failed" as const, move, detail, cancelPending };
       yield* save(decision);
       if (target)
         yield* sql`UPDATE vibeboss_super_agent_peer SET pending=NULL WHERE peer=${move.to}`;
@@ -197,7 +202,7 @@ export const make = Effect.fn("SuperAgent.move")(function* (
         host: next,
         threadId,
         projectId,
-        hostUncertain: move.offline,
+        hostUncertain: move.offline && !move.alone,
       }));
     },
     sql.withTransaction,
@@ -235,7 +240,7 @@ export const make = Effect.fn("SuperAgent.move")(function* (
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* save({ move, phase: "ready" });
-        const recent = snapshot.recent.map((m) => m.role + ": " + m.text);
+        const recent = { reset: true };
         yield* sql`UPDATE vibeboss_super_agent_peer SET pending=${json(recent)} WHERE peer=${move.to}`;
         yield* agent.update((s) => ({ ...s, ...config }));
       }),
@@ -255,13 +260,22 @@ export const make = Effect.fn("SuperAgent.move")(function* (
       const to = state.host.environmentId;
       if (state.handover?.phase === "preparing") {
         const known = yield* read(to);
-        if (known?.phase === "ready") return yield* finish(known.move, true);
-        return yield* pending();
+        if (known?.phase === "ready") {
+          if (takeover) {
+            const latest = yield* probe(to, true);
+            if (latest.offline)
+              return yield* finish({ ...known.move, offline: true, alone: latest.alone }, false);
+          }
+          return yield* finish(known.move, true);
+        }
+        if (known?.phase !== "asking") return yield* pending();
+        yield* cancel(known.move, missing);
       }
-      const { copy: current, offline } = yield* probe(to, takeover);
-      if (current.snapshot?.host.epoch !== expectedEpoch) return yield* conflict();
+      const { snapshot, offline, alone } = yield* probe(to, takeover);
+      if (snapshot?.host.epoch !== expectedEpoch) return yield* conflict();
       const move = {
         offline,
+        alone,
         from: self,
         to,
         moveId: id(),
@@ -276,7 +290,6 @@ export const make = Effect.fn("SuperAgent.move")(function* (
       );
       const result = yield* Effect.gen(function* () {
         if (offline) {
-          const snapshot = current.snapshot;
           if (!snapshot) return yield* conflict();
           return yield* ready(move, {
             snapshot,
@@ -313,6 +326,10 @@ export const make = Effect.fn("SuperAgent.move")(function* (
     const current = yield* read(peer);
     if (current?.phase === "ready") yield* finish(current.move, true);
     if (current?.phase === "asking") yield* cancel(current.move, missing);
+    if (current?.phase === "failed" && current.cancelPending) {
+      yield* send({ action: "cancel", move: current.move, detail: missing });
+      yield* save({ ...current, cancelPending: false }).pipe(Effect.mapError(Profile.failed));
+    }
   }, serial);
   // A restart before commit leaves the old machine authoritative.
   const interrupted = yield* sql<{
@@ -321,8 +338,53 @@ export const make = Effect.fn("SuperAgent.move")(function* (
   for (const row of interrupted) {
     const previous = yield* read(EnvironmentId.make(row.peer));
     if (previous?.phase === "offered" || previous?.phase === "asking")
-      yield* failed(previous.move, missing);
+      yield* failed(previous.move, missing, previous.phase === "asking" && !previous.move.offline);
     if (previous?.phase === "ready" && previous.move.offline) yield* finish(previous.move, true);
   }
-  return { receive, claim, recover };
+  const collect = Effect.fn("SuperAgent.collect")(function* (
+    peer: EnvironmentId,
+    epoch: number,
+    ack: boolean,
+  ) {
+    const previous = yield* store.retired(peer);
+    if (!previous) return null;
+    yield* idle;
+    const snapshot = yield* store.localSnapshot;
+    if (snapshot?.host.environmentId !== peer || snapshot.host.epoch !== epoch)
+      return yield* conflict();
+    if (!ack) return yield* Transfer.capture(host, { ...snapshot, host: previous });
+    yield* append({
+      snapshot,
+      entries: [
+        {
+          ordinal: 1,
+          createdAt: yield* now,
+          record: {
+            recordId: "host-moved:" + peer + ":" + epoch,
+            threadId,
+            revision: 1,
+            body: { kind: "hostMoved", from: previous.label, to: snapshot.host.label },
+          },
+        },
+      ],
+    });
+    yield* sql`UPDATE vibeboss_super_agent_peer SET pending=NULL WHERE peer=${peer} AND json_extract(pending,'$.retired.epoch')=${previous.epoch}`;
+    return null;
+  }, Effect.mapError(Profile.failed));
+  const accept = Effect.fn("SuperAgent.mergeHistory")(function* (
+    peer: EnvironmentId,
+    epoch: number,
+    transfer: Transfer.Transfer,
+  ) {
+    const current = yield* agent.state;
+    if (
+      current.host?.environmentId !== self ||
+      current.host.epoch !== epoch ||
+      current.handover?.phase === "preparing" ||
+      transfer.snapshot.host.environmentId !== peer
+    )
+      return yield* conflict();
+    yield* supplement(transfer);
+  }, host.admission);
+  return { receive, claim, recover, collect, accept };
 }, Effect.orDie);

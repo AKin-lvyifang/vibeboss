@@ -47,12 +47,14 @@ const Change = Schema.Struct({
   afterRaw: Schema.String,
 });
 type Change = typeof Change.Type;
-const Journal = Schema.fromJsonString(
-  Schema.Struct({
-    changes: Schema.Array(Change),
-    citations: Schema.Record(Schema.String, SuperAgentCitation),
-  }),
-);
+export const ProfileLog = Schema.Struct({
+  changes: Schema.Array(Change),
+  citations: Schema.Record(
+    Schema.String,
+    Schema.Struct({ ...SuperAgentCitation.fields, cardTitle: Schema.optionalKey(Schema.String) }),
+  ),
+});
+const Journal = Schema.fromJsonString(ProfileLog);
 const decode = Schema.decodeEffect(Journal);
 const encode = Schema.encodeSync(Journal);
 type Journal = typeof Journal.Type;
@@ -193,11 +195,13 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
       for (const { text, id } of passages(chapter, bodies[chapter])) {
         const number =
           chapter === "story" ? /(?:#|卡号[：: ]*|任务卡\s*)(\d+)/u.exec(text)?.[1] : undefined;
-        const row = number
-          ? (yield* sql<{
-              id: string;
-            }>`SELECT id FROM vibeboss_task_cards WHERE number=${Number(number)}`)[0]
-          : undefined;
+        const source = citations[id]?.card;
+        const row =
+          number && (!source || source.environmentId === deps.environmentId)
+            ? (yield* sql<{
+                id: string;
+              }>`SELECT id FROM vibeboss_task_cards WHERE number=${Number(number)}`)[0]
+            : undefined;
         const card = row ? yield* deps.store.get(row.id, true) : undefined;
         const ref = card ? { environmentId: deps.environmentId, id: card.id } : undefined;
         if (!citations[id]) {
@@ -216,13 +220,24 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
           };
           dirty = true;
         }
-        const date = citations[id]!.at ?? at;
+        if (card && citations[id]!.cardTitle !== card.title) {
+          citations[id] = { ...citations[id]!, cardTitle: card.title };
+          dirty = true;
+        }
+        const stored = citations[id]!;
+        const date = stored.at ?? at;
         chapters[chapter].push({
           id,
           text,
           updatedAt: date,
-          ...(card
-            ? { card: { title: card.title, date: date.slice(0, 10), ...(ref ? { ref } : {}) } }
+          ...(stored.cardTitle
+            ? {
+                card: {
+                  title: stored.cardTitle,
+                  date: date.slice(0, 10),
+                  ...(stored.card ? { ref: stored.card } : {}),
+                },
+              }
             : {}),
         });
       }
@@ -394,7 +409,31 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
         return log.citations[id]!;
       }),
     );
+  const exportLog = run(
+    Effect.gen(function* () {
+      const log: Journal = yield* journal;
+      return { ...log, changes: log.changes.map(({ position: _, ...change }) => change) };
+    }),
+  );
+  const mergeLog = (incoming: Journal) =>
+    run(
+      Effect.gen(function* () {
+        const local: Journal = yield* journal;
+        const merged = new Map(local.changes.map((c) => [c.id, c]));
+        for (const c of incoming.changes) {
+          const old = merged.get(c.id);
+          if (!old || c.revision > old.revision) merged.set(c.id, c);
+        }
+        const changes = [...merged.values()].sort((a, b) => b.at.localeCompare(a.at));
+        yield* atomic(
+          file,
+          encode({ changes, citations: { ...local.citations, ...incoming.citations } }),
+        );
+      }),
+    );
   return {
+    exportLog,
+    mergeLog,
     get,
     save,
     undo,

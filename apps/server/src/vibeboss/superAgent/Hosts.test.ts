@@ -7,6 +7,7 @@ import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
 import { threadId } from "./Identity.ts";
+import * as Clock from "effect/Clock";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import * as Exit from "effect/Exit";
@@ -29,6 +30,7 @@ import * as Environment from "../../environment/ServerEnvironment.ts";
 import * as Links from "../../peer/PeerLinks.ts";
 import { descriptorOf } from "../../peer/PeerLinks.testkit.ts";
 import * as PeerHttp from "../PeerHttpClient.ts";
+import * as Replica from "./Replica.ts";
 import * as Peer from "./Peer.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { SUPER_AGENT_METHODS as M } from "@t3tools/contracts/vibebossSuperAgent";
@@ -83,8 +85,28 @@ const machine = Effect.fn("Hosts.machine")(function* (label: string, capable = t
   const descriptor = descriptorOf(label, label, capable ? { linkSuperAgentV1: true } : {});
   const fs = yield* FileSystem.FileSystem;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "vb-host-" + label });
-  const net = { online: true, requests: 0, available: true, loseCommit: false };
+  const net = {
+    online: true,
+    requests: 0,
+    available: true,
+    loseCommit: false,
+    fallback: "",
+    probeAt: 0,
+    stalled: "",
+  };
   const wrap: typeof PeerHttp.WrapFetch.Service = (next) => (input, init) => {
+    if (
+      net.stalled &&
+      (input instanceof Request ? input.url : String(input)).startsWith(net.stalled)
+    ) {
+      return new Promise<Response>((_, reject) => {
+        (input instanceof Request ? input.signal : init?.signal)?.addEventListener(
+          "abort",
+          () => reject(new TypeError("timeout")),
+          { once: true },
+        );
+      });
+    }
     if (!net.online) return Promise.reject(new TypeError("disconnected"));
     if ((input instanceof Request ? input.url : String(input)).endsWith("/super-agent"))
       net.requests++;
@@ -142,7 +164,17 @@ const machine = Effect.fn("Hosts.machine")(function* (label: string, capable = t
     const cards = yield* Cards.make();
     const host = yield* Host.make(cards);
     yield* Runtime.install(host);
-    const peer = yield* Peer.start(host);
+    const peer = yield* Peer.start(host, () =>
+      Effect.gen(function* () {
+        if (net.probeAt) {
+          yield* Effect.log(
+            "H2 first batch ms " + ((yield* Clock.currentTimeMillis) - net.probeAt),
+          );
+          net.probeAt = 0;
+        }
+        return net.fallback || undefined;
+      }),
+    );
     return {
       cards,
       host,
@@ -188,17 +220,21 @@ const history = Effect.fn("Hosts.history")(function* (
   machine: Machine,
   count: number,
   clear = false,
+  after = 0,
 ) {
   const index = (yield* machine.host.projections.getNextTurnItemOrdinal(threadId)) - 1;
   const events = Array.from({ length: count }, (_, i) =>
     importedMessageEvents({
       prefix: "test",
+      messageId: MessageId.make(machine.id + "-" + (index + i)),
       threadId,
       index: index + i,
       message: {
         role: i % 2 === 0 ? "user" : "assistant",
         text: "message " + (index + i),
-        createdAt: "2026-12-01T10:00:00.000Z",
+        createdAt: DateTime.formatIso(
+          DateTime.makeUnsafe(Date.parse("2026-12-01T10:00:00.000Z") + after + (index + i) * 1000),
+        ),
       },
     }),
   ).flat();
@@ -565,7 +601,7 @@ it.live(
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
-it.live("rejects offline takeovers without a matching two-way link and a current replica", () =>
+it.live("H4: an unreachable one-way link and a removed link both allow manual activation", () =>
   Effect.gen(function* () {
     const a = yield* machine("A"),
       b = yield* machine("B");
@@ -573,20 +609,10 @@ it.live("rejects offline takeovers without a matching two-way link and a current
     yield* pair(b, a);
     yield* b.peer.exchange(a.id);
     b.net.online = false;
-    expect((yield* Effect.flip(b.claim(request(1, true)))).detail).toContain("双向");
-    b.net.online = true;
-    yield* pair(a, b);
-    yield* b.peer.exchange(a.id);
-    yield* a.stop;
-    yield* Context.get(
-      b.ctx,
-      SqlClient.SqlClient,
-    )`UPDATE vibeboss_super_agent_peer SET replica=NULL`;
-    b.net.online = false;
-    expect((yield* Effect.flip(b.claim(request(1, true)))).detail).toContain("副本");
+    expect((yield* b.claim(request(1, true))).threadId).toBe(threadId);
     yield* b.links.unlink(a.id);
-    expect((yield* Effect.flip(b.claim(request(1, true)))).detail).toContain("关联");
-    expect((yield* b.state).threadId).toBeNull();
+    yield* b.peer.refresh;
+    expect((yield* b.state).hostUncertain).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 it.live("arbitrates simultaneous first opens before exposing a second host", () =>
@@ -636,5 +662,268 @@ it.live(
       yield* a.links.list;
       yield* wait(false);
       expect((yield* a.state).host?.epoch).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "H1, H3: recover 25 missed messages in time order and keep both memories across a return",
+  () =>
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      a.net.online = b.net.online = false;
+      yield* history(a, 25);
+      yield* a.host.profile.write({ path: "current.md", content: "home workflow" });
+      yield* a.host.profile.write({ path: "decisions.md", append: "home choice" });
+      yield* b.claim(request(1, true));
+      yield* history(b, 2, false, 60000);
+      yield* b.host.profile.write({ path: "current.md", content: "office workflow" });
+      a.net.online = b.net.online = true;
+      const started = yield* Clock.currentTimeMillis;
+      yield* a.peer.exchange(b.id);
+      yield* Effect.log("H1 append ms " + ((yield* Clock.currentTimeMillis) - started));
+      yield* a.peer.exchange(b.id);
+      const rows = yield* Replica.messages(b.host, 50);
+      expect(rows.recent.map((m) => m.id)).toEqual([
+        ...Array.from({ length: 25 }, (_, i) => a.id + "-" + i),
+        b.id + "-1",
+        b.id + "-2",
+      ]);
+      const first = yield* firstNote(b);
+      expect(first?.note).toContain("home workflow");
+      expect(first?.note).toContain("home choice");
+      expect(first?.note).toContain("office workflow");
+      expect(first?.note).toContain("message 24");
+      yield* first!.accepted;
+      yield* a.claim(request(2));
+      expect((yield* Replica.messages(a.host, 50)).recent).toHaveLength(27);
+      const fs = yield* FileSystem.FileSystem;
+      const folder = a.host.root + "/.vibeboss-memory";
+      const backups = yield* fs.readDirectory(folder);
+      const saved = backups.find((name) => name.includes("A") && name.includes("current"));
+      expect(saved).toBeDefined();
+      expect(yield* fs.readFileString(folder + "/" + saved)).toBe("home workflow");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live("H1: previously independent hosts reconcile even when the winner connects first", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    yield* a.open();
+    yield* b.open();
+    yield* history(b, 2);
+    yield* history(a, 2, false, 60000);
+    yield* b.host.profile.write({ path: "current.md", content: "second workflow" });
+    yield* pair(a, b);
+    yield* pair(b, a);
+    yield* a.peer.exchange(b.id);
+    expect((yield* Replica.messages(a.host, 50)).recent.map((m) => m.id)).toEqual([
+      "B-0",
+      "B-1",
+      "A-0",
+      "A-1",
+    ]);
+    expect((yield* firstNote(a))?.note).toContain("second workflow");
+    const rows = yield* b.host.projections.getThreadRecords(threadId, ["turnItems"], {
+      turnItemTypes: ["task_card"],
+    });
+    expect(rows.turnItems.at(-1)).toMatchObject({
+      record: { body: { kind: "hostMoved", from: "B", to: "A" } },
+    });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live("H2: a stalled first address still gives the verified sync address its own budget", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* linked;
+    b.net.stalled = "http://127.0.0.1:1/";
+    b.net.fallback = a.url;
+    yield* Context.get(
+      b.ctx,
+      SqlClient.SqlClient,
+    )`UPDATE peer_environment_links SET urls_json=${JSON.stringify(["http://127.0.0.1:1"])} WHERE environment_id=${a.id}`;
+    const before = yield* Clock.currentTimeMillis;
+    b.net.probeAt = before;
+    const result = yield* b.claim(request(1, true));
+    yield* Effect.log("H2 total ms " + ((yield* Clock.currentTimeMillis) - before));
+    expect(result.hostUncertain).toBe(false);
+    expect((yield* a.state).threadId).toBeNull();
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live("H2: local changes retry a missed exchange without a page or a link status refresh", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* linked;
+    a.net.online = b.net.online = false;
+    yield* Effect.flip(a.peer.exchange(b.id));
+    yield* a.peer.refresh;
+    a.net.online = true;
+    const fresh = yield* Stream.fromSubscription(
+      yield* PubSub.subscribe(a.cards.store.changes),
+    ).pipe(
+      Stream.mapEffect(() => a.state),
+      Stream.filter((s) => !s.hostUncertain),
+      Stream.runHead,
+      Effect.timeout("5 seconds"),
+      Effect.forkScoped,
+    );
+    yield* history(a, 1);
+    yield* Fiber.join(fresh);
+    expect((yield* b.peer.copy(a.id))?.snapshot?.recent[0]?.id).toBe("A-0");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live("H3: later fresh contexts include imported history before the new local messages", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* linked;
+    yield* history(a, 22);
+    yield* b.claim(request(1));
+    yield* (yield* firstNote(b))!.accepted;
+    yield* history(b, 2, false, 50000);
+    const rows = yield* b.host.recent(MessageId.make("next"));
+    expect(rows).toHaveLength(20);
+    expect(rows[0]).toContain("message 4");
+    expect(rows.at(-1)).toContain("message 23");
+    yield* history(b, 1, true, 60000);
+    expect(yield* b.host.recent(MessageId.make("next"))).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live("H4: manual activation after unlink works even without a cached snapshot", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* linked;
+    yield* b.links.unlink(a.id);
+    yield* Context.get(
+      b.ctx,
+      SqlClient.SqlClient,
+    )`UPDATE vibeboss_super_agent_peer SET replica=NULL`;
+    const result = yield* b.claim(request(1));
+    expect(result).toMatchObject({
+      threadId,
+      hostUncertain: false,
+      host: { environmentId: b.id, epoch: 2 },
+    });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live(
+  "H5: explicit takeover completes a prepared move if the commit reply and host are gone",
+  () =>
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      yield* history(a, 2);
+      b.net.loseCommit = true;
+      yield* Effect.flip(b.claim(request(1)));
+      yield* a.stop;
+      expect((yield* b.claim(request(1, true))).threadId).toBe(threadId);
+      expect((yield* Replica.messages(b.host, 20)).recent).toHaveLength(2);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live("H6: both totals, undo and the source of a story survive colliding card numbers", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* linked;
+    for (const n of [a, b]) {
+      const c = yield* work(n, n === a ? "From A" : "From B");
+      yield* n.cards.store.change({ kind: "test", input: { id: c.id } }, (s, at) => ({
+        ...s,
+        stage: "done",
+        finishedAt: at,
+      }));
+    }
+    yield* a.host.profile.write({ path: "current.md", content: "one" });
+    yield* a.host.profile.write({ path: "current.md", oldText: "one", newText: "two" });
+    yield* a.host.profile.write({ path: "decisions.md", append: "#1 shipped" });
+    const old = (yield* a.host.profile.get).chapters.story[0]!;
+    yield* b.claim(request(1));
+    const profile = yield* b.host.profile.get;
+    expect(profile.finishedCards).toBe(2);
+    expect((yield* a.state).level).toEqual((yield* b.state).level);
+    expect(profile.chapters.story[0]?.card).toEqual(old.card);
+    const change = (yield* b.host.profile.history).find((row) => row.chapter === "manner")!;
+    expect(change.undoable).toBe(true);
+    const result = yield* b.host.profile.undo({
+      changeId: change.id,
+      expectedRevision: profile.revision,
+    });
+    expect(result.chapters.manner[0]?.text).toBe("one");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("H6: retains image-only turns and restores the preferred provider on return", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* linked;
+    const preferred = { instanceId: ProviderInstanceId.make("unavailable"), model: "saved" };
+    yield* a.cards.agent.update((s) => ({ ...s, modelSelection: preferred }));
+    yield* Context.get(a.ctx, EventSinkV2).write({
+      events: importedMessageEvents({
+        prefix: "test",
+        threadId,
+        index: 0,
+        message: {
+          role: "user",
+          text: "",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          attachments: [
+            { type: "image", id: "only", name: "a.png", mimeType: "image/png", sizeBytes: 2 },
+          ],
+        },
+      }),
+    });
+    const result = yield* b.claim(request(1));
+    expect((yield* Replica.messages(b.host, 2)).recent[0]?.text).toContain("图片在A电脑上");
+    expect(result.modelSelection).toEqual(preferred);
+    expect((yield* b.host.intake(message("next"))).modelSelection?.instanceId).toBe(instanceId);
+    expect((yield* a.claim(request(2))).modelSelection).toEqual(preferred);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live("H5: a stranded asking record does not block a new explicit request", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* linked;
+    const move = {
+      from: b.id,
+      to: a.id,
+      moveId: "stranded",
+      label: "B",
+      expectedEpoch: 1,
+      offline: false,
+    };
+    yield* Context.get(
+      b.ctx,
+      SqlClient.SqlClient,
+    )`UPDATE vibeboss_super_agent_peer SET decision=${JSON.stringify({ move, phase: "asking" })}`;
+    yield* b.cards.agent.update((s) => ({ ...s, handover: { phase: "preparing", to: "B" } }));
+    expect((yield* b.claim(request(1))).threadId).toBe(threadId);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "H5: restarting while asking sends the missing cancellation when the old host reconnects",
+  () =>
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      a.net.online = b.net.online = false;
+      const move = {
+        from: b.id,
+        to: a.id,
+        moveId: "abandoned",
+        label: "B",
+        expectedEpoch: 1,
+        offline: false,
+      };
+      for (const n of [a, b]) {
+        const phase = n === a ? "offered" : "asking";
+        yield* Context.get(
+          n.ctx,
+          SqlClient.SqlClient,
+        )`UPDATE vibeboss_super_agent_peer SET decision=${JSON.stringify({ move, phase })}`;
+        yield* n.cards.agent.update((s) => ({ ...s, handover: { phase: "preparing", to: "B" } }));
+      }
+      const back = yield* b.restart;
+      expect((yield* back.state).handover?.phase).toBe("failed");
+      const changes = yield* PubSub.subscribe(a.cards.store.changes);
+      a.net.online = b.net.online = true;
+      yield* a.peer.exchange(b.id);
+      if ((yield* a.state).handover?.phase !== "failed")
+        yield* Stream.fromSubscription(changes).pipe(
+          Stream.mapEffect(() => a.state),
+          Stream.filter((s) => s.handover?.phase === "failed"),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        );
+      expect((yield* a.state).threadId).toBe(threadId);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -44,7 +44,11 @@ interface Input {
     TaskCardSummary,
     "number" | "title" | "updatedAt" | "projectId" | "status" | "activity"
   >[];
-  remote?: readonly { label: string; cards: readonly import("./Replica.ts").Card[] }[];
+  remote?: readonly {
+    environmentId?: string;
+    label: string;
+    cards: readonly import("./Replica.ts").Card[];
+  }[];
   recent?: readonly string[];
 }
 function recentExcerpt(messages: readonly string[]) {
@@ -64,7 +68,13 @@ export function pack(input: Input) {
   );
   const active = projects.filter((p) => p.lastActivityAt >= since || activeIds.has(p.id));
   const numbered = (items: typeof chapters.about) =>
-    items.map((p) => p.text + "（编号 " + p.id + "）").join("\n\n");
+    items
+      .map((p) => {
+        const owner =
+          p.card?.ref && input.remote?.find((r) => r.environmentId === p.card?.ref?.environmentId);
+        return (owner ? owner.label + " " : "") + p.text + "（编号 " + p.id + "）";
+      })
+      .join("\n\n");
   const index = chapters.about.map((p, i) => i + 1 + " → 编号 " + p.id).join("，");
   const about = input.files
     ? index

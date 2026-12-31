@@ -8,9 +8,10 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
-import { folderOf } from "../ProjectMemory.ts";
+import { folderOf, readOptional, hashOf } from "../ProjectMemory.ts";
 import { atomic } from "../RulesVersions.ts";
-import { id, json } from "../SyncStore.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { id, json, now } from "../SyncStore.ts";
 import { threadId } from "./Identity.ts";
 import * as Profile from "./Profile.ts";
 import * as Replica from "./Replica.ts";
@@ -49,19 +50,43 @@ export const make = Effect.fn("SuperAgent.stage")(function* (host: Replica.Local
   const fs = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const path = yield* Path.Path;
   const folder = yield* folderOf(host.root);
+  const sql = yield* SqlClient.SqlClient;
   const sink = yield* EventSinkV2;
   const append = Effect.fn("SuperAgent.append")(function* (transfer: Transfer) {
     const events: OrchestrationV2DomainEvent[] = [];
     const ids = transfer.entries.flatMap((e) => ("id" in e ? [e.id] : []));
     const known = yield* host.projections.getMessagesById(threadId, ids);
-    let next = yield* host.projections.getNextTurnItemOrdinal(threadId);
-    for (const entry of transfer.entries) {
+    // Only re-number this thread's displaced suffix, using normal projection events.
+    const { turnItems } = yield* host.projections.getThreadRecords(threadId, ["turnItems"]);
+    let cursor = 0,
+      next = 1;
+    const insert = (at: number) => {
+      while (cursor < turnItems.length) {
+        const item = turnItems[cursor]!;
+        if ((item.startedAt ?? item.updatedAt).epochMilliseconds > at) break;
+        cursor++;
+        next = Math.max(next, item.ordinal);
+        if (next !== item.ordinal)
+          events.push({
+            type: "turn-item.updated",
+            threadId,
+            id: EventId.make(id()),
+            occurredAt: item.updatedAt,
+            payload: { ...item, ordinal: next },
+          });
+        next++;
+      }
+      return next++;
+    };
+    for (const entry of transfer.entries.toSorted(
+      (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+    )) {
       if ("id" in entry) {
         if (known.has(entry.id)) continue;
         events.push(
           ...importedMessageEvents({
-            prefix: "super-agent",
-            index: next++ - 1,
+            prefix: "super-agent:" + hashOf(entry.id),
+            index: insert(Date.parse(entry.createdAt)) - 1,
             threadId,
             messageId: entry.id,
             message: entry,
@@ -92,7 +117,7 @@ export const make = Effect.fn("SuperAgent.stage")(function* (host: Replica.Local
           providerTurnId: null,
           nativeItemRef: null,
           parentItemId: null,
-          ordinal: old?.ordinal ?? next++,
+          ordinal: old?.ordinal ?? insert(at.epochMilliseconds),
           status: "completed",
           title: null,
           startedAt: at,
@@ -102,8 +127,62 @@ export const make = Effect.fn("SuperAgent.stage")(function* (host: Replica.Local
         },
       });
     }
-    if (events.length) yield* sink.write({ events });
+    if (events.length) {
+      insert(Infinity);
+      // EventSink normalizes positions before storing events. Reserve the exact
+      // slots in the same transaction so earlier imports can precede local turns.
+      const positions = events.flatMap((e) =>
+        e.type === "turn-item.updated" ? [{ id: e.payload.id, ordinal: e.payload.ordinal }] : [],
+      );
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`DELETE FROM orchestration_v2_turn_item_positions WHERE thread_id=${threadId} AND turn_item_id IN (SELECT json_extract(value,'$.id') FROM json_each(${json(positions)}))`;
+          yield* sql`INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)
+          SELECT ${threadId},json_extract(value,'$.id'),json_extract(value,'$.ordinal') FROM json_each(${json(positions)})`;
+          yield* sink.write({ events });
+        }),
+      );
+    }
   });
+  const memory = Effect.fn("SuperAgent.preserve")(function* (
+    snapshot: Replica.Snapshot,
+    replace: boolean,
+  ) {
+    const changes: string[] = [];
+    const label = replace ? yield* host.local.label : snapshot.host.label;
+    const suffix =
+      label.replaceAll(/[^a-zA-Z0-9一-龥_-]/gu, "_").slice(0, 60) +
+      "-" +
+      (yield* now).replaceAll(":", "-");
+    for (const key of ["current", "decisions"] as const) {
+      const name = key + ".md";
+      const before = (yield* readOptional(folder, name)) ?? "";
+      const incoming = snapshot[key];
+      if (before === incoming) continue;
+      const backup = replace ? before : incoming;
+      if (backup) yield* atomic(path.join(folder, key + "-" + suffix + ".md"), backup);
+      if (replace) yield* atomic(path.join(folder, name), incoming);
+      else if (incoming)
+        changes.push(name + " 本机内容\n" + before + "\n" + label + " 的内容\n" + incoming);
+    }
+    if (snapshot.log) yield* host.profile.mergeLog(snapshot.log);
+    return changes.length
+      ? ["两台电脑的记忆有差异。请核对以下内容，将需要保留的部分合并后写回。", ...changes].join(
+          "\n",
+        )
+      : "";
+  });
+  const supplement = Effect.fn("SuperAgent.supplement")(
+    function* (transfer: Transfer) {
+      const { snapshot } = transfer;
+      const merge = yield* memory(snapshot, false);
+      yield* append(transfer);
+      if (merge || transfer.entries.length)
+        yield* sql`UPDATE vibeboss_super_agent_peer SET pending=${json({ reset: true, merge })} WHERE peer=${snapshot.host.environmentId}`;
+    },
+    Effect.provide(fs),
+    Effect.mapError(Profile.failed),
+  );
   const stage = Effect.fn("SuperAgent.prepareHost")(
     function* (transfer: Transfer) {
       const { snapshot } = transfer;
@@ -115,11 +194,10 @@ export const make = Effect.fn("SuperAgent.stage")(function* (host: Replica.Local
           : preferred;
       if (!selection) return yield* Profile.error("unavailable", "请先添加可用的智能体。");
       yield* host.local.ensure(selection);
-      yield* atomic(path.join(folder, "current.md"), snapshot.current);
-      yield* atomic(path.join(folder, "decisions.md"), snapshot.decisions);
+      yield* memory(snapshot, true);
       yield* append(transfer);
       return {
-        modelSelection: selection,
+        modelSelection: model ?? selection,
         drivers,
         firstOpenedAt: snapshot.firstOpenedAt,
         autoStart: snapshot.autoStart,
@@ -130,5 +208,5 @@ export const make = Effect.fn("SuperAgent.stage")(function* (host: Replica.Local
     Effect.provide(fs),
     Effect.mapError(Profile.failed),
   );
-  return stage;
+  return { stage, supplement, append };
 });

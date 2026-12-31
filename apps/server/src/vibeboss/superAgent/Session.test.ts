@@ -71,6 +71,7 @@ it.effect(
       };
       const reads: string[][] = [];
       const projections = {
+        getMessagesById: () => Effect.succeed(new Map(messages.map((m) => [m.id, m]))),
         getThreadRecords: (
           _id: string,
           fields: string[],
@@ -159,6 +160,22 @@ it.effect(
         } as unknown as ProviderRegistry["Service"]),
         Effect.provideService(OrchestratorV2, {
           getThreadShell: () => Effect.succeed(null),
+          getTimelinePage: () =>
+            Effect.succeed({
+              hasEarlier: false,
+              items: messages.map((m, i) => ({
+                position: i,
+                item: {
+                  type: "user_message",
+                  messageId: m.id,
+                  ordinal: i + 1,
+                  text: m.text,
+                  startedAt: m.createdAt,
+                  attachments: [],
+                  freshContext: runs[i]?.freshContext,
+                },
+              })),
+            }),
           dispatch: (input: unknown) => Effect.sync(() => dispatched.push(input)),
         } as unknown as OrchestratorV2["Service"]),
         Effect.provideService(
@@ -262,14 +279,15 @@ it.effect(
         userMessageId: "second",
         freshContext: true,
       });
-      messages.push({ ...messages[0]!, id: "second", text: "next" });
+      messages.push({ ...messages[0]!, id: "second", text: "current message excluded" });
       reads.length = 0;
       const after = (yield* host.prepare(
         instanceId,
         { ...target, providerThreadId: "pt2" },
         { messageId: MessageId.make("second"), toolsMissing: false },
       ))!;
-      expect.soft(reads).toEqual([["runs"], ["messages"]]);
+      expect.soft(reads).toEqual([]);
+      expect(after.note).not.toContain("current message excluded");
       expect(after.note).toContain("old information");
       expect(after.note).not.toContain(TASK_CARD_FALLBACK);
       const clear = yield* trigger("clear", true);

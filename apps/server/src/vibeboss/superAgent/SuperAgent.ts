@@ -1,3 +1,4 @@
+import { TaskCardSize } from "@t3tools/contracts/vibebossTaskCards";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -25,6 +26,7 @@ import type { Store } from "../taskCards/TaskCardStore.ts";
 
 const SchemaEquivalence = Schema.toEquivalence(SuperAgentState.fields.drivers);
 const Stored = Schema.Struct(Struct.omit(SuperAgentState.fields, ["level", "finishedCards"]));
+const decodeFinished = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(TaskCardSize)));
 const decode = Schema.decodeEffect(Schema.fromJsonString(Stored));
 const encode = Schema.encodeEffect(Schema.fromJsonString(Stored));
 const failed = () => new SuperAgentError({ code: "failed", detail: "Super Agent 状态读写失败。" });
@@ -85,7 +87,19 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
     .withTransaction(
       Effect.gen(function* () {
         const config = yield* read;
-        const finished = yield* store.finished;
+        const groups = [{ peer: service?.host.environmentId ?? "", sizes: yield* store.finished }];
+        const peers = yield* sql<{
+          peer: string;
+          sizes: string;
+        }>`SELECT peer,json_extract(replica,'$.finished') AS sizes FROM vibeboss_super_agent_peer WHERE linked_at IS NOT NULL AND json_extract(replica,'$.finished') IS NOT NULL`;
+        for (const row of peers)
+          groups.push({
+            peer: row.peer,
+            sizes: [...(yield* decodeFinished(row.sizes))],
+          });
+        const finished = groups
+          .sort((a, b) => a.peer.localeCompare(b.peer))
+          .flatMap((g) => g.sizes);
         return {
           ...config,
           revision: config.revision + finished.length,
@@ -119,7 +133,11 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
     refresh: Effect.Effect<void>;
     elect: (candidate: SuperAgentHost) => Effect.Effect<SuperAgentHost, SuperAgentError>;
     cards: Effect.Effect<
-      readonly { label: string; cards: readonly import("./Replica.ts").Card[] }[]
+      readonly {
+        environmentId?: string;
+        label: string;
+        cards: readonly import("./Replica.ts").Card[];
+      }[]
     >;
   };
   let remote: Remote | undefined;
@@ -145,11 +163,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
           });
         const created = Identity.isSuperAgent(config);
         if (!created) yield* host.ensure(selection);
-        if (
-          created &&
-          SchemaEquivalence(config.drivers, drivers) &&
-          config.modelSelection === selection
-        )
+        if (created && SchemaEquivalence(config.drivers, drivers) && config.modelSelection !== null)
           return config;
         const claimedAt = DateTime.formatIso(yield* DateTime.now);
         const label = config.host?.label ?? (yield* host.label);
@@ -173,7 +187,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
                 projectId: Identity.projectId,
                 threadId: Identity.threadId,
                 drivers,
-                modelSelection: selection,
+                modelSelection: current.modelSelection ?? selection,
               },
         );
         if (result.host?.environmentId !== host.environmentId) return yield* notHost();

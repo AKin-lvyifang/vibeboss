@@ -26,6 +26,7 @@ import { PeerHttpClient } from "../PeerHttpClient.ts";
 import { bindPeerSession } from "../SyncStore.ts";
 import { threadId } from "./Identity.ts";
 import * as Profile from "./Profile.ts";
+import * as Transfer from "./Transfer.ts";
 import * as Move from "./Move.ts";
 import * as Replica from "./Replica.ts";
 
@@ -38,8 +39,17 @@ const Request = Schema.Union([
     to: EnvironmentId,
     host: SuperAgentHost,
   }),
+  Schema.Struct({
+    action: Schema.Literal("collect"),
+    from: EnvironmentId,
+    to: EnvironmentId,
+    epoch: SuperAgentHost.fields.epoch,
+    ack: Schema.optionalKey(Schema.Boolean),
+    transfer: Schema.optionalKey(Transfer.Transfer),
+  }),
   Move.Request,
 ]);
+const decodeTransfer = Schema.decodeUnknownEffect(Schema.NullOr(Transfer.Transfer));
 const hostReply = Schema.decodeUnknownEffect(SuperAgentHost);
 const moveReply = Schema.decodeUnknownEffect(Move.Reply);
 const decode = Schema.decodeUnknownEffect(Request);
@@ -77,7 +87,11 @@ const endpoint = Effect.gen(function* () {
 }).pipe(Effect.orElseSucceed(() => refused(400)));
 export const http = HttpRouter.addAll(Effect.succeed([HttpRouter.route("POST", path, endpoint)]));
 
-export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local) {
+export const start = Effect.fn("SuperAgent.peer")(function* (
+  host: Replica.Local,
+  verified?: (id: EnvironmentId, at: DateTime.Utc) => Effect.Effect<string | undefined>,
+) {
+  const scope = yield* Effect.scope;
   const links = yield* PeerLinks;
   const sql = yield* SqlClient.SqlClient;
   const client = yield* PeerHttpClient;
@@ -93,15 +107,12 @@ export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local
       ? DateTime.formatIso(link.value.linkedAt)
       : undefined;
   });
-  const skip = new Set<EnvironmentId>();
-  const silent = new Set<EnvironmentId>();
   const offline = (e: unknown) =>
     isLinkedPeerSilent(e) || Cause.isTimeoutError(e) || HttpClientError.isHttpClientError(e);
   const invalidate = (id: EnvironmentId) =>
     sql`UPDATE vibeboss_super_agent_peer SET linked_at=NULL WHERE peer=${id}`;
   const disconnected = Effect.fn("SuperAgent.disconnected")(
     function* (id: EnvironmentId) {
-      silent.add(id);
       const state = yield* host.agent.state;
       if (
         state.host?.environmentId === self &&
@@ -112,24 +123,22 @@ export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local
     },
     (effect) => effect.pipe(Effect.ignore),
   );
+  const outdated = Profile.error("unavailable", "请先更新另一台电脑上的 VibeBoss。");
   const resolve = Effect.fn("SuperAgent.resolve")(function* (id: EnvironmentId) {
-    const target = yield* links.resolve(id, true).pipe(
-      Effect.tapError((e) => {
-        if (e.reason !== "incompatible" && e.reason !== "expired" && e.reason !== "unknown_link")
-          return Effect.void;
-        skip.add(id);
-        return invalidate(id);
-      }),
-    );
-    if (!target.capabilities.linkSuperAgentV1 || target.link.access !== "full-access") {
-      skip.add(id);
-      yield* invalidate(id);
-      return yield* Profile.error(
-        "unavailable",
-        target.link.access !== "full-access"
-          ? "请先关联为完全访问。"
-          : "请先更新另一台电脑上的 VibeBoss。",
+    const target = yield* links
+      .resolve(id, true, verified ? (at) => verified(id, at) : undefined)
+      .pipe(
+        Effect.tapError((e) => {
+          if (e.reason !== "incompatible" && e.reason !== "expired" && e.reason !== "unknown_link")
+            return Effect.void;
+          return invalidate(id);
+        }),
       );
+    if (!target.capabilities.linkSuperAgentV1 || target.link.access !== "full-access") {
+      yield* invalidate(id);
+      return yield* target.link.access !== "full-access"
+        ? Profile.error("unavailable", "请先关联为完全访问。")
+        : outdated;
     }
     const post = Effect.fn("SuperAgent.request")(function* (body: typeof Request.Type) {
       const request = HttpClientRequest.post(target.url + path).pipe(
@@ -153,7 +162,7 @@ export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local
     return { link: target.link, post };
   });
   const send = Effect.fn("SuperAgent.sendMove")(function* (request: typeof Move.Request.Type) {
-    const peer = yield* resolve(request.move.to).pipe(Effect.timeout("5 seconds"));
+    const peer = yield* resolve(request.move.to);
     const data = yield* peer
       .post(request)
       .pipe(Effect.timeout(request.action === "prepare" ? "135 seconds" : "10 seconds"));
@@ -163,56 +172,96 @@ export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local
     function* (id: EnvironmentId) {
       const { post, link } = yield* resolve(id);
       const incoming = yield* reply(
-        yield* post({ action: "exchange", copy: yield* store.send(id, true) }),
+        yield* post({ action: "exchange", copy: yield* store.send(id, true) }).pipe(
+          Effect.timeout("5 seconds"),
+        ),
       );
       if (incoming.from !== id) return yield* Profile.error("conflict", "关联电脑不匹配。");
       yield* store.accept(incoming, DateTime.formatIso(link.linkedAt));
-      silent.delete(id);
+      if (incoming.reverse) {
+        const owner = (yield* host.agent.state).host;
+        if (owner) {
+          const body = { action: "collect" as const, from: self, to: id, epoch: owner.epoch };
+          if (owner.environmentId === self && incoming.retired) {
+            const transfer = yield* decodeTransfer(
+              yield* post(body).pipe(Effect.timeout("135 seconds")),
+            );
+            if (transfer) {
+              yield* moves.accept(id, owner.epoch, transfer);
+              yield* post({ ...body, ack: true }).pipe(Effect.timeout("10 seconds"));
+            }
+          } else if (owner.environmentId === id) {
+            const transfer = yield* moves.collect(id, owner.epoch, false);
+            if (transfer) {
+              yield* post({ ...body, transfer }).pipe(Effect.timeout("10 seconds"));
+              yield* moves.collect(id, owner.epoch, true);
+            }
+          }
+        }
+      }
       return incoming;
     },
-    Effect.timeout("5 seconds"),
     (effect, id) =>
       effect.pipe(Effect.tapError((e) => (offline(e) ? disconnected(id) : Effect.void))),
   );
-  const probe = Effect.fn("SuperAgent.probe")(function* (peer: EnvironmentId, takeover: boolean) {
+  const probe: Parameters<typeof Move.make>[3] = Effect.fn("SuperAgent.probe")(function* (
+    peer: EnvironmentId,
+    takeover: boolean,
+  ) {
+    const info = yield* links.get(peer);
+    if (links.disabled || (Option.isSome(info) && info.value.access !== "full-access"))
+      return yield* Profile.error("unavailable", "请先关联为完全访问。");
     const linked = yield* linkDate(peer);
-    if (!linked)
-      return yield* Profile.error("unavailable", "关联已失效，请重新关联并允许完全访问。");
-    if (skip.has(peer))
-      return yield* Profile.error("unavailable", "请先更新另一台电脑上的 VibeBoss。");
+    const local = Effect.gen(function* () {
+      const copy = yield* store.copy(peer);
+      return {
+        snapshot: copy?.snapshot ?? (yield* store.localSnapshot),
+        offline: true,
+        alone: true,
+      };
+    });
+    if (!linked) return yield* local;
     const result = yield* exchange(peer).pipe(Effect.result);
-    if (result._tag === "Success") return { copy: result.success, offline: false };
+    if (result._tag === "Success")
+      return { snapshot: result.success.snapshot, offline: false, alone: false };
     if (!offline(result.failure)) return yield* Profile.failed(result.failure);
-    if (!takeover) return yield* Profile.error("unavailable", "主机不在线，无法手动切换。");
     const copy = yield* store.copy(peer);
+    if (copy && !copy.reverse) return yield* local;
+    if (!takeover) return yield* Profile.error("unavailable", "主机不在线，无法手动切换。");
     if (!copy?.snapshot) return yield* Profile.error("unavailable", "没有主机副本，请先连接主机。");
-    if (!copy.reverse) return yield* Profile.error("unavailable", "断网接手需要两台电脑双向关联。");
     const [valid] =
       yield* sql`SELECT 1 FROM vibeboss_super_agent_peer WHERE peer=${peer} AND linked_at=${linked}`;
     if (!valid || (yield* linkDate(peer)) !== linked)
       return yield* Profile.error("unavailable", "关联已变化，请先连接主机更新副本。");
-    return { copy, offline: true };
+    return { snapshot: copy.snapshot, offline: true, alone: false };
   }, Effect.mapError(Profile.failed));
   const moves = yield* Move.make(host, store, send, probe);
   const receive: Receive = Effect.fn("SuperAgent.receive")(function* (request, session) {
     const { from, to } =
       request.action === "exchange"
         ? request.copy
-        : request.action === "first"
+        : request.action === "first" || request.action === "collect"
           ? request
           : request.move;
     if (self !== to || from === self) return yield* Profile.error("conflict", "关联电脑不匹配。");
     yield* bind(session, from, request.action === "exchange");
+    if (request.action === "collect") {
+      if (!(yield* linkDate(from))) return yield* Profile.notHost();
+      if (request.transfer) {
+        yield* moves.accept(from, request.epoch, request.transfer);
+        return null;
+      }
+      return yield* moves.collect(from, request.epoch, !!request.ack);
+    }
     if (request.action === "first") {
       if (self >= from || request.host.environmentId !== from || request.host.epoch !== 1)
         return yield* Profile.error("conflict", "首任主机不匹配。");
       return yield* host.agent.reserve(request.host);
     }
     if (request.action !== "exchange") return yield* moves.receive(request);
-    silent.delete(from);
-    skip.delete(from);
     const date = yield* linkDate(from);
     yield* store.accept(request.copy, date);
+    if (date) yield* moves.recover(from).pipe(Effect.ignore, Effect.forkIn(scope));
     return yield* store.send(from, !!date);
   }, Effect.mapError(Profile.failed));
   yield* Effect.acquireRelease(
@@ -223,38 +272,46 @@ export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local
       }),
   );
   const names = links.names.pipe(Effect.orElseSucceed(() => []));
-  const sync = Effect.fn("SuperAgent.sync")(function* (force: boolean) {
-    for (const { environmentId: id } of yield* names)
-      if (!skip.has(id) && (force || !silent.has(id)))
+  const refresh = Effect.gen(function* () {
+    const active = yield* names;
+    if (!active.length) {
+      const current = yield* host.agent.state;
+      if (current.host?.environmentId === self && current.hostUncertain)
+        yield* host.agent.update((s) => ({ ...s, hostUncertain: false }));
+    }
+    for (const { environmentId: id } of active)
+      if (yield* linkDate(id))
         yield* exchange(id).pipe(Effect.andThen(moves.recover(id)), Effect.ignore);
-  });
-  const refresh = sync(true);
+  }).pipe(Effect.ignore);
   const cards = Effect.gen(function* () {
     const result = [];
     for (const { environmentId: id } of yield* names) {
       if (!(yield* linkDate(id))) continue;
       const copy = yield* store.copy(id);
-      if (copy) result.push({ label: copy.label, cards: copy.cards });
+      if (copy) result.push({ environmentId: id, label: copy.label, cards: copy.cards });
     }
     return result;
   }).pipe(Effect.orElseSucceed(() => []));
   // Only the higher id calls across the link. Neither side waits on its own request.
   const elect = Effect.fn("SuperAgent.elect")(function* (candidate: SuperAgentHost) {
     const lower = (yield* names).find((n) => n.environmentId < self);
-    if (!lower || skip.has(lower.environmentId) || silent.has(lower.environmentId))
-      return candidate;
+    if (!lower) return candidate;
     const to = lower.environmentId;
     return yield* Effect.gen(function* () {
       const { post } = yield* resolve(to);
       const winner = yield* hostReply(
-        yield* post({ action: "first", from: self, to, host: candidate }),
+        yield* post({ action: "first", from: self, to, host: candidate }).pipe(
+          Effect.timeout("5 seconds"),
+        ),
       );
       if (winner.environmentId !== self && winner.environmentId !== to)
         return yield* Profile.error("conflict", "首任主机不匹配。");
       return winner;
     }).pipe(
-      Effect.timeout("5 seconds"),
-      Effect.catchIf(offline, () => Effect.succeed(candidate)),
+      Effect.catchIf(
+        (e) => offline(e) || e === outdated,
+        () => Effect.succeed(candidate),
+      ),
       Effect.mapError(Profile.failed),
     );
   });
@@ -272,16 +329,11 @@ export const start = Effect.fn("SuperAgent.peer")(function* (host: Replica.Local
     Stream.map(() => undefined),
   );
   const connected = (links.connectionChanges ?? Stream.empty).pipe(
-    Stream.mapEffect(({ id, online }) => {
-      if (!online) return disconnected(id);
-      skip.delete(id);
-      silent.delete(id);
-      return Effect.void;
-    }),
+    Stream.mapEffect(({ id, online }) => (online ? Effect.void : disconnected(id))),
   );
   yield* Stream.merge(Stream.merge(changes, messages), connected).pipe(
     Stream.debounce("150 millis"),
-    Stream.runForEach(() => sync(false)),
+    Stream.runForEach(() => refresh),
     Effect.forkScoped,
   );
   yield* refresh.pipe(Effect.forkScoped);
