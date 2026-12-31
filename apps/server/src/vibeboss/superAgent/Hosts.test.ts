@@ -14,6 +14,8 @@ import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
 import { threadId } from "./Identity.ts";
+import * as TestClock from "effect/testing/TestClock";
+import * as Model from "../taskCards/TaskCardModel.ts";
 import * as Clock from "effect/Clock";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
@@ -119,6 +121,7 @@ const machine = Effect.fn("Hosts.machine")(function* (
     available: true,
     loseCommit: false,
     loseCard: false,
+    autoPosts: 0,
     failNotice: false,
     fallback: "",
     probeAt: 0,
@@ -141,10 +144,14 @@ const machine = Effect.fn("Hosts.machine")(function* (
     if (!net.online) return Promise.reject(new TypeError("disconnected"));
     if ((input instanceof Request ? input.url : String(input)).endsWith("/super-agent"))
       net.requests++;
+    const auto =
+      !!init?.body &&
+      new TextDecoder().decode(init.body as Uint8Array).includes('"action":"cardAuto"');
+    if (auto) net.autoPosts++;
     if (
       net.loseCard &&
       init?.body &&
-      new TextDecoder().decode(init.body as Uint8Array).includes('"action":"cardRun"')
+      (auto || new TextDecoder().decode(init.body as Uint8Array).includes('"action":"cardRun"'))
     ) {
       return next(input, init).then(async (response) => {
         await response.text();
@@ -223,6 +230,10 @@ const machine = Effect.fn("Hosts.machine")(function* (
         prepare: (_c, id) =>
           Effect.succeed({
             threadId: ThreadId.make("lead-" + id),
+            usageLimits: {
+              checkedAt: "2026-12-31T12:00:00.000Z",
+              windows: [{ id: "w", kind: "weekly" as const, label: "W", usedPercent: 30 }],
+            },
             create: Effect.sync(() => {
               starts.push(id);
             }),
@@ -1590,4 +1601,106 @@ it.live("S5b 10: read-only and expired links refuse work with distinct reasons",
       expect(yield* b.cards.store.list(undefined)).toHaveLength(0);
     }),
   ),
+);
+it.live(
+  "S5c 7: two stores share the limits and the card owner starts once after a lost reply",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const remote = yield* work(b, "remote");
+        yield* b.cards.store.change({ kind: "later", input: { id: remote.id } }, (c, t) =>
+          Model.move(
+            {
+              ...c,
+              idea: { priority: "high", priorityPinned: true, findings: [], mentionedAt: t },
+            },
+            "later",
+            t,
+          ),
+        );
+        const local = yield* work(a, "local");
+        yield* a.cards.store.change({ kind: "later", input: { id: local.id } }, (c, t) =>
+          Model.move(c, "later", t),
+        );
+        const questions = Effect.fn("questions")(function* (node: Machine) {
+          for (const id of ["q1", "q2"]) {
+            yield* node.cards.store.create({
+              id,
+              projectId: null,
+              projectTitle: "",
+              title: id,
+              description: "Check",
+              origin: "superAgent",
+              stage: "active",
+              kind: "doc",
+              size: "small",
+            });
+            yield* node.cards.store.change({ kind: "ask", input: { id } }, (c, t) => ({
+              ...c,
+              ask: { id, gate: "question", question: "继续吗", options: [], askedAt: t },
+            }));
+          }
+        });
+        yield* questions(a);
+        yield* questions(b);
+        yield* a.cards.agent.handlers[M.vibebossSuperAgentConfigure]({
+          autoStart: {
+            ...(yield* a.state).autoStart,
+            enabled: true,
+            pauseWhenWaitingForUser: 3,
+            maxAtOnce: 1,
+          },
+        });
+        a.net.loseCard = true;
+        yield* Effect.gen(function* () {
+          yield* TestClock.setTime(Date.parse("2027-01-01T23:00:00"));
+          yield* a.peer.tick;
+          expect(a.net.autoPosts).toBe(0);
+          yield* a.cards.store.change({ kind: "answer", input: { id: "q1" } }, (c) => ({
+            ...c,
+            ask: null,
+          }));
+          yield* TestClock.adjust("1 hour");
+          yield* a.peer.tick;
+          expect(a.net.autoPosts).toBe(2);
+          expect(b.starts).toHaveLength(1);
+          expect(b.sent.filter((m) => m.threadId !== threadId)).toHaveLength(1);
+          yield* TestClock.adjust("1 hour");
+          yield* a.peer.tick;
+          expect(a.starts).toHaveLength(0);
+          expect((yield* b.cards.store.get(remote.id)).autoStarted).toBe(true);
+        }).pipe(Effect.provide(TestClock.layer()));
+      }),
+    ),
+);
+
+it.live(
+  "S5c 6b: a host move transfers the setting and fences off an outstanding request on the old host",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const c = yield* work(b, "switch");
+        yield* b.cards.store.change({ kind: "later", input: { id: c.id } }, (s, t) =>
+          Model.move(s, "later", t),
+        );
+        const autoStart = { ...(yield* a.state).autoStart, enabled: true, maxAtOnce: 1 as const };
+        yield* a.cards.agent.handlers[M.vibebossSuperAgentConfigure]({ autoStart });
+        const oldRequest = yield* a.peer.tasks.automatic(b.id, 1);
+        expect(oldRequest.summary.candidates.map((item) => item.id)).toEqual([c.id]);
+        expect((yield* b.claim(request(1))).autoStart).toEqual(autoStart);
+        yield* Effect.flip(oldRequest.launch(c.id, "2027-01-01T23:00"));
+        yield* Effect.gen(function* () {
+          yield* TestClock.setTime(Date.parse("2027-01-01T23:00:00"));
+          yield* a.peer.tick;
+          expect(b.starts).toHaveLength(0);
+          yield* b.peer.tick;
+          expect(b.starts).toHaveLength(1);
+          expect(
+            b.sent.filter((m) => m.text.endsWith("23:00 自动开始，之前确认过要做。")),
+          ).toHaveLength(1);
+        }).pipe(Effect.provide(TestClock.layer()));
+      }),
+    ),
 );

@@ -224,13 +224,11 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
         )
           return yield* unavailable();
       }
-      return yield* input.autoStart?.enabled
-        ? unavailable()
-        : update((current) => ({
-            ...current,
-            ...input,
-            robotChosen: current.robotChosen || input.robot !== undefined,
-          }));
+      return yield* update((current) => ({
+        ...current,
+        ...input,
+        robotChosen: current.robotChosen || input.robot !== undefined,
+      }));
     }),
     [M.vibebossSuperAgentOpen]: () => (service ? open(service.host) : unavailable()),
     [M.vibebossSuperAgentClaimHost]: (input) => remote?.claim(input) ?? unavailable(),

@@ -33,6 +33,7 @@ import { error, type Result, type Ports, type Actions } from "../taskCards/TaskC
 import * as Model from "../taskCards/TaskCardModel.ts";
 import * as Tools from "../taskCards/TaskCardTools.ts";
 import { projectId, threadId } from "./Identity.ts";
+import * as AutoStart from "./AutoStart.ts";
 import type * as Replica from "./Replica.ts";
 
 const Command = Schema.Union([
@@ -48,7 +49,17 @@ const envelope = {
   key: TrimmedNonEmptyString,
   fingerprint: TrimmedNonEmptyString,
 };
+const decodeSummary = Schema.decodeUnknownEffect(AutoStart.Summary);
+const decodeStarted = Schema.decodeUnknownEffect(Schema.Boolean);
+const autoEnvelope = Struct.omit(envelope, ["fingerprint"]);
 export const Request = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("cardAutoList"), ...autoEnvelope }),
+  Schema.Struct({
+    action: Schema.Literal("cardAuto"),
+    ...autoEnvelope,
+    id: TrimmedNonEmptyString,
+    when: AutoStart.LocalMinute,
+  }),
   Schema.Struct({ action: Schema.Literal("cardReceipt"), ...envelope }),
   Schema.Struct({
     action: Schema.Literal("cardRun"),
@@ -98,6 +109,7 @@ export const make = Effect.fn("PeerCards.make")(function* (
   upload: Upload,
   copies: (id?: EnvironmentId) => Result<readonly Replica.Replica[]>,
   connect: (id: EnvironmentId) => Result<(request: Request) => Result<unknown>>,
+  copy: Effect.Success<ReturnType<typeof Replica.make>>["copy"],
 ) {
   const self = host.local.environmentId;
   const sql = yield* SqlClient.SqlClient;
@@ -158,6 +170,14 @@ export const make = Effect.fn("PeerCards.make")(function* (
       state.handover?.phase === "preparing"
     )
       return yield* refused();
+    if (r.action === "cardAutoList" || r.action === "cardAuto") {
+      const snapshot = (yield* copy(r.from))?.snapshot;
+      if (state.hostUncertain || !snapshot?.autoStart.enabled || snapshot.host.epoch !== r.epoch)
+        return yield* refused();
+      if (r.action === "cardAutoList") return AutoStart.summary(yield* host.store.list(undefined));
+      if (r.key !== AutoStart.key(r.id, r.when)) return yield* refused();
+      return yield* AutoStart.launch(host, tools.executor, snapshot.autoStart, r.id, r.when);
+    }
     const old = yield* receipt(r.key, r.fingerprint);
     if (old || r.action === "cardReceipt") return old;
     const { command, key, sources } = r;
@@ -233,12 +253,17 @@ export const make = Effect.fn("PeerCards.make")(function* (
     return output;
   }, Effect.mapError(failed));
   const receive = (r: Request, session: string) =>
-    locks.withLock(r.key, handle(r, session)).pipe(
-      Effect.provide(files),
-      Effect.catch((e) =>
-        Effect.succeed({ _tag: "TaskCardError", code: e.code, detail: e.detail }),
-      ),
-    );
+    locks
+      .withLock(
+        r.key,
+        r.action === "cardAuto" ? host.admission(handle(r, session)) : handle(r, session),
+      )
+      .pipe(
+        Effect.provide(files),
+        Effect.catch((e) =>
+          Effect.succeed({ _tag: "TaskCardError", code: e.code, detail: e.detail }),
+        ),
+      );
   const list: Bridge["list"] = Effect.fn("PeerCards.list")(function* (i: TaskCardReadInput) {
     const ids = i.cards ?? (i.card !== undefined ? [i.card] : []);
     return (yield* copies(i.environmentId))
@@ -395,5 +420,21 @@ export const make = Effect.fn("PeerCards.make")(function* (
     }
     return { ...result, clientRequestId: id };
   }, Effect.mapError(failed));
-  return { run, list, receive };
+  // Only the hourly host check requests scheduling data. Ordinary card reads never launch tasks.
+  const automatic = Effect.fn("PeerCards.automatic")(function* (to: EnvironmentId, epoch: number) {
+    const post = yield* connect(to);
+    const base = { from: self, to, epoch };
+    const summary = yield* decodeSummary(
+      yield* post({ ...base, action: "cardAutoList", key: "auto-list" }),
+    );
+    const launch = (id: string, when: string) =>
+      post({ ...base, action: "cardAuto", key: AutoStart.key(id, when), id, when }).pipe(
+        // A lost response can be retried on the same connection with the same durable key.
+        Effect.retry({ times: 1, while: (e) => e.code === "unreachable" }),
+        Effect.flatMap(decodeStarted),
+        Effect.mapError(failed),
+      );
+    return { summary, launch } satisfies AutoStart.Owner;
+  }, Effect.mapError(failed));
+  return { run, list, receive, automatic };
 });

@@ -29,6 +29,7 @@ import * as Profile from "./Profile.ts";
 import * as Transfer from "./Transfer.ts";
 import type { ThreadHandoff } from "../../peer/handoff/ThreadHandoff.ts";
 import { error as cardError } from "../taskCards/TaskCardActions.ts";
+import * as AutoStart from "./AutoStart.ts";
 import * as PeerCards from "./PeerCards.ts";
 import * as Move from "./Move.ts";
 import * as Replica from "./Replica.ts";
@@ -278,13 +279,18 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
       return cardError("unavailable", "detail" in e ? String(e.detail) : String(e));
     }),
   );
-  const tasks = yield* PeerCards.make(host, runtime, upload, copies, connect);
+  const tasks = yield* PeerCards.make(host, runtime, upload, copies, connect, store.copy);
   const receive: Receive = Effect.fn("SuperAgent.receive")(function* (request, session) {
     const { from, to } =
       request.action === "exchange" ? request.copy : "from" in request ? request : request.move;
     if (self !== to || from === self) return yield* Profile.error("conflict", "关联电脑不匹配。");
     yield* bind(session, from, request.action === "exchange");
-    if (request.action === "cardReceipt" || request.action === "cardRun")
+    if (
+      request.action === "cardReceipt" ||
+      request.action === "cardRun" ||
+      request.action === "cardAuto" ||
+      request.action === "cardAutoList"
+    )
       return yield* tasks.receive(request, session);
     if (request.action === "collect") {
       if (!(yield* linkDate(from))) return yield* Profile.notHost();
@@ -382,5 +388,16 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
     Effect.forkScoped,
   );
   yield* refresh.pipe(Effect.forkScoped);
-  return { ...store, tasks, exchange, refresh };
+  const owners = Effect.fn("SuperAgent.autoOwners")(
+    function* (epoch: number) {
+      const result = [];
+      for (const { environmentId: id } of yield* links.names) {
+        if (yield* linkDate(id)) result.push(yield* tasks.automatic(id, epoch));
+      }
+      return result;
+    },
+    Effect.mapError((e) => cardError("unavailable", String(e))),
+  );
+  const tick = runtime ? yield* AutoStart.start(host, runtime.executor, owners) : Effect.void;
+  return { ...store, tasks, exchange, refresh, tick };
 });
