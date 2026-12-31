@@ -1,6 +1,7 @@
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
+  bilingualIssue,
   itemPattern,
   maxBytes,
   mediaPath,
@@ -47,7 +48,12 @@ const digest = (bytes: Uint8Array) =>
   Effect.promise(async () =>
     Buffer.from(await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes))).toString("hex"),
   );
-const collect = Effect.fn("Community.collect")(function* (root: string, dir: string, kind: Kind) {
+const collect = Effect.fn("Community.collect")(function* (
+  root: string,
+  dir: string,
+  kind: Kind,
+  remove: boolean,
+) {
   const path = yield* Path.Path,
     fs = yield* FileSystem.FileSystem,
     internal = yield* makeIsServerInternalPath;
@@ -101,10 +107,15 @@ const collect = Effect.fn("Community.collect")(function* (root: string, dir: str
       if (!stream) return yield* invalid();
       const bytes = Buffer.concat(yield* Stream.runCollect(stream).pipe(Effect.mapError(invalid)));
       total += bytes.length;
-      if (total > maxBytes || !bytes.length) return yield* invalid();
+      if (total > maxBytes) return yield* invalid();
       files.set(name, bytes);
     }
   }
+  if (!remove) {
+    const problem = bilingualIssue(kind, files);
+    if (problem) return yield* refuse(problem.hint);
+  }
+  if ([...files.values()].some((bytes) => !bytes.length)) return yield* invalid();
   return files;
 });
 export const publish = Effect.fn("Community.publish")(function* (
@@ -117,7 +128,8 @@ export const publish = Effect.fn("Community.publish")(function* (
   if (!service) return yield* refuse("请在「设置 → 版本控制与 issue」登录 GitHub 后重试。");
   const viewer = yield* service.viewer.pipe(Effect.mapError(refuse));
   const kind = input.kind,
-    files = yield* Effect.scoped(collect(root, input.dir, kind));
+    remove = input.remove === true,
+    files = yield* Effect.scoped(collect(root, input.dir, kind, remove));
   const file = kind === "skill" ? "market/listing.json" : "plugin.json";
   const meta = yield* details(Buffer.from(files.get(file) ?? []).toString("utf8")).pipe(
     Effect.mapError(() => refuse("请补齐 " + file + " 的 id 和 version。")),
@@ -131,8 +143,7 @@ export const publish = Effect.fn("Community.publish")(function* (
       "编号请用 " + viewer.login.toLowerCase() + ".作品短名，版本请用 1.0.0 格式。",
     );
   const repository = "vibeboss-" + kind + "-" + meta.id.split(".")[1];
-  const repo = viewer.login + "/" + repository,
-    remove = input.remove === true;
+  const repo = viewer.login + "/" + repository;
   if (remove && !input.repoId) return yield* refuse("下架请提供原仓库编号。");
   const hashes = [];
   if (!remove) {

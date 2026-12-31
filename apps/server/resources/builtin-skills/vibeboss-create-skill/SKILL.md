@@ -37,6 +37,8 @@ description: 带用户做一个技能，或修改已有的技能，并装到本�
 
 ## 发布到社区
 
-只有用户主动要求公开时才发布。在 market/listing.json 中填写 id、version、category 和联网域名 hosts。保留 SKILL.md 原有的 name。编号用小写 GitHub 用户名加英文点和作品短名，版本从 1.0.0 开始。补齐 LICENSE 和 market/about.md，移除个人资料。
+只有用户主动要求公开时才发布。在 market/listing.json 中填写 id、version、category 和联网域名 hosts。保留 SKILL.md 原有的 name。编号用小写 GitHub 用户名加英文点和作品短名，版本从 1.0.0 开始。补齐 LICENSE，移除个人资料。
+
+中英文都由你写，不让用户自己翻译。在 `market/listing.json` 里填名称 `name.zh`、`name.en` 和一句话介绍 `summary.zh`、`summary.en`。详细说明分别写在 `market/about.md`（中文）和 `market/about.en.md`（英文）。
 
 先说明要公开哪些文件，再用 `vibeboss_community_publish`（kind 填 skill，dir 填项目内的作品目录），等用户在确认窗口同意。用回执里的 repoId 和 version 调 `vibeboss_community_result` 查收录结果。未通过时按提示修改，升版后带上原 repoId 再发布。
