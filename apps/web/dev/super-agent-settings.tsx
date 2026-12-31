@@ -342,8 +342,8 @@ const SHELLS: Readonly<Record<string, readonly [path: string, waiting: number]>>
   "1b": ["/super-agent", 0],
   "1c": ["/today", 4],
   "1d": ["/super-agent", 12],
-  "3a": ["/settings/general", 4],
-  "3b": ["/settings/super-agent", 4],
+  "3a": ["/settings/super-agent", 4],
+  "3b": ["/settings/task-cards", 4],
   "21b": ["/super-agent", 4],
 };
 /** The app's registry with a set number in place of the count that needs a server. */
