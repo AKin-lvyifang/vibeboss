@@ -16,6 +16,8 @@ import {
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
 import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import { taskThreadMessage } from "@t3tools/client-runtime/vibeboss-super-agent-chat";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import {
   resolveUserMessageDelivery,
@@ -32,6 +34,7 @@ import { serverEnvironment } from "../../state/server";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { memo, use, useState, type ReactNode } from "react";
+import { TaskThreadMessageRow } from "../vibeboss/superAgent/chat/TaskThread";
 import { TasteInjectionLine } from "../vibeboss/TasteInjectionLine";
 import {
   createMessageAttachmentPreviewProjector,
@@ -437,6 +440,11 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const tasteRun =
     row.message.runId === null ? undefined : ctx.tasteInjections?.byRun.get(row.message.runId);
   const note = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
+  const fromTask = taskThreadMessage(
+    row.message.id,
+    row.message.text,
+    item?.type === "user_message" ? item.createdBy : undefined,
+  );
   const specialRow =
     ctx.workflowOpening?.messageId === row.message.id ? (
       <WorkflowOpeningBlock
@@ -452,10 +460,19 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         toEnvironmentId={ctx.activeThreadEnvironmentId}
         onOpenThread={ctx.onOpenThread}
       />
+    ) : fromTask !== null && fromTask.kind !== "said" ? (
+      <TaskThreadMessageRow
+        message={fromTask}
+        fallback={<UserTimelineRow row={row} note={null} />}
+      />
     ) : null;
   return (
     <>
-      {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
+      {item?.type === "user_message" &&
+      item.freshContext &&
+      !isSuperAgent({ threadId: item.threadId }) ? (
+        <FreshSessionRow />
+      ) : null}
       {specialRow ? (
         <>
           {specialRow}
@@ -464,7 +481,14 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
       ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
         <AutomationMessageRow row={row} note={note} />
       ) : (
-        <UserTimelineRow row={row} note={note} />
+        <UserTimelineRow
+          row={
+            fromTask?.kind === "said"
+              ? { ...row, message: { ...row.message, text: fromTask.text } }
+              : row
+          }
+          note={note}
+        />
       )}
       {tasteRun ? (
         <TasteInjectionLine environmentId={ctx.activeThreadEnvironmentId} run={tasteRun} />

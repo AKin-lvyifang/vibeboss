@@ -224,7 +224,7 @@ import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection
 import { useStore } from "zustand";
 import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { ChatTaskCardScope } from "./vibeboss/superAgent/chat/ChatTaskCardScope";
-import { SuperAgentComposerModel } from "./vibeboss/superAgent/chat/SuperAgentComposerModel";
+import { SuperAgentComposerControls } from "./vibeboss/superAgent/chat/SuperAgentComposerModel";
 import { SuperAgentHeader } from "./vibeboss/superAgent/chat/SuperAgentHeader";
 import {
   SuperAgentHostBar,
@@ -263,6 +263,7 @@ import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
+import { SUPER_AGENT_PANEL_SHEET_MEDIA_QUERY } from "../rightPanelLayout";
 import { PopoverCreateHandle } from "./ui/popover";
 import {
   selectThreadPanelOpen,
@@ -637,8 +638,6 @@ function createPromptHistoryReader(input: {
 
 const selectShellWorktreePath = (shell: EnvironmentThreadShell | null) =>
   shell?.worktreePath ?? null;
-
-const SUPER_AGENT_COMPOSER = { controls: <SuperAgentComposerModel /> };
 
 export default function ChatView(props: ChatViewProps) {
   const gt = useGT();
@@ -1029,7 +1028,9 @@ export default function ChatView(props: ChatViewProps) {
     view.addEventListener("dragend", clearWorkspaceFileDrag);
     return () => view.removeEventListener("dragend", clearWorkspaceFileDrag);
   }, [isWorkspaceFileDragActive, view]);
-  const prefersPlanSidebarSheet = useRightPanelSheetLayout();
+  const prefersPlanSidebarSheet = useRightPanelSheetLayout(
+    superAgent ? SUPER_AGENT_PANEL_SHEET_MEDIA_QUERY : undefined,
+  );
   const isMobileViewport = useMediaQuery("max-sm");
   // Focusing the composer without a tap raises the on-screen keyboard on touch devices.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
@@ -1231,6 +1232,16 @@ export default function ChatView(props: ChatViewProps) {
         environmentId,
       )
     : null;
+  // A delegation from a computer that made no card for it says so by leaving the number out.
+  const taskParent =
+    delegatedFrom !== null
+      ? delegatedFrom.taskCard === undefined
+        ? null
+        : delegatedFrom
+      : activeThread?.lineage.relationshipToParent === "subagent" &&
+          activeThread.lineage.parentThreadId !== null
+        ? { environmentId, threadId: activeThread.lineage.parentThreadId }
+        : null;
   const originRef = origin === null || origin.kind === "workflow" ? null : origin.ref;
   const originTitle = useThreadTitle(originRef, environmentId);
   // Named beside the thread when it is on another machine.
@@ -4584,7 +4595,7 @@ export default function ChatView(props: ChatViewProps) {
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
-                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading || superAgent}
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined
@@ -4706,7 +4717,14 @@ export default function ChatView(props: ChatViewProps) {
                                 embedded={embedded}
                                 {...(superAgent && {
                                   placeholder: gt`Give it to the Super Agent`,
-                                  superAgent: SUPER_AGENT_COMPOSER,
+                                  superAgent: {
+                                    controls: (
+                                      <SuperAgentComposerControls
+                                        environmentId={environmentId}
+                                        threadId={threadId}
+                                      />
+                                    ),
+                                  },
                                 })}
                                 onPromptEdit={prepareWorktreeOnEdit}
                                 canOperateThread={canOperateThread}
@@ -5269,7 +5287,7 @@ export default function ChatView(props: ChatViewProps) {
       <ChatTaskCardScope
         threadRef={routeKind === "server" ? routeThreadRef : null}
         superAgent={superAgent}
-        aboutTask={delegatedFrom?.taskCard != null}
+        parent={taskParent}
         workstationOpen={
           embedded || (rightPanelOpen && renderedRightPanelSurface?.kind === "super-workstation")
         }

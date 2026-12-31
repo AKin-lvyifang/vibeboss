@@ -2,6 +2,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   TaskCardRecord,
   TaskCardRecordCard,
+  TaskCardRole,
   TaskCardSummary,
 } from "@t3tools/contracts/vibebossTaskCards";
 import { describe, expect, it } from "vite-plus/test";
@@ -9,10 +10,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   cardRecordParts,
   forwardTargets,
-  leadThreadCard,
   memoryCitationId,
   recordActionInput,
   taskCardPlaces,
+  taskThreadCards,
+  taskThreadEnd,
   taskThreadMessage,
 } from "./vibebossSuperAgentChat.ts";
 import { type TaskCardEntry, taskCardKey } from "./vibebossTaskCards.ts";
@@ -230,14 +232,61 @@ it("turns a click on a row into the request for that row", () => {
   expect(recordActionInput(row, { kind: "withdraw" }, "req").action).toEqual({ kind: "withdraw" });
 });
 
-it("picks the card a lead's thread is about, the one that asks first", () => {
-  const entries = [
-    entry("old", { leadThreadId: thread, status: "done" }),
-    entry("busy", { leadThreadId: thread }),
-    entry("asks", { leadThreadId: thread, status: "confirm" }),
-    entry("elsewhere", { leadThreadId: ThreadId.make("other"), status: "confirm" }),
-  ];
+describe("the thread of a task", () => {
   const ref = { environmentId: home, threadId: thread };
-  expect(leadThreadCard(entries, ref)?.card.id).toBe("asks");
-  expect(leadThreadCard(entries, { ...ref, environmentId: EnvironmentId.make("work") })).toBeNull();
+  const member = { environmentId: home, threadId: ThreadId.make("member") };
+  const ids = (list: ReadonlyArray<TaskCardEntry>) => list.map(({ card }) => card.id);
+
+  it("belongs to the card that asks before the one under way", () => {
+    const entries = [
+      entry("done", { leadThreadId: thread, status: "done" }),
+      entry("running", { leadThreadId: thread }),
+      entry("asks", { leadThreadId: thread, status: "confirm" }),
+      entry("other", { status: "confirm" }),
+    ];
+    expect(ids(taskThreadCards(entries, ref, null))).toEqual(["asks", "running", "done"]);
+    const elsewhere = { ...ref, environmentId: EnvironmentId.make("work") };
+    expect(taskThreadCards(entries, elsewhere, null)).toEqual([]);
+  });
+
+  it("finds a member's card by the number it was sent with, else by the lead", () => {
+    const entries = [
+      entry("first", { number: 3, leadThreadId: thread, status: "confirm" }),
+      entry("second", { number: 4, leadThreadId: thread }),
+    ];
+    expect(ids(taskThreadCards(entries, member, { ...ref, taskCard: 4 }))).toEqual(["second"]);
+    expect(ids(taskThreadCards(entries, member, { ...ref, taskCard: null }))[0]).toBe("first");
+    expect(taskThreadCards(entries, member, null)).toEqual([]);
+  });
+
+  it("ends with one thing only", () => {
+    const end = (
+      card: Partial<TaskCardSummary>,
+      role: Partial<TaskCardRole> | null = null,
+      over: { working?: boolean; awaitsApproval?: boolean } = {},
+    ) =>
+      taskThreadEnd({
+        card: entry("a", card).card,
+        role: role && { name: "QA", state: "running", ...role },
+        member: role !== null,
+        working: false,
+        awaitsApproval: false,
+        ...over,
+      });
+    expect(end({ status: "check" })).toEqual({ kind: "asks" });
+    // The approval already has its own buttons in this thread.
+    expect(end({ status: "approve" }, null, { awaitsApproval: true })).toBeNull();
+    expect(end({ status: "running" })).toEqual({ kind: "running" });
+    expect(end({ status: "running" }, null, { working: true })).toBeNull();
+    expect(end({ status: "waiting" })).toBeNull();
+    expect(end({ status: "done" })).toEqual({ kind: "finished" });
+
+    const counted = { planDone: 1, planTotal: 4 };
+    expect(end({}, counted)).toEqual({ kind: "memberRunning", done: 1, total: 4 });
+    expect(end({}, counted, { awaitsApproval: true })).toEqual({ kind: "memberWaits" });
+    expect(end({}, { state: "done" })).toEqual({ kind: "memberDone" });
+    expect(end({}, { state: "failed" })).toBeNull();
+    expect(end({}, { state: "stopped" })).toEqual({ kind: "memberReplaced" });
+    expect(end({ status: "waiting" }, { state: "stopped" })).toEqual({ kind: "memberStopped" });
+  });
 });

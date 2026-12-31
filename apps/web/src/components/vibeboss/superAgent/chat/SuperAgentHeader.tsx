@@ -1,9 +1,15 @@
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { part, plural, T, useGT } from "gt-react";
 import { BookmarkIcon, PanelRightIcon, WaypointsIcon } from "lucide-react";
+import { useLayoutEffect } from "react";
 
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
+import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { SUPER_AGENT_PANEL_SHEET_MEDIA_QUERY } from "~/rightPanelLayout";
 import { useRightPanelStore } from "~/rightPanelStore";
 
 import { useSuperAgentComputers, useSuperAgentWaitingCount } from "../superAgentState";
@@ -83,11 +89,32 @@ export function SuperAgentHeaderView(props: SuperAgentHeaderViewProps) {
   );
 }
 
+const OfferedFor = Schema.NullOr(Schema.String);
+const PANEL_OFFERED_KEY = "t3code:super-agent-panel-offered:v1";
+
+/** Beside a wide chat the tasks are open the first time. After that they stay as they were left. */
+function useTasksOpenAtFirst(threadRef: ScopedThreadRef) {
+  const view = useOwnerWindow();
+  const { environmentId, threadId } = threadRef;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the first visit is known only from this browser's storage, and only once the page is on screen
+  useLayoutEffect(() => {
+    if (view.matchMedia(SUPER_AGENT_PANEL_SHEET_MEDIA_QUERY).matches) return;
+    const ref = scopeThreadRef(environmentId, threadId);
+    const key = scopedThreadKey(ref);
+    const offeredFor = readLocalStorageValue(PANEL_OFFERED_KEY, null, OfferedFor);
+    if (offeredFor === key) return;
+    writeLocalStorageValue(PANEL_OFFERED_KEY, key, null, OfferedFor);
+    const store = useRightPanelStore.getState();
+    if (store.byThreadKey[key] === undefined) store.open(ref, "super-workstation");
+  }, [environmentId, threadId, view]);
+}
+
 /** The top of the Super Agent's conversation: which computer runs it, its memory and the tasks. */
 export function SuperAgentHeader(props: {
   readonly threadRef: ScopedThreadRef;
   readonly panelOpen: boolean;
 }) {
+  useTasksOpenAtFirst(props.threadRef);
   const navigate = useNavigate();
   const { host, hostComputer } = useSuperAgentComputers();
   return (

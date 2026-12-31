@@ -1,5 +1,10 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { TaskCardRecord, TaskCardRecordCard } from "@t3tools/contracts/vibebossTaskCards";
+import type {
+  TaskCardRecord,
+  TaskCardRecordCard,
+  TaskCardRole,
+  TaskCardSummary,
+} from "@t3tools/contracts/vibebossTaskCards";
 
 import { type TaskCardEntry, taskCardKey, taskCardNeedsUser } from "./vibebossTaskCards.ts";
 
@@ -173,20 +178,77 @@ export function recordActionInput(
   };
 }
 
-/** The task a lead's own thread is about. Of several, the one that asks, then the one under way. */
-export function leadThreadCard(
+/** The thread that sent this one out, when it is a member's. */
+export interface TaskThreadParent extends ScopedThreadRef {
+  /** Number of the card on the parent's computer, when the server named it. */
+  readonly taskCard?: number | null | undefined;
+}
+
+/**
+ * The tasks a thread belongs to: the one that asks first, then the one under way. A lead's thread
+ * is named on its cards, a member's belongs to the cards of the thread that sent it.
+ */
+export function taskThreadCards(
   entries: ReadonlyArray<TaskCardEntry>,
   thread: ScopedThreadRef,
-): TaskCardEntry | null {
+  parent: TaskThreadParent | null,
+): ReadonlyArray<TaskCardEntry> {
   const rank = ({ card }: TaskCardEntry) =>
     taskCardNeedsUser(card) ? 0 : card.status === "running" ? 1 : 2;
-  return (
-    entries
-      .filter(
-        ({ environmentId, card }) =>
-          environmentId === thread.environmentId && card.leadThreadId === thread.threadId,
-      )
-      .sort((a, b) => rank(a) - rank(b) || b.card.updatedAt.localeCompare(a.card.updatedAt))[0] ??
-    null
-  );
+  const at = parent ?? thread;
+  const number = parent?.taskCard ?? null;
+  return entries
+    .filter(
+      ({ environmentId, card }) =>
+        environmentId === at.environmentId &&
+        (number === null ? card.leadThreadId === at.threadId : card.number === number),
+    )
+    .sort((a, b) => rank(a) - rank(b) || b.card.updatedAt.localeCompare(a.card.updatedAt));
+}
+
+export type TaskThreadEnd =
+  | { readonly kind: "asks" | "running" | "finished" }
+  | { readonly kind: "memberRunning"; readonly done: number; readonly total: number }
+  | { readonly kind: "memberDone" | "memberStopped" | "memberReplaced" | "memberWaits" }
+  | null;
+
+/** What stands below the last message. Waiting has nothing: the last words of the lead say it. */
+export function taskThreadEnd(input: {
+  readonly card: TaskCardSummary;
+  readonly role: TaskCardRole | null;
+  readonly member: boolean;
+  /** This thread is at work itself, which the timeline already shows. */
+  readonly working: boolean;
+  /** An agent of this thread asks for approval, with its own buttons. */
+  readonly awaitsApproval: boolean;
+}): TaskThreadEnd {
+  const { card, role, member, working, awaitsApproval } = input;
+  if (!member) {
+    if (taskCardNeedsUser(card)) return awaitsApproval ? null : { kind: "asks" };
+    if (card.status === "done") return { kind: "finished" };
+    return card.status === "running" && !working ? { kind: "running" } : null;
+  }
+  if (role === null) return null;
+  if (awaitsApproval) return { kind: "memberWaits" };
+  switch (role.state) {
+    case "running": {
+      const { planDone, planTotal } = role;
+      if (planDone !== undefined && planTotal !== undefined && planTotal > 0) {
+        return { kind: "memberRunning", done: planDone, total: planTotal };
+      }
+      return working ? null : { kind: "running" };
+    }
+    case "done":
+      return { kind: "memberDone" };
+    // The task goes on without them, so what they were doing was dropped.
+    case "stopped":
+      return {
+        kind:
+          card.status === "waiting" || card.status === "dropped"
+            ? "memberStopped"
+            : "memberReplaced",
+      };
+    case "failed":
+      return null;
+  }
 }
