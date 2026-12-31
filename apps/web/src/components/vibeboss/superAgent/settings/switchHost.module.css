@@ -1,4 +1,4 @@
-/* Sizes from the approved design. The look and the motion stay those of the shared dialog. */
+/* Sizes and the solid surface come from the approved design. The motion stays the shared dialog's. */
 .dialog {
   display: contents;
 }
@@ -19,6 +19,9 @@
   justify-content: flex-end;
   gap: 14px;
   padding-block: 16px;
+}
+[data-slot="dialog-popup"]:has(> .dialog) {
+  background-color: var(--popover);
 }
 @media (max-width: 639.98px) {
   [data-slot="dialog-popup"]:has(> .dialog) {
