@@ -5,6 +5,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ensureVibeBossSchema, hasPendingVibeBossSchema } from "../VibeBossSchema.ts";
 import * as Store from "./TaskCardStore.ts";
@@ -31,7 +32,12 @@ it.effect("upgrades an existing database once and preserves its data", () =>
     const sql = yield* SqlClient.SqlClient;
     yield* ensureVibeBossSchema();
     yield* sql`INSERT INTO vibeboss_memory_outbox VALUES ('pending','{}')`;
-    yield* sql`DROP TABLE IF EXISTS vibeboss_task_cards`;
+    yield* sql`DROP TABLE vibeboss_task_cards`;
+    yield* sql`DROP TABLE vibeboss_task_card_threads`;
+    yield* sql`DROP TABLE vibeboss_task_card_prefs`;
+    yield* sql`DROP TABLE vibeboss_task_card_log`;
+    yield* sql`DROP TABLE vibeboss_task_card_outbox`;
+    yield* sql`DROP TABLE vibeboss_super_agent`;
     expect(yield* hasPendingVibeBossSchema()).toBe(true);
     yield* ensureVibeBossSchema();
     expect(yield* hasPendingVibeBossSchema()).toBe(false);
@@ -196,5 +202,116 @@ it.effect("cancels the unsent operation as well as its delivery on undo", () =>
     );
     expect(undone.reworkCount).toBe(0);
     expect(yield* store.recover()).toEqual({ operations: [], deliveries: [] });
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("invalidates unsent approvals on the very first plan and on stopping", () =>
+  Effect.gen(function* () {
+    yield* ensureVibeBossSchema();
+    const store = yield* Store.make;
+    for (const kind of ["plan", "later", "drop", "recall"] as const) {
+      const c = yield* store.create({ ...seed, id: kind });
+      yield* store.change(
+        {
+          kind: "answer",
+          input: { id: c.id, clientRequestId: "req" + kind },
+          pending: true,
+          delivery: { id: kind, target: "lead", body: "yes" },
+        },
+        (x) => x,
+      );
+      yield* store.change({ kind, input: { id: c.id } }, (x, at) =>
+        kind === "plan"
+          ? { ...x, steps: [{ id: "s1", title: "Build", state: "todo", ask: false }] }
+          : {
+              ...x,
+              stage: kind === "later" ? "waiting" : kind === "drop" ? "dropped" : "idea",
+              updatedAt: at,
+            },
+      );
+      expect(yield* store.recover()).toEqual({ operations: [], deliveries: [] });
+      expect(yield* store.attempt(kind)).toBe(false);
+    }
+  }).pipe(Effect.provide(db)),
+);
+it.effect("a restored and resumed card is still present in the next snapshot", () =>
+  Effect.gen(function* () {
+    yield* ensureVibeBossSchema();
+    const store = yield* Store.make;
+    yield* store.create(seed);
+    const move = (to: Model.Move) =>
+      store.change({ kind: to, input: { id: seed.id } }, (c, at) => Model.move(c, to, at));
+    yield* move("drop");
+    yield* store.settle([seed.id], true);
+    yield* move("restore");
+    yield* move("resume");
+    expect((yield* store.get(seed.id)).settledAt).toBeNull();
+    expect(yield* store.subscribe().pipe(Stream.take(1), Stream.runCollect)).toMatchObject([
+      { cards: [{ id: seed.id }] },
+    ]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("records the verified source of a draft edit without losing the previous version", () =>
+  Effect.gen(function* () {
+    yield* ensureVibeBossSchema();
+    const store = yield* Store.make;
+    yield* store.create({ ...seed, stage: "draft" });
+    const c = yield* store.change(
+      { kind: "edit", input: request, verifiedQuote: "change it" },
+      (c) => ({ ...c, description: "Changed" }),
+    );
+    expect(c.changes).toMatchObject([
+      { quote: "change it", added: ["Changed"], removed: ["Description"] },
+    ]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "keeps an uncertain result across restart and reconciles it without executing twice",
+  () =>
+    Effect.gen(function* () {
+      yield* ensureVibeBossSchema();
+      const first = yield* Store.make;
+      yield* first.create(seed);
+      const op = { kind: "dispatch", requestId: "req", cardId: seed.id, input: request };
+      yield* first.begin(op, undefined, 1);
+      const second = yield* Store.make;
+      expect((yield* second.get(seed.id)).revision).toBe(2);
+      expect((yield* second.recover()).operations).toEqual([op]);
+      yield* second.complete("req", { remoteId: "already-created" });
+      expect(yield* second.begin(op, undefined, 1)).toMatchObject({
+        state: "done",
+        result: { remoteId: "already-created" },
+      });
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect("attributes actions and counts a failed QA and user rework once each", () =>
+  Effect.gen(function* () {
+    yield* ensureVibeBossSchema();
+    const store = yield* Store.make;
+    yield* store.create(seed);
+    yield* store.change({ kind: "update", input: request, by: "agent" }, (c, at) => ({
+      ...c,
+      qa: {
+        verdict: "failed",
+        heads: [],
+        at,
+        planVersion: c.planVersion,
+        unverified: [],
+        selfChecked: false,
+      },
+    }));
+    yield* store.change({ kind: "rework", input: { id: seed.id }, by: "user" }, (c) => ({
+      ...c,
+      qa: null,
+    }));
+    const sql = yield* SqlClient.SqlClient;
+    expect(
+      yield* sql`SELECT kind,json_extract(body,'$.by') AS actor FROM vibeboss_task_card_log WHERE kind IN ('create','rework') ORDER BY seq`,
+    ).toEqual([
+      { kind: "create", actor: "server" },
+      { kind: "rework", actor: "agent" },
+      { kind: "rework", actor: "user" },
+    ]);
   }).pipe(Effect.provide(db)),
 );

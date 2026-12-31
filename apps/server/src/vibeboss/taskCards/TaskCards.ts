@@ -53,7 +53,7 @@ export function connection(store: Store.Store, access: Access, executor?: Execut
     kind: string,
     input: I,
     apply: (card: Model.State, at: string) => Model.State | TaskCardError,
-  ) => store.change({ kind, input }, apply).pipe(Effect.map(Model.toCard));
+  ) => store.change({ kind, input, by: "user" }, apply).pipe(Effect.map(Model.toCard));
   const run = Effect.fn("TaskCards.run")(function* <A>(
     op: Store.Operation,
     execute: Execute<A> | undefined,
@@ -63,7 +63,11 @@ export function connection(store: Store.Store, access: Access, executor?: Execut
     const receipt = yield* store.begin(op, execute ? undefined : unavailable(), revision, validate);
     if (receipt.state === "done") return receipt.result as A;
     if (!execute || receipt.state !== "started") return yield* unavailable();
-    const result = yield* execute(op);
+    const result = yield* execute(op).pipe(
+      Effect.tapError((e) =>
+        e.code === "unreachable" ? Effect.void : store.complete(op.requestId, null, e),
+      ),
+    );
     yield* store.complete(op.requestId, result);
     return result;
   });
@@ -88,7 +92,20 @@ export function connection(store: Store.Store, access: Access, executor?: Execut
       change("markRead", input, (c) => ({ ...c, unread: false })).pipe(Effect.map(Model.summary)),
     [M.vibebossTaskCardsSettle]: ({ ids, settled }) => store.settle(ids, settled),
     [M.vibebossTaskCardsSetAsk]: (input) =>
-      change("setAsk", input, (c) => Model.setAsk(c, input.target, input.ask)),
+      change("setAsk", input, (c) => {
+        const target = input.target;
+        const gate =
+          "gate" in target
+            ? target.gate
+            : c.steps.flatMap((s) => [s, ...(s.children ?? [])]).find((s) => s.id === target.stepId)
+                ?.gate;
+        if (!access.canMerge && (gate === "merge" || gate === "ship"))
+          return new TaskCardError({
+            code: "forbidden",
+            detail: "修改合并或发版确认需要仓库写入权限。",
+          });
+        return Model.setAsk(c, target, input.ask);
+      }),
     [M.vibebossTaskCardsMove]: (input) =>
       input.to === "start"
         ? external("start", input, (c) =>
@@ -139,7 +156,7 @@ export function connection(store: Store.Store, access: Access, executor?: Execut
     [M.vibebossTaskCardsRemoveIdea]: (input) =>
       change("removeIdea", input, (c) =>
         c.stage === "idea" ? { ...c, removed: true } : Model.invalid("只能移除想法。"),
-      ).pipe(Effect.as({})),
+      ),
     [M.vibebossTaskCardsRestoreIdea]: (input) =>
       change("restoreIdea", input, (c) =>
         c.stage === "idea" && c.removed

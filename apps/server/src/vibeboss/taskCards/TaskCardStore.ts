@@ -22,9 +22,24 @@ type Body = { body: string };
 type Seed = Omit<Model.Seed, "at" | "number">;
 type Input = { id: string; clientRequestId?: string; expectedRevision?: number };
 export type Delivery = { id: string; target: string; body: unknown; notBefore?: string };
-type Change<I extends Input> = { kind: string; input: I; delivery?: Delivery; pending?: boolean };
+export type Actor = "user" | "agent" | "server";
+type Change<I extends Input> = {
+  by?: Actor;
+  verifiedQuote?: string;
+  replanned?: boolean;
+  kind: string;
+  input: I;
+  delivery?: Delivery;
+  pending?: boolean;
+};
 export type Validate = (card: Model.State) => TaskCardError | undefined;
-export type Operation = { kind: string; requestId: string; cardId: string | null; input: unknown };
+export type Operation = {
+  by?: Actor;
+  kind: string;
+  requestId: string;
+  cardId: string | null;
+  input: unknown;
+};
 type Notification = {
   ids?: readonly string[];
   threadId?: ThreadId;
@@ -107,7 +122,7 @@ export const make = Effect.gen(function* () {
       VALUES(${taskId},${card.id},${card.leadThreadId},'lead',${card.updatedAt}) ON CONFLICT(task_id) DO UPDATE SET thread_id=excluded.thread_id`;
     yield* sql`DELETE FROM vibeboss_task_card_prefs WHERE scope=${"thread:" + card.leadThreadId}`;
   });
-  const insert = Effect.fn("TaskCardStore.insert")(function* (seed: Seed) {
+  const insert = Effect.fn("TaskCardStore.insert")(function* (seed: Seed, by: Actor = "server") {
     const [row] = yield* sql<{
       n: number;
     }>`SELECT COALESCE(MAX(number),0)+1 AS n FROM vibeboss_task_cards`;
@@ -115,19 +130,19 @@ export const make = Effect.gen(function* () {
     yield* sql`INSERT INTO vibeboss_task_cards(id,number,project_id,lead_thread_id,stage,settled_at,updated_at,revision,body)
       VALUES(${card.id},${card.number},${card.projectId},${card.leadThreadId},${card.stage},NULL,${card.updatedAt},1,${json(card)})`;
     if (card.leadThreadId) yield* bindLead(card);
-    yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${card.createdAt},'create','done','{}')`;
+    yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${card.createdAt},'create','done',${json({ by })})`;
     return card;
   });
-  const create = (seed: Seed, requestId?: string) =>
+  const create = (seed: Seed, requestId?: string, by: Actor = "server") =>
     transaction(
       Effect.gen(function* () {
-        if (!requestId) return yield* insert(seed);
+        if (!requestId) return yield* insert(seed, by);
         const fingerprint = canonicalJsonDigest({ kind: "open", seed: Struct.omit(seed, ["id"]) });
         const old = yield* previous(requestId, fingerprint);
         if (old) return parse(old.result!) as Model.State;
-        const card = yield* insert(seed);
+        const card = yield* insert(seed, by);
         yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,request_id,fingerprint,state,result,body)
-        VALUES(${card.id},${card.createdAt},'open',${requestId},${fingerprint},'done',${json(card)},'{}')`;
+        VALUES(${card.id},${card.createdAt},'open',${requestId},${fingerprint},'done',${json(card)},${json({ by })})`;
         return card;
       }),
     ).pipe(
@@ -143,16 +158,18 @@ export const make = Effect.gen(function* () {
           return current;
         if (typeof choice === "string")
           yield* putPref("thread:" + threadId, { ...current, choice });
-        else yield* insert({ ...choice, leadThreadId: threadId });
+        else yield* insert({ ...choice, leadThreadId: threadId }, "user");
         return yield* thread(threadId);
       }),
     ).pipe(Effect.tap((result) => notify({ threadId, ids: result.cardIds })));
 
   const write = Effect.fn("TaskCardStore.write")(function* (
     old: Model.State,
-    next: Model.State,
+    incoming: Model.State,
     at: string,
+    change?: { verifiedQuote?: string; replanned?: boolean; by?: Actor },
   ) {
+    const next = Model.normalize(incoming);
     const draftChanged =
       old.stage === "draft" &&
       old.description !== next.description &&
@@ -162,6 +179,15 @@ export const make = Effect.gen(function* () {
       ...(draftChanged
         ? {
             planVersion: old.planVersion + 1,
+            changes: [
+              ...next.changes,
+              {
+                added: [next.description.slice(0, 300).trimEnd()],
+                removed: [old.description.slice(0, 300).trimEnd()],
+                quote: change?.verifiedQuote ?? null,
+                at,
+              },
+            ],
             qa: null,
             ask: null,
             grants: next.grants.filter((g) => g.scope === "standing"),
@@ -179,9 +205,15 @@ export const make = Effect.gen(function* () {
     if (!updated.length) return yield* conflict();
     if (old.leadThreadId !== card.leadThreadId) yield* bindLead(card);
     if (card.stage === "done" && old.stage !== "done") {
-      yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${at},'done','done',${json({ size: card.size })})`;
+      yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${at},'done','done',${json({ size: card.size, by: change?.by ?? "server" })})`;
     }
     if (
+      change?.replanned ||
+      (old.steps.length === 0 && card.steps.length > 0) ||
+      (old.stage !== card.stage && ["waiting", "dropped", "idea"].includes(card.stage)) ||
+      (old.ask?.gate === "merge" &&
+        card.ask === null &&
+        card.pullRequests.some((p) => p.state === "resolving" || p.state === "conflict")) ||
       card.planVersion !== old.planVersion ||
       old.provisional !== card.provisional ||
       old.size !== card.size
@@ -246,9 +278,11 @@ export const make = Effect.gen(function* () {
         const keepUndo = kind === "follow" || kind === "markRead";
         const next =
           !keepUndo && result.undo === current.undo ? Struct.omit(result, ["undo"]) : result;
-        const card = yield* write(current, next, at);
+        const card = yield* write(current, next, at, cmd);
+        if (kind !== "rework" && card.qa?.verdict === "failed" && card.qa !== current.qa)
+          yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${at},'rework','done',${json({ by: cmd.by ?? "server" })})`;
         yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,request_id,fingerprint,state,result,body)
-        VALUES(${card.id},${at},${kind},${requestId},${fingerprint},${cmd.pending ? "pending" : "done"},${requestId ? json(card) : null},${json({ input, deliveryId: delivery?.id })})`;
+        VALUES(${card.id},${at},${kind},${requestId},${fingerprint},${cmd.pending ? "pending" : "done"},${requestId ? json(card) : null},${json({ input, deliveryId: delivery?.id, by: cmd.by ?? "server" })})`;
         if (delivery) yield* enqueue(card.id, delivery, at);
         const event: Notification = {
           ids: [card.id],
@@ -278,7 +312,7 @@ export const make = Effect.gen(function* () {
             continue;
           }
           const next = yield* write(card, { ...card, settledAt: settled ? at : null }, at);
-          yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${id},${at},'touch','done',${json({ settled })})`;
+          yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${id},${at},'touch','done',${json({ settled, by: "user" })})`;
           cards.push(toSummary(next));
         }
         return cards;
@@ -304,13 +338,18 @@ export const make = Effect.gen(function* () {
           if (current.revision !== expectedRevision) return yield* conflict();
           const error = validate?.(current);
           if (error) return yield* error;
+          if (!unavailable) yield* write(current, current, at);
         }
         const status = unavailable ? "failed" : "pending";
         yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,request_id,fingerprint,state,result,body)
       VALUES(${op.cardId},${at},${op.kind},${op.requestId},${fingerprint},${status},
-      ${unavailable ? json({ code: unavailable.code, detail: unavailable.detail }) : null},${json({ input: op.input })})`;
+      ${unavailable ? json({ code: unavailable.code, detail: unavailable.detail }) : null},${json({ input: op.input, by: op.by ?? "user" })})`;
         return { state: unavailable ? "failed" : "started", result: null };
       }),
+    ).pipe(
+      Effect.tap((r) =>
+        r.state === "started" && op.cardId ? notify({ ids: [op.cardId] }) : Effect.void,
+      ),
     );
   const complete = (id: string, result: unknown, error?: TaskCardError) =>
     sql`UPDATE vibeboss_task_card_log
@@ -332,8 +371,8 @@ export const make = Effect.gen(function* () {
     };
   }, Effect.mapError(failure));
   const attempt = (id: string) =>
-    sql`UPDATE vibeboss_task_card_outbox SET attempts=attempts+1 WHERE id=${id}`.pipe(
-      Effect.asVoid,
+    sql`UPDATE vibeboss_task_card_outbox SET attempts=attempts+1 WHERE id=${id} RETURNING id`.pipe(
+      Effect.map((rows) => rows.length === 1),
       Effect.mapError(failure),
     );
   const ack = (id: string) =>

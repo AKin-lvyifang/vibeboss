@@ -261,3 +261,112 @@ it("prevents a size-only edit from reusing a previous test or a stale approval",
   expect(large.qa).toBeNull();
   expect(Model.mergeBlock(large, heads)).toBe("qa");
 });
+
+it("rejects new work under a completed phase instead of silently dropping it", () => {
+  const card = {
+    ...base(),
+    steps: [
+      {
+        id: "s1",
+        title: "Code",
+        state: "done" as const,
+        ask: false,
+        children: [{ id: "s2", title: "Build", state: "done" as const, ask: false }],
+      },
+    ],
+  };
+  expect(
+    Model.replan(card, { size: "medium", steps: card.steps }, defaults, at),
+  ).not.toBeInstanceOf(TaskCardError);
+  expect(
+    Model.replan(
+      card,
+      { size: "medium", steps: [{ ...card.steps[0]!, children: [{ title: "Another" }] }] },
+      defaults,
+      at,
+    ),
+  ).toBeInstanceOf(TaskCardError);
+});
+it("puts conflict ahead of the old merge prompt and shows resolving without stale buttons", () => {
+  const card = {
+    ...planned(),
+    ask: { id: "a", gate: "merge" as const, question: null, options: [], askedAt: at },
+  };
+  const pr = {
+    ...heads[0]!,
+    title: "PR",
+    url: "url",
+    headBranch: "dev",
+    baseBranch: "main",
+    checks: null,
+    changedFiles: null,
+    additions: null,
+    deletions: null,
+  };
+  expect(Model.toCard({ ...card, pullRequests: [{ ...pr, state: "conflict" }] })).toMatchObject({
+    status: "conflict",
+    ask: null,
+  });
+  expect(Model.toCard({ ...card, pullRequests: [{ ...pr, state: "resolving" }] })).toMatchObject({
+    status: "running",
+    activity: "resolving",
+    ask: null,
+  });
+});
+it("only lists the gates planned for the task, even when the matrix has more", () => {
+  expect(Model.toCard(base()).gates.map((g) => g.gate)).toEqual(["merge"]);
+  expect(Model.toCard(Model.resize(base(), "large", defaults)).asksAt).toEqual(["plan", "merge"]);
+  expect(Model.toCard({ ...base(), kind: "doc" }).gates).toEqual([]);
+  expect(Model.toCard({ ...base(), plannedGates: ["pick", "ship"] }).asksAt).toEqual([
+    "pick",
+    "ship",
+  ]);
+  expect(
+    Model.toCard({
+      ...base(),
+      steps: [{ id: "s1", title: "Check", ask: false, state: "todo", gate: "check" }],
+    }).asksAt,
+  ).toEqual([]);
+});
+it("marks one phase per dot and identifies the lead alongside active workers", () => {
+  const card = {
+    ...base(),
+    lead: { running: true },
+    roles: [{ name: "dev", state: "running" as const }],
+    steps: [
+      {
+        id: "s1",
+        title: "Code",
+        ask: false,
+        state: "doing" as const,
+        children: [{ id: "s2", title: "Build", ask: false, state: "doing" as const }],
+      },
+      { id: "s3", title: "Cut", ask: false, state: "cut" as const },
+    ],
+  };
+  expect(Model.toCard(card)).toMatchObject({
+    working: [{ name: "", lead: true, doing: "Build" }, { name: "dev" }],
+    stepMarks: ["doing"],
+  });
+  expect(
+    Model.toCard({
+      ...card,
+      ask: { id: "a", gate: "question", question: "Which?", options: [], askedAt: at },
+    }).stepMarks,
+  ).toEqual(["asking"]);
+  expect(Model.toCard({ ...card, roles: [], steps: [] }).working).toEqual([]);
+});
+it("drops one-time authority but preserves it on a timely undo", () => {
+  const c = { ...planned(), grants: [grant, { ...grant, scope: "once" as const, heads }] };
+  const dropped = valid(Model.move(c, "drop", at));
+  expect(dropped.grants).toEqual([grant]);
+  expect(valid(Model.undo(dropped, at)).grants).toEqual(c.grants);
+});
+it("refuses changing the gate or step that is waiting for an answer", () => {
+  const c = {
+    ...planned(),
+    ask: { id: "a", gate: "merge" as const, question: null, options: [], askedAt: at },
+  };
+  expect(Model.setAsk(c, { gate: "merge" }, false)).toBeInstanceOf(TaskCardError);
+  expect(Model.setAsk(c, { stepId: "s2" }, false)).toBeInstanceOf(TaskCardError);
+});

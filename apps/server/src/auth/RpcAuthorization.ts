@@ -3,6 +3,7 @@ import {
   authScopeRequiredResponse,
   AuthAccessReadScope,
   AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
   AuthProvidersManageScope,
   AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
@@ -453,6 +454,9 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   }
 };
 
+const changesReleaseGate = Schema.is(
+  Schema.Struct({ target: Schema.Struct({ gate: Schema.Literals(["merge", "ship"]) }) }),
+);
 const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
@@ -488,6 +492,8 @@ const requiredScopesForRpcCall = (
         : AuthOrchestrationReadScope,
     ];
   }
+  if (method === WS_METHODS.vibebossTaskCardsSetAsk && changesReleaseGate(payload))
+    return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
   if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);
   if (
     method === WS_METHODS.serverListImageGeneratorModels ||

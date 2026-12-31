@@ -28,6 +28,7 @@ type Derived =
   | "activity"
   | "statusLine"
   | "working"
+  | "stepMarks"
   | "stepsDone"
   | "stepsTotal"
   | "asksAt"
@@ -38,6 +39,7 @@ type Derived =
 export type State = Omit<TaskCard, Derived> & {
   stage: "idea" | "draft" | "active" | "waiting" | "done" | "dropped";
   grants: readonly Grant[];
+  plannedGates?: readonly TaskCardGate[];
   reason?: string;
   reworking?: boolean;
   removed?: boolean;
@@ -56,7 +58,9 @@ export type Seed = Pick<
   | "origin"
   | "stage"
 > &
-  Partial<Pick<State, "leadThreadId" | "quote" | "idea" | "provisional" | "followed">> & {
+  Partial<
+    Pick<State, "leadThreadId" | "quote" | "idea" | "provisional" | "followed" | "plannedGates">
+  > & {
     at: string;
   };
 export const invalid = (detail: string) => new TaskCardError({ code: "invalid_action", detail });
@@ -204,16 +208,36 @@ export function needsAnswer(
     return false;
   return step?.ask ?? card.gates.find((g) => g.gate === gate)?.ask ?? true;
 }
+function visibleGates(card: State, steps: readonly TaskCardStep[]) {
+  const planned = steps.length
+    ? allSteps(steps).flatMap((s) => (s.gate && s.state !== "cut" ? [s.gate] : []))
+    : (card.plannedGates ??
+      (card.kind === "doc" || card.kind === "research"
+        ? []
+        : card.size === "large"
+          ? ["plan", "merge"]
+          : ["merge"]));
+  return card.gates.filter((g) => planned.includes(g.gate));
+}
+export function normalize(card: State): State {
+  const stale =
+    card.ask?.gate === "merge" &&
+    card.pullRequests.some((p) => p.state === "resolving" || p.state === "conflict");
+  if (!stale && !(card.stage === "active" || card.stage === "waiting")) return card;
+  return {
+    ...card,
+    ...(stale ? { ask: null } : {}),
+    ...(card.stage === "active" || card.stage === "waiting" ? { settledAt: null } : {}),
+  };
+}
 function asksAt(card: State, steps: readonly TaskCardStep[]) {
   if (card.stage === "done" || card.stage === "dropped") return [];
   const all = allSteps(steps);
   return TASK_CARD_GATES.filter((gate) => {
-    if (gate === "dispatch" && (card.startedAt || card.leadThreadId)) return false;
+    if (!card.gates.some((g) => g.gate === gate)) return false;
     const matches = all.filter((s) => s.gate === gate);
     if (matches.length) return matches.some((s) => pending(s) && needsAnswer(card, gate, s));
-    if (steps.length && gate !== "dispatch" && gate !== "conflict" && gate !== "merge")
-      return false;
-    return card.gates.some((g) => g.gate === gate) && needsAnswer(card, gate);
+    return needsAnswer(card, gate);
   });
 }
 
@@ -272,9 +296,11 @@ function primaryPr(prs: readonly TaskCardPullRequest[]) {
     null
   );
 }
-export function toCard(card: State): TaskCard {
+export function toCard(input: State): TaskCard {
+  const card = normalize(input);
   const {
     stage: _stage,
+    plannedGates: _planned,
     undo,
     grants,
     reason: _reason,
@@ -286,21 +312,40 @@ export function toCard(card: State): TaskCard {
   const current = currentStep(steps);
   const state = status(card, current);
   const action = state === "running" ? activity(card) : undefined;
+  const gates = visibleGates(card, steps);
+  const workers = card.roles.filter((r) => r.state === "running");
+  const lead = card.lead?.running && (workers.length > 0 || current?.state === "doing");
+  const asked = card.ask
+    ? (allSteps(steps).find((s) => s.gate === card.ask?.gate && pending(s)) ?? current)
+    : undefined;
   return {
     ...rest,
     steps,
     status: state,
     ...(action ? { activity: action } : {}),
     statusLine: statusLine(card, state, current),
-    working: card.roles
-      .filter((r) => r.state === "running")
-      .map((r) => {
+    gates,
+    stepMarks: steps.flatMap((s): TaskCardSummary["stepMarks"] =>
+      s.state === "cut"
+        ? []
+        : [
+            asked && (asked.id === s.id || s.children?.some((child) => child.id === asked.id))
+              ? "asking"
+              : s.state,
+          ],
+    ),
+    working: [
+      ...(lead
+        ? [{ name: "", lead: true as const, ...(current ? { doing: current.title } : {}) }]
+        : []),
+      ...workers.map((r) => {
         const doing = line(r.brief);
         return { name: r.name, ...(doing ? { doing } : {}) };
       }),
+    ],
     stepsDone: steps.filter((s) => s.state === "done").length,
     stepsTotal: steps.filter((s) => s.state !== "cut").length,
-    asksAt: asksAt(card, steps),
+    asksAt: asksAt({ ...card, gates }, steps),
     pullRequest: primaryPr(card.pullRequests),
     pullRequestCount: card.pullRequests.length,
     grants: grants.map(({ gate, scope, quote, at }) => ({ gate, scope, quote, at })),
@@ -393,7 +438,20 @@ export function replan(
     const steps = retained.filter((s) => !pending(s));
     const done = new Set(steps.filter((s) => s.state === "done").map((s) => s.id));
     for (const draft of drafts) {
-      if (draft.id && done.delete(draft.id)) continue;
+      if (draft.id && done.delete(draft.id)) {
+        const previous = steps.find((s) => s.id === draft.id);
+        if (
+          draft.children?.some(
+            (c) =>
+              !c.id ||
+              !previous?.children?.some(
+                (s) => s.id === c.id && s.state === "done" && s.title === c.title,
+              ),
+          )
+        )
+          return invalid("阶段已经完成，新增工作请另建步骤。");
+        continue;
+      }
       const prior = draft.id ? remaining.get(draft.id) : undefined;
       if (draft.id && !prior) return invalid("步骤重复、已取消或不属于当前阶段。");
       if (prior) remaining.delete(prior.id);
@@ -440,6 +498,14 @@ export function setAsk(
   target: { stepId: string } | { gate: TaskCardGate },
   ask: boolean,
 ): State | TaskCardError {
+  const step =
+    "stepId" in target ? allSteps(card.steps).find((s) => s.id === target.stepId) : undefined;
+  const gate = "gate" in target ? target.gate : step?.gate;
+  if (
+    card.ask &&
+    (card.ask.gate === gate || (step?.id === currentStep(card.steps)?.id && step !== undefined))
+  )
+    return invalid("这一步正在等答复，不能切换确认方式。");
   let found = false;
   const pin = (step: TaskCardStep): TaskCardStep => {
     if (!pending(step)) return step;
@@ -522,12 +588,24 @@ export function move(card: State, to: Move, at: string, reason?: string): State 
       if (card.stage === "done" || card.stage === "dropped") return invalid("任务已结束。");
       return withUndo(
         card,
-        { ...next, stage: "dropped", waiting: null, ask: null, ...(reason ? { reason } : {}) },
+        {
+          ...next,
+          stage: "dropped",
+          waiting: null,
+          ask: null,
+          grants: card.grants.filter((g) => g.scope === "standing"),
+          ...(reason ? { reason } : {}),
+        },
         at,
       );
     case "restore":
       if (card.stage !== "dropped") return invalid("只能恢复已取消的任务。");
-      return { ...next, stage: "waiting", waiting: { reason: "user", autoStart: false } };
+      return {
+        ...next,
+        settledAt: null,
+        stage: "waiting",
+        waiting: { reason: "user", autoStart: false },
+      };
   }
 }
 export function undo(card: State, at: string): State | TaskCardError {
