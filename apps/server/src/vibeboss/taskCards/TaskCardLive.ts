@@ -212,6 +212,7 @@ const make = Effect.gen(function* () {
     return {
       threadId,
       create,
+      usageLimits: provider.usageLimits,
       lead: {
         running: true,
         providerInstanceId: provider.instanceId,

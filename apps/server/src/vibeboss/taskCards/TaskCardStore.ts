@@ -266,7 +266,23 @@ export const make = Effect.gen(function* () {
     at: string,
     change?: { applying?: string; verifiedQuote?: string; replanned?: boolean; by?: Actor },
   ) {
-    const next = Model.normalize(incoming);
+    let next = Model.normalize(incoming);
+    if (
+      old.autoStarted &&
+      (next.stage !== "active" ||
+        change?.replanned ||
+        (next.steps !== old.steps &&
+          next.steps.some(
+            (step) =>
+              step.state === "doing" ||
+              step.state === "done" ||
+              step.children?.some((child) => child.state === "doing" || child.state === "done"),
+          )) ||
+        (!old.steps.length && next.steps.length))
+    )
+      next = Struct.omit(next, ["autoStarted"]);
+    if (next.meta?.automatic && (next.stage === "done" || next.stage === "dropped"))
+      next = { ...next, meta: Struct.omit(next.meta, ["automatic"]) };
     const draftChanged =
       old.stage === "draft" &&
       old.description !== next.description &&
