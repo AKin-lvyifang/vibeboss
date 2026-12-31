@@ -100,7 +100,11 @@ const ref = ({ environmentId, card }: PlacedCard) => ({
   size: card.size,
 });
 const cards = (...placed: ReadonlyArray<PlacedCard>): Said => ({
-  did: { kind: "cards", cards: placed.map(ref), planVersion: placed[0]?.card.planVersion },
+  did: {
+    kind: "cards",
+    cards: placed.map(ref),
+    ...(placed[0] && { planVersion: placed[0].card.planVersion }),
+  },
 });
 const one = (key: Key, over?: Partial<TaskCard>): ChatState => {
   const placed = place(key, over);
