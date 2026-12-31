@@ -15070,5 +15070,11 @@
   "109ca6272ea8386e": "You can install it again from the developer community.",
   "dbb49fb83df45cb9": ["This also deletes the sign-in details on this computer. Your content in ", ["provider"], " is not affected."],
   "fae4d32768f15c34": ["This also deletes the key on this computer. Your content in ", ["provider"], " is not affected."],
-  "4963fd239f083311": [{ "i": 1, "v": "v" }, " does not offer web sign-in yet. Create ", { "i": 2, "v": "v" }, " at", " ", { "i": 3, "v": "v" }, ". The key is saved only on the computer running VibeBoss."]
+  "4963fd239f083311": [{ "i": 1, "v": "v" }, " does not offer web sign-in yet. Create ", { "i": 2, "v": "v" }, " at", " ", { "i": 3, "v": "v" }, ". The key is saved only on the computer running VibeBoss."],
+  "9df29a32fcdfbfe6": [["repo"], " · ", ["count"], " GitHub stars"],
+  "0fd1f9286cab2477": ["View original post on ", ["source"], ", ", ["date"]],
+  "9412614d0ff36bc8": "Why we recommend it",
+  "893d321d292110a9": "What people are saying",
+  "ba57f3b082373f26": "Original post",
+  "dbe5588e98aeada9": "VibeBoss user reviews"
 }

@@ -10,6 +10,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { Button } from "../../ui/button";
 import { Textarea } from "../../ui/textarea";
 import { FeedbackContext } from "./feedback";
+import { Voices } from "./Highlights";
 import { MarketDialog, Warning } from "./SkillDialog";
 import { Metrics } from "./Catalog";
 import css from "./Community.module.css";
@@ -156,15 +157,32 @@ function Editor({
   );
 }
 
-export function Reviews({
-  item,
-  name,
-  plugin = false,
-}: {
+type ReviewsProps = {
   item: string;
   name: string;
   plugin?: boolean;
-}) {
+};
+
+export function Reviews({
+  showRatings = true,
+  ...props
+}: ReviewsProps & { showRatings?: boolean }) {
+  const voices = use(FeedbackContext).highlights?.items[props.item]?.voices;
+  const hasVoices = !!voices && voices.length >= 3;
+  return (
+    <>
+      {hasVoices ? <Voices voices={voices} /> : null}
+      {showRatings ? <UserReviews {...props} hasVoices={hasVoices} /> : null}
+    </>
+  );
+}
+
+function UserReviews({
+  item,
+  name,
+  plugin = false,
+  hasVoices,
+}: ReviewsProps & { hasVoices: boolean }) {
   const gt = useGT();
   const { read, desktop, stats, update } = use(FeedbackContext);
   const [page, setPage] = useState<CommunityReviews>();
@@ -291,7 +309,9 @@ export function Reviews({
   return (
     <section ref={heading} className={css.reviews} data-plugin={plugin}>
       <div className={css.reviewHead}>
-        <h3>{plugin ? gt`Ratings and reviews` : gt`Reviews`}</h3>
+        <h3>
+          {plugin ? gt`Ratings and reviews` : hasVoices ? gt`VibeBoss user reviews` : gt`Reviews`}
+        </h3>
         {plugin ? write : null}
       </div>
       {!plugin ? (

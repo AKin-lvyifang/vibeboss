@@ -15642,5 +15642,11 @@
   "109ca6272ea8386e": "Puedes volver a instalarlo desde la comunidad de desarrolladores.",
   "dbb49fb83df45cb9": ["También se eliminarán los datos de acceso de este ordenador. Tu contenido en ", ["provider"], " no se verá afectado."],
   "fae4d32768f15c34": ["También se eliminará la clave de este ordenador. Tu contenido en ", ["provider"], " no se verá afectado."],
-  "4963fd239f083311": [{ "i": 1, "v": "v" }, " aún no ofrece inicio de sesión web. Crea ", { "i": 2, "v": "v" }, " en ", { "i": 3, "v": "v" }, ". La clave se guarda solo en el ordenador que ejecuta VibeBoss."]
+  "4963fd239f083311": [{ "i": 1, "v": "v" }, " aún no ofrece inicio de sesión web. Crea ", { "i": 2, "v": "v" }, " en ", { "i": 3, "v": "v" }, ". La clave se guarda solo en el ordenador que ejecuta VibeBoss."],
+  "9df29a32fcdfbfe6": [["repo"], " · ", ["count"], " estrellas en GitHub"],
+  "0fd1f9286cab2477": ["Ver la publicación original en ", ["source"], " del ", ["date"]],
+  "9412614d0ff36bc8": "Por qué lo recomendamos",
+  "893d321d292110a9": "Qué opina la gente",
+  "ba57f3b082373f26": "Ver original",
+  "dbe5588e98aeada9": "Reseñas de usuarios de VibeBoss"
 }

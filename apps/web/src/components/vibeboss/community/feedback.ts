@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   CommunityCommand,
+  CommunityHighlights,
   CommunityReply,
   CommunityReviews,
   CommunityReviewsInput,
@@ -17,6 +18,7 @@ import { vibeBossEnvironment } from "../../../state/vibeboss";
 export type Stats = CommunityStats["items"];
 export type Feedback = {
   stats: Stats;
+  highlights?: CommunityHighlights | undefined;
   read?:
     | ((input: CommunityReviewsInput, signal: AbortSignal) => Promise<CommunityReviews | undefined>)
     | undefined;
@@ -30,6 +32,10 @@ export function useFeedback(environmentId: EnvironmentId): Feedback {
   const community = vibeBossEnvironment.community;
   const canRead = useAtomValue(community.reviews.permissionAtom(environmentId));
   const canCount = useAtomValue(community.stats.permissionAtom(environmentId));
+  const canReadHighlights = useAtomValue(community.highlights.permissionAtom(environmentId));
+  const showHighlights =
+    config?.environment.capabilities.vibebossCommunityHighlights === true && canReadHighlights;
+  const readHighlights = useAtomCommand(community.highlights, { reportFailure: false });
   const readStats = useAtomCommand(community.stats, { reportFailure: false });
   const readReviews = useAtomCommand(community.reviews, { reportFailure: false });
   const [stats, setStats] = useState<Stats>({});
@@ -44,12 +50,28 @@ export function useFeedback(environmentId: EnvironmentId): Feedback {
     void load(controller.signal);
     return () => controller.abort();
   }, [enabled, canCount, load]);
+  const [highlights, setHighlights] = useState<CommunityHighlights>();
+  const loadHighlights = useStableCallback(async (signal: AbortSignal) => {
+    const result = await readHighlights({ environmentId, input: {} }, { signal });
+    if (!signal.aborted) setHighlights(result._tag === "Success" ? result.value : undefined);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- optional editorial content loads independently of catalogs and ratings
+  useEffect(() => {
+    if (!showHighlights) return;
+    const controller = new AbortController();
+    // Let StrictMode discard its first mount before sending the request.
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void loadHighlights(controller.signal);
+    });
+    return () => controller.abort();
+  }, [showHighlights, loadHighlights]);
   const read = useStableCallback(async (input: CommunityReviewsInput, signal: AbortSignal) => {
     const result = await readReviews({ environmentId, input }, { signal });
     return result._tag === "Success" ? result.value : undefined;
   });
   return {
     stats: enabled && canCount ? stats : {},
+    highlights: showHighlights ? highlights : undefined,
     read: enabled && canRead ? read : undefined,
     desktop: isElectron ? window.desktopBridge?.community : undefined,
     update: (item, { score, count }) =>

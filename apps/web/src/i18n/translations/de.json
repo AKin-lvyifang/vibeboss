@@ -15899,5 +15899,11 @@
   "109ca6272ea8386e": "Du kannst es aus der Entwickler-Community erneut installieren.",
   "dbb49fb83df45cb9": ["Dabei werden auch die Anmeldedaten auf diesem Computer gelöscht. Deine Inhalte bei ", ["provider"], " bleiben unverändert."],
   "fae4d32768f15c34": ["Dabei wird auch der Schlüssel auf diesem Computer gelöscht. Deine Inhalte bei ", ["provider"], " bleiben unverändert."],
-  "4963fd239f083311": [{ "i": 1, "v": "v" }, " bietet noch keine Web-Anmeldung an. Erstelle unter ", { "i": 3, "v": "v" }, " Folgendes: ", { "i": 2, "v": "v" }, ". Der Schlüssel wird nur auf dem Computer gespeichert, auf dem VibeBoss läuft."]
+  "4963fd239f083311": [{ "i": 1, "v": "v" }, " bietet noch keine Web-Anmeldung an. Erstelle unter ", { "i": 3, "v": "v" }, " Folgendes: ", { "i": 2, "v": "v" }, ". Der Schlüssel wird nur auf dem Computer gespeichert, auf dem VibeBoss läuft."],
+  "9df29a32fcdfbfe6": [["repo"], " · ", ["count"], " GitHub-Sterne"],
+  "0fd1f9286cab2477": ["Originalbeitrag auf ", ["source"], " vom ", ["date"], " ansehen"],
+  "9412614d0ff36bc8": "Warum wir das empfehlen",
+  "893d321d292110a9": "Was andere sagen",
+  "ba57f3b082373f26": "Originalbeitrag",
+  "dbe5588e98aeada9": "Bewertungen von VibeBoss-Nutzern"
 }
