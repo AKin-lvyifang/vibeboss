@@ -117,6 +117,7 @@ export type PluginOpen = typeof PluginOpen.Type;
 export const PluginView = Schema.Struct({
   mountId: Text,
   html: Text,
+  panelAsset: Schema.optionalKey(Schema.Struct({ relativeUrl: Text, digest: MarketDigest })),
   plugin: PluginListing,
   surface: Surface,
   revision: NonNegativeInt,

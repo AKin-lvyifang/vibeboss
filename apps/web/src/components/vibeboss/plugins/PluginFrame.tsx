@@ -25,6 +25,7 @@ import { useEnvironmentConnected } from "~/state/environments";
 import { vibeBossEnvironment } from "~/state/vibeboss";
 import { attachMcpAppDocumentLink } from "../../chat/mcpAppDocumentLink";
 import { Button } from "../../ui/button";
+import { loadPluginPanel } from "./pluginPanelAsset";
 import { Spinner } from "../../ui/spinner";
 
 const { open, invoke, close } = vibeBossEnvironment.plugins;
@@ -87,17 +88,26 @@ export function PluginFrame(props: FrameProps) {
         },
       },
       { reportFailure: false },
-    ).then((result) => {
+    ).then(async (result) => {
       if (result._tag !== "Success") {
         if (!disposed) setFailed(true);
         return;
       }
       mountId = result.value.mountId;
-      if (disposed) release(mountId);
-      else {
-        setView(result.value);
-        setFailed(false);
+      if (disposed) return release(mountId);
+      const value = result.value;
+      const html = value.panelAsset
+        ? await loadPluginPanel(environmentId, value.panelAsset).catch(() => null)
+        : value.html;
+      if (disposed) return;
+      if (!html) {
+        release(mountId);
+        mountId = undefined;
+        setFailed(true);
+        return;
       }
+      setView({ ...value, html });
+      setFailed(false);
     });
     return () => {
       disposed = true;
