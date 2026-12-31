@@ -272,7 +272,7 @@ export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
   if (VIBEBOSS_RAIL && !isMobile) return null;
   return (
     <SidebarMenu className="mt-1 not-pointer-fine:mt-3">
-      {items.map(({ to, label, icon, open }) => (
+      {items.map(({ to, label, icon, badge, open }) => (
         <AnimateIcon key={to} animateOnHover asChild>
           <SidebarMenuItem>
             <SidebarMenuButton
@@ -284,6 +284,7 @@ export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
             >
               {icon}
               <span>{label}</span>
+              {badge ? <span className="ms-auto flex">{badge}</span> : null}
             </SidebarMenuButton>
           </SidebarMenuItem>
         </AnimateIcon>

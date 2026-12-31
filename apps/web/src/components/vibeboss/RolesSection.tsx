@@ -5,9 +5,10 @@ import {
 } from "@t3tools/contracts/vibeboss";
 import { isSyncMemberUnconfigured } from "@t3tools/contracts/vibebossSync";
 import { T, useGT } from "gt-react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon, UserRoundIcon, WaypointsIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { SettingsInertControl } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
@@ -17,6 +18,8 @@ import {
   effortLevels,
   memberModel,
 } from "./MemberFields";
+import { SuperAgentModelSelects } from "./superAgent/settings/SuperAgentModelSelects";
+import type { SuperAgentConfig } from "./superAgent/settings/useSuperAgentConfig";
 import { ProviderSelect, renameMention, useEnabledProviders } from "./VibeBossShared";
 
 const labels = {
@@ -75,6 +78,40 @@ function Cell({ field, children }: { field?: keyof typeof labels; children?: Rea
   );
 }
 
+/** A product name, the same in every language. */
+const SUPER_AGENT_NAME = "Super Agent";
+
+/** The Super Agent stands above the lead. Its model is the one in its settings. */
+function SuperAgentRow({ config }: { readonly config: SuperAgentConfig }) {
+  const gt = useGT();
+  const fields = ["agent", "model", "effort"] as const;
+  return (
+    <tr className={roleRow}>
+      <Cell field="name">
+        <span className="flex items-center gap-2 font-medium">
+          <WaypointsIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          {SUPER_AGENT_NAME}
+        </span>
+      </Cell>
+      {fields.map((field) => (
+        <Cell key={field} field={field}>
+          {config.locked === undefined ? (
+            <SuperAgentModelSelects config={config} field={field} className="w-full" />
+          ) : (
+            <SettingsInertControl reason={config.locked}>
+              <SuperAgentModelSelects config={config} field={field} className="w-full" />
+            </SettingsInertControl>
+          )}
+        </Cell>
+      ))}
+      <Cell field="note">
+        <span className="text-muted-foreground">{gt`Hands out tasks, sums up results`}</span>
+      </Cell>
+      <Cell />
+    </tr>
+  );
+}
+
 const NAME_PATTERN = /^[\p{L}\p{N}_-]+$/u;
 
 /** Names that cannot be saved: empty, odd characters, or used twice. */
@@ -86,9 +123,11 @@ export function invalidMemberName(config: VibeBossConfig, name: string): boolean
 
 /** The lead and members tables at the top of the Roles & rules page. */
 export function RolesSection({
+  superAgent,
   config,
   update,
 }: {
+  superAgent: SuperAgentConfig;
   config: VibeBossConfig;
   update: (next: Partial<VibeBossConfig>) => void;
 }) {
@@ -112,9 +151,11 @@ export function RolesSection({
         <table className="w-full table-fixed text-sm @max-4xl:block">
           <TableHeader />
           <tbody className="@max-4xl:block">
+            <SuperAgentRow config={superAgent} />
             <tr className={roleRow}>
               <Cell field="name">
-                <span className="font-medium">
+                <span className="flex items-center gap-2 font-medium">
+                  <UserRoundIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                   <T>Lead</T>
                 </span>
               </Cell>
