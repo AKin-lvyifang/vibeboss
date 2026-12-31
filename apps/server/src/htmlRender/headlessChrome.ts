@@ -70,6 +70,9 @@ const MAX_CONSOLE_TEXT_CHARS = 500;
 const VIEWPORT_HEIGHT = 800;
 const MAX_CAPTURE_HEIGHT = 4_000;
 const CAPTURE_TIMEOUT = "20 seconds";
+// Estimated budget for a CDN load on the serial thumbnail queue, including fonts and paint.
+const THUMBNAIL_LOAD_TIMEOUT = "4 seconds";
+const THUMBNAIL_HTTPS_TYPES = new Set(["Script", "Stylesheet", "Font", "Image"]);
 // Chrome blocks file access; images arrive inlined. Browser-only .localhost permits secure contexts and HTTP resources.
 // publicProxy blocks local networks; pinning the main frame and forbidding popups keeps captures on the page.
 const PAGE_ORIGIN = "http://t3-page.localhost";
@@ -387,12 +390,18 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       if (url === PAGE_URL && body !== undefined) {
         return yield* fulfillPage(sessionId, paused.requestId, body);
       }
-      // Automatic thumbnails use only the archived files, without a file: URL or a listening server.
       if (input.thumbnail) {
+        const mainFrame = paused.frameId === page.mainFrameId;
+        // Chrome still goes through publicProxy, including redirects. Never allow a new document.
+        if (
+          mainFrame &&
+          url.startsWith("https://") &&
+          THUMBNAIL_HTTPS_TYPES.has(paused.resourceType ?? "")
+        ) {
+          return yield* post("Fetch.continueRequest", { requestId: paused.requestId }, sessionId);
+        }
         const asset =
-          url.startsWith(PAGE_ORIGIN + "/") &&
-          paused.frameId === page.mainFrameId &&
-          paused.resourceType !== "Document"
+          mainFrame && url.startsWith(PAGE_ORIGIN + "/") && paused.resourceType !== "Document"
             ? yield* input.thumbnail.resource(url.slice(PAGE_ORIGIN.length + 1).split("?", 1)[0]!)
             : undefined;
         return yield* asset
@@ -608,13 +617,19 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           reason: "the page could not be opened",
         });
       }
-      yield* Deferred.await(loaded);
-      yield* send(
-        "Runtime.evaluate",
-        { expression: SETTLE_EXPRESSION, awaitPromise: true },
-        Ignored,
-        sessionId,
+      const settle = Deferred.await(loaded).pipe(
+        Effect.andThen(
+          send(
+            "Runtime.evaluate",
+            { expression: SETTLE_EXPRESSION, awaitPromise: true },
+            Ignored,
+            sessionId,
+          ),
+        ),
       );
+      // A slow external resource should still leave us a screenshot of the current viewport.
+      if (input.thumbnail) yield* settle.pipe(Effect.timeoutOption(THUMBNAIL_LOAD_TIMEOUT));
+      else yield* settle;
       const measured = yield* send(
         "Runtime.evaluate",
         { expression: MEASURE_EXPRESSION, returnByValue: true },
@@ -726,7 +741,6 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
     });
     const page = yield* browser.openPage(input.width, input.appearance);
     const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
-    if (input.thumbnail) yield* Effect.sleep("1 second");
     const capturedHeight = input.thumbnail
       ? VIEWPORT_HEIGHT
       : Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));

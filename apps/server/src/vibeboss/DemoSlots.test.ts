@@ -19,6 +19,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -801,5 +803,72 @@ it.live("captures an 800px demo viewport with relative resources in a single bro
     expect(shot.consoleMessages.some((m) => m.text.includes("demo-local-asset"))).toBe(true);
     const bytes = Buffer.from(shot.png, "base64");
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1280, 800]);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.live("renders a demo that depends on an HTTPS script even when an image stalls", (ctx) =>
+  Effect.gen(function* () {
+    const executable = (yield* HostProcess.Environment).T3CODE_TEST_HEADLESS_SHELL;
+    if (!executable) return ctx.skip("Set T3CODE_TEST_HEADLESS_SHELL to run this test.");
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    let requests = 0;
+    // Intercept the outgoing DevTools commands locally. Serve the script, then
+    // leave the image paused so neither request reaches a real network.
+    const offline = ChildProcessSpawner.make((cmd) => {
+      if (cmd._tag !== "StandardCommand") return Effect.die("Expected Chrome");
+      const pipe = cmd.options.additionalFds?.fd3;
+      if (typeof pipe !== "object" || pipe.type !== "input" || !pipe.stream) {
+        return Effect.die("Expected the DevTools pipe");
+      }
+      const stream = pipe.stream.pipe(
+        Stream.decodeText(),
+        Stream.map((chunk) => {
+          if (!chunk.includes('"Fetch.continueRequest"')) return chunk;
+          if (++requests > 1) return "";
+          const command = JSON.parse(chunk.slice(0, -1));
+          return (
+            JSON.stringify({
+              ...command,
+              method: "Fetch.fulfillRequest",
+              params: {
+                ...command.params,
+                responseCode: 200,
+                responseHeaders: [{ name: "Content-Type", value: "text/javascript" }],
+                body: Buffer.from('window.icons = { render: () => "Icons loaded" }').toString(
+                  "base64",
+                ),
+              },
+            }) + "\0"
+          );
+        }),
+        Stream.encodeText,
+      );
+      return spawner.spawn(
+        ChildProcess.make(cmd.command, cmd.args, {
+          ...cmd.options,
+          additionalFds: { ...cmd.options.additionalFds, fd3: { type: "input", stream } },
+        }),
+      );
+    });
+    const shot = yield* captureHtmlScreenshot({
+      executable,
+      noSandbox: false,
+      width: 1280,
+      appearance: "light",
+      urlFragment: "",
+      thumbnail: { resource: () => Effect.undefined },
+      html: `<body><script src="https://cdn.example.invalid/icons.js"></script>
+        <script>
+          document.body.textContent = icons.render();
+          console.log(document.body.textContent);
+          const img = new Image();
+          img.src = "https://cdn.example.invalid/slow.png";
+          document.body.append(img);
+          fetch("https://cdn.example.invalid/api").catch(() => {});
+        </script><iframe src="https://cdn.example.invalid/other"></iframe></body>`,
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, offline));
+    expect(shot.consoleMessages.map((m) => m.text)).toContain("Icons loaded");
+    expect(requests).toBe(2);
+    expect(shot.capturedHeight).toBe(800);
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
