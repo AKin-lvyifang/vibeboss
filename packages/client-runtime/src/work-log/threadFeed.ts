@@ -57,6 +57,7 @@ import {
   workEntryHiddenByToolCallVisibility,
 } from "./presentation.ts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { taskCardRecordText } from "@t3tools/contracts/vibebossTaskCards";
 import {
   resolveT3McpToolDefinition,
   type T3McpToolLogo,
@@ -753,6 +754,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "handoff_request":
       return "computer";
     case "memory_proposal":
+    case "task_card":
       return "message";
     case "link_request":
       return "globe";
@@ -838,6 +840,8 @@ function itemSummary(
       return resolve(msg("Move this thread"));
     case "memory_proposal":
       return item.title ?? item.proposal.source;
+    case "task_card":
+      return item.title ?? taskCardRecordText(item.record);
     case "link_request":
       return resolve(msg`Link ${{ target: linkRequestTargetName(item, resolve) }}`);
     case "dynamic_tool": {
@@ -914,6 +918,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
       return item.targetThreadId;
     case "memory_proposal":
       return item.proposal.items.map((row) => row.text).join("\n");
+    case "task_card":
+      return taskCardRecordText(item.record);
     case "secret_request":
     case "link_request":
       return item.reason || null;

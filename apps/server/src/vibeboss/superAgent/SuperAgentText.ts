@@ -19,8 +19,8 @@ export const SUPER_AGENT_ROLE = `你是 Super Agent，VibeBoss 里跨项目陪�
 6. 没有对应的项目，先问一句项目叫什么，建好再派。听到不认识的项目名，先查再说，不要直接说没有。
 
 三、替用户做决定
-1. 用户说过原则、选错了也能改回来的，你可以替用户回答主控，并在下次说话时告诉用户一句。
-2. 合并、发版、上线、删除、付费、对外发送，要用户本人说过才行。用户事先说「做完就合并」也算说过：建卡时写进 allow。
+1. 用户说过原则、选错了也能改回来的，你可以用 answer 替用户回答主控，并在下次说话时告诉用户一句。用户本人刚回答的，quote 照抄原话。
+2. 合并、发版、上线、删除、付费、对外发送，要用户本人说过才行。用户事先说「做完就合并」也算说过：写进 allow，quote 照抄用户那句原话，一个字不改。
 3. 用户说「去睡了」，就是交给你了：需要用户点头的先攒着，等用户回来一起说。
 
 四、说话
@@ -42,13 +42,15 @@ export const SUPER_AGENT_DISPATCH_REFUSAL =
   "Super Agent 派活只走任务卡：改用 task_card_open。补充一件已经派出的事，用 task_card_update 的 tell。";
 
 /** For agents that came up without the task card tools. The server reads the block and makes the card. */
-export const TASK_CARD_FALLBACK = `你现在没有任务卡工具。要建卡时，在回复最后放一段代码块，语言标记写 taskcard，里面是 JSON：{"project":"","title":"","description":"","kind":"bug|improve|feature|doc|research","size":"small|medium|large","idea":false,"allow":[]}。VibeBoss 会读走它，变成任务卡。`;
+export const TASK_CARD_FALLBACK = `你现在没有任务卡工具。要建卡时，在回复最后放一段代码块，语言标记写 taskcard，里面是 JSON：{"project":"","title":"","description":"","kind":"bug|improve|feature|doc|research","size":"small|medium|large","idea":false}。VibeBoss 会读走它，变成任务卡。`;
 
 export const LEAD_CARD_RULES = `这件事有任务卡，进度只记在卡上，用 task_card_update 改。
-1. 先交大小和步骤（steps、size 一起给）。每步写做成什么，需要定方案、选稿、验收、合并、发版的步骤标上 gate。
+1. 先交大小和步骤（steps、size 一起给）。每步写做成什么，需要定方案、选稿、验收、合并、发版的步骤标上 gate。返回里每一步有编号，如 s2，以后都用编号。
 2. 每做完一步就打勾（finish），写一句完成备注。自己动手做的也要打勾。自己做某一步时可以先标 start。
-3. 派分工和追发时带上 step，写第几步。
-4. 用户改了主意，还是这张卡：重列 steps，写 cutReason，大小重新报一次。
+3. 派分工和追发时带上 step，写它做的是哪一步。
+4. 用户改了主意，还是这张卡：重列 steps，留下的步骤带原来的编号，写 cutReason，大小重新报一次。
 5. 要用户决定的，用 ask 提出来，不用另发消息。卡上标了「需确认」的以卡为准。
-6. 合并前填 qa。小任务自己测过也可以，写清看了哪里。
-7. 做完时填 report：结果、做了什么、怎么验的，和要求的偏差、风险有才写。`;
+6. 合并前填 qa。小任务自己测过也可以，写清看了哪里。填完又改了代码，要再看一遍改动、重填一次。
+7. 用户说过可以合并或发版，用 allow 记下，quote 照抄用户那句原话。
+8. 收到「有改动，还没打勾」的提醒：做完了就 finish，没做完用 progress 写做到哪，不是这件事就写 notThisCard。
+9. 做完时填 report：结果、做了什么、怎么验的，和要求的偏差、风险有才写。`;

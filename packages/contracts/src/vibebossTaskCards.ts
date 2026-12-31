@@ -5,6 +5,7 @@ import * as Rpc from "effect/rpc/Rpc";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import {
+  EnvironmentId,
   IsoDateTime,
   MessageId,
   NonNegativeInt,
@@ -15,14 +16,20 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { ThreadPullRequestKey } from "./threadPullRequest.ts";
 
 const short = (limit: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(limit));
 const Id = short(128);
 const Line = short(300);
 const Text = short(6000);
 
+/** Random, so it names one card across every machine. */
 export const TaskCardId = short(64);
-export const TaskCardStepId = short(64);
+/** Short and never reused within a card, such as "s4". Titles and positions change, this does not. */
+export const TaskCardStepId = short(16);
+/** Points at a card from another machine's conversation or store. */
+export const TaskCardRef = Schema.Struct({ environmentId: EnvironmentId, id: TaskCardId });
+export type TaskCardRef = typeof TaskCardRef.Type;
 
 export const TASK_CARD_KINDS = ["bug", "improve", "feature", "doc", "research"] as const;
 export const TaskCardKind = Schema.Literals(TASK_CARD_KINDS);
@@ -95,13 +102,11 @@ export const TaskCardActivity = Schema.Literals(["resolving", "merging", "rework
 export type TaskCardActivity = typeof TaskCardActivity.Type;
 
 export const TaskCardPullRequest = Schema.Struct({
-  number: PositiveInt,
+  ...ThreadPullRequestKey.fields,
   title: Schema.String,
   url: Schema.String,
-  repository: Schema.String,
   baseBranch: Schema.String,
   headBranch: Schema.String,
-  headSha: Schema.String,
   state: Schema.Literals([
     "open",
     "draft",
@@ -109,13 +114,15 @@ export const TaskCardPullRequest = Schema.Struct({
     "merged",
     "conflict",
     "resolving",
+    "merging",
     "checksFailed",
   ]),
-  changedFiles: NonNegativeInt,
-  additions: NonNegativeInt,
-  deletions: NonNegativeInt,
-  checksPassed: Schema.optionalKey(NonNegativeInt),
-  checksTotal: Schema.optionalKey(NonNegativeInt),
+  /** Null until the host answered. Merging always reads the current commit first. */
+  headSha: Schema.NullOr(Schema.String),
+  changedFiles: Schema.NullOr(NonNegativeInt),
+  additions: Schema.NullOr(NonNegativeInt),
+  deletions: Schema.NullOr(NonNegativeInt),
+  checks: Schema.NullOr(Schema.Literals(["passed", "failed", "pending"])),
   conflictFiles: Schema.optionalKey(NonNegativeInt),
 });
 export type TaskCardPullRequest = typeof TaskCardPullRequest.Type;
@@ -123,6 +130,13 @@ export type TaskCardPullRequest = typeof TaskCardPullRequest.Type;
 export const TaskCardPrAction = Schema.Literals(["resolve", "fix", "ready", "merge", "hold"]);
 export type TaskCardPrAction = typeof TaskCardPrAction.Type;
 
+/** One submitted design to choose from, in the order it is numbered on screen. */
+export const TaskCardDemoVersion = Schema.Struct({
+  threadId: ThreadId,
+  versionId: Schema.String,
+  label: short(60),
+});
+export type TaskCardDemoVersion = typeof TaskCardDemoVersion.Type;
 export const TaskCardAskOption = Schema.Struct({
   id: short(64),
   label: short(40),
@@ -131,7 +145,7 @@ export const TaskCardAskOption = Schema.Struct({
 /** The one question a card is stopped on. */
 export const TaskCardAsk = Schema.Struct({
   id: Id,
-  gate: Schema.Literals([...TASK_CARD_GATES, "question", "approve", "error", "cardWanted"]),
+  gate: Schema.Literals([...TASK_CARD_GATES, "question", "approve", "error"]),
   question: Line,
   detail: Schema.optionalKey(Text),
   /** The command waiting for approval. */
@@ -139,10 +153,29 @@ export const TaskCardAsk = Schema.Struct({
   options: Schema.Array(TaskCardAskOption).check(Schema.isMaxLength(12)),
   recommended: Schema.optionalKey(short(64)),
   /** Demo versions to choose from when gate is "pick". */
-  demoVersionIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  demoVersions: Schema.optionalKey(Schema.Array(TaskCardDemoVersion)),
   askedAt: IsoDateTime,
 });
 export type TaskCardAsk = typeof TaskCardAsk.Type;
+/** A design or version the user settled on. Choosing again adds another entry. */
+export const TaskCardPick = Schema.Struct({
+  question: Line,
+  chosen: short(60),
+  versionId: Schema.optionalKey(Schema.String),
+  versions: Schema.Array(TaskCardDemoVersion),
+  note: Schema.optionalKey(Text),
+  at: IsoDateTime,
+});
+
+/** Why a card waits. Only `autoStart` ones may start by themselves. */
+export const TaskCardWaiting = Schema.Struct({
+  reason: Schema.Literals(["user", "paused", "time", "quota", "blocked", "queued"]),
+  note: Schema.optionalKey(Line),
+  until: Schema.optionalKey(IsoDateTime),
+  /** The user agreed to do it and only the start was put off. */
+  autoStart: Schema.Boolean,
+});
+export type TaskCardWaiting = typeof TaskCardWaiting.Type;
 
 export const TaskCardPriority = Schema.Literals(["high", "medium", "low"]);
 export type TaskCardPriority = typeof TaskCardPriority.Type;
@@ -188,6 +221,14 @@ export const TaskCardSummary = Schema.Struct({
   /** One sentence: why it waits, what is being done, or how it ended. */
   statusLine: Schema.String,
   ask: Schema.NullOr(TaskCardAsk),
+  waiting: Schema.NullOr(TaskCardWaiting),
+  /** Counts up whenever the steps are drawn up again. Drafts show it as "version 2". */
+  planVersion: PositiveInt,
+  /** Made by the server from what the lead did; the lead has not set size and steps yet. */
+  provisional: Schema.Boolean,
+  /** Where this card will still stop for the user. */
+  asksAt: Schema.Array(TaskCardGate),
+  /** Phases count as one. Dropped steps do not count. */
   stepsDone: NonNegativeInt,
   stepsTotal: NonNegativeInt,
   pullRequest: Schema.NullOr(TaskCardPullRequest),
@@ -224,9 +265,22 @@ export const TaskCardQa = Schema.Struct({
   unverified: Schema.Array(Line),
   reportPath: Schema.optionalKey(Schema.String),
   /** Checked by the lead itself instead of a QA member. Small cards only. */
-  selfChecked: Schema.optionalKey(Schema.Boolean),
+  selfChecked: Schema.Boolean,
+  /** Filled in by the server: what was tested. Newer commits or a newer plan need another look. */
+  heads: Schema.Array(Schema.Struct({ ...ThreadPullRequestKey.fields, headSha: Schema.String })),
+  planVersion: PositiveInt,
   at: IsoDateTime,
 });
+export type TaskCardQa = typeof TaskCardQa.Type;
+/** Something the user said may happen without asking again. */
+export const TaskCardGrant = Schema.Struct({
+  gate: TaskCardGate,
+  /** once covers the commits of that moment, standing holds until revoked or the card grows. */
+  scope: Schema.Literals(["once", "standing"]),
+  quote: Text,
+  at: IsoDateTime,
+});
+export type TaskCardGrant = typeof TaskCardGrant.Type;
 export const TaskCardChange = Schema.Struct({
   at: IsoDateTime,
   /** The user's words, or null when the lead changed the plan on its own. */
@@ -234,6 +288,7 @@ export const TaskCardChange = Schema.Struct({
   removed: Schema.Array(Line),
   added: Schema.Array(Line),
 });
+export type TaskCardChange = typeof TaskCardChange.Type;
 
 export const TaskCard = Schema.Struct({
   ...TaskCardSummary.fields,
@@ -246,6 +301,8 @@ export const TaskCard = Schema.Struct({
   changes: Schema.Array(TaskCardChange),
   qa: Schema.NullOr(TaskCardQa),
   report: Schema.NullOr(TaskCardReport),
+  picks: Schema.Array(TaskCardPick),
+  grants: Schema.Array(TaskCardGrant),
   roles: Schema.Array(TaskCardRole),
   lead: Schema.NullOr(
     Schema.Struct({
@@ -259,18 +316,34 @@ export const TaskCard = Schema.Struct({
   reworkCount: NonNegativeInt,
   /** A message to the lead that could not be delivered. */
   undelivered: Schema.optionalKey(Line),
+  /** Commits or pull requests appeared while no step was ticked. */
+  unrecorded: Schema.optionalKey(Line),
+  /** The user's last action can still be taken back until then. */
+  undoableUntil: Schema.optionalKey(IsoDateTime),
 });
 export type TaskCard = typeof TaskCard.Type;
+
+/** A thread's own answer to "make a card for this?". */
+export const TaskCardThreadState = Schema.Struct({
+  threadId: ThreadId,
+  cardIds: Schema.Array(TaskCardId),
+  /** asking shows "make a card for this?" in the thread. No card exists yet. */
+  choice: Schema.Literals(["undecided", "asking", "declined", "carded"]),
+});
+export type TaskCardThreadState = typeof TaskCardThreadState.Type;
 
 export const TaskCardEvent = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("snapshot"),
     cards: Schema.Array(TaskCardSummary),
+    /** Threads that are asking or said no. Others follow from their cards. */
+    threads: Schema.Array(TaskCardThreadState),
     /** Older settled cards that the snapshot left out. */
     settledBefore: Schema.NullOr(IsoDateTime),
   }),
   Schema.Struct({ kind: Schema.Literal("changed"), cards: Schema.Array(TaskCardSummary) }),
   Schema.Struct({ kind: Schema.Literal("removed"), ids: Schema.Array(TaskCardId) }),
+  Schema.Struct({ kind: Schema.Literal("thread"), thread: TaskCardThreadState }),
 ]);
 export type TaskCardEvent = typeof TaskCardEvent.Type;
 
@@ -333,14 +406,6 @@ export const TaskCardSettingsPatch = Schema.Union([
 ]);
 export type TaskCardSettingsPatch = typeof TaskCardSettingsPatch.Type;
 
-/** A thread's own answer to "make a card for this?". */
-export const TaskCardThreadState = Schema.Struct({
-  threadId: ThreadId,
-  cardIds: Schema.Array(TaskCardId),
-  choice: Schema.Literals(["undecided", "asking", "declined", "carded"]),
-});
-export type TaskCardThreadState = typeof TaskCardThreadState.Type;
-
 const PerKind = Schema.Struct({
   bug: NonNegativeInt,
   improve: NonNegativeInt,
@@ -355,36 +420,124 @@ const StatsShare = Schema.Struct({
   threads: NonNegativeInt,
   reworked: NonNegativeInt,
 });
-const Hours = Schema.Array(Schema.Number).check(Schema.isMinLength(24), Schema.isMaxLength(24));
+/**
+ * One machine's share, in a form that adds up across machines. Peaks, hours away and hours by time
+ * of day need everyone's spans together, so the client works those out.
+ */
 export const TaskCardStats = Schema.Struct({
   days: Schema.Literals([7, 30]),
   computedAt: IsoDateTime,
   /** Oldest first, today last. Dates are the viewer's local days. */
   finished: Schema.Array(Schema.Struct({ date: Schema.String, counts: PerKind })),
   finishedBefore: NonNegativeInt,
-  mergedPullRequests: NonNegativeInt,
-  agentHours: Schema.Number,
-  agentHoursAway: Schema.Number,
-  agentPeak: NonNegativeInt,
-  /** Buttons pressed and sentences said per finished card. Null until one card finished. */
-  touchesPerCard: Schema.NullOr(Schema.Number),
-  messagesByHour: Hours,
-  agentHoursByHour: Hours,
+  /** Buttons pressed and sentences said on the cards that finished. */
+  touches: NonNegativeInt,
+  /** "host/repository#number", so a pull request seen by two machines counts once. */
+  mergedPullRequests: Schema.Array(Schema.String),
+  /** When an agent was working: start and end in minutes since 1970. */
+  agentSpans: Schema.Array(Schema.Tuple([NonNegativeInt, NonNegativeInt])),
+  /** When the user said something, in minutes since 1970. */
+  messages: Schema.Array(NonNegativeInt),
   roles: Schema.Array(StatsShare),
   models: Schema.Array(StatsShare),
+  /** Every day since the first one, for the calendar. */
   trail: Schema.Array(
     Schema.Struct({
       date: Schema.String,
       messages: NonNegativeInt,
       assigned: NonNegativeInt,
-      agentHours: Schema.Number,
+      agentMinutes: NonNegativeInt,
     }),
   ),
-  streakDays: NonNegativeInt,
-  usedDays: NonNegativeInt,
-  firstDay: Schema.NullOr(Schema.String),
 });
 export type TaskCardStats = typeof TaskCardStats.Type;
+
+const RecordCard = Schema.Struct({
+  ...TaskCardRef.fields,
+  number: PositiveInt,
+  /** Shown until the live card arrives, or when its machine cannot be reached. */
+  title: Line,
+  kind: TaskCardKind,
+  size: TaskCardSize,
+});
+export type TaskCardRecordCard = typeof RecordCard.Type;
+/**
+ * A task card's place in a conversation. The row keeps what was said at that moment; status, steps
+ * and buttons come from the live card.
+ */
+export const TaskCardRecord = Schema.Struct({
+  recordId: Id,
+  threadId: ThreadId,
+  revision: NonNegativeInt,
+  body: Schema.Union([
+    /** One or more cards, drafts and ideas alike. */
+    Schema.Struct({
+      kind: Schema.Literal("cards"),
+      cards: Schema.Array(RecordCard),
+      planVersion: Schema.optionalKey(PositiveInt),
+    }),
+    /** Several small confirmations answered together. */
+    Schema.Struct({ kind: Schema.Literal("confirmMany"), cards: Schema.Array(RecordCard) }),
+    Schema.Struct({
+      kind: Schema.Literal("choose"),
+      question: Line,
+      cards: Schema.Array(RecordCard),
+      allowNew: Schema.Boolean,
+      picked: Schema.NullOr(Schema.Union([TaskCardId, Schema.Literal("new")])),
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("forward"),
+      card: RecordCard,
+      text: Text,
+      state: Schema.Literals(["sent", "withdrawn", "undelivered"]),
+    }),
+    /** The question an agent put to the user itself instead of asking them. */
+    Schema.Struct({
+      kind: Schema.Literal("answered"),
+      card: RecordCard,
+      question: Line,
+      answer: Line,
+    }),
+    /** "Make a card for this?" in a lead's own thread. */
+    Schema.Struct({
+      kind: Schema.Literal("wantCard"),
+      state: Schema.Literals(["asking", "declined", "carded"]),
+      card: Schema.optionalKey(RecordCard),
+    }),
+    /** The Super Agent went on from another machine. */
+    Schema.Struct({ kind: Schema.Literal("hostMoved"), from: Schema.String, to: Schema.String }),
+    /** A line written into the Super Agent's own memory. */
+    Schema.Struct({
+      kind: Schema.Literal("remembered"),
+      changeId: Id,
+      text: Line,
+      undone: Schema.Boolean,
+    }),
+  ]),
+});
+export type TaskCardRecord = typeof TaskCardRecord.Type;
+
+/** Plain text of a row, for search, copying and agents reading the thread. */
+export function taskCardRecordText({ body }: TaskCardRecord): string {
+  const line = (card: TaskCardRecordCard) => `#${card.number} ${card.title}`;
+  switch (body.kind) {
+    case "cards":
+    case "confirmMany":
+      return body.cards.map(line).join("\n");
+    case "choose":
+      return [body.question, ...body.cards.map(line)].join("\n");
+    case "forward":
+      return `${line(body.card)}\n${body.text}`;
+    case "answered":
+      return `${line(body.card)}\n${body.question} ${body.answer}`;
+    case "wantCard":
+      return body.card ? line(body.card) : "";
+    case "hostMoved":
+      return `${body.from} → ${body.to}`;
+    case "remembered":
+      return body.text;
+  }
+}
 
 export class TaskCardError extends Schema.TaggedError<TaskCardError>()("TaskCardError", {
   code: Schema.Literals([
@@ -393,6 +546,8 @@ export class TaskCardError extends Schema.TaggedError<TaskCardError>()("TaskCard
     "invalid_action",
     "needs_answer",
     "undelivered",
+    "forbidden",
+    "unreachable",
     "failed",
   ]),
   detail: Schema.String,
@@ -410,13 +565,16 @@ const Change = {
 } as const;
 const Ref = Schema.Struct({ id: TaskCardId });
 
-/** Raised by agents, never by clients. */
-export const TaskCardDraftStep = Schema.Struct({
+const draftStep = {
+  /** Keep a step by passing its id. New steps have none. */
+  id: Schema.optionalKey(TaskCardStepId),
   title: Line,
   gate: Schema.optionalKey(TaskCardStepGate),
-  children: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ title: Line, gate: Schema.optionalKey(TaskCardStepGate) })),
-  ),
+} as const;
+/** Raised by agents, never by clients. */
+export const TaskCardDraftStep = Schema.Struct({
+  ...draftStep,
+  children: Schema.optionalKey(Schema.Array(Schema.Struct(draftStep))),
 });
 export type TaskCardDraftStep = typeof TaskCardDraftStep.Type;
 
@@ -442,6 +600,8 @@ export const TASK_CARD_METHODS = {
   vibebossTaskCardsSaveIdea: "vibeboss.taskCards.saveIdea",
   vibebossTaskCardsRemoveIdea: "vibeboss.taskCards.removeIdea",
   vibebossTaskCardsRestoreIdea: "vibeboss.taskCards.restoreIdea",
+  vibebossTaskCardsUndo: "vibeboss.taskCards.undo",
+  vibebossTaskCardsActOnRecord: "vibeboss.taskCards.actOnRecord",
 } as const;
 
 const Failure = Schema.Union([TaskCardError, EnvironmentAuthorizationError]);
@@ -497,6 +657,8 @@ export const taskCardRpcs = [
       ...Change,
       askId: Id,
       optionId: Schema.optionalKey(short(64)),
+      /** The design picked when the question offers some. */
+      versionId: Schema.optionalKey(Schema.String),
       text: Schema.optionalKey(Text),
     }),
     ...card,
@@ -540,7 +702,7 @@ export const taskCardRpcs = [
   Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsPullRequest, {
     payload: Schema.Struct({
       ...Change,
-      number: PositiveInt,
+      pullRequest: ThreadPullRequestKey,
       action: TaskCardPrAction,
       /** Merging another commit than the one on screen asks again. */
       expectedHeadSha: Schema.optionalKey(Schema.String),
@@ -578,8 +740,34 @@ export const taskCardRpcs = [
     error: Failure,
   }),
   Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsRestoreIdea, { payload: Ref, ...card }),
+  /** Takes back the user's last move or rework while `undoableUntil` has not passed. */
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsUndo, { payload: Schema.Struct(Change), ...card }),
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsActOnRecord, {
+    payload: Schema.Struct({
+      threadId: ThreadId,
+      recordId: Id,
+      clientRequestId: Id,
+      action: Schema.Union([
+        /** Answers "which one do you mean?". Null means it is a new one. */
+        Schema.Struct({ kind: Schema.Literal("choose"), card: Schema.NullOr(TaskCardRef) }),
+        /** Takes back a sentence passed on to a card, or passes it to another one. */
+        Schema.Struct({ kind: Schema.Literal("withdraw") }),
+        Schema.Struct({ kind: Schema.Literal("move"), card: TaskCardRef }),
+      ]),
+    }),
+    success: TaskCardRecord,
+    error: Failure,
+  }),
 ] as const;
 
+/** `quote` is copied word for word from one of the user's messages; the server looks it up. */
+const Allow = Schema.Struct({
+  gate: TaskCardGate,
+  quote: Text,
+  /** "Merge when it is done" stands. "Merge it now" covers the commits of this moment. */
+  standing: Schema.Boolean,
+});
+const CardRef = Schema.Union([PositiveInt, TaskCardId]);
 export const TaskCardOpenInput = Schema.Struct({
   project: Schema.optionalKey(short(200)),
   title: Line,
@@ -593,11 +781,18 @@ export const TaskCardOpenInput = Schema.Struct({
   findings: Schema.optionalKey(Schema.Array(Line).check(Schema.isMaxLength(10))),
   /** Raised when the request is not clear enough to send without a look. */
   confirmFirst: Schema.optionalKey(Schema.Boolean),
+  /** What the user already agreed to beforehand. */
+  allow: Schema.optionalKey(Schema.Array(Allow)),
+  /** The similar cards from the last reply were looked at and this is another task. */
+  notSameAs: Schema.optionalKey(Schema.Array(CardRef)),
   clientRequestId: Schema.optionalKey(Id),
 });
+export type TaskCardOpenInput = typeof TaskCardOpenInput.Type;
 export const TaskCardUpdateInput = Schema.Struct({
-  /** Number such as 12, or the id. Leads may leave it out while their thread has one open card. */
-  card: Schema.optionalKey(Schema.Union([PositiveInt, TaskCardId])),
+  /** Number such as 12, or the id for a card on the other machine. Leads may leave it out while their thread has one open card. */
+  card: Schema.optionalKey(CardRef),
+  /** From the last read or update. Required with steps or size. */
+  expectedRevision: Schema.optionalKey(PositiveInt),
   title: Schema.optionalKey(Line),
   description: Schema.optionalKey(Text),
   kind: Schema.optionalKey(TaskCardKind),
@@ -605,9 +800,13 @@ export const TaskCardUpdateInput = Schema.Struct({
   /** The whole remaining plan. Finished steps stay; steps left out are crossed off. */
   steps: Schema.optionalKey(Schema.Array(TaskCardDraftStep).check(Schema.isMaxLength(30))),
   cutReason: Schema.optionalKey(Line),
-  start: Schema.optionalKey(Schema.Array(short(16))),
+  start: Schema.optionalKey(Schema.Array(TaskCardStepId)),
   finish: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ step: short(16), note: Schema.optionalKey(Text) })),
+    Schema.Array(Schema.Struct({ step: TaskCardStepId, note: Schema.optionalKey(Text) })),
+  ),
+  /** Answers "there are changes but nothing is ticked": still working, waiting, or not this card. */
+  progress: Schema.optionalKey(
+    Schema.Struct({ state: Schema.Literals(["working", "waiting", "notThisCard"]), note: Line }),
   ),
   ask: Schema.optionalKey(
     Schema.Struct({
@@ -615,10 +814,13 @@ export const TaskCardUpdateInput = Schema.Struct({
       detail: Schema.optionalKey(Text),
       options: Schema.optionalKey(Schema.Array(short(40)).check(Schema.isMaxLength(8))),
       recommended: Schema.optionalKey(short(40)),
+      gate: Schema.optionalKey(TaskCardStepGate),
     }),
   ),
-  /** The user's answer said in conversation. The server checks the message is theirs. */
-  answer: Schema.optionalKey(Line),
+  /** Without a quote it counts as the Super Agent's own answer, which cannot merge or ship. */
+  answer: Schema.optionalKey(
+    Schema.Struct({ askId: Id, text: Line, quote: Schema.optionalKey(Text) }),
+  ),
   /** A sentence from the user for the card's lead. */
   tell: Schema.optionalKey(Text),
   qa: Schema.optionalKey(
@@ -632,39 +834,31 @@ export const TaskCardUpdateInput = Schema.Struct({
   report: Schema.optionalKey(TaskCardReport),
   state: Schema.optionalKey(Schema.Literals(["waiting", "error", "running", "dropped", "done"])),
   reason: Schema.optionalKey(Line),
-  /** Turn a step or gate the user already allowed into "goes on by itself". */
-  allow: Schema.optionalKey(Schema.Array(TaskCardGate)),
+  allow: Schema.optionalKey(Schema.Array(Allow)),
+  revoke: Schema.optionalKey(Schema.Array(TaskCardGate)),
   follow: Schema.optionalKey(Schema.Boolean),
   send: Schema.optionalKey(Schema.Literal(true)),
   priority: Schema.optionalKey(TaskCardPriority),
   priorityReason: Schema.optionalKey(Line),
   findings: Schema.optionalKey(Schema.Array(Line).check(Schema.isMaxLength(10))),
+  clientRequestId: Schema.optionalKey(Id),
 });
+export type TaskCardUpdateInput = typeof TaskCardUpdateInput.Type;
 export const TaskCardReadInput = Schema.Struct({
-  card: Schema.optionalKey(Schema.Union([PositiveInt, TaskCardId])),
+  card: Schema.optionalKey(CardRef),
   query: Schema.optionalKey(short(200)),
   status: Schema.optionalKey(Schema.Literals(["open", "needsUser", "ideas", "done", "all"])),
-  /** Draw these cards in the conversation: as cards, or as choices when it is unclear which one. */
-  show: Schema.optionalKey(Schema.Literals(["cards", "choose"])),
-  cards: Schema.optionalKey(Schema.Array(PositiveInt).check(Schema.isMaxLength(8))),
+  /** Draw these in the conversation: as cards, as one list to confirm, or to ask which one is meant. */
+  show: Schema.optionalKey(Schema.Literals(["cards", "confirmMany", "choose"])),
+  cards: Schema.optionalKey(Schema.Array(CardRef).check(Schema.isMaxLength(8))),
+  /** With "choose": the user's sentence, sent on to whichever card they pick. */
+  tell: Schema.optionalKey(Text),
 });
-
-/** Structured tool result. The conversation draws the card from it and follows live changes. */
-export const TaskCardToolResult = Schema.Struct({
-  text: Schema.String,
-  cards: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({ id: TaskCardId, number: PositiveInt, title: Line, revision: PositiveInt }),
-    ),
-  ),
-  view: Schema.optionalKey(
-    Schema.Literals(["card", "draft", "idea", "sent", "choose", "confirmMany", "none"]),
-  ),
-});
-export type TaskCardToolResult = typeof TaskCardToolResult.Type;
+export type TaskCardReadInput = typeof TaskCardReadInput.Type;
 
 /** Where a sentence of the user's came from, kept with the card. */
 export const TaskCardUserMessageRef = Schema.Struct({
+  environmentId: EnvironmentId,
   threadId: ThreadId,
   messageId: MessageId,
   runId: Schema.optionalKey(RunId),

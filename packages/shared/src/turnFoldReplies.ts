@@ -87,6 +87,7 @@ function isThinReply(text: string): boolean {
 
 const INTERACTIVE_REQUEST_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
   "memory_proposal",
+  "task_card",
   "user_input_request",
   "approval_request",
   "secret_request",

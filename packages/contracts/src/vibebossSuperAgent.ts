@@ -14,7 +14,7 @@ import {
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
-import { TaskCardId } from "./vibebossTaskCards.ts";
+import { TaskCardRef, type TaskCardSize } from "./vibebossTaskCards.ts";
 
 const short = (limit: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(limit));
 const Id = short(128);
@@ -55,11 +55,37 @@ export const DEFAULT_SUPER_AGENT_AUTO_START: SuperAgentAutoStart = {
 
 export const SuperAgentHost = Schema.Struct({
   environmentId: EnvironmentId,
-  /** The higher claim wins when two machines disagree. */
+  label: Schema.String,
+  /** The higher claim wins when two machines disagree, then the lower environment id. */
   epoch: NonNegativeInt,
   claimedAt: IsoDateTime,
 });
 export type SuperAgentHost = typeof SuperAgentHost.Type;
+
+export const SuperAgentLevel = Schema.Struct({
+  level: PositiveInt,
+  points: NonNegativeInt,
+  target: PositiveInt,
+});
+export type SuperAgentLevel = typeof SuperAgentLevel.Type;
+export const SUPER_AGENT_POINTS = { small: 10, medium: 30, large: 100 } as const;
+/**
+ * Level 1 to 2 takes 100 points and each later level 12% more. The first finished card is topped up
+ * to 100 once, so it always reaches level 2. Every later card adds its own points.
+ */
+export function superAgentLevel(finished: ReadonlyArray<TaskCardSize>): SuperAgentLevel {
+  const target = (level: number) => Math.round(100 * 1.12 ** (level - 1));
+  let left = finished.reduce(
+    (sum, size, index) => sum + (index === 0 ? target(1) : SUPER_AGENT_POINTS[size]),
+    0,
+  );
+  let level = 1;
+  while (left >= target(level)) {
+    left -= target(level);
+    level += 1;
+  }
+  return { level, points: left, target: target(level) };
+}
 
 export const SuperAgentState = Schema.Struct({
   revision: NonNegativeInt,
@@ -73,29 +99,22 @@ export const SuperAgentState = Schema.Struct({
   robot: SuperAgentRobot,
   robotChosen: Schema.Boolean,
   autoStart: SuperAgentAutoStart,
+  /** Changes the moment a card finishes, so an open profile page can play the level up. */
+  level: SuperAgentLevel,
+  /** A switch that is under way or went wrong. The old host stays in charge until it is done. */
+  handover: Schema.optionalKey(
+    Schema.Struct({
+      to: Schema.String,
+      phase: Schema.Literals(["preparing", "failed"]),
+      detail: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  /** Neither machine can tell who is host right now, so nothing starts by itself. */
+  hostUncertain: Schema.optionalKey(Schema.Boolean),
   /** Set when the running agent came up without the task card tools and cannot send work out. */
   toolsMissing: Schema.optionalKey(Schema.Boolean),
 });
 export type SuperAgentState = typeof SuperAgentState.Type;
-
-export const SuperAgentLevel = Schema.Struct({
-  level: PositiveInt,
-  points: NonNegativeInt,
-  target: PositiveInt,
-});
-export type SuperAgentLevel = typeof SuperAgentLevel.Type;
-export const SUPER_AGENT_POINTS = { small: 10, medium: 30, large: 100 } as const;
-/** Level 1 to 2 takes 100 points and each later level 12% more. The first finished card always reaches level 2. */
-export function superAgentLevel(points: number, finished: number): SuperAgentLevel {
-  const target = (level: number) => Math.round(100 * 1.12 ** (level - 1));
-  let level = 1;
-  let left = finished > 0 ? Math.max(points, target(1)) : 0;
-  while (left >= target(level)) {
-    left -= target(level);
-    level += 1;
-  }
-  return { level, points: left, target: target(level) };
-}
 
 export const SUPER_AGENT_CHAPTERS = ["manner", "about", "story"] as const;
 /** manner is how it works, about is the user's personal memory, story is what they did together. */
@@ -103,12 +122,13 @@ export const SuperAgentChapter = Schema.Literals(SUPER_AGENT_CHAPTERS);
 export type SuperAgentChapter = typeof SuperAgentChapter.Type;
 export const SuperAgentPassage = Schema.Struct({
   id: Id,
+  /** `==word==` marks what to highlight. Nothing is highlighted without marks. */
   text: Schema.String,
   updatedAt: Schema.optionalKey(IsoDateTime),
   /** Story passages open the card they came from. */
   card: Schema.optionalKey(
     Schema.Struct({
-      id: Schema.optionalKey(TaskCardId),
+      ref: Schema.optionalKey(TaskCardRef),
       title: Schema.String,
       date: Schema.String,
     }),
@@ -120,6 +140,8 @@ export const SuperAgentProfile = Schema.Struct({
   level: SuperAgentLevel,
   finishedCards: NonNegativeInt,
   knownDays: PositiveInt,
+  /** The user's own words it understands, as kept in personal memory. */
+  words: Schema.Array(Schema.String),
   chapters: Schema.Struct({
     manner: Schema.Array(SuperAgentPassage),
     about: Schema.Array(SuperAgentPassage),
@@ -208,7 +230,7 @@ export const superAgentRpcs = [
     error: Failure,
   }),
   Rpc.make(SUPER_AGENT_METHODS.vibebossSuperAgentUndoPassage, {
-    payload: Schema.Struct({ changeId: Id }),
+    payload: Schema.Struct({ changeId: Id, expectedRevision: Schema.String }),
     ...profile,
   }),
 ] as const;

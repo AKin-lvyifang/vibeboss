@@ -61,6 +61,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vibebossTaskCardsSaveIdea]: AuthOrchestrationOperateScope,
   [WS_METHODS.vibebossTaskCardsRemoveIdea]: AuthOrchestrationOperateScope,
   [WS_METHODS.vibebossTaskCardsRestoreIdea]: AuthOrchestrationOperateScope,
+  [WS_METHODS.vibebossTaskCardsUndo]: AuthOrchestrationOperateScope,
+  [WS_METHODS.vibebossTaskCardsActOnRecord]: AuthOrchestrationOperateScope,
   [WS_METHODS.vibebossSuperAgentOpen]: AuthOrchestrationOperateScope,
   [WS_METHODS.vibebossSuperAgentConfigure]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossSuperAgentClaimHost]: AuthSettingsWriteScope,
