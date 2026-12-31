@@ -71,6 +71,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
       animationDurationMs={sheetAnimationDurationMs}
       open={tabs.open === true}
       onClose={onCloseSheet}
+      taskList={tabs.activeSurfaceId === "super-workstation"}
     >
       <RightPanelTabs
         {...tabs}

@@ -139,6 +139,7 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
     <SharedTooltipTrigger
       render={
         <Button
+          data-speech-button=""
           type="button"
           size={
             props.size === "compact" ? "icon-xs" : props.floatingStatus ? "icon-pill" : "icon-sm"

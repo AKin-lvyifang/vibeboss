@@ -6,6 +6,7 @@ import {
   type TaskCardEvent,
   type TaskCardKind,
   type TaskCardPrAction,
+  type TaskCardPriority,
   type TaskCardPullRequest,
   type TaskCardRole,
   type TaskCardSize,
@@ -277,6 +278,70 @@ export function taskCardBoard(input: {
   };
 }
 export type TaskCardBoard = ReturnType<typeof taskCardBoard>;
+
+/** Tasks somebody works on or waits for the user with. */
+export const openTaskCount = (entries: ReadonlyArray<TaskCardEntry>) =>
+  entries.filter(({ card }) => card.status === "running" || taskCardNeedsUser(card)).length;
+
+export const TASK_CARD_PRIORITIES: ReadonlyArray<TaskCardPriority> = ["high", "medium", "low"];
+export type TaskIdeaSort = "priority" | "recent" | "size";
+export const TASK_IDEA_SORTS: ReadonlyArray<TaskIdeaSort> = ["priority", "recent", "size"];
+export interface TaskIdeaFilter {
+  readonly priority: TaskCardPriority | null;
+  /** By title, because one project has another id on each machine. Empty is "no project". */
+  readonly project: string | null;
+}
+export const EMPTY_TASK_IDEA_FILTER: TaskIdeaFilter = { priority: null, project: null };
+
+export const taskIdeaPriority = (card: TaskCardSummary): TaskCardPriority =>
+  card.idea?.priority ?? "medium";
+export const taskIdeaMentionedAt = (card: TaskCardSummary) =>
+  card.idea?.mentionedAt ?? card.createdAt;
+const ideaProject = ({ projectId, projectTitle }: TaskCardSummary) =>
+  projectId === null ? "" : projectTitle;
+
+export function taskIdeaBoard(input: {
+  readonly entries: ReadonlyArray<TaskCardEntry>;
+  readonly filter: TaskIdeaFilter;
+  readonly sort: TaskIdeaSort;
+}) {
+  const { filter, sort } = input;
+  const byMention = (a: TaskCardEntry, b: TaskCardEntry) =>
+    Date.parse(taskIdeaMentionedAt(b.card)) - Date.parse(taskIdeaMentionedAt(a.card)) ||
+    a.key.localeCompare(b.key);
+  const rank = ({ card }: TaskCardEntry) =>
+    sort === "size"
+      ? SIZE_RANK[card.size]
+      : sort === "priority"
+        ? TASK_CARD_PRIORITIES.indexOf(taskIdeaPriority(card))
+        : 0;
+  const all = input.entries.filter(({ card }) => card.status === "idea").sort(byMention);
+  const inProject = all.filter(
+    ({ card }) => filter.project === null || ideaProject(card) === filter.project,
+  );
+  const projects = Map.groupBy(all, ({ card }) => ideaProject(card));
+  return {
+    items: inProject
+      .filter(({ card }) => filter.priority === null || taskIdeaPriority(card) === filter.priority)
+      .sort((a, b) => rank(a) - rank(b) || byMention(a, b)),
+    total: all.length,
+    counts: {
+      all: inProject.length,
+      high: inProject.filter(({ card }) => taskIdeaPriority(card) === "high").length,
+      medium: inProject.filter(({ card }) => taskIdeaPriority(card) === "medium").length,
+      low: inProject.filter(({ card }) => taskIdeaPriority(card) === "low").length,
+    } satisfies Record<TaskCardPriority | "all", number>,
+    /** In the order of the list. An empty title is "no project". */
+    projects: [...projects].map(([title, entries]) => ({
+      title,
+      entry: entries[0]!,
+      count: entries.length,
+    })),
+    /** The one that waits the longest. */
+    oldest: all.at(-1) ?? null,
+  };
+}
+export type TaskIdeaBoard = ReturnType<typeof taskIdeaBoard>;
 
 /** 0 closed, 1 the question, 2 also the pull request, the work tree and the footer. */
 export type TaskCardLevel = 0 | 1 | 2;

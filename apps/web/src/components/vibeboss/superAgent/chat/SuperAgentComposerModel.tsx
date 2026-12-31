@@ -1,3 +1,7 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+
+import { VibeBossKnowledgeControl } from "~/components/chat/VibeBossKnowledgeControl";
+
 import { SuperAgentDriverIcon, SuperAgentModelSelects } from "../settings/SuperAgentModelSelects";
 import { type SuperAgentConfig, useSuperAgentConfig } from "../settings/useSuperAgentConfig";
 import css from "./superAgentChat.module.css";
@@ -16,7 +20,15 @@ export function SuperAgentComposerModelView({ config }: { readonly config: Super
   );
 }
 
-/** The Super Agent's own model, the one its settings show, beside the send button. */
-export function SuperAgentComposerModel() {
-  return <SuperAgentComposerModelView config={useSuperAgentConfig()} />;
+/** The Super Agent's own model, the one its settings show, and its knowledge beside send. */
+export function SuperAgentComposerControls(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  return (
+    <div className={css.controls}>
+      <SuperAgentComposerModelView config={useSuperAgentConfig()} />
+      <VibeBossKnowledgeControl {...props} projectId={null} size="sm" hidden={false} iconOnly />
+    </div>
+  );
 }

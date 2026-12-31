@@ -8,9 +8,12 @@ import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../rightPanelLayout";
 // Kept per window, so a thread pop-out follows its own size.
 const sheetLayoutBeforeFullscreen = new WeakMap<Window, boolean>();
 
-export function readRightPanelSheetLayout(view: Window) {
+export function readRightPanelSheetLayout(
+  view: Window,
+  query = RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY,
+) {
   if (view.document.fullscreenElement) return sheetLayoutBeforeFullscreen.get(view) ?? false;
-  const sheetLayout = view.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY).matches;
+  const sheetLayout = view.matchMedia(query).matches;
   sheetLayoutBeforeFullscreen.set(view, sheetLayout);
   return sheetLayout;
 }
@@ -19,10 +22,10 @@ function getServerSnapshot() {
   return false;
 }
 
-export function useRightPanelSheetLayout(): boolean {
+export function useRightPanelSheetLayout(query = RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY): boolean {
   const view = useOwnerWindow();
   const subscribe = (callback: () => void) => {
-    const mql = view.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+    const mql = view.matchMedia(query);
     mql.addEventListener("change", callback);
     view.document.addEventListener("fullscreenchange", callback);
     return () => {
@@ -30,5 +33,9 @@ export function useRightPanelSheetLayout(): boolean {
       view.document.removeEventListener("fullscreenchange", callback);
     };
   };
-  return useSyncExternalStore(subscribe, () => readRightPanelSheetLayout(view), getServerSnapshot);
+  return useSyncExternalStore(
+    subscribe,
+    () => readRightPanelSheetLayout(view, query),
+    getServerSnapshot,
+  );
 }

@@ -38,6 +38,25 @@ export function createTaskCardAtoms<R, E>(runtime: Atom.AtomRuntime<EnvironmentR
       label: "vibeboss:taskCards.settled",
       tag: WS_METHODS.vibebossTaskCardsSettled,
     }),
+    /** The server computes them again every five minutes. */
+    stats: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:taskCards.stats",
+      tag: WS_METHODS.vibebossTaskCardsStats,
+      staleTimeMs: 5 * 60_000,
+      refreshIntervalMs: 5 * 60_000,
+    }),
+    saveIdea: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taskCards.saveIdea",
+      tag: WS_METHODS.vibebossTaskCardsSaveIdea,
+    }),
+    removeIdea: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taskCards.removeIdea",
+      tag: WS_METHODS.vibebossTaskCardsRemoveIdea,
+    }),
+    restoreIdea: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taskCards.restoreIdea",
+      tag: WS_METHODS.vibebossTaskCardsRestoreIdea,
+    }),
     dispatch: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:taskCards.dispatch",
       tag: WS_METHODS.vibebossTaskCardsDispatch,

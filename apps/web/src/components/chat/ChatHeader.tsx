@@ -55,6 +55,8 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PluginPanelTrigger, type PluginAction } from "../vibeboss/plugins/PluginActions";
+import { useThreadTask } from "../vibeboss/superAgent/chat/chatTaskCards";
+import { TaskThreadLights } from "../vibeboss/superAgent/chat/TaskThread";
 import { NextAttentionButton } from "../vibeboss/VibeBossAttentionControls";
 
 interface ChatHeaderProps {
@@ -112,6 +114,11 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const gt = useGT();
   const m = useMessages();
+  const task = useThreadTask();
+  // A narrow header keeps the task and drops the project it is in.
+  const projectCrumb = task === null ? "" : "max-sm:hidden";
+  const originCrumb = task?.member === true ? "max-sm:hidden" : "";
+  const shownTitle = task?.role?.name ?? activeThreadTitle;
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(activeProject, projectGroupingSettings);
@@ -340,7 +347,7 @@ export const ChatHeader = memo(function ChatHeader({
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem className={cn("shrink", projectCrumb)}>
               {onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={
@@ -373,14 +380,14 @@ export const ChatHeader = memo(function ChatHeader({
                 </SharedTooltipTrigger>
               )}
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbSeparator className={projectCrumb}>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
         {originTitle !== null ? (
           <>
-            <WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbItem className={originCrumb}>
               <SharedTooltipTrigger
                 render={
                   <button
@@ -388,12 +395,16 @@ export const ChatHeader = memo(function ChatHeader({
                     aria-label={originDescription ?? originTitle}
                     onClick={onOpenOrigin}
                     onContextMenu={handleOriginContextMenu}
-                    className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className={cn(
+                      "inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      task?.member && "gap-3 text-xs font-normal",
+                    )}
                     data-abandons-rename
                   />
                 }
                 label={originDescription ?? originTitle}
               >
+                {task?.member ? <TaskThreadLights /> : null}
                 <WorkspaceBreadcrumbText
                   aria-hidden
                   dir={textDirection(originTitle)}
@@ -408,7 +419,7 @@ export const ChatHeader = memo(function ChatHeader({
                 ) : null}
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbSeparator className={originCrumb}>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
@@ -451,8 +462,13 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
             >
-              <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
-                <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+              {task !== null && !task.member ? (
+                <span className="me-1 inline-flex">
+                  <TaskThreadLights />
+                </span>
+              ) : null}
+              <h2 className="min-w-0" dir={textDirection(shownTitle)}>
+                <WorkspaceBreadcrumbText>{shownTitle}</WorkspaceBreadcrumbText>
               </h2>
               <ChevronDownIcon
                 aria-hidden

@@ -1,3 +1,4 @@
+import { memoryCitationId } from "@t3tools/client-runtime/vibeboss-super-agent-chat";
 import { appLinkIcon } from "@t3tools/client-runtime/app-links";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
@@ -276,6 +277,7 @@ import {
   nodeToPlainText,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
+import { MemoryCitation } from "./vibeboss/superAgent/chat/MemoryCitation";
 
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
@@ -1718,6 +1720,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
     if (citation) {
       return (
         <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
+      );
+    }
+    const memoryId = memoryCitationId(href);
+    if (memoryId) {
+      return (
+        <MemoryCitation id={memoryId} className={props.className}>
+          {children}
+        </MemoryCitation>
       );
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;

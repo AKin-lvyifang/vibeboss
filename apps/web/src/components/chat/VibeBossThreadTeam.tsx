@@ -19,6 +19,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CircleDotIcon,
+  CircleMinusIcon,
   FileTextIcon,
   FilmIcon,
   ImageIcon,
@@ -62,6 +63,8 @@ import {
   withLoadedRounds,
 } from "../../vibebossDeliverables";
 import { Spinner } from "../ui/spinner";
+import { useThreadTask } from "../vibeboss/superAgent/chat/chatTaskCards";
+import { useMemberStoppedText } from "../vibeboss/superAgent/chat/TaskThread";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl, ThreadDetailsMoreButton } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -340,7 +343,13 @@ function FoldableSection(props: {
   );
 }
 
-function StatusIcon({ status }: { readonly status: OrchestrationV2Subagent["status"] }) {
+function StatusIcon({
+  status,
+  inTask,
+}: {
+  readonly status: OrchestrationV2Subagent["status"];
+  readonly inTask: boolean;
+}) {
   switch (delegationState(status)) {
     case "running":
       return <Spinner aria-hidden size="sm" tone="muted" />;
@@ -349,6 +358,9 @@ function StatusIcon({ status }: { readonly status: OrchestrationV2Subagent["stat
     case "paused":
       return <CircleDotIcon aria-hidden className="size-3.5 text-muted-foreground" />;
     case "stopped":
+      if (inTask && status !== "failed") {
+        return <CircleMinusIcon aria-hidden className="size-3.5 text-muted-foreground" />;
+      }
       return <XIcon aria-hidden className="size-3.5 text-destructive" />;
   }
 }
@@ -360,6 +372,22 @@ function TeamGroupSummary({ items }: { readonly items: ReadonlyArray<Delegation>
   const running = countOf("running");
   const paused = countOf("paused");
   const stopped = countOf("stopped");
+  // In a task, stopping someone is part of the plan and not an accident.
+  const inTask = useThreadTask() !== null;
+  if (inTask && stopped > 0 && running === 0 && paused === 0) {
+    const failed = items.filter((item) => item.current.status === "failed").length;
+    const count = items.length - stopped;
+    const text = [
+      count > 0
+        ? gt({ context: "delegated tasks, some of which were stopped" })`${{ count }} done`
+        : null,
+      stopped > failed
+        ? gt({ context: "delegated tasks" })`${{ count: stopped - failed }} stopped`
+        : null,
+      failed > 0 ? gt({ context: "delegated tasks" })`${{ count: failed }} not finished` : null,
+    ];
+    return text.filter((entry) => entry !== null).join(gt({ context: "between two counts" })`, `);
+  }
   const parts = [
     running > 0 ? (
       <span key="running">{gt({ context: "delegated tasks" })`${{ count: running }} running`}</span>
@@ -395,7 +423,14 @@ function DelegationRow(props: {
   const { item } = props;
   const title = item.title || gt`Subagent`;
   const status = item.current.status;
-  const now = delegationState(status) === "running" ? roundNote(item.current) : null;
+  const stoppedText = useMemberStoppedText();
+  const state = delegationState(status);
+  const now =
+    state === "running"
+      ? roundNote(item.current)
+      : state === "stopped" && status !== "failed"
+        ? stoppedText
+        : null;
   const count = item.rounds.length;
   return (
     <div className="flex flex-col">
@@ -407,7 +442,7 @@ function DelegationRow(props: {
         >
           <span aria-hidden className="w-4 shrink-0" />
           <span className="flex h-5 shrink-0 items-center">
-            <StatusIcon status={status} />
+            <StatusIcon status={status} inTask={stoppedText !== null} />
           </span>
           <span className="min-w-0 flex-1 font-normal wrap-anywhere">
             <span className="block leading-5" dir={textDirection(title)}>

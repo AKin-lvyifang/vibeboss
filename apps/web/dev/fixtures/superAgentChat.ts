@@ -1,9 +1,11 @@
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { MessageId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { MessageId, ProjectId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   OrchestrationV2TurnItem,
   type OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
@@ -39,6 +41,8 @@ export interface ChatState {
     readonly member?: string;
     readonly parent?: string;
     readonly choice?: TaskCardThreadState["choice"];
+    /** Who it sent work to, as the card at the top right lists them. */
+    readonly team?: ReadonlyArray<readonly [name: string, title: string, status: Helper["status"]]>;
   };
   readonly draft?: string;
   readonly toolsMissing?: boolean;
@@ -52,12 +56,19 @@ type Said =
   | { readonly did: Body; readonly recordId?: string }
   | { readonly tool: Record<string, unknown> };
 
+/** The projects of the sample cards, so their icons show. */
+export const PROJECTS = ["VibeBoss", "EchoInk", "Tripplanner"].map((title) => ({
+  id: ProjectId.make(`project-${title}`),
+  title,
+}));
+const projectOf = (title: string) => PROJECTS.find((each) => each.title === title)?.id ?? null;
+
 const place = (key: Key, over: Partial<TaskCard> = {}): PlacedCard => {
   const [sample] = sampleCards({ now: "", cards: [key] });
   if (sample === undefined) throw new Error(`No sample card ${key}`);
   return {
     environmentId: ENVIRONMENTS[sample.machine].id === HOME ? (HOME as typeof WORK) : WORK,
-    card: { ...sample.card, ...over },
+    card: { ...sample.card, projectId: projectOf(sample.card.projectTitle), ...over },
   };
 };
 /** The same card before it was sent out. */
@@ -179,7 +190,7 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
     said: [
       { you: "灵动岛修好以后要发版吗" },
       {
-        it: "先合并，不发版。你说过[合并和发版分开确认](memory:m1)，也说过[攒几个改动再一起发](memory:m2)。",
+        it: "先合并，不发版。你说过[合并和发版分开确认](memory:m1)，也说过[攒几个改动再一起发](memory:m2)，[早先的说法](memory:lost)已经不算。\n\n1. 列表里也有[一处](memory:m2)\n2. 第二条",
       },
     ],
   },
@@ -312,9 +323,20 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
     { you: "#17 返工：收起时还差一点", id: "rework:r1" },
     { you: "刚才那句作废：外接屏收起也要看", id: "withdraw:w1" },
   ]),
-  ses_change: lead("k15", [
-    ...LEAD_SAID,
-    { did: { kind: "steps", card: ref(place("k1")), finished: [], removed: 2, added: 1 } },
+  ses_change: changed(),
+  team: team([
+    ["backend", "第 1 稿", "running"],
+    ["gpt-designer", "第 2 稿", "running"],
+    ["QA", "验收", "completed"],
+  ]),
+  team_stop: team([
+    ["backend", "第 1 稿", "completed"],
+    ["backend", "第 2 稿", "cancelled"],
+    ["QA", "验收", "cancelled"],
+  ]),
+  team_fail: team([
+    ["backend", "第 1 稿", "completed"],
+    ["QA", "验收", "failed"],
   ]),
   bar: want("nav", "carded"),
   made: want("nav", "carded"),
@@ -327,6 +349,44 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   role_fail: member("failed", "没通过：外接屏收起后还差一点"),
 };
 
+function team(sent: NonNullable<NonNullable<ChatState["thread"]>["team"]>): ChatState {
+  const state = lead("k1");
+  return { ...state, thread: { ...state.thread, team: sent } };
+}
+/** The way of doing it changed half way: one step was dropped and another added. */
+function changed(): ChatState {
+  const { steps } = place("k1").card;
+  const over: Partial<TaskCard> = {
+    status: "running",
+    ask: null,
+    stepsDone: 1,
+    stepsTotal: 4,
+    stepMarks: ["done", "doing", "todo", "todo"],
+    steps: [
+      { ...steps[0]!, state: "done", note: "改了 1 个文件，附修前修后两份记录" },
+      { ...steps[1]!, state: "cut", cutReason: "做法改了" },
+      { ...steps[1]!, id: "s5", title: "只验内建屏", state: "doing" },
+      { ...steps[2]!, state: "todo" },
+      { ...steps[3]!, state: "todo", ask: true },
+    ],
+    changes: [
+      {
+        at: "2026-12-23T09:30:00+08:00",
+        quote: "先别管外接屏",
+        removed: ["两块屏展开各验 3 次"],
+        added: ["只验内建屏"],
+      },
+    ],
+  };
+  return lead(
+    "k1",
+    [
+      LEAD_SAID[0]!,
+      { did: { kind: "steps", card: ref(place("k1")), finished: [], removed: 1, added: 1 } },
+    ],
+    over,
+  );
+}
 function forward(state: "sent" | "withdrawn" | "undelivered"): ChatState {
   return {
     cards: [isl, trip, web2],
@@ -365,7 +425,22 @@ function memory(undone: boolean): ChatState {
   };
 }
 function want(key: Key, state: "asking" | "declined" | "carded"): ChatState {
-  const placed = place(key);
+  const { steps } = place(key).card;
+  const placed = place(key, {
+    status: "running",
+    pullRequest: null,
+    pullRequests: [],
+    finishedAt: null,
+    stepsDone: 1,
+    stepsTotal: 5,
+    stepMarks: ["done", "doing", "todo", "todo", "todo"],
+    steps: steps
+      .filter(({ state }) => state !== "cut")
+      .map((step, index) => ({
+        ...step,
+        state: index === 0 ? "done" : index === 1 ? "doing" : "todo",
+      })),
+  });
   const threadId = `${placed.card.id}-lead`;
   return {
     cards:
@@ -392,6 +467,35 @@ export const MODEL = {
   model: "sonnet",
   options: [{ id: "effort", value: "low" }],
 };
+type Helper = OrchestrationV2ThreadProjection["subagents"][number];
+const decodeHelper = Schema.decodeSync(OrchestrationV2Subagent);
+export const helpers = (
+  parent: string,
+  sent: NonNullable<NonNullable<ChatState["thread"]>["team"]>,
+): Helper[] =>
+  sent.map(([name, title, status], index) =>
+    decodeHelper({
+      id: `helper-${index}`,
+      threadId: parent,
+      runId: null,
+      parentNodeId: "root",
+      origin: "app_owned",
+      createdBy: "agent",
+      driver: "claudeAgent",
+      providerInstanceId: CLAUDE,
+      providerThreadId: null,
+      childThreadId: `${parent}-${index}`,
+      nativeTaskRef: null,
+      prompt: title,
+      title: `@${name}：${title}`,
+      model: "sonnet",
+      status,
+      result: null,
+      startedAt: at(index),
+      completedAt: status === "running" ? null : at(index + 3),
+      updatedAt: at(index + 3),
+    }),
+  );
 const decodeItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
 
 /** A thread that says exactly this. A new run starts with every message to it. */

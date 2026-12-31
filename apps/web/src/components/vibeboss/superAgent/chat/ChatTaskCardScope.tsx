@@ -3,12 +3,17 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   recordActionInput,
   taskCardPlaces,
+  taskThreadCards,
+  type TaskThreadParent,
 } from "@t3tools/client-runtime/vibeboss-super-agent-chat";
+import { mergeTaskCards, type TaskCardEntry } from "@t3tools/client-runtime/vibeboss-task-cards";
 import { taskCardErrorText } from "@t3tools/client-runtime/vibeboss-task-card-text";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { TaskCardRecord } from "@t3tools/contracts/vibebossTaskCards";
 import { useNavigate } from "@tanstack/react-router";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
 import { type ReactNode, useLayoutEffect, useState } from "react";
 import { createStore } from "zustand";
@@ -20,7 +25,10 @@ import {
   useTaskCardHost,
 } from "~/components/vibeboss/taskCards/taskCardHost";
 import { useTaskCardStore } from "~/components/vibeboss/taskCards/taskCardStore";
-import { useLiveTaskCards } from "~/components/vibeboss/taskCards/useLiveTaskCards";
+import {
+  useLiveTaskCards,
+  useTaskCardDetails,
+} from "~/components/vibeboss/taskCards/useLiveTaskCards";
 import { randomUUID } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useQuietThreadVisibleTurnItemsValue } from "~/state/entities";
@@ -88,16 +96,25 @@ const isTaskCardRow = (
 const selectRecords = (rows: ReadonlyArray<TurnItemRow>): ReadonlyArray<TaskCardRecord> =>
   rows.filter(isTaskCardRow).map(({ item }) => item.record);
 
-/** The thread of a lead starts from a card. */
-const selectStartsFromCard = (
-  rows: ReadonlyArray<{ readonly item: { readonly type: string; readonly messageId?: unknown } }>,
-) =>
-  rows.some(
-    ({ item }) => item.type === "user_message" && String(item.messageId).startsWith("card:"),
-  );
+/** Cards of the thread `[environment, thread]` that a parent may have sent out. */
+const threadCardsAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const [thread, parent] = JSON.parse(key) as [ScopedThreadRef, TaskThreadParent | null];
+    const { environmentId } = parent ?? thread;
+    const feed = AsyncResult.getOrElse(
+      get(vibeBossEnvironment.taskCards.feed({ environmentId, input: null })),
+      () => null,
+    );
+    return taskThreadCards(mergeTaskCards([{ environmentId, online: true, feed }]), thread, parent)
+      .length;
+  }).pipe(Atom.withLabel("web-thread-task-cards")),
+);
+const NO_CARDS = Atom.make(0);
 
 interface LiveProps {
   readonly threadRef: ScopedThreadRef;
+  /** The thread that sent this one out. */
+  readonly parent: TaskThreadParent | null;
   readonly superAgent: boolean;
   /** The Super Workstation beside it draws the details and the notices itself. */
   readonly workstationOpen: boolean;
@@ -121,7 +138,7 @@ function LiveCards(
     readonly store: ChatTaskCardStore;
   },
 ) {
-  const { threadRef, superAgent, workstationOpen } = props;
+  const { threadRef, parent, superAgent, workstationOpen } = props;
   const { environmentId } = threadRef;
   const navigate = useNavigate();
   const source = useLiveTaskCards(threadRef);
@@ -129,9 +146,24 @@ function LiveCards(
   const mayAct = useAtomValue(superAgentChatState.actOnRecord.permissionAtom(environmentId));
   // One string, so a streamed reply does not draw the cards again.
   const placesKey = JSON.stringify(taskCardPlaces(props.records));
+  const own = superAgent ? [] : taskThreadCards(source.entries, threadRef, parent);
+  const details = useTaskCardDetails(own);
+  const roleIn = ({ key }: TaskCardEntry) =>
+    details.get(key)?.roles.find((role) => role.threadId === threadRef.threadId) ?? null;
+  const entry = (parent === null ? undefined : own.find(roleIn)) ?? own[0];
   const chat: ChatTaskCards = {
     threadRef,
     superAgent,
+    ready: source.status !== "loading",
+    task:
+      entry === undefined
+        ? null
+        : {
+            entry,
+            detail: details.get(entry.key) ?? null,
+            role: parent === null ? null : roleIn(entry),
+            member: parent !== null,
+          },
     entries: source.entries,
     places: JSON.parse(placesKey) as ChatTaskCards["places"],
     detailAtom: ({ environmentId: at, id, revision }) =>
@@ -159,16 +191,18 @@ function LiveCards(
 export function ChatTaskCardScope(
   props: Omit<LiveProps, "threadRef"> & {
     readonly threadRef: ScopedThreadRef | null;
-    /** The thread belongs to a task, whatever its messages say. */
-    readonly aboutTask: boolean;
     readonly children: ReactNode;
   },
 ) {
-  const { threadRef, aboutTask, children, ...live } = props;
+  const { threadRef, children, ...live } = props;
   const [store] = useState<ChatTaskCardStore>(() => createStore(() => null));
   const records = useQuietThreadVisibleTurnItemsValue(threadRef, selectRecords);
-  const startsFromCard = useQuietThreadVisibleTurnItemsValue(threadRef, selectStartsFromCard);
-  const uses = live.superAgent || aboutTask || startsFromCard || records.length > 0;
+  const cards = useAtomValue(
+    threadRef === null || live.superAgent
+      ? NO_CARDS
+      : threadCardsAtom(JSON.stringify([threadRef, live.parent])),
+  );
+  const uses = live.superAgent || cards > 0 || records.length > 0;
   return (
     <ChatTaskCardStoreProvider value={store}>
       {children}

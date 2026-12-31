@@ -20,7 +20,7 @@ export function findEntry(
 }
 
 /** The live card a row points at, and its full text while that is on screen. */
-export function useChatCard(card: TaskCardRecordCard): {
+export function useChatCard(card: Pick<TaskCardRecordCard, "environmentId" | "id">): {
   readonly entry: TaskCardEntry | null;
   readonly detail: TaskCard | null;
 } {

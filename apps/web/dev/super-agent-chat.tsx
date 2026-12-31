@@ -7,9 +7,11 @@ import "../src/index.css";
 
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type { VibeBossKnowledgeSelection } from "@t3tools/contracts/vibebossKnowledge";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   DEFAULT_SUPER_AGENT_AUTO_START,
+  SuperAgentError,
   type SuperAgentState,
   superAgentLevel,
   superAgentProjectId,
@@ -48,8 +50,10 @@ import {
   CHAT_STATES,
   type ChatState,
   chatThread,
+  helpers,
   HOME,
   MODEL,
+  PROJECTS,
   superAgentThread,
   WORK,
 } from "./fixtures/superAgentChat";
@@ -93,6 +97,12 @@ const driver = {
         environmentId: id,
         label,
         platform: { os: "darwin", arch: "arm64", machine },
+        capabilities: {
+          ...("capabilities" in config.environment
+            ? (config.environment.capabilities as object)
+            : {}),
+          voiceTranscription: true,
+        },
       },
     });
     return fakeDriver.connect(entry).pipe(
@@ -262,12 +272,50 @@ function answerSuperAgent({ handover, toolsMissing }: ChatState) {
     return changed(id);
   });
   answer(WS_METHODS.vibebossSuperAgentCitation, ({ id }: { id: string }) =>
-    Effect.succeed({
-      id,
-      text: id === "m1" ? "合并和发版要分开问我，别一起做了" : "攒几个改动再一起发版",
-      source: "VibeBoss",
-      at: "2026-12-20T01:00:00.000Z",
-    }),
+    id === "lost"
+      ? Effect.fail(new SuperAgentError({ code: "not_found", detail: "" }))
+      : Effect.succeed({
+          id,
+          text: id === "m1" ? "合并和发版要分开问我，别一起做了" : "攒几个改动再一起发版",
+          source: "VibeBoss",
+          at: "2026-12-20T01:00:00.000Z",
+        }),
+  );
+}
+
+const ICON_PATH = "/api/assets/icon/vibeboss.png";
+
+/** Knowledge is set up and voice input is ready, so the composer offers both. */
+const SPEECH = {
+  supported: true,
+  state: "ready",
+  modelId: "small",
+  model: "small",
+  size: 1,
+  supportsStreaming: false,
+  supportsTranslation: false,
+  acceleration: "auto",
+  benchmarkTier: "accelerated",
+  modelUnloadTimeout: "never",
+  gpuDevices: [],
+};
+function answerKnowledge() {
+  let selection: VibeBossKnowledgeSelection = { enabled: true, categories: ["产品", "工作"] };
+  const read = () => ({
+    available: true,
+    selection,
+    isProjectDefault: false,
+    categories: ["产品", "工作", "视频"],
+    cloudLibraries: [],
+  });
+  answer(WS_METHODS.vibebossKnowledgeGetSelection, () => Effect.sync(read));
+  answer(
+    WS_METHODS.vibebossKnowledgeSetSelection,
+    (input: { selection: VibeBossKnowledgeSelection }) =>
+      Effect.sync(() => {
+        selection = input.selection;
+        return read();
+      }),
   );
 }
 
@@ -320,12 +368,14 @@ async function openState(chosen: ChatState) {
         ? [
             chatThread(thread.id, thread.title, thread.said, {
               running: chosen.running,
+              subagents: helpers(thread.id, thread.team ?? []),
+              projectId: chosen.cards?.[0]?.card.projectId ?? PROJECTS[0]!.id,
               ...(thread.parent
                 ? {
                     delegatedFrom: {
                       environmentId: WORK,
                       threadId: ThreadId.make(thread.parent),
-                      taskCard: { number: 17 },
+                      taskCard: chosen.cards?.[0]?.card.number,
                     } as never,
                   }
                 : {}),
@@ -333,10 +383,27 @@ async function openState(chosen: ChatState) {
           ]
         : []),
     ],
-    { acceptCommands: true, providers: [PROVIDER] },
+    { acceptCommands: true, providers: [PROVIDER], extraProjects: PROJECTS },
+  );
+  // Speech and project icons come over plain HTTP, which the fake environment leaves out.
+  const fakeFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const { pathname } = new URL(
+      input instanceof Request ? input.url : String(input),
+      location.href,
+    );
+    if (pathname === "/api/voice/status") return Response.json(SPEECH);
+    if (pathname === ICON_PATH) return fakeFetch("/icon-192x192.png");
+    return fakeFetch(input, init);
+  };
+  answer(WS_METHODS.assetsCreateUrl, ({ resource }: { resource: { cwd?: string } }) =>
+    resource.cwd?.endsWith("/VibeBoss")
+      ? Effect.succeed({ relativeUrl: ICON_PATH, expiresAt: Date.now() + 3_600_000 })
+      : Effect.never,
   );
   answerTaskCards(chosen);
   answerSuperAgent(chosen);
+  answerKnowledge();
 
   const [{ AppRoot }, { getRouter }, settings, { appAtomRegistry }, { environmentCatalog }, theme] =
     await Promise.all([
@@ -350,6 +417,8 @@ async function openState(chosen: ChatState) {
   settings.__setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    // The art behind the send button only marks development builds.
+    environmentIdentificationMode: "none",
   });
   theme.refreshTheme();
   await runAtomCommand(
@@ -388,6 +457,10 @@ async function openState(chosen: ChatState) {
   }
 }
 
+localStorage.setItem(
+  "t3code:voice-audio-grant:v1",
+  JSON.stringify({ id: "dev", destination: { kind: "environment", environmentId: WORK } }),
+);
 localStorage.setItem("t3code:theme", query.get("theme") ?? "light");
 void setLocale(query.get("lang") ?? "zh").then(async () => {
   if (state) {
