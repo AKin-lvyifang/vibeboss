@@ -23,6 +23,7 @@
   },
   "include": [
     "src",
+    "dev",
     "vite",
     "vite.config.ts",
     "vercel.ts",
