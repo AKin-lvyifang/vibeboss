@@ -7,6 +7,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import type * as CodexErrors from "effect-codex-app-server/errors";
+import type { V2CreditsSnapshot } from "effect-codex-app-server/schema";
 
 import { clampPercent, makeUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import { planUsageWindows } from "@t3tools/shared/usageLimits";
@@ -18,6 +19,7 @@ interface CodexRateLimitWindow {
 }
 
 export interface CodexRateLimitSnapshot {
+  readonly credits?: V2CreditsSnapshot | null;
   readonly limitId?: string | null;
   readonly planType?: string | null;
   readonly rateLimitReachedType?: string | null;
@@ -98,6 +100,14 @@ function codexRateLimitsToWindows(
   return windows;
 }
 
+function codexCreditBalance(credits: CodexRateLimitSnapshot["credits"]) {
+  if (credits?.unlimited) return "unlimited";
+  const value = credits?.balance?.trim();
+  if (!credits?.hasCredits || !value || !/^\d+(?:\.\d+)?$/.test(value)) return undefined;
+  const balance = Number(value);
+  return Number.isFinite(balance) && balance > 0 ? balance : undefined;
+}
+
 function codexResetCreditsToContract(
   summary: CodexResetCreditsSummary | null | undefined,
 ): ServerProviderResetCredits | undefined {
@@ -123,13 +133,15 @@ export function codexRateLimitsToLimits(input: {
   readonly resetCredits?: CodexResetCreditsSummary | null | undefined;
   readonly checkedAt: string;
 }): ServerProviderUsageLimits {
+  const snapshot = input.rateLimitsByLimitId?.codex ?? input.snapshot;
+  const creditBalance = codexCreditBalance(snapshot.credits);
   const resetCredits = codexResetCreditsToContract(input.resetCredits);
-  const windows = codexRateLimitsToWindows(input.rateLimitsByLimitId?.codex ?? input.snapshot);
   return {
     ...makeUsageLimits({
       checkedAt: input.checkedAt,
-      windows,
+      windows: codexRateLimitsToWindows(snapshot),
     }),
+    ...(creditBalance !== undefined ? { creditBalance } : {}),
     ...(resetCredits ? { resetCredits } : {}),
   };
 }

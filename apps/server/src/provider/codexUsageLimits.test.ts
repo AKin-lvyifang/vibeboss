@@ -13,6 +13,34 @@ import {
 const checkedAt = "2026-07-18T10:00:00.000Z";
 
 describe("codexRateLimitsToLimits", () => {
+  it("reads the credit balance from the selected Codex snapshot separately from resets", () => {
+    const limits = codexRateLimitsToLimits({
+      checkedAt,
+      snapshot: { credits: { hasCredits: true, unlimited: false, balance: "9" } },
+      rateLimitsByLimitId: {
+        codex: {
+          secondary: { usedPercent: 100 },
+          credits: { hasCredits: true, unlimited: false, balance: "1234.50" },
+        },
+      },
+      resetCredits: { availableCount: 2 },
+    });
+    expect(limits.creditBalance).toBe(1234.5);
+    expect(limits.resetCredits?.availableCount).toBe(2);
+  });
+
+  it.each([
+    [{ hasCredits: true, unlimited: true, balance: null }, "unlimited"],
+    [{ hasCredits: false, unlimited: false, balance: "42" }, undefined],
+    [{ hasCredits: true, unlimited: false, balance: null }, undefined],
+    [{ hasCredits: true, unlimited: false, balance: "0" }, undefined],
+    [{ hasCredits: true, unlimited: false, balance: "12 credits" }, undefined],
+  ] as const)("handles credits %j", (credits, expected) => {
+    expect(codexRateLimitsToLimits({ checkedAt, snapshot: { credits } }).creditBalance).toBe(
+      expected,
+    );
+  });
+
   it("keeps a seat-based workspace with a zero credit cap usable while its plan windows have room", () => {
     const usageLimits = codexRateLimitsToLimits({
       checkedAt,

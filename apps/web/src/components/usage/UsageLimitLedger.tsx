@@ -10,7 +10,7 @@ import {
   ledgerStatus,
   ledgerTable,
 } from "@t3tools/shared/usageLimitsCopy";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { AlertTriangleIcon, LockKeyholeIcon, TrendingUpIcon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
@@ -189,8 +189,9 @@ export function UsageLedgerTable({
   readonly footer?: ReactNode;
 }) {
   const count = columns.length;
+  const maxColumns = columns.some(({ key }) => key === "creditBalance") ? 5 : 4;
   return (
-    <section className={cn("min-w-0", count <= 4 && "@container/ledger")}>
+    <section className={cn("min-w-0", count <= maxColumns && "@container/ledger")}>
       <div
         role="table"
         aria-label={label}
@@ -250,6 +251,7 @@ export function UsageLimitLedger({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const used = useClientSettings((s) => s.usageLimitsShowUsed);
   const { rows, fields, names } = ledgerTable(pool, now, m);
   const label =
@@ -263,12 +265,21 @@ export function UsageLimitLedger({
         ? "light-dark(#c45a37,#fa9079)"
         : barColor(pool.driver);
   const showPlan = rows.some(({ account }) => account.plan !== rows[0]?.account.plan);
-  const credits = rows.some(({ account }) => account.limits.resetCredits?.availableCount);
+  const balances =
+    pool.driver === "codex"
+      ? rows.map(({ account }) => {
+          const balance = account.limits.creditBalance;
+          return typeof balance === "number" ? Math.floor(balance) : balance;
+        })
+      : [];
+  const balanceLabel = balances.some(Boolean) ? gt`Credits` : null;
+  const hasResetCredits = rows.some(({ account }) => account.limits.resetCredits?.availableCount);
   const columns = fields.map(({ window, label }) => ({
     key: `${window.kind}:${window.id}`,
     label,
   }));
-  if (credits) columns.push({ key: "credits", label: gt`Reset credits` });
+  if (balanceLabel) columns.push({ key: "creditBalance", label: balanceLabel });
+  if (hasResetCredits) columns.push({ key: "credits", label: gt`Reset credits` });
   return (
     <UsageLedgerTable
       label={label}
@@ -290,9 +301,10 @@ export function UsageLimitLedger({
         ) : null,
       )}
     >
-      {rows.map((row) => {
+      {rows.map((row, rowIndex) => {
         const { account } = row;
         const name = names.get(account.key)!;
+        const balance = balances[rowIndex];
         const banked = account.limits.resetCredits;
         return (
           <UsageLedgerRow key={account.key}>
@@ -308,7 +320,23 @@ export function UsageLimitLedger({
                 zeroCap={window.kind === "monthly" && Boolean(account.limits.zeroSpendCap)}
               />
             ))}
-            {credits && (
+            {balanceLabel &&
+              (balance ? (
+                <div
+                  role="cell"
+                  className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs tabular-nums"
+                >
+                  <span className="text-muted-foreground @2xl/ledger:hidden">{balanceLabel}</span>
+                  <span className="text-sm font-medium [overflow-wrap:anywhere]">
+                    {balance === "unlimited"
+                      ? gt`Unlimited`
+                      : gt`${{ balance: balance.toLocaleString(locale) }} left`}
+                  </span>
+                </div>
+              ) : (
+                <div role="cell" className="hidden @2xl/ledger:block" />
+              ))}
+            {hasResetCredits && (
               <div role="cell" className="min-w-0 text-xs text-muted-foreground empty:hidden">
                 {banked?.availableCount && account.redeem ? (
                   <>
