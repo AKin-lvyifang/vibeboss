@@ -22,6 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
 import * as Agent from "../superAgent/SuperAgent.ts";
 import * as Store from "./TaskCardStore.ts";
+import { layerMemory } from "../../persistence/Sqlite.ts";
 import * as Cards from "./TaskCards.ts";
 
 const db = NodeSqliteClient.layer({ filename: ":memory:" });
@@ -86,10 +87,10 @@ it.effect(
       const pinned = yield* rpc[M.vibebossTaskCardsSetAsk]({
         ...request(1),
         id,
-        target: { gate: "ship" },
+        target: { gate: "check" },
         ask: false,
       });
-      expect(pinned.asksAt).not.toContain("ship");
+      expect(pinned.asksAt).not.toContain("check");
       const followed = yield* rpc[M.vibebossTaskCardsFollow]({ ...request(2), id, followed: true });
       expect(followed.followed).toBe(true);
       const waiting = yield* rpc[M.vibebossTaskCardsMove]({ ...request(3), id, to: "later" });
@@ -129,9 +130,15 @@ it.effect(
         size: "large",
       });
       expect(edited.idea).toMatchObject({ priority: "high", priorityPinned: true });
-      yield* rpc[M.vibebossTaskCardsRemoveIdea](request(2));
+      const removed = yield* rpc[M.vibebossTaskCardsRemoveIdea](request(2));
+      expect(removed.revision).toBe(3);
+      expect(
+        (yield* Effect.flip(
+          rpc[M.vibebossTaskCardsRestoreIdea]({ ...request(1), clientRequestId: "stale" }),
+        )).code,
+      ).toBe("conflict");
       expect((yield* Effect.flip(store.get(data.id))).code).toBe("not_found");
-      const restored = yield* rpc[M.vibebossTaskCardsRestoreIdea]({ id: data.id });
+      const restored = yield* rpc[M.vibebossTaskCardsRestoreIdea](request(removed.revision));
       expect(restored).toMatchObject({ title: "Next", revision: 4, idea: edited.idea });
       const waiting = yield* rpc[M.vibebossTaskCardsMove]({ ...request(4), to: "later" });
       expect(waiting.waiting).toMatchObject({ autoStart: true, reason: "user" });
@@ -305,6 +312,85 @@ it.effect("replays an answered question after it disappeared without sending twi
       rpc[M.vibebossTaskCardsAnswer]({ ...request(2), askId: "question", text: "A" });
     const sent = yield* answer();
     expect(yield* answer()).toEqual(sent);
-    expect((yield* store.get(data.id)).revision).toBe(3);
+    expect((yield* store.get(data.id)).revision).toBe(4);
   }).pipe(Effect.provide(db)),
+);
+
+const access = {
+  canMerge: true,
+  lead: () => Effect.succeed({ projectId, title: "Task" }),
+  projectTitle: () => Effect.succeed("Product"),
+};
+it.effect("only one of two distinct simultaneous dispatch requests runs", () =>
+  Effect.gen(function* () {
+    const { store } = yield* fixture;
+    const c = yield* store.create(data);
+    let runs = 0;
+    const rpc = Cards.connection(store, access, {
+      card: () =>
+        Effect.sync(() => {
+          runs++;
+          return Model.toCard(c);
+        }),
+      record: () => Effect.die("unexpected"),
+      recover: () => Effect.void,
+    });
+    const outcomes = yield* Effect.forEach(
+      ["a", "b"],
+      (clientRequestId) =>
+        rpc[M.vibebossTaskCardsDispatch]({ ...request(1), clientRequestId }).pipe(
+          Effect.match({ onSuccess: () => "sent", onFailure: (e) => e.code }),
+        ),
+      { concurrency: 2 },
+    );
+    expect(outcomes.sort()).toEqual(["conflict", "sent"]);
+    expect(runs).toBe(1);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("retains a definite error on replay without adding work to recovery", () =>
+  Effect.gen(function* () {
+    const { store } = yield* fixture;
+    yield* store.create(data);
+    const rpc = Cards.connection(store, access, {
+      card: () => Effect.fail(new TaskCardError({ code: "not_found", detail: "project gone" })),
+      record: () => Effect.die("unexpected"),
+      recover: () => Effect.void,
+    });
+    for (let i = 0; i < 2; i++)
+      expect(yield* Effect.flip(rpc[M.vibebossTaskCardsDispatch](request(1)))).toMatchObject({
+        code: "not_found",
+        detail: "project gone",
+      });
+    expect((yield* store.recover()).operations).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "protects the merge gate and a ship step from clients without source control permission",
+  () =>
+    Effect.gen(function* () {
+      const { store, rpc } = yield* fixture;
+      yield* store.create(data);
+      yield* store.change({ kind: "steps", input: { id: data.id } }, (c) => ({
+        ...c,
+        steps: [{ id: "s1", title: "Ship", gate: "ship", state: "todo", ask: true }],
+      }));
+      for (const target of [{ gate: "merge" as const }, { stepId: "s1" }]) {
+        expect(
+          (yield* Effect.flip(
+            rpc[M.vibebossTaskCardsSetAsk]({ ...request(2), target, ask: false }),
+          )).code,
+        ).toBe("forbidden");
+      }
+    }).pipe(Effect.provide(db)),
+);
+it.effect("reads task statistics through a connected client", () =>
+  Effect.gen(function* () {
+    const { store } = yield* Cards.make();
+    const rpc = Cards.connection(store, {
+      canMerge: false,
+      lead: () => Effect.succeed({ projectId, title: "Task" }),
+      projectTitle: () => Effect.succeed("Product"),
+    });
+    expect((yield* rpc[M.vibebossTaskCardsStats]({ days: 7, utcOffsetMinutes: 480 })).days).toBe(7);
+  }).pipe(Effect.provide(layerMemory)),
 );

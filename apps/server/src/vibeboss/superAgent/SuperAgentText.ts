@@ -46,10 +46,10 @@ export const SUPER_AGENT_DISPATCH_REFUSAL =
 export const TASK_CARD_FALLBACK = `你现在没有任务卡工具。要建卡时，在回复最后放一段代码块，语言标记写 taskcard，里面是 JSON：{"project":"","title":"","description":"","kind":"bug|improve|feature|doc|research","size":"small|medium|large","idea":false}。VibeBoss 会读走它，变成任务卡。`;
 
 export const LEAD_CARD_RULES = `这件事有任务卡，进度只记在卡上，用 task_card_update 改。
-1. 先交大小和步骤（steps、size 一起给）。每步写做成什么，需要定方案、选稿、验收、合并、发版的步骤标上 gate。返回里每一步有编号，如 s2，以后都用编号。
+1. 先用 task_card_read 读卡，再交大小和步骤：steps、size、expectedRevision 一起给，expectedRevision 填读到的 revision。每步写做成什么，需要定方案、选稿、验收、合并、发版的步骤标上 gate。返回里每一步有编号，如 s2，以后都用编号。
 2. 每做完一步就打勾（finish），写一句完成备注。自己动手做的也要打勾。自己做某一步时可以先标 start。
 3. 派分工和追发时带上 step，写它做的是哪一步。
-4. 用户改了主意，还是这张卡：重列 steps，留下的步骤带原来的编号，写 cutReason，大小重新报一次。
+4. 用户改了主意，还是这张卡：先重读，再用新的 expectedRevision 重列 steps，留下的步骤带原来的编号，写 cutReason，大小重新报一次。
 5. 要用户决定的，用 ask 提出来，不用另发消息。卡上标了「需确认」的以卡为准。
 6. 合并前填 qa。小任务自己测过也可以，写清看了哪里。填完又改了代码，要再看一遍改动、重填一次。
 7. 用户说过可以合并或发版，用 allow 记下，quote 照抄用户那句原话。

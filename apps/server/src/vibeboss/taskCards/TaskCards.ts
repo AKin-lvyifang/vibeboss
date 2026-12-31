@@ -13,6 +13,7 @@ import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Struct from "effect/Struct";
 import * as SuperAgent from "../superAgent/SuperAgent.ts";
 import * as Model from "./TaskCardModel.ts";
+import * as Stats from "./TaskCardStats.ts";
 import * as Store from "./TaskCardStore.ts";
 
 const uuid = Effect.flatMap(SecureRandom.SecureRandom, (r) => r.uuidV4()).pipe(
@@ -30,6 +31,7 @@ type Access = {
 type Execute<T> = (op: Store.Operation) => Effect.Effect<T, TaskCardError>;
 export interface Executor {
   card: Execute<TaskCard>;
+  choice?: (threadId: ThreadId, cardId?: string) => Effect.Effect<void, TaskCardError>;
   record: Execute<TaskCardRecord>;
   recover: (
     pending: Effect.Success<ReturnType<Store.Store["recover"]>>,
@@ -38,7 +40,7 @@ export interface Executor {
 
 // One store and one change feed per server, shared by every connected client.
 export const make = Effect.fn("TaskCards.make")(function* (executor?: Executor) {
-  const store = yield* Store.make;
+  const store = { ...(yield* Store.make), stats: yield* Stats.make };
   const agent = yield* SuperAgent.make(store);
   if (executor) yield* executor.recover(yield* store.recover());
   return { store, agent, executor };
@@ -48,12 +50,16 @@ type Payload<K extends keyof typeof M> = Rpc.Payload<
   Extract<(typeof taskCardRpcs)[number], { _tag: (typeof M)[K] }>
 >;
 type Request = { id: string; clientRequestId: string; expectedRevision: number };
-export function connection(store: Store.Store, access: Access, executor?: Executor) {
+export function connection(
+  store: Store.Store & { stats?: Effect.Success<typeof Stats.make> },
+  access: Access,
+  executor?: Executor,
+) {
   const change = <I extends { id: string }>(
     kind: string,
     input: I,
     apply: (card: Model.State, at: string) => Model.State | TaskCardError,
-  ) => store.change({ kind, input }, apply).pipe(Effect.map(Model.toCard));
+  ) => store.change({ kind, input, by: "user" }, apply).pipe(Effect.map(Model.toCard));
   const run = Effect.fn("TaskCards.run")(function* <A>(
     op: Store.Operation,
     execute: Execute<A> | undefined,
@@ -63,7 +69,11 @@ export function connection(store: Store.Store, access: Access, executor?: Execut
     const receipt = yield* store.begin(op, execute ? undefined : unavailable(), revision, validate);
     if (receipt.state === "done") return receipt.result as A;
     if (!execute || receipt.state !== "started") return yield* unavailable();
-    const result = yield* execute(op);
+    const result = yield* execute(op).pipe(
+      Effect.tapError((e) =>
+        e.code === "unreachable" ? Effect.void : store.complete(op.requestId, null, e),
+      ),
+    );
     yield* store.complete(op.requestId, result);
     return result;
   });
@@ -79,7 +89,7 @@ export function connection(store: Store.Store, access: Access, executor?: Execut
     [M.vibebossTaskCardsGet]: ({ id }) => store.get(id).pipe(Effect.map(Model.toCard)),
     [M.vibebossTaskCardsThread]: ({ threadId }) => store.thread(threadId),
     [M.vibebossTaskCardsSettled]: ({ before, limit }) => store.settled(before, limit),
-    [M.vibebossTaskCardsStats]: () => Effect.fail(unavailable()),
+    [M.vibebossTaskCardsStats]: store.stats ?? (() => Effect.fail(unavailable())),
     [M.vibebossTaskCardsSettings]: () => store.settings,
     [M.vibebossTaskCardsSaveSettings]: store.saveSettings,
     [M.vibebossTaskCardsFollow]: (input) =>
@@ -88,33 +98,57 @@ export function connection(store: Store.Store, access: Access, executor?: Execut
       change("markRead", input, (c) => ({ ...c, unread: false })).pipe(Effect.map(Model.summary)),
     [M.vibebossTaskCardsSettle]: ({ ids, settled }) => store.settle(ids, settled),
     [M.vibebossTaskCardsSetAsk]: (input) =>
-      change("setAsk", input, (c) => Model.setAsk(c, input.target, input.ask)),
+      change("setAsk", input, (c) => {
+        const target = input.target;
+        const gate =
+          "gate" in target
+            ? target.gate
+            : c.steps.flatMap((s) => [s, ...(s.children ?? [])]).find((s) => s.id === target.stepId)
+                ?.gate;
+        if (!access.canMerge && (gate === "merge" || gate === "ship"))
+          return new TaskCardError({
+            code: "forbidden",
+            detail: "修改合并或发版确认需要仓库写入权限。",
+          });
+        return Model.setAsk(c, target, input.ask);
+      }),
     [M.vibebossTaskCardsMove]: (input) =>
-      input.to === "start"
-        ? external("start", input, (c) =>
-            c.stage === "waiting" ? undefined : Model.invalid("任务没有在等待。"),
-          )
-        : change("move", input, (c, at) => Model.move(c, input.to, at, input.reason)),
-    [M.vibebossTaskCardsUndo]: (input) => change("undo", input, Model.undo),
+      executor && input.to !== "start"
+        ? external(input.to, input)
+        : input.to === "start"
+          ? external("start", input, (c) =>
+              c.stage === "waiting" ? undefined : Model.invalid("任务没有在等待。"),
+            )
+          : change("move", input, (c, at) => Model.move(c, input.to, at, input.reason)),
+    [M.vibebossTaskCardsUndo]: (input) =>
+      executor ? external("undo", input) : change("undo", input, Model.undo),
     [M.vibebossTaskCardsThreadChoice]: Effect.fn("TaskCards.ThreadChoice")(function* ({
       threadId,
       create,
     }: Payload<"vibebossTaskCardsThreadChoice">) {
       const { projectId, title } = yield* access.lead(threadId);
-      if (!create) return yield* store.choose(threadId, "declined");
-      const projectTitle = yield* access.projectTitle(projectId);
-      return yield* store.choose(threadId, {
-        id: yield* uuid,
-        projectId,
-        projectTitle,
-        title: title.slice(0, 300).trim(),
-        description: title.slice(0, 6000).trim(),
-        stage: "active",
-        origin: "lead",
-        size: "small",
-        kind: "improve",
-        provisional: true,
-      });
+      const prev = yield* store.thread(threadId);
+      const projectTitle = create ? yield* access.projectTitle(projectId) : "";
+      const result = yield* store.choose(
+        threadId,
+        !create
+          ? "declined"
+          : {
+              id: yield* uuid,
+              projectId,
+              projectTitle,
+              title: title.slice(0, 300).trim(),
+              description: title.slice(0, 6000).trim(),
+              stage: "active",
+              origin: "lead",
+              size: "small",
+              kind: "improve",
+              provisional: true,
+            },
+      );
+      if (prev.choice === "asking" && executor?.choice)
+        yield* executor.choice(threadId, result.cardIds[0]);
+      return result;
     }),
     [M.vibebossTaskCardsSaveIdea]: Effect.fn("TaskCards.SaveIdea")(function* (
       input: Payload<"vibebossTaskCardsSaveIdea">,
@@ -139,7 +173,7 @@ export function connection(store: Store.Store, access: Access, executor?: Execut
     [M.vibebossTaskCardsRemoveIdea]: (input) =>
       change("removeIdea", input, (c) =>
         c.stage === "idea" ? { ...c, removed: true } : Model.invalid("只能移除想法。"),
-      ).pipe(Effect.as({})),
+      ),
     [M.vibebossTaskCardsRestoreIdea]: (input) =>
       change("restoreIdea", input, (c) =>
         c.stage === "idea" && c.removed

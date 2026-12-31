@@ -25,6 +25,8 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as Cards from "./toolkits/taskCards/access.ts";
+import { Runtime as CardRuntime } from "../vibeboss/taskCards/TaskCardRuntime.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
   assertFullAccessNamingLink,
@@ -531,6 +533,19 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         return forwarded === undefined ? result : yield* forwarded(params, target, result);
       });
   }
+  // Check before routing so a linked call cannot bypass the caller's card permissions.
+  const runtime = Option.getOrUndefined(yield* Effect.serviceOption(CardRuntime));
+  if (runtime)
+    for (const [name, handle] of Object.entries(handlers)) {
+      if (Cards.applies(name))
+        handlers[name] = (params: unknown) =>
+          Cards.guard(
+            runtime,
+            name,
+            params,
+            handle as (input: unknown) => Effect.Effect<unknown, OrchestratorMcpFailure>,
+          );
+    }
   // The MCP result of a declared failure is its message, so its code is noted here for analytics.
   for (const [name, handle] of Object.entries(handlers)) {
     const invoke = handle as (

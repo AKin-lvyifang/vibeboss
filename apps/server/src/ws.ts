@@ -412,6 +412,7 @@ import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import { TaskCardError } from "@t3tools/contracts/vibebossTaskCards";
 import * as SuperAgentHost from "./vibeboss/superAgent/Host.ts";
 import * as SuperAgentRuntime from "./vibeboss/superAgent/Runtime.ts";
+import { Runtime as TaskCardRuntime } from "./vibeboss/taskCards/TaskCardRuntime.ts";
 import * as TaskCards from "./vibeboss/taskCards/TaskCards.ts";
 import * as VibeBossPlugins from "./vibeboss/plugins/Plugins.ts";
 import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
@@ -6069,7 +6070,9 @@ export const layer = Layer.unwrap(
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const pluginRuntime = yield* VibeBossPlugins.Runtime;
     const syncRuntime = yield* VibeBossSync.Runtime;
-    const cards = yield* TaskCards.make().pipe(Effect.orDie);
+    const cards =
+      Option.getOrUndefined(yield* Effect.serviceOption(TaskCardRuntime)) ??
+      (yield* TaskCards.make().pipe(Effect.orDie));
     yield* SuperAgentRuntime.install(yield* SuperAgentHost.make(cards));
     const community = yield* CommunityPolicy.Runtime;
     const market = yield* SkillMarket.make;

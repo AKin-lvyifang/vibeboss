@@ -1,0 +1,344 @@
+import { expect, it } from "@effect/vitest";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { TaskCardError, type TaskCardRecord } from "@t3tools/contracts/vibebossTaskCards";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
+import { guard } from "../../mcp/toolkits/taskCards/access.ts";
+import type { Runtime } from "./TaskCardRuntime.ts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Effect from "effect/Effect";
+import { OrchestrationV2DelegatedFrom } from "@t3tools/contracts/orchestrationV2";
+import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
+import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
+import * as Store from "./TaskCardStore.ts";
+import * as Actions from "./TaskCardActions.ts";
+import * as Tools from "./TaskCardTools.ts";
+
+const env = EnvironmentId.make("local"),
+  projectId = ProjectId.make("p"),
+  lead = ThreadId.make("lead"),
+  superId = ThreadId.make("super");
+const me = { threadId: superId, projectId, role: "super" as const, title: "Inbox" };
+const user = { messageId: MessageId.make("owner"), threadId: superId, environmentId: env };
+const seed = {
+  title: "Ship",
+  description: "Ship docs",
+  kind: "feature",
+  size: "medium",
+  origin: "superAgent",
+  stage: "draft",
+  projectId,
+  projectTitle: "Test",
+} as const;
+const fixture = Effect.gen(function* () {
+  yield* ensureVibeBossSchema();
+  const store = yield* Store.make;
+  const sent: Actions.Message[] = [],
+    stops: string[] = [],
+    starts: string[] = [],
+    timeline: TaskCardRecord[] = [];
+  const io: Actions.Ports = {
+    environmentId: env,
+    prepare: (_c, id) =>
+      Effect.succeed({
+        threadId: lead,
+        create: Effect.sync(() => {
+          starts.push(id);
+        }),
+      }),
+    send: (m) =>
+      Effect.sync(() => {
+        sent.push(m);
+      }),
+    record: (r) =>
+      Effect.sync(() => {
+        timeline.push(r);
+      }),
+    stop: (_card, tasks, interrupt) =>
+      Effect.sync(() => {
+        stops.push(...tasks, ...(interrupt ? ["lead"] : []));
+      }),
+    origin: () =>
+      Effect.succeed({ messages: [{ ...user, text: "做好了，就合并！", attachments: [] }] }),
+    projects: Effect.succeed([{ id: projectId, title: "Test" }]),
+    superThread: Effect.succeed(null),
+  };
+  const ops = yield* Actions.make(store, io);
+  const api = Tools.make(store, ops, io);
+  return { api, store, ops, sent, stops, starts, timeline, io };
+});
+const decodeOrigin = Schema.decodeEffect(OrchestrationV2DelegatedFrom);
+const db = NodeSqliteClient.layer({ filename: ":memory:" });
+it.effect(
+  "uses real user quotes, confirms similar open work, binds before sending and replays dispatch",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, starts, sent, timeline } = yield* fixture;
+      const input = {
+        title: "Ship",
+        description: "Ship docs",
+        project: "Test",
+        kind: "feature" as const,
+        size: "medium" as const,
+        clientRequestId: "open",
+      };
+      const allow = [{ gate: "merge" as const, quote: "做好了就合并", standing: true }];
+      expect(
+        (yield* Effect.flip(api.open(me, { ...input, allow: [{ ...allow[0]!, quote: "随便合" }] })))
+          .code,
+      ).toBe("forbidden");
+      const result = yield* api.open(me, { ...input, allow });
+      expect(result.cards[0]).toMatchObject({
+        number: 1,
+        leadThreadId: lead,
+        grants: [{ gate: "merge" }],
+      });
+      yield* api.open(me, { ...input, allow });
+      expect(starts).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.text).toContain("owner");
+      expect((yield* store.thread(lead)).cardIds).toEqual([result.cards[0]!.id]);
+      expect((yield* api.open(me, { ...input, clientRequestId: "other" })).similar).toBe(true);
+      expect(timeline[0]?.body.kind).toBe("cards");
+    }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "limits writes to owners, keeps revisions on replans and emits one combined step record",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, timeline } = yield* fixture;
+      yield* store.create({ ...seed, stage: "active", id: "a", leadThreadId: lead });
+      const owner = { ...me, role: "lead" as const, threadId: lead };
+      const plan = {
+        card: 1,
+        size: "small" as const,
+        steps: [{ title: "Build" }, { title: "Check", gate: "check" as const }],
+      };
+      for (const caller of [
+        me,
+        { ...owner, role: "member" as const },
+        { ...owner, threadId: superId },
+      ])
+        expect(
+          (yield* Effect.flip(api.update(caller, { ...plan, expectedRevision: 1 }))).code,
+        ).toBe("forbidden");
+      expect((yield* Effect.flip(api.update(owner, plan))).code).toBe("conflict");
+      yield* api.update(owner, { ...plan, expectedRevision: 1 });
+      yield* api.update(owner, {
+        card: 1,
+        expectedRevision: 1,
+        finish: [{ step: "s1", note: "done" }],
+        start: ["s2"],
+      });
+      expect(timeline.map((r) => r.body.kind)).toEqual(["steps", "steps"]);
+      expect(timeline[1]?.body).toMatchObject({ finished: [{ title: "Build", note: "done" }] });
+      expect((yield* store.get("a")).steps[1]?.state).toBe("doing");
+    }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "binds only successful work, rejects ambiguous ownership and stops only the recalled card",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, ops, stops, sent, starts } = yield* fixture;
+      const owner = { ...me, role: "lead" as const, threadId: lead };
+      yield* api.attach(owner, {}, { taskId: "read", role: "review" });
+      expect((yield* store.thread(lead)).cardIds).toEqual([]);
+      yield* api.attach(
+        owner,
+        {},
+        { taskId: "one", role: "implementation", threadId: ThreadId.make("child") },
+      );
+      const id = (yield* store.thread(lead)).cardIds[0]!;
+      yield* store.create({ ...seed, id: "other", stage: "active", leadThreadId: lead });
+      expect((yield* Effect.flip(api.resolve(owner, {}))).code).toBe("needs_answer");
+      yield* api.attach(owner, { card: "other" }, { taskId: "two", role: "implementation" });
+      const run = (kind: string, n: string) =>
+        ops.card({ kind, requestId: n, cardId: id, input: { id, to: kind } });
+      expect((yield* run("recall", "recall")).status).toBe("idea");
+      expect(stops).toEqual(["one"]);
+      expect((yield* run("undo", "undo")).status).toBe("running");
+      expect(sent.at(-1)?.text).toContain("接着做");
+      yield* run("recall", "recall2");
+      yield* run("dispatch", "redeliver");
+      expect(starts).toEqual([]);
+      expect(sent.at(-1)?.threadId).toBe(lead);
+    }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "recovers a delayed rework only once, undo cancels delivery and failed sends remain visible",
+  () =>
+    Effect.gen(function* () {
+      const { store, ops, sent, io } = yield* fixture;
+      yield* store.create({ ...seed, id: "a", stage: "done", leadThreadId: lead });
+      const run = (kind: string, n: string) =>
+        ops.card({ kind, requestId: n, cardId: "a", input: { id: "a", text: "again" } });
+      yield* run("rework", "one");
+      expect(sent).toHaveLength(0);
+      yield* run("undo", "undo");
+      yield* TestClock.adjust("16 seconds");
+      expect(sent).toHaveLength(0);
+      yield* run("rework", "two");
+      yield* TestClock.adjust("16 seconds");
+      expect(sent).toHaveLength(1);
+      const broken = yield* Actions.make(store, {
+        ...io,
+        send: () => Effect.fail(new TaskCardError({ code: "undelivered", detail: "archived" })),
+      });
+      expect(
+        (yield* Effect.flip(
+          broken.card({
+            kind: "comment",
+            requestId: "msg",
+            cardId: "a",
+            input: { id: "a", text: "new" },
+          }),
+        )).code,
+      ).toBe("undelivered");
+      expect((yield* store.get("a")).undelivered).toBeTruthy();
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect("keeps every follow-up task, including card identity on a linked computer", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    const parent = { ...me, role: "lead" as const, threadId: lead };
+    const threadId = ThreadId.make("child");
+    const card = yield* api.attach(parent, {}, { taskId: "one", threadId, environmentId: env });
+    yield* api.attach(parent, {}, { taskId: "two", threadId, environmentId: env });
+    expect(yield* store.owner("one")).toMatchObject({ id: card!.id });
+    expect(yield* store.owner("two")).toMatchObject({ id: card!.id });
+
+    const origin = { environmentId: env, threadId: lead, title: "Test", taskCard: card!.number };
+    expect(yield* decodeOrigin(origin)).toEqual(origin);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("retains the quota question and answers only the matching native request", () =>
+  Effect.gen(function* () {
+    const { store, io, sent } = yield* fixture;
+    const card = yield* store.create({ ...seed, id: "a" });
+    const ops = yield* Actions.make(store, {
+      ...io,
+      prepare: () =>
+        Effect.succeed({ quota: "Claude", alternatives: [{ id: "codex", label: "Codex" }] }),
+    });
+    expect((yield* Effect.flip(ops.dispatch(card, "one"))).code).toBe("needs_answer");
+    expect((yield* store.get("a")).ask?.cause?.kind).toBe("quota");
+    yield* store.change({ kind: "bind", input: { id: "a" } }, (s, at) => ({
+      ...s,
+      leadThreadId: lead,
+      meta: { runtime: { requestId: "req", threadId: lead, questionId: "q" } },
+      ask: { gate: "question", id: "req", askedAt: at, question: "Which?", options: [] },
+    }));
+    yield* ops.card({
+      kind: "answer",
+      cardId: "a",
+      requestId: "ans",
+      input: { askId: "req", text: "A" },
+    });
+    expect(sent[0]).toMatchObject({ runtime: { requestId: "req" }, text: "A" });
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "checks both local and linked dispatch before running and creates only for a new PR",
+  () =>
+    Effect.gen(function* () {
+      const { api, store } = yield* fixture;
+      const runtime = {
+        tools: api,
+        store,
+        caller: (id: ThreadId) =>
+          Effect.succeed({ ...me, threadId: id, role: id === lead ? "lead" : "super" }),
+      } as unknown as Runtime["Service"];
+      let calls = 0;
+      const run = (name: string, threadId: ThreadId, params: object, result: object) =>
+        guard(runtime, name, params, () =>
+          Effect.sync(() => {
+            calls++;
+            return result;
+          }),
+        ).pipe(
+          Effect.provideService(McpInvocationContext, {
+            environmentId: env,
+            thread: {
+              threadId,
+              providerInstanceId: ProviderInstanceId.make("p"),
+              providerSessionId: "test",
+            },
+            client: undefined,
+            capabilities: new Set(["orchestration"] as const),
+            requestNamespace: "t",
+            issuedAt: 0,
+          }),
+        );
+      for (const name of [
+        "delegate_task",
+        "t3_thread_launch",
+        "create_threads",
+        "vibeboss_rules_restore",
+        "memory_propose",
+      ]) {
+        expect(
+          yield* Effect.result(
+            run(name, superId, { environmentId: "peer", items: [{ kind: "lead_rules" }] }, {}),
+          ),
+        ).toMatchObject({ _tag: "Failure", failure: { code: "capability_denied" } });
+      }
+      expect(calls).toBe(0);
+      yield* run("memory_propose", superId, { items: [{ kind: "personal" }] }, {});
+      yield* run("pull_request_create", lead, {}, { created: false });
+      expect((yield* store.thread(lead)).cardIds).toHaveLength(0);
+      yield* run("pull_request_create", lead, {}, { created: true });
+      expect((yield* store.thread(lead)).cardIds).toHaveLength(1);
+    }).pipe(Effect.provide(db)),
+);
+it.effect("routes a choice, withdraws a delivered sentence and moves it to another lead", () =>
+  Effect.gen(function* () {
+    const { store, io, timeline, sent } = yield* fixture;
+    const actions = yield* Actions.make(store, {
+      ...io,
+      readRecord: (_thread, id) => Effect.succeed(timeline.findLast((r) => r.recordId === id)!),
+    });
+    const a = yield* store.create({ ...seed, stage: "active", id: "a", leadThreadId: lead });
+    const b = yield* store.create({
+      ...seed,
+      stage: "active",
+      id: "b",
+      leadThreadId: ThreadId.make("b"),
+    });
+    const act = (recordId: string, kind: string, card?: string) =>
+      actions.record({
+        kind: "record",
+        cardId: null,
+        requestId: kind,
+        input: {
+          recordId,
+          threadId: superId,
+          action: { kind, ...(card ? { card: { id: card, environmentId: env } } : {}) },
+        },
+      });
+    yield* actions.show(superId, "choose", {
+      kind: "choose",
+      cards: [actions.recordCard(a), actions.recordCard(b)],
+      question: "Details",
+      allowNew: true,
+      picked: null,
+    });
+    yield* act("choose", "choose", "a");
+    expect(sent[0]).toMatchObject({ text: "Details", threadId: lead });
+    yield* actions.show(superId, "t", {
+      kind: "forward",
+      card: actions.recordCard(a),
+      text: "Do it",
+      state: "sent",
+    });
+    yield* act("t", "move", "b");
+    expect(sent.at(-2)?.text).toContain("作废");
+    expect(sent.at(-1)?.threadId).toBe(b.leadThreadId);
+    yield* act("t", "withdraw");
+    expect(timeline.at(-1)?.body).toMatchObject({ state: "withdrawn" });
+    yield* act("t", "resend");
+    expect(sent.at(-1)?.text).toBe("Do it");
+  }).pipe(Effect.provide(db)),
+);
