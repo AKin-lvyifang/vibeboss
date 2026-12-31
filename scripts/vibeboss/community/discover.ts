@@ -8,7 +8,7 @@ import {
   issue,
   type Kind,
 } from "@t3tools/shared/VibeBossCommunityRules";
-import { MarketText } from "@t3tools/contracts/vibebossMarket";
+import { MarketDescription, MarketText } from "@t3tools/contracts/vibebossMarket";
 import type { Revision } from "./check.ts";
 import type { Update } from "./publication.ts";
 
@@ -47,7 +47,12 @@ const verifiedList = Schema.decodeUnknownSync(
         id: Schema.String,
         label: Schema.String,
         folder: Schema.optionalKey(Schema.String),
-        tags: Schema.optionalKey(Schema.Array(MarketText)),
+        name: Schema.optionalKey(MarketText),
+        author: Schema.optionalKey(MarketDescription.fields.author),
+        agents: MarketDescription.fields.agents,
+        tags: Schema.optionalKey(MarketDescription.fields.tags),
+        needs: Schema.optionalKey(MarketDescription.fields.needs),
+        examples: Schema.optionalKey(MarketDescription.fields.examples),
         from: Schema.optionalKey(
           Schema.Struct({
             repo: Schema.String,
@@ -211,7 +216,12 @@ export async function discover({ get, previous, daily, now, catalog }: Read) {
         path: source.path,
         folder: skill.folder,
         category,
+        ...(skill.name ? { name: skill.name } : {}),
+        ...(skill.author ? { author: skill.author } : {}),
+        ...(skill.agents ? { agents: skill.agents } : {}),
         tags: skill.tags ?? [],
+        needs: skill.needs ?? [],
+        examples: skill.examples ?? [],
         hosts: original.hosts?.[skill.id] ?? source.hosts ?? [],
         exceptions: original.exceptions?.filter((e) => e.work === skill.id) ?? [],
         licenseDigest: "",

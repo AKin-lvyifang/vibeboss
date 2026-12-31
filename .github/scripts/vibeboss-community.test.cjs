@@ -116,6 +116,9 @@ test("normal scripted skill, isolated and process plugins are packaged without r
     const result = await runCheck({ ...rev, kind }, files, scan);
     assert.ok(result.item, JSON.stringify(result.error));
     assert.equal(result.item.entry.label, "community");
+    assert.equal(result.item.entry.author, "demo");
+    if (kind === "skill")
+      assert.deepEqual(result.item.entry.name, { zh: "会议笔记", en: "Meeting notes" });
     if (kind === "plugin") assert.match(result.item.entry.screenshots[0].url, /\.webp$/u);
   }
 });
@@ -474,6 +477,14 @@ test("daily verification uses the pinned owner, ignores unrelated commits, prese
   write("LICENSE", license);
   write(folder + "/SKILL.md", skill().get("SKILL.md"));
   const pinned = commit();
+  const curated = {
+    name: { zh: "会议记录", en: "Meeting notes" },
+    author: "Example Studio",
+    tags: [{ zh: "会议", en: "Meetings" }],
+    needs: [{ zh: "录音稿", en: "Transcript" }],
+    examples: [{ zh: "整理决议", en: "Summarize decisions" }],
+    agents: ["claude", "agy"],
+  };
   const catalog = {
     repositories: { [repo]: { repoId: 33, ownerId: 9 } },
     groups: [{ id: "office", skills: ["note", "protected"] }],
@@ -482,6 +493,7 @@ test("daily verification uses the pinned owner, ignores unrelated commits, prese
         id: "note",
         folder: "note",
         label: "verified",
+        ...curated,
         from: { repo, commit: pinned, path: folder },
       },
       { id: "protected", label: "official" },
@@ -553,6 +565,11 @@ test("daily verification uses the pinned owner, ignores unrelated commits, prese
   );
   current = commit();
   const updated = (await step()).items[0];
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(curated).map((key) => [key, updated.entry[key]])),
+    curated,
+  );
+  assert.equal(updated.category, "office");
   assert.deepEqual(updated.entry.summary, bi("Original source text"));
   assert.equal(updated.commit, current);
   write(folder + "/reference.md", "update");
