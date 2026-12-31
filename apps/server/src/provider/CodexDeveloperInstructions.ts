@@ -11,6 +11,35 @@ import {
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
 export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
 
+// Codex emits entries in key order. Preserve that order even for long, user-edited rules.
+function numberedSections(
+  prefix: string,
+  sections: readonly string[],
+): Record<string, V2AdditionalContextEntry> {
+  const width = Math.max(2, String(sections.length).length);
+  return Object.fromEntries(
+    sections.map((value, index) => [
+      `${prefix}_${String(index + 1).padStart(width, "0")}`,
+      { kind: "application" as const, value },
+    ]),
+  );
+}
+
+export function codexLeadContext(text: string) {
+  const encoder = new TextEncoder();
+  const buffer = new Uint8Array(CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
+  const sections: string[] = [];
+  while (text.length > 0) {
+    // encodeInto never splits a code point. Prefer a line boundary between member declarations.
+    const { read } = encoder.encodeInto(text, buffer);
+    const newline = read === text.length ? -1 : text.lastIndexOf("\n", read - 1);
+    const end = newline < 0 ? read : newline + 1;
+    sections.push(text.slice(0, end));
+    text = text.slice(end);
+  }
+  return numberedSections("vibeboss_lead", sections);
+}
+
 export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
@@ -49,15 +78,13 @@ export function buildCodexAdditionalContext(
   const tools = toolInstructions(availability);
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
-    ...Object.fromEntries(
+    ...numberedSections(
+      "t3_code_orchestration",
       t3CodeOrchestrationSections(availability.nativeSubagents, {
         themeRouting: true,
         proactiveVisuals: availability.proactiveVisuals ?? true,
         widgetRouting: availability.homeWidgets === true,
-      }).map((section, index) => [
-        `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
-        { kind: "application" as const, value: section },
-      ]),
+      }),
     ),
     t3_code_runtime: {
       kind: "application",

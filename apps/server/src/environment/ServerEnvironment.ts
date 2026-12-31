@@ -253,6 +253,7 @@ export const make = Effect.gen(function* () {
       vibebossSkillMarket: true,
       vibebossDemoStatus: true,
       vibebossDemoVersions: true,
+      vibebossDemoTenSlots: true,
       vcsBranchStatus: true,
       inlineMessageContext: true,
       requiredWorktreeBootstrap: true,

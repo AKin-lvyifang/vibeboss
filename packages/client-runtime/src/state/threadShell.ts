@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { mSource, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -875,10 +876,12 @@ export function createEnvironmentThreadShellAtoms(input: {
       ) {
         return previous;
       }
-      const next = threads.map((thread) => ({
-        environmentId,
-        threadId: thread.id,
-      }));
+      const next = threads
+        .filter((thread) => !isSuperAgent({ threadId: thread.id }))
+        .map((thread) => ({
+          environmentId,
+          threadId: thread.id,
+        }));
       previous = next;
       return next;
     }).pipe(Atom.withLabel(`environment-thread-refs:${environmentId}`));
@@ -906,6 +909,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       previousThreads = threads;
       const grouped = new Map<ProjectId, ScopedThreadRef[]>();
       for (const thread of threads) {
+        if (isSuperAgent({ threadId: thread.id, projectId: thread.projectId })) continue;
         const refs = grouped.get(thread.projectId);
         const ref = { environmentId, threadId: thread.id };
         if (refs === undefined) {
@@ -1287,8 +1291,10 @@ export function createEnvironmentThreadShellAtoms(input: {
     const threads = get(threadShellsAtom);
     const hidden = get(hiddenThreadKeysAtom);
     const movedCopies = get(movedCopyKeysAtom);
-    if (hidden.size === 0 && movedCopies.size === 0) return threads;
+    if (hidden.size === 0 && movedCopies.size === 0)
+      return threads.filter((thread) => !isSuperAgent({ threadId: thread.id }));
     return threads.filter((thread) => {
+      if (isSuperAgent({ threadId: thread.id })) return false;
       const key = shellKey(thread);
       return !hidden.has(key) && !movedCopies.has(key);
     });
@@ -1345,6 +1351,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         if (
           thread.archivedAt !== null ||
+          isSuperAgent({ threadId: thread.id }) ||
           isShownUnderParent({ environmentId, threadId: thread.id }, thread.lineage, underParent) ||
           (hidden.size > 0 && hidden.has(threadKey({ environmentId, threadId: thread.id }))) ||
           (liveDestinationCopies.size > 0 &&

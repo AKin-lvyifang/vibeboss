@@ -1,3 +1,4 @@
+import { ProjectService } from "../../../project/ProjectService.ts";
 import {
   ScheduledTaskId,
   TrimmedNonEmptyString,
@@ -263,10 +264,12 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
         source: Schema.Literals(["title", "user", "assistant"]),
         snippet: Schema.optional(OrchestrationThreadSearchMatch.fields.snippet),
         messageCreatedAt: Schema.optional(OrchestrationThreadSearchMatch.fields.messageCreatedAt),
+        projectTitle: Schema.optionalKey(Schema.String),
+        updatedAt: Schema.optionalKey(Schema.String),
       }),
     ),
   }),
-  dependencies: [...commandTool.dependencies, ThreadSearch.ThreadSearch],
+  dependencies: [...commandTool.dependencies, ThreadSearch.ThreadSearch, ProjectService],
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);

@@ -225,6 +225,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossDemoSubscribe]: "workspace",
   [WS_METHODS.vibebossDemoVersions]: "workspace",
   [WS_METHODS.vibebossDemoArrange]: "workspace",
+  [WS_METHODS.vibebossDemoAnnotate]: "workspace",
+  [WS_METHODS.vibebossDemoAdopt]: "workspace",
   [WS_METHODS.projectsReadFile]: "workspace",
   [WS_METHODS.projectsSearchContents]: "workspace",
   [WS_METHODS.projectsSearchEntries]: "workspace",

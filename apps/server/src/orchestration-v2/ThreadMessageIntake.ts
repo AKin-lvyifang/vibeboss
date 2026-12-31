@@ -1,3 +1,5 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import * as SuperRuntime from "../vibeboss/superAgent/Runtime.ts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
@@ -143,12 +145,26 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   incoming: OrchestrationV2Command,
   sender: { readonly managesProviders: boolean },
 ) {
-  const command =
+  let command =
     incoming.type === "message.dispatch"
       ? yield* withGuestAttachments(incoming)
       : incoming.type === "queued-run.edit" && !sender.managesProviders
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
         : incoming;
+  if (command.type === "message.dispatch" && isSuperAgent(command)) {
+    const host = SuperRuntime.get((yield* ServerConfig.ServerConfig).stateDir);
+    if (!host)
+      return yield* new AttachmentClaims.AttachmentClaimError({
+        message: "Super Agent 尚未就绪。",
+      });
+    command = yield* host
+      .intake(command)
+      .pipe(
+        Effect.mapError(
+          (cause) => new AttachmentClaims.AttachmentClaimError({ message: cause.detail }),
+        ),
+      );
+  }
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;

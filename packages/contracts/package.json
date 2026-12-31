@@ -117,6 +117,7 @@
     "./vibebossTunnel": "./src/vibebossTunnel.ts",
     "./vibebossWebPush": "./src/vibebossWebPush.ts",
     "./vibebossWhatsNew": "./src/vibebossWhatsNew.ts",
+    "./vibebossWindowCapture": "./src/vibebossWindowCapture.ts",
     "./workflow": "./src/workflow.ts",
     "./workspaceFolders": "./src/workspaceFolders.ts",
     "./worktreeMcp": "./src/worktreeMcp.ts",

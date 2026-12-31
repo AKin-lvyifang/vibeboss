@@ -88,6 +88,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vibebossTodayLoginStart]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayOpenPrivacy]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossDemoArrange]: AuthFilesystemWriteScope,
+  [WS_METHODS.vibebossDemoAnnotate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.vibebossDemoAdopt]: AuthOrchestrationOperateScope,
   [WS_METHODS.vibebossTodayClaimNotification]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayUndoAutoDone]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayRestoreShelved]: AuthSettingsWriteScope,

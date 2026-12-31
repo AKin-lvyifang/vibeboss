@@ -70,6 +70,9 @@ const MAX_CONSOLE_TEXT_CHARS = 500;
 const VIEWPORT_HEIGHT = 800;
 const MAX_CAPTURE_HEIGHT = 4_000;
 const CAPTURE_TIMEOUT = "20 seconds";
+// Estimated budget for a CDN load on the serial thumbnail queue, including fonts and paint.
+const THUMBNAIL_LOAD_TIMEOUT = "4 seconds";
+const THUMBNAIL_HTTPS_TYPES = new Set(["Script", "Stylesheet", "Font", "Image"]);
 // Chrome blocks file access; images arrive inlined. Browser-only .localhost permits secure contexts and HTTP resources.
 // publicProxy blocks local networks; pinning the main frame and forbidding popups keeps captures on the page.
 const PAGE_ORIGIN = "http://t3-page.localhost";
@@ -221,6 +224,17 @@ const Measured = Schema.Struct({ result: Schema.Struct({ value: Schema.Finite })
 // Effect's spawner names the signal that ended a child only in its error message.
 const EXIT_SIGNAL = /signal: '(SIG[A-Z0-9]+)'/;
 
+interface Thumbnail {
+  readonly captureDark?: boolean;
+  readonly resource: (relativeUrl: string) => Effect.Effect<
+    | {
+        contentType: string;
+        bytes: Uint8Array;
+      }
+    | undefined
+  >;
+}
+
 interface PageEvents {
   readonly mainFrameId: string;
   body: Uint8Array | undefined;
@@ -234,6 +248,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
   readonly profileDirectory: string;
+  readonly thumbnail?: Thumbnail | undefined;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const platform = yield* HostProcess.Platform;
@@ -254,6 +269,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
         input.executable,
         [
           "--headless=new",
+          ...(input.thumbnail ? ["--use-mock-keychain", "--password-store=basic"] : []),
           "--remote-debugging-pipe",
           "--no-first-run",
           "--no-default-browser-check",
@@ -375,6 +391,37 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       const url = paused.request.url.split("#", 1)[0]!;
       if (url === PAGE_URL && body !== undefined) {
         return yield* fulfillPage(sessionId, paused.requestId, body);
+      }
+      if (input.thumbnail) {
+        const mainFrame = paused.frameId === page.mainFrameId;
+        // Chrome still goes through publicProxy, including redirects. Never allow a new document.
+        if (
+          mainFrame &&
+          url.startsWith("https://") &&
+          THUMBNAIL_HTTPS_TYPES.has(paused.resourceType ?? "")
+        ) {
+          return yield* post("Fetch.continueRequest", { requestId: paused.requestId }, sessionId);
+        }
+        const asset =
+          mainFrame && url.startsWith(PAGE_ORIGIN + "/") && paused.resourceType !== "Document"
+            ? yield* input.thumbnail.resource(url.slice(PAGE_ORIGIN.length + 1).split("?", 1)[0]!)
+            : undefined;
+        return yield* asset
+          ? post(
+              "Fetch.fulfillRequest",
+              {
+                requestId: paused.requestId,
+                responseCode: 200,
+                responseHeaders: [{ name: "Content-Type", value: asset.contentType }],
+                body: Buffer.from(asset.bytes).toString("base64"),
+              },
+              sessionId,
+            )
+          : post(
+              "Fetch.failRequest",
+              { requestId: paused.requestId, errorReason: "AccessDenied" },
+              sessionId,
+            );
       }
       // Subframes may show other sites covered by Local Network Access; the main frame stays on VibeBoss's page.
       const otherSiteFrame =
@@ -542,10 +589,9 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     yield* send(
       "Fetch.enable",
       {
-        patterns: [
-          { urlPattern: `${PAGE_ORIGIN}/*` },
-          { urlPattern: "*", resourceType: "Document" },
-        ],
+        patterns: input.thumbnail
+          ? [{ urlPattern: "*" }]
+          : [{ urlPattern: `${PAGE_ORIGIN}/*` }, { urlPattern: "*", resourceType: "Document" }],
       },
       Ignored,
       sessionId,
@@ -573,13 +619,19 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           reason: "the page could not be opened",
         });
       }
-      yield* Deferred.await(loaded);
-      yield* send(
-        "Runtime.evaluate",
-        { expression: SETTLE_EXPRESSION, awaitPromise: true },
-        Ignored,
-        sessionId,
+      const settle = Deferred.await(loaded).pipe(
+        Effect.andThen(
+          send(
+            "Runtime.evaluate",
+            { expression: SETTLE_EXPRESSION, awaitPromise: true },
+            Ignored,
+            sessionId,
+          ),
+        ),
       );
+      // A slow external resource should still leave us a screenshot of the current viewport.
+      if (input.thumbnail) yield* settle.pipe(Effect.timeoutOption(THUMBNAIL_LOAD_TIMEOUT));
+      else yield* settle;
       const measured = yield* send(
         "Runtime.evaluate",
         { expression: MEASURE_EXPRESSION, returnByValue: true },
@@ -671,34 +723,43 @@ const scratchDirectory = Effect.gen(function* () {
   );
 });
 
-export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(
-  function* (input: {
-    readonly executable: string;
-    readonly noSandbox: boolean;
-    readonly html: string;
-    readonly width: number;
-    readonly urlFragment: string;
-    readonly appearance: ThemeAppearance;
-  }) {
+interface ScreenshotInput {
+  readonly executable: string;
+  readonly noSandbox: boolean;
+  readonly html: string;
+  readonly width: number;
+  readonly urlFragment: string;
+  readonly appearance: ThemeAppearance;
+  readonly thumbnail?: Thumbnail;
+}
+
+const capturePrimary = Effect.fn("headlessChrome.capturePrimary")(
+  function* (input: ScreenshotInput) {
     const path = yield* Path.Path;
     const directory = yield* scratchDirectory;
     const browser = yield* launchBrowser({
       executable: input.executable,
       noSandbox: input.noSandbox,
       profileDirectory: path.join(directory, "profile"),
+      thumbnail: input.thumbnail,
     });
     const page = yield* browser.openPage(input.width, input.appearance);
-    const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
-    const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
+    const body = pageBody(input.html);
+    const contentHeight = yield* page.load(body, input.urlFragment);
+    const capturedHeight = input.thumbnail
+      ? VIEWPORT_HEIGHT
+      : Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
     const png = yield* page.screenshot(capturedHeight);
     return {
+      page,
+      browser,
+      body,
       png,
       contentHeight,
       capturedHeight,
       consoleMessages: [...page.consoleMessages(), ...browser.fakeIpNote()],
     };
   },
-  Effect.scoped,
   Effect.timeoutOrElse({
     duration: CAPTURE_TIMEOUT,
     orElse: () =>
@@ -710,6 +771,26 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       ),
   }),
 );
+
+export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(function* (
+  input: ScreenshotInput,
+) {
+  const { page, browser, body, ...shot } = yield* capturePrimary(input);
+  // Some drafts check matchMedia only on startup. Load again in the same browser
+  // with dark media already set. A failed second capture must not discard the first.
+  const darkPng = input.thumbnail?.captureDark
+    ? yield* Effect.gen(function* () {
+        yield* page.close;
+        const dark = yield* browser.openPage(input.width, "dark");
+        yield* dark.load(body, input.urlFragment);
+        return yield* dark.screenshot(VIEWPORT_HEIGHT);
+      }).pipe(
+        Effect.timeout(CAPTURE_TIMEOUT),
+        Effect.orElseSucceed(() => undefined),
+      )
+    : undefined;
+  return { ...shot, ...(darkPng ? { darkPng } : {}) };
+}, Effect.scoped);
 
 /** Fresh load per width, since pages may lay out only at load. */
 export const measureHtmlRender = Effect.fn("headlessChrome.measureHtmlRender")(function* (input: {

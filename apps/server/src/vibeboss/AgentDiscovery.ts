@@ -52,6 +52,7 @@ const presets: readonly Agent[] = [
     commands: ["qodercn", "qoderclicn"],
     posix: ["~/.qoder-cn/entry"],
   },
+  { id: "cxb", name: "程小帮", commands: ["cxb"] },
   { id: "doubao", name: "Doubao Work", commands: ["doubao"] },
 ];
 
@@ -350,11 +351,11 @@ function installed(agent: Agent, commandPath: string, platform: NodeJS.Platform)
     ? { binaryPath: commandPath }
     : isAcpCliPreset(id)
       ? { ...acpCliPresetConfig(id, platform), commandPath }
-      : id === "doubao" || id === "sigit"
+      : id === "doubao" || id === "sigit" || id === "cxb"
         ? {
             source: "local",
             commandPath,
-            commandArgs: id === "doubao" ? ["acp", "serve"] : ["--acp"],
+            commandArgs: id === "cxb" ? ["acp"] : id === "doubao" ? ["acp", "serve"] : ["--acp"],
           }
         : { source: "registry", agentId: id, distribution: "auto", commandPath };
   return {

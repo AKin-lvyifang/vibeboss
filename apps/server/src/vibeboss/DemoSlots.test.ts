@@ -1,7 +1,15 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { CommandId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { demoVersionPagePath, type VibeBossDemoSnapshot } from "@t3tools/contracts/vibebossDemo";
+import { CommandId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  demoVersionPagePath,
+  demoVersionThumbnailPath,
+  VibeBossDemoSnapshot,
+  VibeBossDemoArrangeInput,
+  sameDemoSnapshot,
+} from "@t3tools/contracts/vibebossDemo";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { captureHtmlScreenshot } from "../htmlRender/headlessChrome.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Deferred from "effect/Deferred";
@@ -11,10 +19,17 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as NodeZlib from "node:zlib";
+import { VibeBossError } from "@t3tools/contracts/vibeboss";
+import * as Feedback from "./DemoFeedback.ts";
+import * as Thumbnails from "./DemoThumbnails.ts";
 import * as DemoDelegation from "./DemoDelegation.ts";
 import { outputFile } from "./DemoFiles.ts";
 import * as Library from "./DemoLibrary.ts";
@@ -23,6 +38,7 @@ import { settle } from "./DemoWorker.ts";
 import * as DemoStatus from "./VibeBossDemoStatus.ts";
 import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
 
+const decodeDemoSnapshot = Schema.decodeUnknownEffect(VibeBossDemoSnapshot);
 const demoTest = Layer.merge(NodeServices.layer, NodeSqliteClient.layer({ filename: ":memory:" }));
 const design = Effect.gen(function* () {
   yield* ensureVibeBossSchema();
@@ -131,15 +147,15 @@ it.effect("allocates draft hints concurrently and clears only a failed task's pr
       [reserve("a"), reserve("b"), reserve("c")] as const,
       { concurrency: 3 },
     );
-    expect([first.slot, second.slot, third.slot].sort()).toEqual([0, 2, 3]);
+    expect([first.slot, second.slot, third.slot].sort()).toEqual([2, 3, 4]);
     expect(yield* reserve("a")).toEqual(first);
     const task = [first, second, third].find((b) => b.slot === 2)!;
     yield* settle(db, task, "waiting", child);
-    expect((yield* Library.load(panel)).progress).toHaveLength(3);
+    expect((yield* Library.load(panel)).progress).toHaveLength(4);
     yield* settle(db, task, "cancelled", child);
     expect((yield* Slots.binding(db, task.child_id))?.state).toBe("failed");
     const remaining = (yield* Library.load(panel)).progress;
-    expect(remaining).toHaveLength(2);
+    expect(remaining).toHaveLength(3);
     expect(remaining.some((s) => s.draftId === task.task_id)).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
@@ -353,27 +369,34 @@ it.effect("streams a library-only submission and rejects duplicate and foreign I
     expect(yield* Queue.take(snapshots)).toMatchObject({ slots: [], versionCount: 0 });
     expect(yield* fs.exists(panel.folder)).toBe(false);
     const ids: string[] = [];
-    for (const id of ["one", "two", "three", "four"]) {
+    for (const id of Array.from({ length: 11 }, (_, i) => String(i + 1))) {
       const task = yield* reserve(id);
-      if (id !== "four") {
+      if (id !== "11") {
+        expect(task.slot).toBe(Number(id));
         const progress = yield* Queue.take(snapshots);
-        expect(progress.slots.at(-1)).toMatchObject({ versionId: null, status: { progress: 0 } });
+        expect([...progress.slots, ...(progress.extraSlots ?? [])].at(-1)).toMatchObject({
+          versionId: null,
+          status: { progress: 0 },
+        });
       }
       const page = path.join(child, outputFile(task.task_id));
       yield* fs.makeDirectory(path.dirname(page), { recursive: true });
       yield* fs.writeFileString(page, "<title>" + id + "</title>");
       yield* settle(db, task, "completed", child);
       const next = yield* Queue.take(snapshots);
-      if (id !== "four") ids.push(next.slots.at(-1)!.versionId!);
+      if (id !== "11") ids.push([...next.slots, ...(next.extraSlots ?? [])].at(-1)!.versionId!);
       else {
-        expect(next).toMatchObject({ versionCount: 4, libraryRevision: 4, layoutRevision: 3 });
-        expect(next.slots.map((s) => s.versionId)).toEqual(ids);
+        expect(next).toMatchObject({ versionCount: 11, libraryRevision: 11, slotCount: 10 });
+        expect([...next.slots, ...(next.extraSlots ?? [])].map((s) => s.versionId)).toEqual(ids);
       }
     }
     const versions = yield* Library.versions(panel);
-    expect(versions.map((v) => v.title)).toEqual(["four", "three", "two", "one"]);
+    expect(versions.map((v) => v.title)).toEqual(
+      Array.from({ length: 11 }, (_, i) => String(11 - i)),
+    );
     const id = versions[0]!.id;
-    const request = { threadId: parent, expectedLayoutRevision: 3 };
+    const revision = (yield* Library.load(panel)).layoutRevision;
+    const request = { threadId: parent, expectedLayoutRevision: revision };
     yield* Effect.flip(Library.arrange(panel, { ...request, slots: [id, id, null] }));
     yield* Effect.flip(
       Library.arrange(panel, {
@@ -384,11 +407,15 @@ it.effect("streams a library-only submission and rejects duplicate and foreign I
     const result = yield* Library.arrange(panel, { ...request, slots: [id, null, ids[0]!] });
     expect(result.status).toBe("applied");
     expect(yield* Queue.take(snapshots)).toEqual(result.snapshot);
-    expect(result.snapshot).toMatchObject({ libraryRevision: 4, layoutRevision: 4 });
+    expect(result.snapshot).toMatchObject({
+      libraryRevision: 11,
+      layoutRevision: revision + 1,
+      slotCount: 10,
+    });
     yield* Fiber.interrupt(watcher);
     yield* Library.arrange(panel, {
       ...request,
-      expectedLayoutRevision: 4,
+      expectedLayoutRevision: revision + 1,
       slots: [ids[0]!, ids[1]!, ids[2]!],
     });
     yield* TestClock.adjust("15 seconds");
@@ -510,5 +537,450 @@ it.effect.skipIf(!symlinksSupported)(
       yield* fs.symlink(unrelated, link);
       yield* Effect.flip(Slots.open(panel, lead, {}));
       expect(yield* fs.readDirectory(unrelated)).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it("round-trips extended layouts while keeping old three-slot payloads readable", () => {
+  const threadId = ThreadId.make("panel");
+  const old = { threadId, slots: [null, null, null], expectedLayoutRevision: 0 };
+  const decode = Schema.decodeUnknownSync(VibeBossDemoArrangeInput);
+  expect(decode(old)).toEqual(old);
+  const extended = {
+    ...old,
+    extraSlots: Array(7).fill(null),
+    externalSlots: [
+      {
+        slot: 10,
+        environmentId: "other",
+        threadId: "source",
+        versionId: "6d2564bf-5aee-4dcf-95bb-0a3685666910",
+      },
+    ],
+  };
+  expect(decode(extended)).toEqual(extended);
+  expect(() => decode({ ...old, extraSlots: Array(8).fill(null) })).toThrow();
+  const snapshot = Schema.decodeUnknownSync(VibeBossDemoSnapshot);
+  expect(snapshot({ slots: [] })).toEqual({ slots: [] });
+  const ten = snapshot({ slots: [], slotCount: 10, extraSlots: [], metadataRevision: 1 });
+  expect(ten.slotCount).toBe(10);
+  expect(sameDemoSnapshot(ten, { ...ten, metadataRevision: 2 })).toBe(false);
+  expect(() => snapshot({ slots: [], slotCount: 11 })).toThrow();
+});
+
+it.effect(
+  "upgrades three slots, swaps across the boundary, compacts after removal and resets all ten",
+  () =>
+    Effect.gen(function* () {
+      const { panel, task, fs, path, child } = yield* submittedDraft;
+      const panelFile = path.join(panel.folder, "panel.json");
+      const { slots, drafts, progress, libraryRevision, layoutRevision } =
+        yield* Library.load(panel);
+      yield* fs.writeFileString(
+        panelFile,
+        JSON.stringify({
+          migrated: true,
+          slots,
+          drafts,
+          progress,
+          libraryRevision,
+          layoutRevision,
+        }),
+      );
+      const original = slots[0]!;
+      const metaFile = path.join(panel.folder, "versions", original, "meta.json");
+      const {
+        draftNumber: _number,
+        thumbnail: _thumb,
+        ...meta
+      } = yield* Library.readMeta(panel, original);
+      yield* fs.writeFileString(metaFile, JSON.stringify(meta));
+      const read = Effect.gen(function* () {
+        return yield* Library.snapshot(panel, yield* Library.load(panel));
+      });
+      expect(yield* read).toMatchObject({
+        slotCount: 3,
+        slots: [{ slot: 1, versionId: original, draftNumber: 1 }],
+      });
+      const lead = { id: panel.threadId, child: false, reservation: null, cwd: panel.root };
+      const draft = yield* Slots.open(panel, lead, {});
+      yield* fs.writeFileString(draft.page, "<title>Second</title>");
+      const second = yield* Slots.submit(
+        panel,
+        lead,
+        { draftId: draft.draftId, mobile: true },
+        () => Effect.die("unexpected"),
+      );
+      const external = {
+        slot: 9 as const,
+        threadId: ThreadId.make("foreign"),
+        environmentId: EnvironmentId.make("other"),
+        versionId: "6d2564bf-5aee-4dcf-95bb-0a3685666910",
+      };
+      const swap = {
+        threadId: panel.threadId,
+        expectedLayoutRevision: (yield* read).layoutRevision!,
+        slots: [second.versionId, null, null] as const,
+        extraSlots: [null, null, null, null, null, null, original],
+        externalSlots: [external],
+      };
+      expect((yield* Library.arrange(panel, swap)).status).toBe("applied");
+      const ten = yield* read;
+      expect(ten).toMatchObject({
+        slotCount: 10,
+        slots: [{ slot: 1, draftNumber: 2, mobile: true }],
+        extraSlots: [{ slot: 10, versionId: original }],
+        externalSlots: [external],
+      });
+      expect(yield* Library.arrange(panel, swap)).toEqual({ status: "conflict", snapshot: ten });
+      yield* Effect.flip(
+        Library.arrange(panel, {
+          ...swap,
+          expectedLayoutRevision: ten.layoutRevision!,
+          externalSlots: [{ ...external, slot: 10 }],
+        }),
+      );
+      const newer = yield* submit(panel, task, child);
+      expect(newer).toMatchObject({ slot: 10, seq: 2 });
+      const nine = yield* Library.arrange(panel, {
+        ...swap,
+        expectedLayoutRevision: (yield* read).layoutRevision!,
+        removedSlot: 2,
+        extraSlots: [null, null, null, null, null, newer.versionId],
+        externalSlots: [{ ...external, slot: 8 }],
+      });
+      expect(nine.snapshot).toMatchObject({
+        slotCount: 9,
+        extraSlots: [{ slot: 9, seq: 2, draftNumber: 1 }],
+        externalSlots: [{ slot: 8 }],
+      });
+      expect((yield* Library.versions(panel)).map((v) => v.draftNumber)).toEqual([1, 2, 1]);
+      yield* Slots.open(panel, lead, { newRound: true });
+      expect(yield* read).toMatchObject({
+        slotCount: 3,
+        extraSlots: [],
+        externalSlots: [],
+        versionCount: 3,
+      });
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "moves progress with a shrinking layout and fills the next free slot without covering external versions",
+  () =>
+    Effect.gen(function* () {
+      const { panel, lead, reserve, child, fs, path } = yield* design;
+      const external = {
+        slot: 1 as const,
+        environmentId: EnvironmentId.make("another"),
+        threadId: ThreadId.make("source"),
+        versionId: "6d2564bf-5aee-4dcf-95bb-0a3685666910",
+      };
+      const layout = {
+        threadId: lead.id,
+        slots: [null, null, null] as const,
+        externalSlots: [external],
+      };
+      yield* Library.arrange(panel, { ...layout, expectedLayoutRevision: 0, extraSlots: [null] });
+      yield* Slots.open(panel, lead, {});
+      const waiting = yield* reserve("waiting");
+      expect(waiting.slot).toBe(3);
+      const shrunk = yield* Library.arrange(panel, {
+        ...layout,
+        expectedLayoutRevision: (yield* Library.load(panel)).layoutRevision,
+        removedSlot: 2,
+        extraSlots: [],
+      });
+      expect(shrunk.snapshot.slots).toMatchObject([{ slot: 2, authorId: waiting.child_id }]);
+      const file = path.join(child, outputFile(waiting.task_id));
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      yield* fs.writeFileString(file, "<title>done</title>");
+      expect((yield* submit(panel, waiting, child)).slot).toBe(2);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("only records an adoption after the task card accepted it, without a second send", () =>
+  Effect.gen(function* () {
+    const { panel } = yield* submittedDraft;
+    const state = yield* Library.load(panel);
+    const versionId = state.slots[0]!;
+    yield* Library.updateMeta(panel, {
+      ...(yield* Library.readMeta(panel, versionId)),
+      taskCardId: "card",
+    });
+    const input = { threadId: panel.threadId, versionId, requestId: "choose-card" };
+    const send = () => Effect.die("A delegated adoption must not send a second message");
+    yield* Effect.flip(
+      Feedback.record(panel, input, send, () =>
+        Effect.fail(new VibeBossError({ detail: "not accepted" })),
+      ),
+    );
+    expect((yield* Library.load(panel)).adoptions).toHaveLength(0);
+    const accepted = yield* Feedback.record(
+      panel,
+      input,
+      send,
+      ({ taskCardId, adoption, message }) =>
+        Effect.sync(() => {
+          expect(taskCardId).toBe("card");
+          expect(adoption.requestId).toBe(input.requestId);
+          expect(message).toContain(demoVersionPagePath(panel.threadId, versionId));
+        }),
+    );
+    expect(accepted.adoptions).toMatchObject([{ versionId, taskCardId: "card" }]);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "submits before capture finishes, serializes jobs, backfills a legacy version and remembers failures",
+  () =>
+    Effect.gen(function* () {
+      const { panel, task, fs, child, path } = yield* submittedDraft;
+      const [old] = yield* Library.versions(panel);
+      const { thumbnail: _status, ...legacy } = old!;
+      yield* Library.updateMeta(panel, legacy);
+      const release = yield* Deferred.make<void>();
+      const started = yield* Queue.unbounded<number>();
+      const snapshots = yield* Queue.unbounded<VibeBossDemoSnapshot>();
+      const capture = Effect.fn(function* (input: Thumbnails.CaptureInput) {
+        yield* Queue.offer(started, input.width);
+        yield* Deferred.await(release);
+        if (input.width === 390) return yield* Effect.fail("failed");
+        return { png: "AQID" };
+      });
+      yield* Thumbnails.startQueue(panel.db, capture);
+      yield* Effect.forkScoped(
+        DemoStatus.subscribe(panel).pipe(Stream.runForEach((s) => Queue.offer(snapshots, s))),
+      );
+      yield* Queue.take(snapshots);
+      expect(yield* Queue.take(started)).toBe(800);
+      const result = yield* Slots.submit(
+        panel,
+        { id: task.child_id, child: true, cwd: child, reservation: task },
+        { mobile: true },
+        () => Effect.die("unexpected"),
+      );
+      expect(yield* Queue.size(started)).toBe(0);
+      expect((yield* Queue.take(snapshots)).slots[0]?.thumbnail).toBe("pending");
+      yield* Deferred.succeed(release, undefined);
+      expect(yield* Queue.take(started)).toBe(390);
+      const failed = yield* Stream.fromQueue(snapshots).pipe(
+        Stream.filter((s) => s.slots[0]?.thumbnail === "failed"),
+        Stream.runHead,
+      );
+      expect(failed).toMatchObject({
+        value: { versionCount: 2, libraryRevision: 2, metadataRevision: 2 },
+      });
+      const file = (id: string) =>
+        path.join(panel.root, demoVersionThumbnailPath(panel.threadId, id));
+      expect(Array.from(yield* fs.readFile(file(old!.id)))).toEqual([1, 2, 3]);
+      expect(yield* fs.exists(file(result.versionId))).toBe(false);
+      expect((yield* Library.readMeta(panel, old!.id)).thumbnail).toBe("ready");
+      yield* Library.snapshot(panel, yield* Library.load(panel));
+      yield* TestClock.adjust("15 seconds");
+      expect(yield* Queue.size(started)).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.live("captures an 800px demo viewport with relative resources in a single browser", (ctx) =>
+  Effect.gen(function* () {
+    const executable = (yield* HostProcess.Environment).T3CODE_TEST_HEADLESS_SHELL;
+    if (!executable) return ctx.skip("Set T3CODE_TEST_HEADLESS_SHELL to run this test.");
+    const { panel, lead, fs, path } = yield* design;
+    const draft = yield* Slots.open(panel, lead, {});
+    yield* fs.writeFileString(
+      draft.page,
+      '<title>Demo</title><body style="height:3000px"><script src="asset.js"></script></body>',
+    );
+    yield* fs.writeFileString(
+      path.join(path.dirname(draft.page), "asset.js"),
+      'console.log("demo-local-asset");',
+    );
+    const done = yield* Slots.submit(panel, lead, { draftId: draft.draftId }, () =>
+      Effect.die("unexpected"),
+    );
+    const input = yield* Thumbnails.captureInput(panel, done.versionId, false);
+    expect(yield* input.thumbnail.resource("%2e%2e/meta.json")).toBeUndefined();
+    expect(yield* input.thumbnail.resource("%xx.js")).toBeUndefined();
+    const shot = yield* captureHtmlScreenshot({ ...input, executable, noSandbox: false });
+    expect(shot.consoleMessages.some((m) => m.text.includes("demo-local-asset"))).toBe(true);
+    expect(shot.darkPng).toBeUndefined();
+    const bytes = Buffer.from(shot.png, "base64");
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([800, 800]);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.live("renders a demo that depends on an HTTPS script even when an image stalls", (ctx) =>
+  Effect.gen(function* () {
+    const executable = (yield* HostProcess.Environment).T3CODE_TEST_HEADLESS_SHELL;
+    if (!executable) return ctx.skip("Set T3CODE_TEST_HEADLESS_SHELL to run this test.");
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    let requests = 0;
+    let pages = 0;
+    // Intercept the outgoing DevTools commands locally. Serve the script, then
+    // leave the image paused so neither request reaches a real network.
+    const offline = ChildProcessSpawner.make((cmd) => {
+      if (cmd._tag !== "StandardCommand") return Effect.die("Expected Chrome");
+      const pipe = cmd.options.additionalFds?.fd3;
+      if (typeof pipe !== "object" || pipe.type !== "input" || !pipe.stream) {
+        return Effect.die("Expected the DevTools pipe");
+      }
+      const stream = pipe.stream.pipe(
+        Stream.decodeText(),
+        Stream.map((chunk) => {
+          // Simulate Chrome rejecting the second page after the light capture succeeded.
+          if (chunk.includes('"Target.createTarget"') && ++pages === 2)
+            return chunk.replace('"Target.createTarget"', '"Target.invalidMethod"');
+          if (!chunk.includes('"Fetch.continueRequest"')) return chunk;
+          if (++requests > 1) return "";
+          const command = JSON.parse(chunk.slice(0, -1));
+          return (
+            JSON.stringify({
+              ...command,
+              method: "Fetch.fulfillRequest",
+              params: {
+                ...command.params,
+                responseCode: 200,
+                responseHeaders: [{ name: "Content-Type", value: "text/javascript" }],
+                body: Buffer.from('window.icons = { render: () => "Icons loaded" }').toString(
+                  "base64",
+                ),
+              },
+            }) + "\0"
+          );
+        }),
+        Stream.encodeText,
+      );
+      return spawner.spawn(
+        ChildProcess.make(cmd.command, cmd.args, {
+          ...cmd.options,
+          additionalFds: { ...cmd.options.additionalFds, fd3: { type: "input", stream } },
+        }),
+      );
+    });
+    const shot = yield* captureHtmlScreenshot({
+      executable,
+      noSandbox: false,
+      width: 1280,
+      appearance: "light",
+      urlFragment: "",
+      thumbnail: { captureDark: true, resource: () => Effect.undefined },
+      html: `<body><script src="https://cdn.example.invalid/icons.js"></script>
+        <script>
+          document.body.textContent = icons.render();
+          console.log(document.body.textContent);
+          const img = new Image();
+          img.src = "https://cdn.example.invalid/slow.png";
+          document.body.append(img);
+          fetch("https://cdn.example.invalid/api").catch(() => {});
+        </script><iframe src="https://cdn.example.invalid/other"></iframe></body>`,
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, offline));
+    expect(shot.consoleMessages.map((m) => m.text)).toContain("Icons loaded");
+    expect(requests).toBe(2);
+    expect(pages).toBe(2);
+    expect(shot.darkPng).toBeUndefined();
+    expect(shot.capturedHeight).toBe(800);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("keeps both thumbnail paths on the wire and reads old light-only versions", () =>
+  Effect.gen(function* () {
+    const { panel, fs, path } = yield* submittedDraft;
+    const [old] = yield* Library.versions(panel);
+    const thumbnailPath = demoVersionThumbnailPath(panel.threadId, old!.id);
+    const darkThumbnailPath = demoVersionThumbnailPath(panel.threadId, old!.id, "dark");
+    yield* fs.writeFile(path.join(panel.root, thumbnailPath), new Uint8Array([5]));
+    yield* Library.updateMeta(panel, { ...old!, thumbnail: "ready" });
+    const snapshot = yield* Library.snapshot(panel, yield* Library.load(panel));
+    const both = { ...snapshot.slots[0], thumbnailPath, darkThumbnailPath };
+    const decoded = yield* decodeDemoSnapshot({ slots: [both] });
+    expect(decoded.slots[0]).toMatchObject({ thumbnailPath, darkThumbnailPath });
+    const [legacy] = yield* Library.versions(panel);
+    for (const entry of [snapshot.slots[0], legacy]) {
+      expect(entry).toMatchObject({ thumbnail: "ready", thumbnailPath });
+      expect(entry).not.toHaveProperty("darkThumbnailPath");
+    }
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+// PNG's first pixel has no neighbours, so its RGB bytes are unfiltered for every filter type.
+function background(png: Uint8Array) {
+  const bytes = Buffer.from(png);
+  const chunks: Buffer[] = [];
+  for (let offset = 8; offset < bytes.length;) {
+    const size = bytes.readUInt32BE(offset);
+    if (bytes.toString("ascii", offset + 4, offset + 8) === "IDAT")
+      chunks.push(bytes.subarray(offset + 8, offset + 8 + size));
+    offset += size + 12;
+  }
+  return NodeZlib.inflateSync(Buffer.concat(chunks)).toString("hex", 1, 4);
+}
+
+it.live(
+  "reloads a theme read at startup by a local script and persists both thumbnail colors",
+  (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment).T3CODE_TEST_HEADLESS_SHELL;
+      if (!executable) return ctx.skip("Set T3CODE_TEST_HEADLESS_SHELL to run this test.");
+      const { panel, lead, fs, path } = yield* design;
+      const draft = yield* Slots.open(panel, lead, {});
+      const folder = path.join(path.dirname(draft.page), "assets");
+      yield* fs.makeDirectory(folder);
+      yield* fs.writeFileString(draft.page, '<script src="assets/theme.js"></script>');
+      yield* fs.writeFileString(
+        path.join(folder, "theme.js"),
+        'document.documentElement.style.background = matchMedia("(prefers-color-scheme: dark)").matches ? "#101214" : "#fafbfc";',
+      );
+      const { versionId } = yield* Slots.submit(panel, lead, { draftId: draft.draftId }, () =>
+        Effect.die("unexpected"),
+      );
+      yield* Thumbnails.startQueue(panel.db, (input) =>
+        captureHtmlScreenshot({ ...input, executable, noSandbox: false }),
+      );
+      const result = yield* DemoStatus.subscribe(panel).pipe(
+        Stream.filter((s) => s.metadataRevision === 1),
+        Stream.runHead,
+      );
+      const thumbnailPath = demoVersionThumbnailPath(panel.threadId, versionId);
+      const darkThumbnailPath = demoVersionThumbnailPath(panel.threadId, versionId, "dark");
+      expect(result).toMatchObject({
+        value: { slots: [{ thumbnail: "ready", thumbnailPath, darkThumbnailPath }] },
+      });
+      const readColor = (file: string) =>
+        fs.readFile(path.join(panel.root, file)).pipe(Effect.map(background));
+      expect(yield* readColor(thumbnailPath)).toBe("fafbfc");
+      expect(yield* readColor(darkThumbnailPath)).toBe("101214");
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "uses a single thumbnail for plain pages and keeps it ready if the dark write fails",
+  () =>
+    Effect.gen(function* () {
+      const { panel, fs, path } = yield* submittedDraft;
+      const [version] = yield* Library.versions(panel);
+      const id = version!.id;
+      const thumbnailPath = demoVersionThumbnailPath(panel.threadId, id);
+      const darkThumbnailPath = demoVersionThumbnailPath(panel.threadId, id, "dark");
+      expect((yield* Thumbnails.captureInput(panel, id, false)).thumbnail.captureDark).toBe(false);
+      const folder = path.dirname(path.join(panel.root, demoVersionPagePath(panel.threadId, id)));
+      yield* fs.writeFileString(
+        path.join(folder, "a.css"),
+        "@media (prefers-color-scheme:dark) { body {color:white} }",
+      );
+      expect((yield* Thumbnails.captureInput(panel, id, false)).thumbnail.captureDark).toBe(true);
+      yield* fs.makeDirectory(path.join(panel.root, darkThumbnailPath));
+      yield* Thumbnails.startQueue(panel.db, () =>
+        Effect.succeed({ png: "AQID", darkPng: "BAUG" }),
+      );
+      const result = yield* DemoStatus.subscribe(panel).pipe(
+        Stream.filter((s) => s.metadataRevision === 1),
+        Stream.runHead,
+      );
+      expect(result).toMatchObject({ value: { slots: [{ thumbnail: "ready", thumbnailPath }] } });
+      const meta = yield* Library.readMeta(panel, id);
+      expect(meta).not.toHaveProperty("darkThumbnailPath");
+      expect(Array.from(yield* fs.readFile(path.join(panel.root, thumbnailPath)))).toEqual([
+        1, 2, 3,
+      ]);
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );

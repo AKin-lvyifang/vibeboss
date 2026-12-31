@@ -352,6 +352,28 @@ describe("CodexAdapter runtime policy", () => {
     }),
   );
 
+  it.effect("splits long lead rules at UTF-8 boundaries without relying on MCP", () =>
+    Effect.gen(function* () {
+      const leadRules = "中".repeat(1333) + "📌" + "派给 @worker\n".repeat(3000);
+      const params = yield* CodexAdapter.buildCodexTurnStartParams({
+        nativeThreadId: "native-lead",
+        codexInput: [{ type: "text", text: "Who is on the team?" }],
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        leadRules,
+      });
+      const entries = Object.entries(params.additionalContext ?? {}).sort(([a], [b]) =>
+        a.localeCompare(b),
+      );
+      assert.isAbove(entries.length, 10);
+      for (const [, entry] of entries) {
+        assert.equal(entry.kind, "application");
+        assert.isAtMost(new TextEncoder().encode(entry.value).length, 4000);
+      }
+      assert.equal(entries.map(([, entry]) => entry.value).join(""), leadRules);
+    }),
+  );
+
   it.effect("sends MCP app model context as untrusted Codex context", () =>
     Effect.gen(function* () {
       const policy = { runtimeMode: "full-access", interactionMode: "default", cwd: null } as const;
@@ -3245,11 +3267,22 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
           authorizationHeader: "Bearer test",
           browserToolsAvailable: true,
         });
-        const { terminal } = yield* thread.turn("work", { modelSelection });
+        const leadRules = "Lead: @worker";
+        const { terminal } = yield* thread.turn("work", { modelSelection, leadRules });
         assert.equal(terminal.status, "completed");
+        const start = controller.requests().find((request) => request.method === "turn/start");
+        const params = start?.params as { additionalContext: Record<string, { value: string }> };
+        assert.lengthOf(
+          Object.values(params.additionalContext).filter((entry) => entry.value === leadRules),
+          1,
+        );
         if (restores) {
           yield* Deferred.await(restoreRequested);
           assert.deepEqual(wireOrder, ["item/completed", "turn/completed", "thread/inject_items"]);
+          const restored = controller
+            .requests()
+            .find((request) => request.method === "thread/inject_items");
+          assert.lengthOf(JSON.stringify(restored?.params).split(leadRules), 2);
         } else {
           assert.isFalse(
             controller.requests().some((request) => request.method === "thread/inject_items"),

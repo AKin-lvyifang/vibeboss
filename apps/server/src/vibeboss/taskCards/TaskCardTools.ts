@@ -568,7 +568,8 @@ export function make(store: Store, actions: Actions, io: Ports) {
     )
       yield* io.cancelMerge(c);
     const settings = yield* store.settings;
-    const versions = i.ask?.gate === "pick" && io.versions ? yield* io.versions(p.threadId) : [];
+    const versions =
+      i.ask?.gate === "pick" && io.versions ? yield* io.versions(p.threadId, c.id) : [];
     const quote = origin.messages.at(-1)?.text.slice(0, 6000);
     const updated = yield* store.change(
       {

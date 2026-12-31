@@ -1,3 +1,4 @@
+import { superAgentProjectId, superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import * as Organization from "./RuleOrganization.ts";
 import * as Generation from "./RuleGeneration.ts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -6,6 +7,7 @@ import * as Guide from "./RulesGuide.ts";
 import * as RuleFileStartup from "./RuleFileStartup.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
@@ -649,6 +651,68 @@ it.effect("keeps onboardingPending when saving memory-only config before team in
   ),
 );
 
+it("keeps the complete lead section together, including the personal memory instructions", () => {
+  const section = Rules.renderLeadRules(config, providers);
+  assert.include(section, "派活一律调用 delegate_task");
+  assert.include(section, "@worker（派给 Codex）");
+  assert.include(section, "职责：维护订单服务");
+  assert.include(section, Rules.PERSONAL_MEMORY_RULE);
+  assert.equal(renderRuleFile(config, "claude", true, providers).split(section).length, 2);
+  assert.equal(
+    Rules.renderLeadRules({ ...config, leadRules: "" }, providers),
+    Rules.PERSONAL_MEMORY_RULE,
+  );
+});
+
+it.effect(
+  "migrates managed lead files at startup only when enabled and leaves external edits for confirmation",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const paths = yield* Rules.resolvePaths;
+        assert.isTrue(paths.previewOnly);
+        const registry = yield* Providers.ProviderRegistry;
+        const agents = [providers[0]!, providers[1]!];
+        const start = () =>
+          RuleFileStartup.start().pipe(
+            Effect.provideService(Providers.ProviderRegistry, {
+              ...registry,
+              getProviders: Effect.succeed(agents),
+            }),
+            Effect.scoped,
+          );
+        yield* Rules.saveConfig(
+          { ...config, sharedRules: "Personal fact", commonRules: "Show the total" },
+          agents,
+        );
+        const file = paths.target("claude");
+        const other = paths.target("codex");
+        const edited = (yield* fs.readFileString(other)) + "User edit";
+        yield* fs.writeFileString(other, edited);
+        yield* start();
+        assert.include(yield* fs.readFileString(file), "## 主控规则");
+        yield* Effect.gen(function* () {
+          yield* start();
+          const text = yield* fs.readFileString(file);
+          assert.include(text, "Personal fact\n\nShow the total");
+          assert.include(text, config.perAgent.claude!);
+          assert.include(text, "## 被派活时");
+          assert.notInclude(text, "## 主控规则");
+          assert.notInclude(text, "personal_memory_update");
+          assert.notInclude(text, "@worker");
+          assert.equal(yield* fs.readFileString(other), edited);
+          const state = yield* Rules.getState(agents);
+          assert.deepEqual(
+            state.files.map((entry) => entry.status),
+            ["synced", "external"],
+          );
+          assert.isEmpty((yield* Rules.syncRules(agents)).backups);
+        }).pipe(Effect.provideService(Rules.LeadRulesBySession, true));
+      }),
+    ),
+);
+
 it.effect(
   "protects external edits through save, personal memory and rule confirmation until a versioned overwrite",
   () =>
@@ -778,6 +842,63 @@ it.effect(
           ),
         );
       }),
+    ),
+);
+
+it.effect(
+  "only the exact lead instance gets the Hermes message, never another account or fork",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const agents = [provider("primary", "acpRegistry"), provider("secondary", "acpRegistry")];
+        const settings = yield* Settings.ServerSettingsService;
+        yield* Rules.saveConfig(
+          {
+            ...config,
+            sharedRules: "Personal fact",
+            lead: { ...config.lead, providerInstanceId: "primary" },
+          },
+          agents,
+        );
+        const thread = {
+          id: ThreadId.make("main"),
+          projectId: ProjectId.make("project"),
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: ThreadId.make("main"),
+          },
+        };
+        const lead = yield* Delivery.forInstance("primary", agents, settings, thread);
+        if (!lead?.inline || !("lead" in lead.inline))
+          return assert.fail("Missing Hermes lead rules");
+        assert.include(lead.inline.lead, "@worker");
+        assert.equal(lead.inline.common, "");
+        assert.isUndefined(yield* Delivery.forInstance("secondary", agents, settings, thread));
+        assert.isUndefined(
+          yield* Delivery.forInstance("primary", agents, settings, {
+            ...thread,
+            id: ThreadId.make("fork"),
+            lineage: { ...thread.lineage, parentThreadId: thread.id, relationshipToParent: "fork" },
+          }),
+        );
+      }).pipe(
+        Effect.provideService(Rules.LeadRulesBySession, true),
+        Effect.provide(
+          Settings.layerTest({
+            providerInstances: Object.fromEntries(
+              ["primary", "secondary"].map((id) => [
+                id,
+                {
+                  driver: ProviderDriverKind.make("acpRegistry"),
+                  enabled: true,
+                  config: { agentId: "hermes-agent" },
+                },
+              ]),
+            ),
+          }),
+        ),
+      ),
     ),
 );
 
@@ -990,4 +1111,75 @@ it.effect("never sends organization to a substitute for the selected model", () 
     );
     assert.equal(output, "answer");
   }),
+);
+
+it.effect(
+  "separates Super Agent instructions from all four global files, preserving worker and review instructions",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const agents = [
+          ...providers.filter((p) => p.enabled),
+          provider("antigravity", "antigravity"),
+        ];
+        const fs = yield* FileSystem.FileSystem;
+        const settings = yield* Settings.ServerSettingsService;
+        const paths = yield* Rules.resolvePaths;
+        assert.isTrue(paths.previewOnly);
+        const thread = {
+          id: superAgentThreadId,
+          projectId: superAgentProjectId,
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: superAgentThreadId,
+          },
+        };
+        for (const [instance, target] of [
+          ["claudeAgent", "claude"],
+          ["codex", "codex"],
+          ["antigravity", "agy"],
+          ["hermes-agent", "hermes"],
+        ] as const) {
+          yield* Rules.saveConfig(
+            {
+              ...config,
+              lead: { ...config.lead, providerInstanceId: instance },
+              sharedRules: "User fact",
+              commonRules: "General",
+            },
+            agents,
+          );
+          const text = yield* fs.readFileString(paths.target(target));
+          for (const expected of [
+            "User fact",
+            "General",
+            Rules.MEMORY_PROPOSAL_RULE,
+            "## 被派活时",
+          ])
+            assert.include(text, expected);
+          for (const hidden of [
+            "@worker",
+            "## 主控规则",
+            "派活一律调用",
+            Rules.PERSONAL_MEMORY_RULE,
+          ])
+            assert.notInclude(text, hidden);
+          assert.isUndefined(yield* Delivery.forInstance(instance, agents, settings, thread));
+        }
+      }).pipe(
+        Effect.provideService(Rules.LeadRulesBySession, true),
+        Effect.provide(
+          Settings.layerTest({
+            providerInstances: {
+              [ProviderInstanceId.make("hermes-agent")]: {
+                driver: ProviderDriverKind.make("acpRegistry"),
+                enabled: true,
+                config: { agentId: "hermes-agent" },
+              },
+            },
+          }),
+        ),
+      ),
+    ),
 );

@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { ProjectId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   foldSearchQuery,
@@ -132,6 +133,7 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
   const scopedProjectKeys = options.scopedProjectKeys ?? null;
   const listed = threads.filter(
     (thread) =>
+      !isSuperAgent({ threadId: thread.id, projectId: thread.projectId }) &&
       thread.archivedAt === null &&
       !isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },

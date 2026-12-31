@@ -1,8 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
-import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
-import type { DemoLayout } from "@t3tools/contracts/vibebossDemo";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
 import { BotIcon, FilesIcon, FolderIcon, LayoutGridIcon, XIcon } from "lucide-react";
@@ -32,7 +30,7 @@ import {
 import { WorkspacePageHeader } from "../../WorkspacePageHeader";
 import { DemoVersionsToggle } from "../DemoVersionsButton";
 import {
-  SAMPLE_DEMO_LAYOUT,
+  SAMPLE_DEMO_POSITIONS,
   SAMPLE_THREAD_PANELS,
   SAMPLE_THREAD_TITLES,
   SAMPLE_TURN_ITEM_SOURCE,
@@ -42,11 +40,12 @@ import {
   type SampleThreadFile,
   type SampleThreadSlug,
 } from "./sampleProjectData";
-import { SampleDemoPanel, SampleDemoPreview } from "./VibeBossSampleDemoPanel";
+import { SampleDemoPanel } from "./VibeBossSampleDemoPanel";
 import { SampleSubagentsPanel, sampleSubagents } from "./VibeBossSampleSubagents";
 import { SampleReadOnlyComposer, SampleReadOnlyTimeline } from "./VibeBossSampleTimeline";
 
 const EMPTY_PENDING_SURFACES: ReadonlySet<string> = new Set();
+const EMPTY_PREVIEW_SESSIONS = {};
 const EMPTY_PREVIEW_DESKTOP_STATE = {};
 const EMPTY_TERMINAL_LABELS: ReadonlyMap<string, string> = new Map();
 const ignore = () => {};
@@ -71,11 +70,6 @@ const fileSurface = (relativePath: string): RightPanelSurface => ({
   relativePath,
   revealLine: null,
   revealRequestId: 0,
-});
-const previewSurface = (versionId: string): RightPanelSurface => ({
-  id: `browser:${versionId}`,
-  kind: "preview",
-  resourceId: versionId,
 });
 
 interface PanelState {
@@ -146,7 +140,7 @@ function SampleThread(props: { readonly slug: SampleThreadSlug; readonly file: S
   const [openChildId, setOpenChildId] = useState<ThreadId | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [versions] = useState(sampleDemoVersions);
-  const [layout, setLayout] = useState<DemoLayout>(SAMPLE_DEMO_LAYOUT);
+  const [positions, setPositions] = useState(SAMPLE_DEMO_POSITIONS);
 
   const show = (surface: RightPanelSurface) =>
     setPanel((current) => ({
@@ -174,23 +168,7 @@ function SampleThread(props: { readonly slug: SampleThreadSlug; readonly file: S
   };
 
   const active = panel.surfaces.find((surface) => surface.id === panel.activeId) ?? null;
-  const previewSessions: Record<string, PreviewSessionSnapshot> = {};
-  for (const version of versions) {
-    previewSessions[version.id] = {
-      threadId: projection.thread.id,
-      tabId: version.id,
-      navStatus: {
-        _tag: "Success",
-        url: `autumn-launch/${version.agent.toLowerCase()}-v${version.seq}.html`,
-        title: `${version.title ?? ""} v${version.seq}`,
-      },
-      canGoBack: false,
-      canGoForward: false,
-      updatedAt: version.submittedAt,
-    };
-  }
-  const demoShowing =
-    panel.open && (active?.kind === "demo" || (active?.kind === "preview" && panels.demo));
+  const demoShowing = panel.open && active?.kind === "demo";
   const subagentsShowing = panel.open && active?.kind === "subagents";
   const fileShowing = panel.open && active?.kind === "file";
   const title = projection.thread.title;
@@ -201,20 +179,15 @@ function SampleThread(props: { readonly slug: SampleThreadSlug; readonly file: S
       case "demo":
         return (
           <SampleDemoPanel
+            title={title}
             versions={versions}
-            layout={layout}
-            onLayoutChange={setLayout}
+            positions={positions}
+            onArrange={setPositions}
             libraryOpen={libraryOpen}
+            onCloseLibrary={() => setLibraryOpen(false)}
             visible={panel.open}
-            onOpen={(versionId) => show(previewSurface(versionId))}
           />
         );
-      case "preview": {
-        const version = versions.find((candidate) => candidate.id === active.resourceId);
-        return version === undefined ? null : (
-          <SampleDemoPreview version={version} onBackToSlots={() => show(DEMO_SURFACE)} />
-        );
-      }
       case "subagents":
         return (
           <SampleSubagentsPanel
@@ -264,7 +237,7 @@ function SampleThread(props: { readonly slug: SampleThreadSlug; readonly file: S
         environmentId={null}
         activeSurfaceId={panel.activeId}
         pendingSurfaceIds={EMPTY_PENDING_SURFACES}
-        previewSessions={previewSessions}
+        previewSessions={EMPTY_PREVIEW_SESSIONS}
         desktopByTabId={EMPTY_PREVIEW_DESKTOP_STATE}
         terminalLabelsById={EMPTY_TERMINAL_LABELS}
         onActivate={show}

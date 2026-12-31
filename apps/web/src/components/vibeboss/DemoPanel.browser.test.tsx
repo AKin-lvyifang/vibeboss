@@ -10,11 +10,12 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { environmentSession } from "~/state/session";
 import { vibeBossEnvironment } from "~/state/vibeboss";
 import { render } from "../../../test/render";
+import { ToastProvider } from "../ui/toast";
 import { DemoPanel } from "./DemoPanel";
 import { DemoVersionsButton } from "./DemoVersionsButton";
 
@@ -34,34 +35,48 @@ const version = (id: string, agentKind: "claude" | "codex", title: string, seq: 
     submittedAt: `2026-12-15T10:0${seq}:00.000Z`,
   }) satisfies VibeBossDemoVersion;
 
-it("opens the library, marks shown versions and places a version in a slot", async () => {
-  const arrangeCalls: unknown[] = [];
+const slotOf = (
+  slot: 1 | 2 | 3,
+  id: string,
+  agentKind: "claude" | "codex",
+  title: string,
+  draftNumber: number,
+) =>
+  ({
+    slot,
+    versionId: id,
+    seq: 1,
+    authorId: `${agentKind}-author`,
+    draftNumber,
+    status: {
+      agentKind,
+      agent: agentKind,
+      title,
+      version: id,
+      progress: 100,
+      waiting: false,
+      failed: false,
+    },
+  }) as const;
+
+/** The panel beside its library toggle, over a host that streams `snapshot`. */
+async function renderPanel(
+  stack: DisposableStack,
+  snapshot: VibeBossDemoSnapshot,
+  versions: ReadonlyArray<VibeBossDemoVersion>,
+  tenSlots: boolean,
+) {
   const cwd = "/demo/library";
-  using stack = new DisposableStack();
   stack.defer(() => localStorage.clear());
   const config = {
-    environment: { capabilities: { vibebossDemoStatus: true, vibebossDemoVersions: true } },
-  } as ServerConfig;
-  const ready = { agentKind: "claude", progress: 100, waiting: false, failed: false } as const;
-  const snapshot: VibeBossDemoSnapshot = {
-    layoutRevision: 4,
-    libraryRevision: 3,
-    versionCount: 3,
-    slots: [
-      {
-        slot: 1,
-        versionId: A,
-        seq: 1,
-        authorId: "claude-author",
-        status: { ...ready, agent: "claude", title: "Timeline", version: A },
+    environment: {
+      capabilities: {
+        vibebossDemoStatus: true,
+        vibebossDemoVersions: true,
+        vibebossDemoTenSlots: tenSlots,
       },
-    ],
-  };
-  const versions = [
-    version(C, "codex", "Calendar compact", 2),
-    version(B, "codex", "Calendar", 1),
-    version(A, "claude", "Timeline", 1),
-  ];
+    },
+  } as ServerConfig;
   const registry = stack.adopt(
     AtomRegistry.make({
       // This component test has no host. Supply its bootstrap config to the real config selector.
@@ -75,56 +90,93 @@ it("opens the library, marks shown versions and places a version in a slot", asy
     }),
     (value) => value.dispose(),
   );
-  using _stream = vi
-    .spyOn(vibeBossEnvironment, "demoStatuses")
-    .mockReturnValue(Atom.make(AsyncResult.success(snapshot)));
-  using _versions = vi
-    .spyOn(vibeBossEnvironment, "demoVersions")
-    .mockReturnValue(Atom.make(AsyncResult.success({ libraryRevision: 3, versions })));
-  using _arrange = vi
-    .spyOn(vibeBossEnvironment.demoArrange, "run")
-    .mockImplementation((_registry, input) => {
-      arrangeCalls.push(input);
-      return Effect.succeed({ status: "applied", snapshot: { slots: [] } });
-    });
-  using _permission = vi
-    .spyOn(vibeBossEnvironment.demoArrange, "permissionAtom")
-    .mockReturnValue(Atom.make(true));
-  using _scope = vi.spyOn(environmentSession, "sessionStateAtom").mockReturnValue(
-    Atom.make(
-      AsyncResult.success<AuthSessionState>({
-        authenticated: true,
-        auth: {
-          policy: "loopback-browser",
-          bootstrapMethods: ["one-time-token"],
-          sessionMethods: ["browser-session-cookie"],
-          sessionCookieName: "test",
-        },
-        permissions: [AuthFilesystemReadScope],
-      }),
+  stack.use(
+    vi
+      .spyOn(vibeBossEnvironment, "demoStatuses")
+      .mockReturnValue(Atom.make(AsyncResult.success(snapshot))),
+  );
+  stack.use(
+    vi
+      .spyOn(vibeBossEnvironment, "demoVersions")
+      .mockReturnValue(Atom.make(AsyncResult.success({ libraryRevision: 3, versions }))),
+  );
+  for (const command of [vibeBossEnvironment.demoArrange, vibeBossEnvironment.demoAdopt]) {
+    stack.use(vi.spyOn(command, "permissionAtom").mockReturnValue(Atom.make(true)));
+  }
+  stack.use(
+    vi.spyOn(environmentSession, "sessionStateAtom").mockReturnValue(
+      Atom.make(
+        AsyncResult.success<AuthSessionState>({
+          authenticated: true,
+          auth: {
+            policy: "loopback-browser",
+            bootstrapMethods: ["one-time-token"],
+            sessionMethods: ["browser-session-cookie"],
+            sessionCookieName: "test",
+          },
+          permissions: [AuthFilesystemReadScope],
+        }),
+      ),
     ),
   );
-
-  await using screen = await render(
+  return render(
     <RegistryContext value={registry}>
-      <DemoVersionsButton threadRef={thread} workspaceRoot={cwd} />
-      <div style={{ height: 600 }}>
-        <DemoPanel threadRef={thread} workspaceRoot={cwd} visible />
-      </div>
+      <ToastProvider>
+        <DemoVersionsButton threadRef={thread} workspaceRoot={cwd} />
+        <div style={{ height: 600 }}>
+          <DemoPanel threadRef={thread} workspaceRoot={cwd} visible />
+        </div>
+      </ToastProvider>
     </RegistryContext>,
-    { router: false },
+  );
+}
+
+it("opens the library, marks shown versions and puts a version in the chosen slot", async () => {
+  const arrangeCalls: unknown[] = [];
+  using stack = new DisposableStack();
+  const snapshot: VibeBossDemoSnapshot = {
+    layoutRevision: 4,
+    libraryRevision: 3,
+    versionCount: 3,
+    slots: [slotOf(1, A, "claude", "Timeline", 1)],
+  };
+  stack.use(
+    vi.spyOn(vibeBossEnvironment.demoArrange, "run").mockImplementation((_registry, input) => {
+      arrangeCalls.push(input);
+      // Another window moved the slots before the undo arrives.
+      if (arrangeCalls.length > 1) return Effect.succeed({ status: "conflict", snapshot });
+      return Effect.succeed({
+        status: "applied",
+        snapshot: {
+          ...snapshot,
+          layoutRevision: 5,
+          slots: [...snapshot.slots, slotOf(3, C, "codex", "Calendar compact", 2)],
+        },
+      });
+    }),
+  );
+  await using screen = await renderPanel(
+    stack,
+    snapshot,
+    [
+      version(C, "codex", "Calendar compact", 2),
+      version(B, "codex", "Calendar", 1),
+      version(A, "claude", "Timeline", 1),
+    ],
+    false,
   );
 
-  const toggle = screen.getByRole("button", { name: "Demo versions, 3 total, new versions" });
-  await expect.element(toggle).toBeVisible();
-  await toggle.click();
+  await screen.getByRole("button", { name: "Demo versions, 3 total, new versions" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Codex v2, put in slot 1" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("In this slot")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Only Codex" })).toBeVisible();
 
-  await expect.element(screen.getByText("Calendar compact")).toBeVisible();
-  await expect.element(screen.getByText("Slot 1")).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Codex" })).toBeVisible();
-
-  await userEvent.hover(screen.getByText("Calendar compact"));
-  await screen.getByRole("button", { name: "Show in slot 3" }).first().click();
+  await screen.getByRole("button", { name: "Slot 3, empty, choose a version for it" }).click();
+  await expect.element(screen.getByText("In slot 1")).toBeVisible();
+  await screen.getByRole("button", { name: "Codex v2, put in slot 3" }).click();
+  // A host without ten slots gets the three it knows, and nothing else.
   expect(arrangeCalls).toEqual([
     {
       environmentId: thread.environmentId,
@@ -132,10 +184,83 @@ it("opens the library, marks shown versions and places a version in a slot", asy
     },
   ]);
 
-  // Closing marks the library seen, so the new-version dot goes away.
-  await screen.getByRole("button", { name: "Demo versions, 3 total" }).click();
-  await expect.element(screen.getByText("Calendar compact")).not.toBeInTheDocument();
+  // Placing goes back to the page and marks the library seen, so the new-version dot goes away.
+  await expect.element(screen.getByText("In slot 1")).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: "Demo versions, 3 total", exact: true }))
     .not.toHaveAttribute("data-pressed");
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect
+    .element(page.getByText("The demo slots changed elsewhere. Showing the latest layout."))
+    .toBeVisible();
+  expect(arrangeCalls[1]).toMatchObject({
+    input: { expectedLayoutRevision: 5, slots: [A, null, null] },
+  });
+});
+
+it("switches drafts by number and keeps the note when adopting fails", async () => {
+  const adoptCalls: unknown[] = [];
+  using stack = new DisposableStack();
+  const snapshot: VibeBossDemoSnapshot = {
+    layoutRevision: 4,
+    libraryRevision: 2,
+    metadataRevision: 1,
+    versionCount: 2,
+    slotCount: 4,
+    slots: [slotOf(1, A, "claude", "Timeline", 1), slotOf(2, B, "codex", "Calendar", 2)],
+  };
+  stack.use(
+    vi.spyOn(vibeBossEnvironment.demoAdopt, "run").mockImplementation((_registry, input) => {
+      adoptCalls.push(input);
+      return adoptCalls.length === 1
+        ? Effect.die(new Error("offline"))
+        : Effect.succeed({
+            ...snapshot,
+            metadataRevision: 2,
+            adoptions: [
+              {
+                versionId: input.input.versionId,
+                requestId: input.input.requestId,
+                slot: 2,
+                text: input.input.text ?? "",
+                adoptedAt: "2026-12-15T11:00:00.000Z",
+                rejectedVersionIds: [],
+              },
+            ],
+          });
+    }),
+  );
+  await using screen = await renderPanel(
+    stack,
+    snapshot,
+    [
+      { ...version(B, "codex", "Calendar", 1), draftNumber: 2 },
+      { ...version(A, "claude", "Timeline", 1), draftNumber: 1 },
+    ],
+    true,
+  );
+
+  await expect
+    .element(screen.getByRole("button", { name: "Slot 4, empty, choose a version for it" }))
+    .toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Adopt draft 1" })).toBeVisible();
+  await userEvent.keyboard("2");
+  const adopt = screen.getByRole("button", { name: "Adopt draft 2" });
+  await expect.element(adopt).toBeVisible();
+
+  const note = screen.getByRole("textbox", { name: "Add a note" });
+  await note.click();
+  await userEvent.keyboard("Use 1");
+  await expect.element(note).toHaveValue("Use 1");
+  await adopt.click();
+  await vi.waitFor(() => expect(adoptCalls).toHaveLength(1));
+  await expect.element(note).toHaveValue("Use 1");
+
+  await expect.element(adopt).toBeEnabled();
+  await adopt.click();
+  await expect.element(screen.getByText("Adopted", { exact: true })).toBeVisible();
+  // The retry carries the first try's ID, so the thread hears it once.
+  expect(adoptCalls[1]).toEqual(adoptCalls[0]);
+  expect(adoptCalls[0]).toMatchObject({ input: { versionId: B, slot: 2, text: "Use 1" } });
 });

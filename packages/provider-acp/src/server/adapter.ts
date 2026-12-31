@@ -14139,6 +14139,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 ),
               ),
           ),
+          toolsMissing: () => runtime?.toolsMissing?.() ?? false,
           startTurn,
           ...(compactsContext
             ? {

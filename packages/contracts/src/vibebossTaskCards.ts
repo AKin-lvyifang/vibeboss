@@ -141,6 +141,7 @@ export const TaskCardDemoVersion = Schema.Struct({
   threadId: ThreadId,
   versionId: Schema.String,
   label: short(60),
+  draftNumber: Schema.optionalKey(PositiveInt),
 });
 export type TaskCardDemoVersion = typeof TaskCardDemoVersion.Type;
 /** Answers the server offers itself. Clients word them in the user's language. */
@@ -241,6 +242,7 @@ export const TaskCardRole = Schema.Struct({
   driver: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String),
   state: Schema.Literals(["running", "done", "failed", "stopped"]),
+  notPicked: Schema.optionalKey(Schema.Literal(true)),
   brief: Schema.optionalKey(Schema.String),
   stepId: Schema.optionalKey(TaskCardStepId),
   threadId: Schema.optionalKey(ThreadId),

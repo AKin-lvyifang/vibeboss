@@ -69,7 +69,7 @@ const read = Tool.make("vibeboss_rules_read", {
   }),
 })
   .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, Invocation.leadRuleTools);
 const propose = Tool.make("vibeboss_rules_propose", {
   ...base,
   description:
@@ -79,7 +79,7 @@ const propose = Tool.make("vibeboss_rules_propose", {
   success: MemoryProposePending,
 })
   .annotate(Tool.Readonly, false)
-  .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, Invocation.leadRuleTools);
 const write = Tool.make("vibeboss_rules_write", {
   ...base,
   description: "Pending drafts can only be saved by the user on the draft card.",
@@ -88,7 +88,7 @@ const write = Tool.make("vibeboss_rules_write", {
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true)
-  .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, Invocation.leadRuleTools);
 // Keep extra keys through the MCP JSON decoder so a mixed edit cannot silently become an append.
 const AppendText = Schema.StructWithRest(
   Schema.Struct({ text: Schema.NonEmptyString.check(Schema.isMaxLength(60000)) }),
@@ -108,14 +108,14 @@ const append = Tool.make("vibeboss_rules_append", {
   success: RulesSaved,
 })
   .annotate(Tool.Readonly, false)
-  .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, Invocation.leadRuleTools);
 const history = Tool.make("vibeboss_rules_history", {
   ...base,
   description: "Read the saved rule versions before restoring the previous version.",
   success: RulesHistory,
 })
   .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, Invocation.leadRuleTools);
 const restore = Tool.make("vibeboss_rules_restore", {
   ...base,
   description:
@@ -126,7 +126,7 @@ const restore = Tool.make("vibeboss_rules_restore", {
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true)
-  .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, Invocation.leadRuleTools);
 const search = Tool.make("taste_memory_search", {
   ...base,
   description: "Find pitfall memory entries about deliverables. Optionally filter by output type.",

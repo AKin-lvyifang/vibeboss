@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import {
   type EnvironmentId,
   GitRefName,
@@ -915,9 +916,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const projects = yield* access;
         const scope = yield* McpInvocationContext.McpInvocationContext;
         // Identities are resolved: linked environments find this side's project by repository.
-        const page = yield* projects
+        const all = yield* projects
           .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20 })
           .pipe(Effect.mapError(unavailable));
+        const page = {
+          ...all,
+          projects: all.projects.filter((p) => !isSuperAgent({ projectId: p.id })),
+        };
         if (input.handoff) {
           const inspect = yield* makeMoveRepositories;
           const scratch = yield* (yield* ManagedProjectFolders.ManagedProjectFolders).scratchRoot;

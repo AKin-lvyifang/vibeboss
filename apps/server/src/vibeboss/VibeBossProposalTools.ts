@@ -1,10 +1,9 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 // oxlint-disable effecttsgo/node-builtin-import -- stable trace identifiers.
 import { isDelegatedAppThread } from "@t3tools/contracts/orchestrationV2";
 import type { MemoryProposal, MemoryPropose } from "@t3tools/contracts/vibebossMemoryProposal";
 import type { RulesRestore } from "@t3tools/contracts/vibebossTaste";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import { Runtime as CardRuntime } from "./taskCards/TaskCardRuntime.ts";
 import * as NodeCrypto from "node:crypto";
 import * as Config from "../config.ts";
 import * as Invocation from "../mcp/McpInvocationContext.ts";
@@ -33,17 +32,11 @@ const caller = Effect.fn("MemoryProposal.caller")(function* (lead: boolean, pers
     isDelegatedAppThread(shell)
   )
     return yield* Versions.error("请把建议交回主控，在主会话提议。");
-  const cards = personal
-    ? Option.getOrUndefined(yield* Effect.serviceOption(CardRuntime))
-    : undefined;
-  const personalAgent =
-    cards &&
-    (yield* cards.caller(shell.id).pipe(Effect.mapError((e) => Versions.error(e.detail)))).role ===
-      "super";
   if (
     lead &&
-    !personalAgent &&
-    (yield* Rules.readConfig()).lead.providerInstanceId !== scope.thread.providerInstanceId
+    (isSuperAgent(scope.thread)
+      ? !personal
+      : (yield* Rules.readConfig()).lead.providerInstanceId !== scope.thread.providerInstanceId)
   )
     return yield* Versions.error("主控规则和旧个人记忆工具只供已配置的主控实例使用。");
   const records = yield* threads.getThreadRecords(shell.id, ["runs"], { messageRoles: [] });
@@ -67,6 +60,10 @@ export const propose = Effect.fn("MemoryProposal.tool")(function* (
   input: typeof MemoryPropose.Type,
 ) {
   const origin = yield* caller(input.items.some((i) => i.kind === "lead_rules"));
+  if (isSuperAgent(origin) && input.items.some((item) => item.kind === "project_memory"))
+    return yield* Versions.error(
+      "专属记忆请用 project_memory_write 写 current.md 或 decisions.md。",
+    );
   return pending(
     yield* Proposals.create(origin, input.items, {
       ...(input.clientRequestId ? { clientRequestId: input.clientRequestId } : {}),

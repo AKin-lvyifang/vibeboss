@@ -6,7 +6,7 @@ import {
   demoAgentKind,
   demoFolderPath,
   demoVersionPagePath,
-  VIBEBOSS_DEMO_SLOTS,
+  VIBEBOSS_DEMO_ALL_SLOTS,
 } from "@t3tools/contracts/vibebossDemo";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -71,11 +71,7 @@ function matchName(name: string) {
   return kind === "other" ? name.trim().toLowerCase() : kind;
 }
 
-const hint = (slot: number) => VIBEBOSS_DEMO_SLOTS.find((n) => n === slot) ?? null;
-const available = (state: Library.State) =>
-  VIBEBOSS_DEMO_SLOTS.find(
-    (slot) => !state.slots[slot - 1] && !state.progress.some((s) => s.slot === slot),
-  ) ?? null;
+const hint = (slot: number) => VIBEBOSS_DEMO_ALL_SLOTS.find((n) => n === slot) ?? null;
 const memberDraft = (b: Binding): Library.Draft => ({
   id: b.task_id,
   taskId: b.task_id,
@@ -87,6 +83,9 @@ const memberDraft = (b: Binding): Library.Draft => ({
 const register = (state: Library.State, draft: Library.Draft, waiting: boolean): Library.State => ({
   ...state,
   drafts: [...state.drafts, draft],
+  ...(draft.hint && draft.hint > 3 + state.extraSlots.length
+    ? { extraSlots: [...state.extraSlots, null], layoutRevision: state.layoutRevision + 1 }
+    : {}),
   progress: draft.hint
     ? [
         ...state.progress.filter((s) => s.slot !== draft.hint),
@@ -111,7 +110,7 @@ export const reserve = Effect.fn("DemoSlots.reserve")(
           names.has(matchName(d.reservedFor)),
       ),
     );
-    const slot = candidate?.slot ?? available(state);
+    const slot = candidate?.slot ?? Library.firstFree(state);
     const row: Binding = {
       task_id: taskId,
       child_id: childId,
@@ -158,6 +157,8 @@ export const open = Effect.fn("DemoSlots.open")(
       state = {
         ...state,
         slots: [null, null, null],
+        extraSlots: [],
+        externalSlots: [],
         progress: [],
         layoutRevision: state.layoutRevision + 1,
       };
@@ -168,7 +169,7 @@ export const open = Effect.fn("DemoSlots.open")(
           id: NodeCrypto.randomUUID(),
           authorId: caller.id,
           agent: agent || p.agent,
-          hint: available(state),
+          hint: Library.firstFree(state),
           ...(agent ? { reservedFor: agent } : {}),
           ...(options.waiting ? { waitingOnly: true } : {}),
         };
@@ -204,7 +205,8 @@ const resolveDraft = Effect.fn("DemoSlots.resolveDraft")(function* (
   caller: Caller,
   ref: DraftRef,
 ) {
-  if (ref.slot != null && !hint(ref.slot)) return yield* refuse("slot must be 1, 2 or 3.");
+  if (ref.slot != null && !hint(ref.slot))
+    return yield* refuse("slot must be an integer from 1 to 10.");
   const draft =
     ref.draftId !== undefined
       ? state.drafts.find((d) => d.id === ref.draftId)
@@ -234,7 +236,7 @@ export const progress = Effect.fn("DemoSlots.progress")(
       !saved.waitingOnly &&
       !saved.reportedProgress &&
       (!!saved.taskId || !step?.waiting);
-    const visible = step && !state.slots[step.slot - 1];
+    const visible = step && !Library.positions(state)[step.slot - 1];
     if (visible || firstOwnProgress) {
       yield* Library.save(p, {
         ...state,
@@ -255,7 +257,7 @@ export const submit = Effect.fn("DemoSlots.submit")(
   function* (
     p: Panel,
     caller: Caller,
-    ref: DraftRef,
+    ref: DraftRef & { mobile?: boolean },
     workspaceFor: (authorId: string) => Effect.Effect<string, OrchestratorMcpFailure>,
   ) {
     const state = yield* Library.load(p);
@@ -263,7 +265,7 @@ export const submit = Effect.fn("DemoSlots.submit")(
     const cwd = draft.authorId === caller.id ? caller.cwd : yield* workspaceFor(draft.authorId);
     yield* preparePanel(p);
     const editable = draft.legacySlot ? null : yield* draftPage(p, cwd, draft.id);
-    const result = yield* Library.submit(p, state, draft, cwd);
+    const result = yield* Library.submit(p, state, draft, cwd, false, ref.mobile);
     if (!result) return yield* refuse("Missing demo submission.");
     if (draft.taskId)
       yield* p.db`UPDATE vibeboss_demo_reservations SET state='submitted'
@@ -276,7 +278,7 @@ export const submit = Effect.fn("DemoSlots.submit")(
       page: p.path.join(p.root, demoVersionPagePath(p.threadId, result.versionId)),
       draftPage: editable,
       ...(result.slot === null
-        ? { message: "All three slots are full. Saved to the version library." }
+        ? { message: "All 10 slots are full. Saved to the version library." }
         : {}),
     };
   },

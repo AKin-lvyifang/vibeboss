@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   AcpRegistryOperationError,
@@ -409,6 +410,8 @@ import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import { TaskCardError } from "@t3tools/contracts/vibebossTaskCards";
+import * as SuperAgentHost from "./vibeboss/superAgent/Host.ts";
+import * as SuperAgentRuntime from "./vibeboss/superAgent/Runtime.ts";
 import { Runtime as TaskCardRuntime } from "./vibeboss/taskCards/TaskCardRuntime.ts";
 import * as TaskCards from "./vibeboss/taskCards/TaskCards.ts";
 import * as VibeBossPlugins from "./vibeboss/plugins/Plugins.ts";
@@ -3514,6 +3517,7 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
 
 const layerWsRpc = (
   cards: Effect.Success<ReturnType<typeof TaskCards.make>>,
+  demo: Effect.Success<ReturnType<typeof VibeBossDemoStatus.makeWithAdoption>>,
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
@@ -3812,7 +3816,6 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
-        const demo = yield* VibeBossDemoStatus.make;
         const community = yield* CommunityPolicy.Runtime;
         const unavailable = Effect.fail(new CommunityUnavailable({}));
         const market = yield* SkillMarket.SkillMarket;
@@ -3841,10 +3844,12 @@ const layerWsRpc = (
         // VibeBoss: project memory lives in the project folder itself, not in a worktree.
         const deviceSync = yield* VibeBossSync.Runtime;
         const memoryRoot = (projectId: ProjectId) =>
-          projectService.getById(projectId).pipe(
-            Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
-            Effect.orElseSucceed(() => undefined),
-          );
+          isSuperAgent({ projectId })
+            ? Effect.undefined
+            : projectService.getById(projectId).pipe(
+                Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+                Effect.orElseSucceed(() => undefined),
+              );
         const withMemoryRoot = <A, E>(
           projectId: ProjectId,
           use: (
@@ -4240,6 +4245,8 @@ const layerWsRpc = (
           [WS_METHODS.vibebossDemoSubscribe]: demo.subscribe,
           [WS_METHODS.vibebossDemoVersions]: demo.versions,
           [WS_METHODS.vibebossDemoArrange]: demo.arrange,
+          [WS_METHODS.vibebossDemoAdopt]: demo.adopt,
+          [WS_METHODS.vibebossDemoAnnotate]: demo.annotate,
           [WS_METHODS.vibebossBailianUsageGet]: (input) => planUsage.getBailian(input),
           [WS_METHODS.vibebossCommunityStats]: () => community?.stats ?? unavailable,
           [WS_METHODS.vibebossCommunityHighlights]: () => community?.highlights ?? unavailable,
@@ -6065,9 +6072,10 @@ export const layer = Layer.unwrap(
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const pluginRuntime = yield* VibeBossPlugins.Runtime;
     const syncRuntime = yield* VibeBossSync.Runtime;
-    const cards =
-      Option.getOrUndefined(yield* Effect.serviceOption(TaskCardRuntime)) ??
-      (yield* TaskCards.make().pipe(Effect.orDie));
+    const runtime = Option.getOrUndefined(yield* Effect.serviceOption(TaskCardRuntime));
+    const cards = runtime ?? (yield* TaskCards.make().pipe(Effect.orDie));
+    const demo = yield* VibeBossDemoStatus.makeWithAdoption(runtime?.executor.adopt);
+    yield* SuperAgentRuntime.install(yield* SuperAgentHost.make(cards));
     const community = yield* CommunityPolicy.Runtime;
     const market = yield* SkillMarket.make;
     const planUsage = yield* VibeBossPlanUsage.make;
@@ -6081,6 +6089,7 @@ export const layer = Layer.unwrap(
               Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
                 layerWsRpc(
                   cards,
+                  demo,
                   connection.session,
                   connection.clientAnalyticsProps,
                   serverBrowser,

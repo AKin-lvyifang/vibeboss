@@ -248,6 +248,10 @@
       "types": "./src/usageLimitLedger.ts",
       "import": "./src/usageLimitLedger.ts"
     },
+    "./vibebossDemoPage": {
+      "types": "./src/vibebossDemoPage.ts",
+      "import": "./src/vibebossDemoPage.ts"
+    },
     "./vibebossRelease": {
       "types": "./src/vibebossRelease.ts",
       "import": "./src/vibebossRelease.ts"

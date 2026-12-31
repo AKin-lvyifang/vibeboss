@@ -1,31 +1,12 @@
 import { expect, it } from "vite-plus/test";
 
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   demoAgentKind,
   demoPagePath,
   isDemoReady,
   parseDemoStatus,
 } from "@t3tools/contracts/vibebossDemo";
-import {
-  demoTabFor,
-  isOpenedDemoTab,
-  rememberDemoTab,
-} from "./components/vibeboss/VibeBossDemoTabs";
-import {
-  applyPreviewServerSnapshot,
-  beginPreviewSessionClose,
-  clearThreadPreviewState,
-} from "./previewStateStore";
-import {
-  clearDemoSlot,
-  demoLayoutOf,
-  demoPollInterval,
-  hasUnseenDemoVersion,
-  observeDemoActivity,
-  placeDemoVersion,
-} from "./vibebossDemos";
+import { demoPollInterval, hasUnseenDemoVersion, observeDemoActivity } from "./vibebossDemos";
 
 it("reads an agent's status file", () => {
   const status = parseDemoStatus('{"agent":"Claude","progress":42.6}');
@@ -102,6 +83,12 @@ it("opens once per reserved draft and submission, ignoring progress and manual l
   expect(
     observeDemoActivity(reserved.seen, { ...empty, slots: [draft("task:two", 0)] })?.open,
   ).toBe(true);
+  expect(
+    observeDemoActivity(reserved.seen, {
+      ...empty,
+      extraSlots: [{ ...draft("task:four", 0), slot: 4 }],
+    })?.open,
+  ).toBe(true);
 
   const version = { versionId: A, status: parseDemoStatus('{"agent":"codex","progress":100}', A)! };
   const submitted = observeDemoActivity(reserved.seen, {
@@ -135,56 +122,9 @@ it("keeps a thread's demo folder name valid on Windows", () => {
   );
 });
 
-it("forgets closed demo tabs and shares one tab per version", () => {
-  using stack = new DisposableStack();
-  const environment = EnvironmentId.make("demo-test");
-  const thread = scopeThreadRef(environment, ThreadId.make("demo-tabs"));
-  stack.defer(() => clearThreadPreviewState(thread));
-  const slot = { kind: "slot", slot: 1 } as const;
-  const version = { kind: "version", versionId: "a" } as const;
-  const open = (tabId: string, target: typeof slot | typeof version, revision: string) => {
-    applyPreviewServerSnapshot(thread, {
-      threadId: thread.threadId,
-      tabId,
-      navStatus: { _tag: "Idle" },
-      canGoBack: false,
-      canGoForward: false,
-      updatedAt: "2026-12-12T00:00:00.000Z",
-    });
-    rememberDemoTab(thread, thread, "/test/demo", target, { tabId, version: revision });
-  };
-  open("demo-first", slot, "v1");
-  expect(demoTabFor(thread, "/test/demo", slot)?.tabId).toBe("demo-first");
-  beginPreviewSessionClose(thread, "demo-first");
-  expect(demoTabFor(thread, "/test/demo", slot)).toBeUndefined();
-  expect(isOpenedDemoTab(thread, "demo-first")).toBe(false);
-  open("demo-new", slot, "v2");
-  expect(demoTabFor(thread, "/test/demo", slot)?.version).toBe("v2");
-  expect(isOpenedDemoTab(thread, "demo-new")).toBe(true);
-
-  open("demo-version", version, "a");
-  expect(demoTabFor(thread, "/test/demo", version)?.tabId).toBe("demo-version");
-  expect(demoTabFor(thread, "/other/checkout", version)).toBeUndefined();
-});
-
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const C = "00000000-0000-4000-8000-00000000000c";
-
-it("places, swaps and clears versions across the three slots", () => {
-  const status = parseDemoStatus('{"agent":"codex","progress":100}')!;
-  const layout = demoLayoutOf([
-    { slot: 1, status, versionId: A },
-    { slot: 2, status: { ...status, progress: 40 }, versionId: null },
-    { slot: 3, status, versionId: B },
-  ]);
-  expect(layout).toEqual([A, null, B]);
-  expect(placeDemoVersion(layout, C, 2)).toEqual([A, C, B]);
-  expect(placeDemoVersion(layout, B, 1)).toEqual([B, null, A]);
-  expect(placeDemoVersion(layout, A, 2)).toEqual([null, A, B]);
-  expect(placeDemoVersion(layout, A, 1)).toEqual(layout);
-  expect(clearDemoSlot(layout, 3)).toEqual([A, null, null]);
-});
 
 it("flags only new versions that no slot shows", () => {
   const versions = [{ id: C }, { id: B }, { id: A }];
