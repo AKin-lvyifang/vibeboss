@@ -198,6 +198,7 @@ export interface OpenHarnessOptions {
 }
 
 export interface StartTurnOptions {
+  readonly leadRules?: string;
   readonly runId?: RunId;
   readonly attemptId?: RunAttemptId;
   readonly rootNodeId?: NodeId;
@@ -764,6 +765,7 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
           }),
           modelSelection: turnModel,
           runtimePolicy: turnPolicy,
+          ...(turnOptions.leadRules === undefined ? {} : { leadRules: turnOptions.leadRules }),
           ...(turnOptions.appContext === undefined ? {} : { appContext: turnOptions.appContext }),
           ...(turnOptions.inlineContextLength === undefined
             ? {}
