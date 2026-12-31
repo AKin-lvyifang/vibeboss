@@ -781,14 +781,27 @@ it.live(
       yield* history(a, 25);
       yield* a.host.profile.write({ path: "current.md", content: "home workflow" });
       yield* a.host.profile.write({ path: "decisions.md", append: "home choice" });
+      yield* a.stop;
       yield* b.claim(request(1, true));
       yield* history(b, 2, false, 60000);
+      // Share the same database, item IDs and initial positions with an ordinary
+      // thread. Moving B's items must not shift or delete the other thread's rows.
+      const sql = Context.get(b.ctx, SqlClient.SqlClient);
+      yield* sql`INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)
+        SELECT 'thread:ordinary',turn_item_id,ordinal FROM orchestration_v2_turn_item_positions
+        WHERE thread_id=${threadId}`;
+      const ordinary = sql`SELECT turn_item_id,ordinal FROM orchestration_v2_turn_item_positions
+        WHERE thread_id='thread:ordinary' ORDER BY ordinal`;
+      const before = yield* ordinary;
+      expect(before.length).toBeGreaterThanOrEqual(2);
       yield* b.host.profile.write({ path: "current.md", content: "office workflow" });
+      const back = yield* a.restart;
       a.net.online = b.net.online = true;
       const started = yield* Clock.currentTimeMillis;
-      yield* a.peer.exchange(b.id);
+      yield* back.peer.exchange(b.id);
       yield* Effect.log("H1 append ms " + ((yield* Clock.currentTimeMillis) - started));
-      yield* a.peer.exchange(b.id);
+      yield* back.peer.exchange(b.id);
+      expect(yield* ordinary).toEqual(before);
       const rows = yield* Replica.messages(b.host, 50);
       expect(rows.recent.map((m) => m.id)).toEqual([
         ...Array.from({ length: 25 }, (_, i) => a.id + "-" + i),
@@ -801,14 +814,18 @@ it.live(
       expect(first?.note).toContain("office workflow");
       expect(first?.note).toContain("message 24");
       yield* first!.accepted;
-      yield* a.claim(request(2));
-      expect((yield* Replica.messages(a.host, 50)).recent).toHaveLength(27);
+      yield* back.claim(request(2));
+      expect((yield* Replica.messages(back.host, 50)).recent).toHaveLength(27);
       const fs = yield* FileSystem.FileSystem;
-      const folder = a.host.root + "/.vibeboss-memory";
+      const folder = back.host.root + "/.vibeboss-memory";
+      expect(yield* fs.readFileString(folder + "/current.md")).toBe("office workflow");
       const backups = yield* fs.readDirectory(folder);
       const saved = backups.find((name) => name.includes("A") && name.includes("current"));
       expect(saved).toBeDefined();
       expect(yield* fs.readFileString(folder + "/" + saved)).toBe("home workflow");
+      const decisions = backups.find((name) => name.includes("A") && name.includes("decisions"));
+      expect(decisions).toBeDefined();
+      expect(yield* fs.readFileString(folder + "/" + decisions)).toContain("home choice");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 it.live("H1: previously independent hosts reconcile even when the winner connects first", () =>
@@ -858,10 +875,12 @@ it.live("H2: a stalled first address still gives the verified sync address its o
 it.live("H2: local changes retry a missed exchange without a page or a link status refresh", () =>
   Effect.gen(function* () {
     const { a, b } = yield* linked;
-    a.net.online = b.net.online = false;
+    b.net.online = false;
+    a.net.stalled = b.url + "/api/links/super-agent";
+    const started = yield* Clock.currentTimeMillis;
     yield* Effect.flip(a.peer.exchange(b.id));
-    yield* a.peer.refresh;
-    a.net.online = true;
+    expect((yield* Clock.currentTimeMillis) - started).toBeGreaterThanOrEqual(4900);
+    a.net.stalled = "";
     const fresh = yield* Stream.fromSubscription(
       yield* PubSub.subscribe(a.cards.store.changes),
     ).pipe(
