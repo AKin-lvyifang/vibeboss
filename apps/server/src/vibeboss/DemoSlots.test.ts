@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as NodeZlib from "node:zlib";
 import { VibeBossError } from "@t3tools/contracts/vibeboss";
 import * as Feedback from "./DemoFeedback.ts";
 import * as Thumbnails from "./DemoThumbnails.ts";
@@ -37,6 +38,7 @@ import { settle } from "./DemoWorker.ts";
 import * as DemoStatus from "./VibeBossDemoStatus.ts";
 import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
 
+const decodeDemoSnapshot = Schema.decodeUnknownEffect(VibeBossDemoSnapshot);
 const demoTest = Layer.merge(NodeServices.layer, NodeSqliteClient.layer({ filename: ":memory:" }));
 const design = Effect.gen(function* () {
   yield* ensureVibeBossSchema();
@@ -743,14 +745,14 @@ it.effect(
         yield* Queue.offer(started, input.width);
         yield* Deferred.await(release);
         if (input.width === 390) return yield* Effect.fail("failed");
-        return new Uint8Array([1, 2, 3]);
+        return { png: "AQID" };
       });
       yield* Thumbnails.startQueue(panel.db, capture);
       yield* Effect.forkScoped(
         DemoStatus.subscribe(panel).pipe(Stream.runForEach((s) => Queue.offer(snapshots, s))),
       );
       yield* Queue.take(snapshots);
-      expect(yield* Queue.take(started)).toBe(1280);
+      expect(yield* Queue.take(started)).toBe(800);
       const result = yield* Slots.submit(
         panel,
         { id: task.child_id, child: true, cwd: child, reservation: task },
@@ -801,8 +803,9 @@ it.live("captures an 800px demo viewport with relative resources in a single bro
     expect(yield* input.thumbnail.resource("%xx.js")).toBeUndefined();
     const shot = yield* captureHtmlScreenshot({ ...input, executable, noSandbox: false });
     expect(shot.consoleMessages.some((m) => m.text.includes("demo-local-asset"))).toBe(true);
+    expect(shot.darkPng).toBeUndefined();
     const bytes = Buffer.from(shot.png, "base64");
-    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1280, 800]);
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([800, 800]);
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
 
@@ -812,6 +815,7 @@ it.live("renders a demo that depends on an HTTPS script even when an image stall
     if (!executable) return ctx.skip("Set T3CODE_TEST_HEADLESS_SHELL to run this test.");
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     let requests = 0;
+    let pages = 0;
     // Intercept the outgoing DevTools commands locally. Serve the script, then
     // leave the image paused so neither request reaches a real network.
     const offline = ChildProcessSpawner.make((cmd) => {
@@ -823,6 +827,9 @@ it.live("renders a demo that depends on an HTTPS script even when an image stall
       const stream = pipe.stream.pipe(
         Stream.decodeText(),
         Stream.map((chunk) => {
+          // Simulate Chrome rejecting the second page after the light capture succeeded.
+          if (chunk.includes('"Target.createTarget"') && ++pages === 2)
+            return chunk.replace('"Target.createTarget"', '"Target.invalidMethod"');
           if (!chunk.includes('"Fetch.continueRequest"')) return chunk;
           if (++requests > 1) return "";
           const command = JSON.parse(chunk.slice(0, -1));
@@ -856,7 +863,7 @@ it.live("renders a demo that depends on an HTTPS script even when an image stall
       width: 1280,
       appearance: "light",
       urlFragment: "",
-      thumbnail: { resource: () => Effect.undefined },
+      thumbnail: { captureDark: true, resource: () => Effect.undefined },
       html: `<body><script src="https://cdn.example.invalid/icons.js"></script>
         <script>
           document.body.textContent = icons.render();
@@ -869,6 +876,111 @@ it.live("renders a demo that depends on an HTTPS script even when an image stall
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, offline));
     expect(shot.consoleMessages.map((m) => m.text)).toContain("Icons loaded");
     expect(requests).toBe(2);
+    expect(pages).toBe(2);
+    expect(shot.darkPng).toBeUndefined();
     expect(shot.capturedHeight).toBe(800);
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("keeps both thumbnail paths on the wire and reads old light-only versions", () =>
+  Effect.gen(function* () {
+    const { panel, fs, path } = yield* submittedDraft;
+    const [old] = yield* Library.versions(panel);
+    const thumbnailPath = demoVersionThumbnailPath(panel.threadId, old!.id);
+    const darkThumbnailPath = demoVersionThumbnailPath(panel.threadId, old!.id, "dark");
+    yield* fs.writeFile(path.join(panel.root, thumbnailPath), new Uint8Array([5]));
+    yield* Library.updateMeta(panel, { ...old!, thumbnail: "ready" });
+    const snapshot = yield* Library.snapshot(panel, yield* Library.load(panel));
+    const both = { ...snapshot.slots[0], thumbnailPath, darkThumbnailPath };
+    const decoded = yield* decodeDemoSnapshot({ slots: [both] });
+    expect(decoded.slots[0]).toMatchObject({ thumbnailPath, darkThumbnailPath });
+    const [legacy] = yield* Library.versions(panel);
+    for (const entry of [snapshot.slots[0], legacy]) {
+      expect(entry).toMatchObject({ thumbnail: "ready", thumbnailPath });
+      expect(entry).not.toHaveProperty("darkThumbnailPath");
+    }
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+// PNG's first pixel has no neighbours, so its RGB bytes are unfiltered for every filter type.
+function background(png: Uint8Array) {
+  const bytes = Buffer.from(png);
+  const chunks: Buffer[] = [];
+  for (let offset = 8; offset < bytes.length;) {
+    const size = bytes.readUInt32BE(offset);
+    if (bytes.toString("ascii", offset + 4, offset + 8) === "IDAT")
+      chunks.push(bytes.subarray(offset + 8, offset + 8 + size));
+    offset += size + 12;
+  }
+  return NodeZlib.inflateSync(Buffer.concat(chunks)).toString("hex", 1, 4);
+}
+
+it.live(
+  "reloads a theme read at startup by a local script and persists both thumbnail colors",
+  (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment).T3CODE_TEST_HEADLESS_SHELL;
+      if (!executable) return ctx.skip("Set T3CODE_TEST_HEADLESS_SHELL to run this test.");
+      const { panel, lead, fs, path } = yield* design;
+      const draft = yield* Slots.open(panel, lead, {});
+      const folder = path.join(path.dirname(draft.page), "assets");
+      yield* fs.makeDirectory(folder);
+      yield* fs.writeFileString(draft.page, '<script src="assets/theme.js"></script>');
+      yield* fs.writeFileString(
+        path.join(folder, "theme.js"),
+        'document.documentElement.style.background = matchMedia("(prefers-color-scheme: dark)").matches ? "#101214" : "#fafbfc";',
+      );
+      const { versionId } = yield* Slots.submit(panel, lead, { draftId: draft.draftId }, () =>
+        Effect.die("unexpected"),
+      );
+      yield* Thumbnails.startQueue(panel.db, (input) =>
+        captureHtmlScreenshot({ ...input, executable, noSandbox: false }),
+      );
+      const result = yield* DemoStatus.subscribe(panel).pipe(
+        Stream.filter((s) => s.metadataRevision === 1),
+        Stream.runHead,
+      );
+      const thumbnailPath = demoVersionThumbnailPath(panel.threadId, versionId);
+      const darkThumbnailPath = demoVersionThumbnailPath(panel.threadId, versionId, "dark");
+      expect(result).toMatchObject({
+        value: { slots: [{ thumbnail: "ready", thumbnailPath, darkThumbnailPath }] },
+      });
+      const readColor = (file: string) =>
+        fs.readFile(path.join(panel.root, file)).pipe(Effect.map(background));
+      expect(yield* readColor(thumbnailPath)).toBe("fafbfc");
+      expect(yield* readColor(darkThumbnailPath)).toBe("101214");
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "uses a single thumbnail for plain pages and keeps it ready if the dark write fails",
+  () =>
+    Effect.gen(function* () {
+      const { panel, fs, path } = yield* submittedDraft;
+      const [version] = yield* Library.versions(panel);
+      const id = version!.id;
+      const thumbnailPath = demoVersionThumbnailPath(panel.threadId, id);
+      const darkThumbnailPath = demoVersionThumbnailPath(panel.threadId, id, "dark");
+      expect((yield* Thumbnails.captureInput(panel, id, false)).thumbnail.captureDark).toBe(false);
+      const folder = path.dirname(path.join(panel.root, demoVersionPagePath(panel.threadId, id)));
+      yield* fs.writeFileString(
+        path.join(folder, "a.css"),
+        "@media (prefers-color-scheme:dark) { body {color:white} }",
+      );
+      expect((yield* Thumbnails.captureInput(panel, id, false)).thumbnail.captureDark).toBe(true);
+      yield* fs.makeDirectory(path.join(panel.root, darkThumbnailPath));
+      yield* Thumbnails.startQueue(panel.db, () =>
+        Effect.succeed({ png: "AQID", darkPng: "BAUG" }),
+      );
+      const result = yield* DemoStatus.subscribe(panel).pipe(
+        Stream.filter((s) => s.metadataRevision === 1),
+        Stream.runHead,
+      );
+      expect(result).toMatchObject({ value: { slots: [{ thumbnail: "ready", thumbnailPath }] } });
+      const meta = yield* Library.readMeta(panel, id);
+      expect(meta).not.toHaveProperty("darkThumbnailPath");
+      expect(Array.from(yield* fs.readFile(path.join(panel.root, thumbnailPath)))).toEqual([
+        1, 2, 3,
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );

@@ -225,6 +225,7 @@ const Measured = Schema.Struct({ result: Schema.Struct({ value: Schema.Finite })
 const EXIT_SIGNAL = /signal: '(SIG[A-Z0-9]+)'/;
 
 interface Thumbnail {
+  readonly captureDark?: boolean;
   readonly resource: (relativeUrl: string) => Effect.Effect<
     | {
         contentType: string;
@@ -268,6 +269,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
         input.executable,
         [
           "--headless=new",
+          ...(input.thumbnail ? ["--use-mock-keychain", "--password-store=basic"] : []),
           "--remote-debugging-pipe",
           "--no-first-run",
           "--no-default-browser-check",
@@ -721,16 +723,18 @@ const scratchDirectory = Effect.gen(function* () {
   );
 });
 
-export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(
-  function* (input: {
-    readonly executable: string;
-    readonly noSandbox: boolean;
-    readonly html: string;
-    readonly width: number;
-    readonly urlFragment: string;
-    readonly appearance: ThemeAppearance;
-    readonly thumbnail?: Thumbnail;
-  }) {
+interface ScreenshotInput {
+  readonly executable: string;
+  readonly noSandbox: boolean;
+  readonly html: string;
+  readonly width: number;
+  readonly urlFragment: string;
+  readonly appearance: ThemeAppearance;
+  readonly thumbnail?: Thumbnail;
+}
+
+const capturePrimary = Effect.fn("headlessChrome.capturePrimary")(
+  function* (input: ScreenshotInput) {
     const path = yield* Path.Path;
     const directory = yield* scratchDirectory;
     const browser = yield* launchBrowser({
@@ -740,19 +744,22 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       thumbnail: input.thumbnail,
     });
     const page = yield* browser.openPage(input.width, input.appearance);
-    const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
+    const body = pageBody(input.html);
+    const contentHeight = yield* page.load(body, input.urlFragment);
     const capturedHeight = input.thumbnail
       ? VIEWPORT_HEIGHT
       : Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
     const png = yield* page.screenshot(capturedHeight);
     return {
+      page,
+      browser,
+      body,
       png,
       contentHeight,
       capturedHeight,
       consoleMessages: [...page.consoleMessages(), ...browser.fakeIpNote()],
     };
   },
-  Effect.scoped,
   Effect.timeoutOrElse({
     duration: CAPTURE_TIMEOUT,
     orElse: () =>
@@ -764,6 +771,26 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       ),
   }),
 );
+
+export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(function* (
+  input: ScreenshotInput,
+) {
+  const { page, browser, body, ...shot } = yield* capturePrimary(input);
+  // Some drafts check matchMedia only on startup. Load again in the same browser
+  // with dark media already set. A failed second capture must not discard the first.
+  const darkPng = input.thumbnail?.captureDark
+    ? yield* Effect.gen(function* () {
+        yield* page.close;
+        const dark = yield* browser.openPage(input.width, "dark");
+        yield* dark.load(body, input.urlFragment);
+        return yield* dark.screenshot(VIEWPORT_HEIGHT);
+      }).pipe(
+        Effect.timeout(CAPTURE_TIMEOUT),
+        Effect.orElseSucceed(() => undefined),
+      )
+    : undefined;
+  return { ...shot, ...(darkPng ? { darkPng } : {}) };
+}, Effect.scoped);
 
 /** Fresh load per width, since pages may lay out only at load. */
 export const measureHtmlRender = Effect.fn("headlessChrome.measureHtmlRender")(function* (input: {

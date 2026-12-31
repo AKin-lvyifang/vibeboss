@@ -9,9 +9,17 @@ import { captureHtmlScreenshot } from "../htmlRender/headlessChrome.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import { sandboxDisabled } from "../preview/PreviewBrowserHost.ts";
 import { forkParked } from "../serverActivation.ts";
-import { directoryExists, readPage, refuse, thumbnailResource } from "./DemoFiles.ts";
+import {
+  directoryExists,
+  readPage,
+  refuse,
+  thumbnailResource,
+  usesColorScheme,
+} from "./DemoFiles.ts";
 import * as Library from "./DemoLibrary.ts";
 import type { Panel } from "./DemoSlots.ts";
+
+const DEMO_THUMBNAIL_WIDTH = 800;
 
 export const captureInput = Effect.fn("DemoThumbnails.captureInput")(function* (
   p: Panel,
@@ -24,10 +32,13 @@ export const captureInput = Effect.fn("DemoThumbnails.captureInput")(function* (
   const html = yield* readPage(p, page);
   return {
     html,
-    width: mobile ? 390 : 1280,
+    width: mobile ? 390 : DEMO_THUMBNAIL_WIDTH,
     appearance: "light" as const,
     urlFragment: "",
-    thumbnail: { resource: (url: string) => thumbnailResource(p, folder, url) },
+    thumbnail: {
+      captureDark: yield* usesColorScheme(p, folder, html),
+      resource: (url: string) => thumbnailResource(p, folder, url),
+    },
   };
 });
 export type CaptureInput = Effect.Success<ReturnType<typeof captureInput>>;
@@ -41,21 +52,21 @@ interface Job {
 
 const store = Effect.fn("DemoThumbnails.store")(function* (
   p: Panel,
-  id: string,
-  bytes: Uint8Array,
+  relativePath: string,
+  png: string,
 ) {
-  const file = p.path.join(p.root, demoVersionThumbnailPath(p.threadId, id));
+  const file = p.path.join(p.root, relativePath);
   const temp = yield* p.fs.makeTempFileScoped({
     directory: p.path.dirname(file),
     prefix: ".thumb-",
   });
-  yield* p.fs.writeFile(temp, bytes);
+  yield* p.fs.writeFile(temp, Buffer.from(png, "base64"));
   yield* p.fs.rename(temp, file);
 }, Effect.scoped);
 
 export const startQueue = Effect.fn("DemoThumbnails.startQueue")(function* <E, R>(
   db: Panel["db"],
-  capture: (input: CaptureInput) => Effect.Effect<Uint8Array, E, R>,
+  capture: (input: CaptureInput) => Effect.Effect<{ png: string; darkPng?: string }, E, R>,
 ) {
   const queue = yield* Queue.unbounded<Job>();
   const pending = new Set<string>();
@@ -74,9 +85,20 @@ export const startQueue = Effect.fn("DemoThumbnails.startQueue")(function* <E, R
       Effect.gen(function* () {
         const state = yield* Library.load(p);
         const meta = yield* Library.readMeta(p, id);
-        const ready =
-          result._tag === "Success" && (yield* Effect.isSuccess(store(p, id, result.success)));
-        yield* Library.updateMeta(p, { ...meta, thumbnail: ready ? "ready" : "failed" });
+        const shot = result._tag === "Success" ? result.success : undefined;
+        const thumbnailPath = demoVersionThumbnailPath(p.threadId, id);
+        const darkThumbnailPath = demoVersionThumbnailPath(p.threadId, id, "dark");
+        const ready = shot && (yield* Effect.isSuccess(store(p, thumbnailPath, shot.png)));
+        const darkReady =
+          ready &&
+          shot.darkPng &&
+          (yield* Effect.isSuccess(store(p, darkThumbnailPath, shot.darkPng)));
+        yield* Library.updateMeta(p, {
+          ...meta,
+          thumbnail: ready ? "ready" : "failed",
+          ...(ready ? { thumbnailPath } : {}),
+          ...(darkReady ? { darkThumbnailPath } : {}),
+        });
         yield* Library.save(p, { ...state, metadataRevision: (state.metadataRevision ?? 0) + 1 });
       }),
     );
@@ -102,12 +124,11 @@ export const start = Effect.fn("DemoThumbnails.start")(function* (db: Panel["db"
   yield* startQueue(
     db,
     Effect.fn("DemoThumbnails.capture")(function* (input: CaptureInput) {
-      const shot = yield* captureHtmlScreenshot({
+      return yield* captureHtmlScreenshot({
         ...input,
         executable: yield* browser.executable,
         noSandbox,
       });
-      return Buffer.from(shot.png, "base64");
     }),
   );
 });

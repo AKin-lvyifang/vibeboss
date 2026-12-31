@@ -238,3 +238,29 @@ export const thumbnailResource = Effect.fn("DemoFiles.thumbnailResource")(
   },
   Effect.orElseSucceed(() => undefined),
 );
+
+// Only scan archived source files. External dependencies are never fetched for detection.
+export const usesColorScheme = Effect.fn("DemoFiles.usesColorScheme")(
+  function* (p: Panel, root: string, html: string) {
+    const query = /prefers-color-scheme/i;
+    if (query.test(html)) return true;
+    const pending = [root];
+    while (pending.length) {
+      const dir = pending.pop()!;
+      for (const name of yield* p.fs.readDirectory(dir)) {
+        const file = p.path.join(dir, name);
+        const info = yield* p.fs.lstat(file);
+        if (info.type === "Directory") pending.push(file);
+        else if (
+          info.type === "File" &&
+          /\.(?:[cm]?js|css)$/i.test(name) &&
+          Number(info.size) <= FOLDER_LIMIT &&
+          query.test(yield* p.fs.readFileString(file))
+        )
+          return true;
+      }
+    }
+    return false;
+  },
+  Effect.orElseSucceed(() => false),
+);

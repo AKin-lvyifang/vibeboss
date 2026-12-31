@@ -12,6 +12,7 @@ import {
   VibeBossDemoFileStatus,
   VibeBossDemoVersion,
   demoAgentKind,
+  demoVersionThumbnailPath,
   isDemoReady,
   parseDemoStatus,
   type SlotStatus,
@@ -172,7 +173,16 @@ export const readMeta = Effect.fn("DemoLibrary.readMeta")(function* (p: Panel, i
   if ((yield* p.fs.lstat(file)).type !== "File") return yield* refuse("Invalid version metadata.");
   const meta = yield* decodeMeta(yield* p.fs.readFileString(file));
   if (meta.id !== id) return yield* refuse("Invalid version metadata.");
-  return meta;
+  // Derive paths from the current panel, including for old versions with only thumb.png.
+  const { thumbnailPath: _light, darkThumbnailPath, ...version } = meta;
+  const ready = meta.thumbnail === "ready";
+  return {
+    ...version,
+    ...(ready ? { thumbnailPath: demoVersionThumbnailPath(p.threadId, id) } : {}),
+    ...(ready && darkThumbnailPath
+      ? { darkThumbnailPath: demoVersionThumbnailPath(p.threadId, id, "dark") }
+      : {}),
+  };
 }, Effect.mapError(fileError));
 
 export const versions = Effect.fn("DemoLibrary.versions")(function* (p: Panel) {
@@ -399,6 +409,8 @@ export const snapshot = Effect.fn("DemoLibrary.snapshot")(function* (p: Panel, s
         ...(v.draftNumber ? { draftNumber: v.draftNumber } : {}),
         ...(v.mobile !== undefined ? { mobile: v.mobile } : {}),
         ...(v.thumbnail ? { thumbnail: v.thumbnail } : {}),
+        ...(v.thumbnailPath ? { thumbnailPath: v.thumbnailPath } : {}),
+        ...(v.darkThumbnailPath ? { darkThumbnailPath: v.darkThumbnailPath } : {}),
         ...(v.taskCardId ? { taskCardId: v.taskCardId } : {}),
         status: {
           agent: v.agent,
