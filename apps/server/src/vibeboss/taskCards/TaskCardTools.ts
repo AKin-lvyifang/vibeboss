@@ -43,7 +43,12 @@ const live = (c: Model.State) => c.stage === "active" || c.stage === "waiting";
 const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
 function verified(sources: readonly Model.Source[], quote: string) {
   const key = clean(quote);
-  return Array.from(key).length < 2 ? undefined : sources.find((s) => clean(s.text).includes(key));
+  return key
+    ? (sources.findLast((s) => clean(s.text) === key) ??
+        (Array.from(key).length >= 2
+          ? sources.findLast((s) => clean(s.text).includes(key))
+          : undefined))
+    : undefined;
 }
 function rank(cards: readonly Model.State[], query?: string) {
   if (!query) return cards;
@@ -115,13 +120,15 @@ function apply(
 ): Model.State | ReturnType<typeof Model.invalid> {
   const start = new Set(i.start ?? []),
     finish = new Map(i.finish?.map((f) => [f.step, f]));
-  let invalid = false;
+  let invalid = false,
+    shipped = false;
   const update = (s: TaskCardStep): TaskCardStep => {
     if (s.state === "cut" || s.state === "done") return s;
     if (s.children?.length) return { ...s, children: s.children.map(update) };
     const f = finish.get(s.id);
     if (f) {
       if (s.gate === "merge" || (s.gate && Model.needsAnswer(c, s.gate, s))) invalid = true;
+      if (s.gate === "ship") shipped = true;
       finish.delete(s.id);
       start.delete(s.id);
       return { ...s, state: "done", doneAt: at, ...(f.note ? { note: f.note } : {}) };
@@ -162,17 +169,34 @@ function apply(
   )
     return Model.invalid("Finish every remaining step first.");
   let ask = c.ask;
+  if (i.ask?.gate === "merge")
+    return Model.invalid("请用 pull_request_merge 提交要合并的 PR 和提交号。");
+  if (i.ask?.agree && !i.ask.options?.includes(i.ask.agree))
+    return Model.invalid("agree 必须是选项里的原文。");
   if (i.ask)
     ask = {
+      ...(i.ask.file ? { file: i.ask.file } : {}),
+      ...(i.ask.agree ? { agree: "o" + i.ask.options?.indexOf(i.ask.agree) } : {}),
       id: key,
       gate: i.ask.gate ?? "question",
       question: i.ask.question,
       askedAt: at,
-      options: (i.ask.options ?? []).map((label, n) => ({
-        id: "o" + n,
-        label,
-        role: label === i.ask?.recommended ? "primary" : "secondary",
-      })),
+      options:
+        i.ask.gate === "ship" && !i.ask.options?.length
+          ? [
+              { id: "ship", role: "primary" },
+              { id: "hold", role: "secondary" },
+            ]
+          : i.ask.gate === "check" && !i.ask.options?.length
+            ? [
+                { id: "accept", role: "primary" },
+                { id: "rework", role: "secondary" },
+              ]
+            : (i.ask.options ?? []).map((label, n) => ({
+                id: "o" + n,
+                label,
+                role: label === i.ask?.recommended ? "primary" : "secondary",
+              })),
       ...(i.ask.detail ? { detail: i.ask.detail } : {}),
       ...(i.ask.recommended
         ? { recommended: "o" + i.ask.options?.indexOf(i.ask.recommended) }
@@ -217,6 +241,7 @@ function apply(
     : null;
   return {
     ...Struct.omit(c, ["unrecorded"]),
+    ...(shipped ? { grants: c.grants.filter((g) => g.gate !== "ship" || g.scope !== "once") } : {}),
     steps,
     ask,
     qa,
@@ -269,9 +294,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const c =
       input.card !== undefined
         ? cards.find((c) => matches(c, input.card!))
-        : cards.length === 1
-          ? cards[0]
-          : undefined;
+        : (prior ?? (cards.length === 1 ? cards[0] : undefined));
     if (!c && (input.card !== undefined || input.step || cards.length > 1))
       return yield* error(
         "needs_answer",
@@ -287,8 +310,22 @@ export function make(store: Store, actions: Actions, io: Ports) {
       !c?.steps
         .flatMap((s) => (s.state === "cut" ? [] : [s, ...(s.children ?? [])]))
         .some((s) => s.id === step && s.state !== "cut" && s.state !== "done")
-    )
-      return yield* Model.invalid("Choose a remaining step.");
+    ) {
+      if (
+        prior &&
+        prior.id === c?.id &&
+        prior.roles.some((r) => r.threadId === child && r.stepId === step)
+      )
+        return { card: c.id, step: undefined };
+      return yield* Model.invalid(
+        "请选择未完成的步骤。" +
+          (c?.steps
+            .flatMap((s) => s.children ?? [s])
+            .filter((s) => s.state !== "done" && s.state !== "cut")
+            .map((s) => s.id + " " + s.title)
+            .join("、") ?? ""),
+      );
+    }
     return { card: c?.id, step };
   });
   const automatic = (p: Caller, role?: string) =>
@@ -403,14 +440,18 @@ export function make(store: Store, actions: Actions, io: Ports) {
       ).slice(0, 4);
       if (similar.length) return { similar: true, cards: similar.map(details) };
     }
-    const sources = (yield* io.origin(p.threadId)).messages;
-    const at = yield* now;
-    const grants = grant(
-      undefined,
-      i.allow,
-      i.allow ? (yield* io.origin(p.threadId, true)).messages : sources,
-      at,
+    const previous = (yield* mine(p))
+      .filter((s) => s.meta?.openedFrom?.threadId === p.threadId)
+      .sort((a, b) => b.number - a.number)[0];
+    const messages =
+      old?.meta?.sources ??
+      (yield* io.origin(p.threadId, true, previous?.createdAt ?? "")).messages;
+    const cut = messages.findLastIndex(
+      (m) => m.messageId === previous?.meta?.openedFrom?.messageId,
     );
+    const sources = old?.meta?.sources ?? messages.slice(cut + 1);
+    const at = yield* now;
+    const grants = old?.grants ? [...old.grants] : grant(undefined, i.allow, messages, at);
     if (!Array.isArray(grants)) return yield* grants;
     const source = sources.at(-1);
     const lead = p.role === "lead";
@@ -428,8 +469,12 @@ export function make(store: Store, actions: Actions, io: Ports) {
         size: i.size,
         ...(i.gates ? { plannedGates: i.gates } : {}),
         grants: old?.grants ?? grants,
-        meta: old?.meta ?? { sources, ...(p.runId ? { lastRun: p.runId } : {}) },
-        ...(source ? { quote: source.text.slice(0, 6000) } : {}),
+        meta: old?.meta ?? {
+          sources,
+          openedFrom: { threadId: p.threadId, ...(source ? { messageId: source.messageId } : {}) },
+          ...(p.runId ? { lastRun: p.runId } : {}),
+        },
+        ...(source?.text ? { quote: source.text.slice(0, 6000) } : {}),
         ...(i.idea
           ? {
               idea: old?.idea ?? {
@@ -498,8 +543,15 @@ export function make(store: Store, actions: Actions, io: Ports) {
       return yield* error("conflict", "Read the latest card first: " + encode(details(c)));
     if (i.steps && !i.size) return yield* Model.invalid("Send size with the plan.");
     const key = i.clientRequestId ?? (yield* uuid);
-    const origin = yield* io.origin(p.threadId, !!(i.allow || i.answer?.quote || i.tell));
-    const sources = [...origin.messages, ...(c.meta?.sources ?? [])];
+    if (i.ask?.file) {
+      if (/^(?:[a-z]:|[\\/])|(?:^|[\\/])\.\.(?:[\\/]|$)/iu.test(i.ask.file))
+        return yield* Model.invalid("方案文件须在主控工作目录内。");
+      if (io.checkFile) yield* io.checkFile(p.threadId, i.ask.file);
+    }
+    const current = yield* io.origin(p.threadId);
+    const origin =
+      i.allow || i.answer?.quote || i.tell ? yield* io.origin(p.threadId, true) : current;
+    const sources = [...(c.meta?.sources ?? []), ...origin.messages];
     const grants = grant(c, i.allow, sources, yield* now);
     if (!Array.isArray(grants)) return yield* grants;
     const source = i.answer?.quote
@@ -510,54 +562,17 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (i.answer?.quote && !source)
       return yield* error("forbidden", "The quoted answer is missing.");
     const by = source || grants.length ? "user" : "agent";
-    if (i.answer) {
-      if (!c.ask || c.ask.id !== i.answer.askId)
-        return yield* error("conflict", "The question has expired");
-      if (!source && ["merge", "ship"].includes(c.ask.gate)) return yield* denied();
-      if (!source)
-        yield* actions.show(
-          p.threadId,
-          "answered:" + key,
-          {
-            kind: "answered",
-            card: actions.recordCard(c),
-            question: c.ask.question ?? c.title,
-            answer: i.answer.text,
-          },
-          c.id,
-        );
-      return {
-        cards: [
-          {
-            ...(yield* actions.card({
-              kind: "answer",
-              cardId: c.id,
-              by,
-              requestId: key,
-              input: { ...i.answer, source },
-            })),
-            askId: null,
-          },
-        ],
-      };
-    }
-    if (i.tell) {
-      const result = yield* Effect.result(actions.forward(c, "forward:" + key, i.tell, source));
-      yield* actions.show(
-        p.threadId,
-        key,
-        {
-          kind: "forward",
-          card: actions.recordCard(c),
-          text: i.tell,
-          state: result._tag === "Success" ? "sent" : "undelivered",
-        },
-        c.id,
+    if (i.answer && (!c.ask || c.ask.id !== i.answer.askId))
+      return yield* error("conflict", "问题已失效。");
+    if (i.answer && c.ask && !source && ["merge", "ship", "approve"].includes(c.ask.gate))
+      return yield* denied();
+    const draft = c.stage === "idea" || c.stage === "draft";
+    const patch =
+      draft ||
+      Object.keys(i).some(
+        (k) =>
+          !["card", "expectedRevision", "clientRequestId", "answer", "tell", "send"].includes(k),
       );
-      if (result._tag === "Failure") return yield* result.failure;
-      return { cards: [details(result.success)] };
-    }
-    if (i.send) return { cards: [details(yield* actions.dispatch(c, key))] };
     if (
       io.cancelMerge &&
       (i.steps ||
@@ -571,85 +586,168 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const versions =
       i.ask?.gate === "pick" && io.versions ? yield* io.versions(p.threadId, c.id) : [];
     const quote = origin.messages.at(-1)?.text.slice(0, 6000);
-    const updated = yield* store.change(
-      {
-        kind: "update",
-        by,
-        replanned: !!i.steps,
-        ...(quote ? { verifiedQuote: quote } : {}),
-        input: {
-          ...Struct.omit(i, ["expectedRevision"]),
-          id: c.id,
-          clientRequestId: "update:" + key,
-          ...(i.steps || i.size ? { expectedRevision: c.revision } : {}),
-        },
-      },
-      (s, at) => {
-        const next = i.steps
-          ? Model.replan(
-              s,
-              {
-                steps: i.steps,
-                size: i.size ?? s.size,
-                ...(i.cutReason ? { cutReason: i.cutReason } : {}),
-                ...(quote ? { quote } : {}),
-              },
-              settings,
-              at,
-            )
-          : i.size
-            ? Model.resize(s, i.size, settings)
-            : s;
-        if (Model.isError(next)) return next;
-        const changed = apply(
+    const updated = !patch
+      ? c
+      : yield* store.change(
           {
-            ...next,
-            grants: [
-              ...next.grants.filter(
-                (g) => !i.revoke?.includes(g.gate) && !grants.some((n) => n.gate === g.gate),
-              ),
-              ...grants,
-            ],
-          },
-          i,
-          key,
-          at,
-        );
-        if (Model.isError(changed)) return changed;
-        return Model.completeIfReady(
-          {
-            ...changed,
-            ...(p.role === "lead"
-              ? { lead: { ...changed.lead, ...p.lead, running: changed.stage === "active" } }
-              : {}),
-            meta: {
-              ...Struct.omit(changed.meta ?? {}, [
-                "retry",
-                "turns",
-                "cancelledStep",
-                "unrecordedEvent",
-                "wake",
-              ]),
-              ...(changed.meta?.retry && !i.steps
-                ? {
-                    retry: changed.meta.retry.filter(
-                      (r) => !i.finish?.some((f) => f.step === r.step),
-                    ),
-                  }
-                : {}),
-              ...(p.runId && p.role === "lead" ? { lastRun: p.runId } : {}),
+            kind: "update",
+            by,
+            replanned: !!i.steps,
+            ...(quote ? { verifiedQuote: quote } : {}),
+            input: {
+              ...Struct.omit(i, ["expectedRevision"]),
+              id: c.id,
+              clientRequestId: "update:" + key,
+              ...(i.steps || i.size ? { expectedRevision: c.revision } : {}),
             },
-            ...(changed.ask && versions.length
-              ? { ask: { ...changed.ask, demoVersions: versions } }
-              : {}),
           },
-          at,
+          (s, at) => {
+            if (i.steps && s.stage === "done") s = Model.rework(s);
+            let next = i.steps
+              ? Model.replan(
+                  s,
+                  {
+                    steps: i.steps,
+                    size: i.size ?? s.size,
+                    ...(i.cutReason ? { cutReason: i.cutReason } : {}),
+                    ...(quote ? { quote } : {}),
+                  },
+                  settings,
+                  at,
+                )
+              : i.size
+                ? Model.resize(s, i.size, settings)
+                : s;
+            if (Model.isError(next)) return next;
+            for (const gate of i.revoke ?? []) {
+              next = Model.setAsk(next, { gate }, true, true);
+              if (Model.isError(next)) return next;
+            }
+            const changed = apply(
+              {
+                ...next,
+                grants: [
+                  ...next.grants.filter((g) => !grants.some((n) => n.gate === g.gate)),
+                  ...grants.filter((g) => !i.revoke?.includes(g.gate)),
+                ],
+              },
+              i,
+              key,
+              at,
+            );
+            if (Model.isError(changed)) return changed;
+            const question =
+              changed.ask && versions.length
+                ? { ...changed.ask, demoVersions: versions }
+                : changed.ask;
+            const until = i.ask?.at;
+            const schedule = question && until && Date.parse(until) > Date.parse(at);
+            return Model.completeIfReady(
+              {
+                ...changed,
+                ask: schedule ? null : question,
+                ...(schedule
+                  ? {
+                      stage: "waiting" as const,
+                      waiting: {
+                        reason: "time" as const,
+                        until,
+                        autoStart: false,
+                        ...(i.reason ? { note: i.reason } : {}),
+                      },
+                    }
+                  : {}),
+                ...(p.role === "lead"
+                  ? { lead: { ...changed.lead, ...p.lead, running: changed.stage === "active" } }
+                  : {}),
+                meta: {
+                  ...Struct.omit(changed.meta ?? {}, [
+                    "retry",
+                    "turns",
+                    "cancelledStep",
+                    "unrecordedEvent",
+                    "wake",
+                  ]),
+                  ...(changed.meta?.retry && !i.steps
+                    ? {
+                        retry: changed.meta.retry.filter(
+                          (r) => !i.finish?.some((f) => f.step === r.step),
+                        ),
+                      }
+                    : {}),
+                  ...(p.runId && p.role === "lead" ? { lastRun: p.runId } : {}),
+                  ...(draft
+                    ? { sources: Model.sources(changed.meta?.sources, current.messages) }
+                    : {}),
+                  ...(schedule ? { scheduledAsk: question } : {}),
+                },
+              },
+              at,
+            );
+          },
         );
-      },
-    );
     const card = details(updated);
     if (i.steps || i.finish || i.start)
       yield* actions.show(p.threadId, "step:" + key, stepRecord(card, c, i, actions), c.id);
+    if (updated.waiting?.reason === "time") yield* actions.scheduleAsk(updated);
+    if (i.answer) {
+      if (!updated.ask || updated.ask.id !== i.answer.askId)
+        return yield* error("conflict", "The question has expired");
+
+      if (!source)
+        yield* actions.show(
+          p.threadId,
+          "answered:" + key,
+          {
+            kind: "answered",
+            card: actions.recordCard(updated),
+            question: updated.ask.question ?? updated.title,
+            answer: i.answer.text,
+          },
+          updated.id,
+        );
+      return {
+        cards: [
+          {
+            ...(yield* actions.card({
+              kind: "answer",
+              cardId: updated.id,
+              by: source ? "user" : "agent",
+              requestId: key,
+              input: { ...i.answer, optionId: i.answer.option, source },
+            })),
+            askId: null,
+          },
+        ],
+      };
+    }
+    if (i.tell) {
+      const result = yield* Effect.result(
+        actions.forward(
+          updated,
+          "forward:" + key,
+          i.tell,
+          source,
+          current.messages.flatMap((m) => m.attachments),
+        ),
+      );
+      yield* actions.show(
+        p.threadId,
+        key,
+        {
+          kind: "forward",
+          card: actions.recordCard(updated),
+          text: i.tell,
+          state: result._tag === "Success" ? "sent" : "undelivered",
+        },
+        updated.id,
+      );
+      if (result._tag === "Failure") return yield* result.failure;
+      return { cards: [details(result.success)] };
+    }
+    if (i.send && Model.needsAnswer(updated, "dispatch"))
+      return yield* error("needs_answer", "请先引用用户同意派出的原话。");
+    if (i.send) return { cards: [details(yield* actions.dispatch(updated, key))] };
     yield* actions.notify(updated);
     return { cards: [card] };
   });
@@ -658,6 +756,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const ids = i.cards ?? (i.card !== undefined ? [i.card] : []);
     const cards = rank(
       all.filter((c) => {
+        if (i.show === "choose" && !c.leadThreadId) return false;
         if (ids.length) return ids.some((id) => matches(c, id));
         switch (i.status) {
           case "needsUser":
@@ -684,6 +783,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
           ? {
               kind: i.show,
               cards: refs,
+              ...(i.tell ? { tell: i.tell } : {}),
               question: i.tell?.slice(0, 300) ?? i.query ?? "?",
               allowNew: true,
               picked: null,

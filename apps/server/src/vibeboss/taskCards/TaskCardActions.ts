@@ -1,4 +1,10 @@
-import type { EnvironmentId, ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import {
+  MessageId,
+  type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+  type RunId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   TaskCardError,
   type TaskCardRecord,
@@ -57,7 +63,13 @@ export interface Ports {
   projects: Result<readonly { id: ProjectId; title: string }[]>;
   superThread: Result<ThreadId | null>;
   prepare: (card: Model.State, id: string, provider?: string) => Result<Prepared>;
-  origin: (id: ThreadId, recent?: boolean) => Result<{ messages: readonly Model.Source[] }>;
+  adopt?: (input: import("@t3tools/contracts/vibebossDemo").VibeBossDemoAdoptInput) => Result<void>;
+  checkFile?: (thread: ThreadId, file: string) => Result<void>;
+  origin: (
+    id: ThreadId,
+    recent?: boolean,
+    since?: string,
+  ) => Result<{ messages: readonly Model.Source[] }>;
   send: (m: Message) => Result<void>;
   record: (r: TaskCardRecord) => Result<void>;
   readRecord?: (thread: ThreadId, id: string) => Result<TaskCardRecord>;
@@ -195,10 +207,112 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     };
     const receipt = yield* store.begin(op);
     if (receipt.state !== "started") return;
-    const message: Message = { id, threadId, text: "#" + c.number + " " + status };
+    const label = {
+      confirm: "等用户确认",
+      check: "等用户验收",
+      approve: "等用户批准",
+      error: "有异常",
+      conflict: "有冲突",
+      done: "已完成",
+    }[status as "confirm" | "check" | "approve" | "error" | "conflict" | "done"];
+    const message: Message = { id, threadId, text: "任务有变化：#" + c.number + " " + label };
     yield* store.queue(c.id, { id, target: "message", body: message });
     yield* store.complete(id, true);
     yield* delivery(id);
+  });
+  const nativeQuestion = Effect.fn("TaskCardActions.nativeQuestion")(function* (
+    c: Model.State,
+    threadId: ThreadId,
+    item: Extract<
+      import("@t3tools/contracts/orchestrationV2").OrchestrationV2TurnItem,
+      { type: "user_input_request" | "approval_request" }
+    >,
+  ) {
+    const question = item.type === "user_input_request" ? item.questions[0] : undefined;
+    const multiple =
+      item.type === "user_input_request" && item.questions.length > 1 ? item.questions.length : 0;
+    const changed = yield* store.change(
+      { kind: "nativeQuestion", input: { id: c.id } },
+      (s, at) => ({
+        ...s,
+        meta: {
+          ...s.meta,
+          runtime: {
+            threadId,
+            requestId: item.requestId,
+            ...(multiple ? { multiple: true } : question ? { questionId: question.id } : {}),
+          },
+        },
+        ask: {
+          id: item.requestId,
+          askedAt: at,
+          gate: question ? "question" : "approve",
+          question: multiple
+            ? "主控有 " + multiple + " 个问题，请到会话里回答"
+            : (question?.question.slice(0, 300) ?? null),
+          ...(item.type === "approval_request" && item.prompt
+            ? { code: item.prompt.slice(0, 6000) }
+            : {}),
+          options: multiple
+            ? []
+            : question
+              ? question.options.slice(0, 12).map((o, n) => ({
+                  id: "o" + n,
+                  label: o.label.slice(0, 40),
+                  role: "secondary" as const,
+                }))
+              : [
+                  { id: "approve", role: "primary" },
+                  { id: "reject", role: "secondary" },
+                ],
+        },
+        unread: true,
+      }),
+    );
+    yield* notify(changed);
+  });
+  const reveal = Effect.fn("TaskCardActions.reveal")(function* (c: Model.State) {
+    const changed = yield* store.change(
+      { kind: "reveal", input: { id: c.id, expectedRevision: c.revision } },
+      (s, at) => {
+        if (s.waiting?.reason !== "time" || !s.meta?.scheduledAsk)
+          return Model.invalid("已不再等待定时确认。");
+        return {
+          ...s,
+          stage: "active",
+          waiting: null,
+          ask: { ...s.meta.scheduledAsk, askedAt: at },
+          meta: Struct.omit(s.meta, ["scheduledAsk"]),
+          unread: true,
+        };
+      },
+    );
+    yield* notify(changed);
+    return Model.toCard(changed);
+  });
+  const scheduled = new Set<string>();
+  const scheduleAsk = Effect.fn("TaskCardActions.scheduleAsk")(function* (c: Model.State) {
+    if (c.waiting?.reason !== "time" || !c.meta?.scheduledAsk || scheduled.has(c.id)) return;
+    scheduled.add(c.id);
+    yield* Effect.gen(function* () {
+      while (true) {
+        const s = yield* store.get(c.id);
+        if (s.waiting?.reason !== "time" || !s.waiting.until || !s.meta?.scheduledAsk) return;
+        if (Date.parse(s.waiting.until) <= Date.parse(yield* now)) {
+          yield* reveal(s);
+          return;
+        }
+        yield* Effect.sleep("5 minutes");
+      }
+    }).pipe(
+      Effect.catchCause(Effect.logWarning),
+      Effect.ensuring(
+        Effect.sync(() => {
+          scheduled.delete(c.id);
+        }),
+      ),
+      Effect.forkIn(scope),
+    );
   });
   const dispatch = Effect.fn("TaskCardActions.dispatch")(function* (
     c: Model.State,
@@ -290,25 +404,38 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     id: string,
     text: string,
     source?: Model.Source,
+    attachments: Model.Source["attachments"] = [],
   ) {
     if (!c.leadThreadId) return yield* Model.invalid("任务尚未派出。");
     const body: Message = {
       id,
       threadId: c.leadThreadId,
-      text,
-      ...(source ? { attachments: source.attachments, user: true } : {}),
+      text: "#" + c.number + " " + (source ? "" : "Super Agent：") + text,
+      attachments: source?.attachments ?? attachments,
+      ...(source ? { user: true } : {}),
     };
     const updated = yield* store.change(
       {
         kind: "forward",
         by: source ? "user" : "agent",
-        input: { id: c.id, clientRequestId: "apply:" + id, text },
+        input: {
+          id: c.id,
+          clientRequestId: "apply:" + id,
+          text,
+          ...(source ? { source } : {}),
+          attachments: body.attachments,
+        },
         delivery: { id, target: "message", body },
       },
-      (s) => ({
-        ...Struct.omit(s, ["undelivered"]),
-        ...(source ? { meta: { ...s.meta, sources: [...(s.meta?.sources ?? []), source] } } : {}),
-      }),
+      (s) => {
+        const next = source && s.stage === "done" ? Model.rework(s) : s;
+        return {
+          ...Struct.omit(next, ["undelivered"]),
+          ...(source
+            ? { meta: { ...next.meta, sources: Model.sources(next.meta?.sources, [source]) } }
+            : {}),
+        };
+      },
     );
     yield* delivery(id);
     return updated;
@@ -323,6 +450,14 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     if (prior) return Model.toCard(prior);
     const by = op.by ?? "user";
     if (c.meta?.merge?.submitted === key && io.pr) return yield* io.pr(c, op);
+    if (kind === "answer") {
+      if (input.versionId && (yield* store.receipt("apply:demo:" + key))) return Model.toCard(c);
+      if (!c.ask || c.ask.id !== input.askId) return yield* error("conflict", "原问题已失效。");
+      if (c.meta?.runtime?.requestId === input.askId && c.meta?.runtime?.multiple)
+        return yield* Model.invalid("请到主控会话逐项回答。");
+      if (c.ask?.gate === "approve" && (!input.optionId || by !== "user"))
+        return yield* Model.invalid("需要用户选择批准或拒绝。");
+    }
     if (
       kind === "answer" &&
       c.ask?.cause?.kind === "quota" &&
@@ -331,19 +466,17 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       return yield* Model.invalid("请选择可用的智能体。");
     if (
       kind === "dispatch" ||
-      kind === "start" ||
+      (kind === "start" && !c.leadThreadId) ||
       (kind === "answer" && c.ask?.cause?.kind === "quota")
     )
       return Model.toCard(yield* dispatch(c, key, input.optionId));
-    if (kind === "answer" && (!c.ask || input.askId !== c.ask.id))
-      return yield* error("conflict", "This question expired.");
     if (kind === "pullRequest" || (kind === "answer" && c.ask?.gate === "merge")) {
       if (!io.pr) return yield* error("unavailable", "Pull request service unavailable");
       return yield* io.pr(c, op);
     }
     const at = yield* now;
     const edit = { id: c.id, clientRequestId: id, expectedRevision: c.revision };
-    const to = input.to ?? (kind as Model.Move);
+    const to = kind === "start" && c.leadThreadId ? "resume" : (input.to ?? (kind as Model.Move));
     const stop = to === "later" || to === "recall" || to === "drop";
     if (stop) {
       const move = Model.move(c, to, at, input.reason);
@@ -396,6 +529,9 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const answer = kind === "answer";
 
     if (undo || to === "resume" || to === "restore") {
+      if (to === "resume" && c.waiting?.reason === "time" && c.meta?.scheduledAsk)
+        return yield* reveal(c);
+      const shipping = to === "resume" && c.waiting?.reason === "hold" && c.waiting.gate === "ship";
       const next = undo ? Model.undo(c, at) : Model.move(c, to, at);
       if (Model.isError(next)) return yield* next;
       const resume =
@@ -415,7 +551,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
                   body: {
                     id,
                     threadId: c.leadThreadId,
-                    text: "#" + c.number + " 接着做",
+                    text: "#" + c.number + (shipping ? " 可以上线了，接着做" : " 接着做"),
                     user: true,
                     releaseQueue: true,
                   },
@@ -423,7 +559,22 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
               }
             : {}),
         },
-        () => next,
+        () =>
+          shipping
+            ? {
+                ...next,
+                grants: [
+                  ...next.grants.filter((g) => g.gate !== "ship"),
+                  {
+                    gate: "ship",
+                    scope: "once",
+                    quote: "上线",
+                    heads: Model.currentHeads(next),
+                    at,
+                  },
+                ],
+              }
+            : next,
       );
       if (resume) yield* delivery(id);
       return Model.toCard(updated);
@@ -435,11 +586,25 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const version = c.ask?.demoVersions?.find((v) => v.versionId === input.versionId);
     if (answer && ((input.optionId && !option) || (input.versionId && !version)))
       return yield* Model.invalid("Invalid answer");
+    if (answer && version && c.ask?.gate === "pick") {
+      if (!io.adopt) return yield* error("unavailable", "暂时无法采用稿件。");
+      yield* io.adopt({
+        threadId: c.leadThreadId,
+        requestId: key,
+        versionId: version.versionId,
+        ...(input.text ? { text: input.text } : {}),
+      });
+      return Model.toCard(yield* store.get(c.id));
+    }
     const text =
       input.text ??
       version?.label ??
       option?.label ??
-      (input.optionId ? reply[input.optionId] : undefined);
+      (input.optionId === "hold" && c.ask?.gate === "ship"
+        ? "先不上线"
+        : input.optionId
+          ? reply[input.optionId]
+          : undefined);
     if (!text) return yield* Model.invalid("Missing reply");
     const stopDesigners: string[] = [];
     const roles =
@@ -459,14 +624,34 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
             };
           })
         : undefined;
+    const source =
+      input.source ??
+      (answer && by === "user"
+        ? {
+            environmentId: io.environmentId,
+            threadId: c.leadThreadId,
+            messageId: MessageId.make("answer:" + key),
+            text,
+            attachments: [],
+          }
+        : undefined);
     const delay = rework && (c.stage === "done" || c.ask?.gate === "check");
     const body: Message = {
       id: kind + ":" + key,
       user: by === "user",
       threadId: c.leadThreadId,
-      text: "#" + c.number + " " + (rework ? "返工：" : "") + text,
+      text:
+        "#" +
+        c.number +
+        " " +
+        (by === "agent" ? "Super Agent 代答：" : rework ? "返工：" : "") +
+        text,
       ...(answer && c.meta?.runtime && c.meta.runtime.requestId === input.askId
-        ? { text, runtime: c.meta.runtime, ...(input.optionId ? { decision: input.optionId } : {}) }
+        ? {
+            text: by === "agent" ? "#" + c.number + " Super Agent 代答：" + text : text,
+            runtime: c.meta.runtime,
+            ...(input.optionId ? { decision: input.optionId } : {}),
+          }
         : {}),
       ...(input.source ? { attachments: input.source.attachments } : {}),
     };
@@ -495,8 +680,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           ...cleared,
           ...(roles ? { roles } : {}),
           picks,
-          ...(input.source
-            ? { meta: { ...s.meta, sources: [...(s.meta?.sources ?? []), input.source] } }
+          ...(source
+            ? { meta: { ...s.meta, sources: Model.sources(s.meta?.sources, [source]) } }
             : {}),
         };
         if (answer && s.ask?.gate === "error" && input.optionId === "retry") {
@@ -509,20 +694,17 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           };
         }
         if (rework) {
-          const next = {
-            ...change,
-            stage: "active" as const,
-            settledAt: null,
-            finishedAt: null,
-            reworking: true,
-            ask: null,
-            qa: null,
-            report: null,
-            reworkCount: s.reworkCount + 1,
-          };
+          const next = Model.rework(change);
           return delay ? Model.withUndo(s, next, at, id) : next;
         }
         if (answer || kind === "adopt") {
+          if (
+            (input.optionId === "hold" && s.ask?.gate === "ship") ||
+            (input.optionId === "reject" &&
+              s.ask?.gate === "approve" &&
+              Model.currentStep(s.steps)?.gate === "ship")
+          )
+            return Model.holdShip(change);
           if (input.optionId === "reject" || input.optionId === "stop")
             return {
               ...change,
@@ -540,15 +722,31 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
               : undefined;
           const accepts =
             by === "user" && input.optionId === "accept" && s.qa?.verdict === "needsUser";
+          const agrees =
+            kind === "adopt" ||
+            !!version ||
+            input.optionId === "accept" ||
+            input.optionId === "ship" ||
+            !!(s.ask?.agree && input.optionId === s.ask.agree);
+          if (gate && !agrees && by === "user") {
+            return Model.setAsk(
+              { ...change, stage: "active", waiting: null, ask: null, unread: false },
+              { gate },
+              true,
+              true,
+            );
+          }
           const grants =
             gate &&
+            agrees &&
             by === "user" &&
             !s.grants.some((g) => g.gate === gate && g.scope === "standing")
               ? [
                   ...s.grants.filter((g) => g.gate !== gate),
                   {
                     gate,
-                    quote: input.source?.text.slice(0, 6000) ?? text,
+                    quote: source?.text.slice(0, 6000) || text,
+                    ...(source ? { source: Struct.omit(source, ["attachments", "text"]) } : {}),
                     scope: "once" as const,
                     heads: Model.currentHeads(s),
                     at,
@@ -600,35 +798,59 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       )
         return yield* Model.invalid("Invalid choice");
       const pick = action.card?.id ?? "new";
+      const message = body.tell ?? body.question;
       if (action.card) {
         const source = (yield* io.origin(threadId, true)).messages.findLast((m) =>
-          m.text.includes(body.question),
+          m.text.includes(message),
         );
-        yield* forward(yield* store.get(pick), "choice:" + op.requestId, body.question, source);
+        yield* forward(yield* store.get(pick), "choice:" + op.requestId, message, source);
       } else
         yield* io.send({
           id: "new:" + op.requestId,
           threadId,
-          text: "这是一件新的事，请建卡：" + body.question,
+          text: "这是一件新的事，请建卡：" + message,
           user: true,
         });
       next.body = { ...body, picked: pick };
     } else if (body.kind === "forward" && action.kind !== "choose") {
       const c = yield* store.get(body.card.id);
-      // A failed attempt can still be queued for startup recovery.
-      if (body.state === "undelivered") yield* store.ack("forward:" + recordId);
-      if (
-        action.kind !== "resend" &&
-        !(yield* store.cancel("forward:" + recordId)) &&
-        body.state === "sent"
-      )
-        yield* forward(c, "withdraw:" + op.requestId, "刚才那句作废：" + body.text);
-      if (action.kind === "withdraw") next.body = { ...body, state: "withdrawn" };
-      else {
-        const target = action.card ? yield* store.get(action.card.id) : c;
-        yield* forward(target, "move:" + op.requestId, body.text);
-        next.body = { ...body, state: "sent", card: recordCard(target) };
+      const original = yield* store.forwarded(recordId);
+      const source = original?.source;
+      const target = action.card ? yield* store.get(action.card.id) : c;
+      if (action.kind !== "withdraw") {
+        if (!target.leadThreadId) return yield* Model.invalid("目标任务尚未派出。");
+        yield* forward(target, "move:" + op.requestId, body.text, source, original?.attachments);
       }
+      if (body.state === "undelivered") yield* store.ack("forward:" + recordId);
+      if (action.kind !== "resend" && (action.kind === "withdraw" || target.id !== c.id)) {
+        if (source) {
+          const from = (g: Model.State["grants"][number]) =>
+            g.source?.messageId === source.messageId;
+          const revoked = c.grants.filter(from).map((g) => g.gate);
+          if (revoked.includes("merge") && io.cancelMerge) yield* io.cancelMerge(c);
+          yield* store.change({ kind: "withdraw", input: { id: c.id } }, (s) => {
+            let next: Model.State = {
+              ...s,
+              meta: {
+                ...s.meta,
+                sources: (s.meta?.sources ?? []).filter((m) => m.messageId !== source.messageId),
+              },
+            };
+            for (const gate of revoked) {
+              const pinned = Model.setAsk(next, { gate }, true, true);
+              if (Model.isError(pinned)) return pinned;
+              next = pinned;
+            }
+            return next;
+          });
+        }
+        if (!(yield* store.cancel("forward:" + recordId)) && body.state === "sent")
+          yield* forward(c, "withdraw:" + op.requestId, "刚才那句作废：" + body.text);
+      }
+      next.body =
+        action.kind === "withdraw"
+          ? { ...body, state: "withdrawn" }
+          : { ...body, state: "sent", card: recordCard(target) };
     } else return yield* Model.invalid("Record action expired");
     yield* publish(next);
     return next;
@@ -714,6 +936,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     }
   });
   return {
+    nativeQuestion,
+    scheduleAsk,
     card: execute,
     choice,
     record,
