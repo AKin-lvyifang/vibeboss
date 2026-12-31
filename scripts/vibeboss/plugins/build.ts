@@ -66,12 +66,13 @@ export const build = Effect.fn("PluginPreview.build")(function* ({
         return yield* new BuildError({ detail: "Plugin files exceed 50 MB" });
       if (size > pluginFileLimits[file])
         return yield* new BuildError({ detail: file + " exceeds its size limit" });
-      const text = yield* fs.readFileString(source);
+      const contents = yield* fs.readFile(source);
       if (file === "plugin.json")
-        manifest = yield* decodeManifest(text, {
+        manifest = yield* decodeManifest(new TextDecoder().decode(contents), {
           onExcessProperty: "error",
         });
-      zip.file(file, text, {
+      // JSZip can split a UTF-16 surrogate pair when it chunks a string.
+      zip.file(file, contents, {
         date: DateTime.toDateUtc(DateTime.makeUnsafe("1980-01-01T00:00:00Z")),
       });
     }
