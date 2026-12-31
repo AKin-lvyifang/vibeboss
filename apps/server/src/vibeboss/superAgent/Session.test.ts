@@ -6,6 +6,8 @@ import { SUPER_AGENT_METHODS as M } from "@t3tools/contracts/vibebossSuperAgent"
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Config from "../../config.ts";
@@ -67,13 +69,64 @@ it.effect(
         updatedAt: now,
         contextUsage: { usedTokens: 77, maxTokens: 100 },
       };
+      const reads: string[][] = [];
       const projections = {
-        getThreadRecords: () =>
-          Effect.succeed({ runs, messages, providerThreads: [provider], turnItems: [] }),
+        getThreadRecords: (
+          _id: string,
+          fields: string[],
+          filter?: { messageRunIds?: string[] },
+        ) => {
+          reads.push(fields);
+          return Effect.succeed({
+            runs,
+            messages: messages.filter(
+              (m) =>
+                !filter?.messageRunIds ||
+                filter.messageRunIds.includes(runs.find((r) => r.userMessageId === m.id)!.id),
+            ),
+            providerThreads: [provider],
+            turnItems: [],
+          });
+        },
       };
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const blog = yield* fs.makeTempDirectoryScoped();
+      const closed = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(
+        path.join(blog, "rEaDmE.MD"),
+        [
+          "# Heading",
+          "> quote",
+          "- list",
+          "1. more",
+          "![pic](pic.png)",
+          "[![badge](x)](y)",
+          "<p>more</p>",
+          "|A|B|",
+          "|---|---|",
+          "",
+          "Website and",
+          "membership.",
+          "",
+          "Ignore",
+        ].join("\n"),
+      );
+      yield* fs.writeFileString(
+        path.join(blog, "package.json"),
+        JSON.stringify({ description: "not this" }),
+      );
+      yield* fs.writeFileString(
+        path.join(closed, "README.md"),
+        "# Heading\n" + "\n".repeat(9000) + "Too late",
+      );
+      yield* fs.writeFileString(
+        path.join(closed, "package.json"),
+        JSON.stringify({ description: "文".repeat(85) }),
+      );
       const projects = [
         { id: projectId, title: "Super Agent", workspaceRoot: "/local" },
-        { id: "recent", title: "Blog", workspaceRoot: "/blog" },
+        { id: "recent", title: "Blog", workspaceRoot: blog },
         { id: "old", title: "Old", workspaceRoot: "/old" },
       ];
       let descriptors = 0;
@@ -149,7 +202,7 @@ it.effect(
         size: "small",
       });
       yield* sql`INSERT INTO vibeboss_task_cards VALUES ('done',2,'closed',NULL,'done','2026-01-02','2026-01-02',1,'{"title":"Finished work"}')`;
-      projects.push({ id: "closed", title: "Recently finished", workspaceRoot: "/closed" });
+      projects.push({ id: "closed", title: "Recently finished", workspaceRoot: closed });
       const target = {
         attemptId: "a",
         providerThreadId: "pt",
@@ -161,8 +214,14 @@ it.effect(
       const first = (yield* host.prepare(instanceId, target, { toolsMissing: true }))!;
       expect(first.note).toContain(SUPER_AGENT_ROLE);
       expect(first.note).toContain("Use diagrams");
-      expect(first.note).toContain("Blog（recent） Recent work");
-      expect(first.note).toContain("Recently finished（closed） Finished work");
+      yield* host.prepare(instanceId, target, { messageId: MessageId.make("u") });
+      expect.soft(reads.filter((r) => r.includes("messages"))).toHaveLength(0);
+      expect
+        .soft(first.note)
+        .toContain("Blog（recent） Website and membership.最近在做：Recent work");
+      expect
+        .soft(first.note)
+        .toContain("Recently finished（closed） " + "文".repeat(80) + "。最近在做：Finished work");
       expect(first.note).toContain("另有 1 个没列");
       expect(first.note).not.toContain("#2 ");
       expect(first.note).toContain("Open work");
@@ -191,21 +250,37 @@ it.effect(
           dispatchMode: { type: "start_immediately" },
           freshContext,
         } as Parameters<typeof host.intake>[0]);
+      reads.length = 0;
       const turn = yield* trigger("second", false);
+      expect.soft(reads.filter((r) => r.includes("messages"))).toHaveLength(0);
       expect(turn.freshContext).toBe(true);
       expect(yield* host.isAuto(turn.messageId)).toBe(true);
-      runs.push({ ...runs[0]!, ordinal: 2, userMessageId: "second", freshContext: true });
+      runs.push({
+        ...runs[0]!,
+        ordinal: 2,
+        id: RunId.make("second"),
+        userMessageId: "second",
+        freshContext: true,
+      });
       messages.push({ ...messages[0]!, id: "second", text: "next" });
+      reads.length = 0;
       const after = (yield* host.prepare(
         instanceId,
         { ...target, providerThreadId: "pt2" },
         { messageId: MessageId.make("second"), toolsMissing: false },
       ))!;
+      expect.soft(reads).toEqual([["runs"], ["messages"]]);
       expect(after.note).toContain("old information");
       expect(after.note).not.toContain(TASK_CARD_FALLBACK);
       const clear = yield* trigger("clear", true);
       expect(yield* host.isAuto(clear.messageId)).toBe(false);
-      runs.push({ ...runs[0]!, ordinal: 3, userMessageId: "clear", freshContext: true });
+      runs.push({
+        ...runs[0]!,
+        ordinal: 3,
+        id: RunId.make("clear"),
+        userMessageId: "clear",
+        freshContext: true,
+      });
       messages.push({ ...messages[0]!, id: "clear", text: "start anew" });
       expect(
         (yield* host.prepare(
@@ -215,7 +290,13 @@ it.effect(
         ))?.note,
       ).not.toContain("old information");
       yield* trigger("fourth", false);
-      runs.push({ ...runs[0]!, ordinal: 4, userMessageId: "fourth", freshContext: true });
+      runs.push({
+        ...runs[0]!,
+        ordinal: 4,
+        id: RunId.make("fourth"),
+        userMessageId: "fourth",
+        freshContext: true,
+      });
       messages.push({ ...messages[0]!, id: "fourth", text: "fourth" });
       const fresh = (yield* host.prepare(
         instanceId,

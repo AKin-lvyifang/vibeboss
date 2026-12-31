@@ -28,6 +28,7 @@ import * as RuleDelivery from "../RuleDelivery.ts";
 import { atomic } from "../RulesVersions.ts";
 import type * as Cards from "../taskCards/TaskCards.ts";
 import * as Profile from "./Profile.ts";
+import * as ProjectPurpose from "./ProjectPurpose.ts";
 import * as Identity from "./Identity.ts";
 import { projectId, threadId, isSuperAgent } from "./Identity.ts";
 import * as Delivery from "./Delivery.ts";
@@ -179,9 +180,9 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
       command.idleCompaction
     )
       return command;
-    const { runs, messages, providerThreads, turnItems } = yield* projections.getThreadRecords(
+    const { runs, providerThreads, turnItems } = yield* projections.getThreadRecords(
       threadId,
-      ["runs", "messages", "providerThreads", "turnItems"],
+      ["runs", "providerThreads", "turnItems"],
       { turnItemTypes: ["compaction"] },
     );
     const previous = runs.at(-1);
@@ -200,30 +201,39 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
       runs.findLast((r) => r.freshContext)?.requestedAt.epochMilliseconds ?? 0,
       compact?.updatedAt.epochMilliseconds ?? 0,
     );
-    const chars = messages.reduce(
-      (n, m) => n + (m.createdAt.epochMilliseconds >= since ? m.text.length : 0),
-      0,
-    );
     const now = yield* Clock.currentTimeMillis;
-    const fresh = Delivery.needsFresh({
+    const context = {
       steering: false,
       driverChanged:
         previous.providerInstanceId !== selected.instanceId ||
         Date.parse(config.host.claimedAt) > previous.requestedAt.epochMilliseconds,
       age: now - (previous.completedAt ?? previous.requestedAt).epochMilliseconds,
       compacts: !!compact || provider?.driver === "codex" || provider?.driver === "claudeAgent",
-      chars,
+      chars: 0,
       usage:
         provider && provider.updatedAt.epochMilliseconds >= since
           ? (provider.contextUsage ?? null)
           : null,
-    });
+    };
+    let fresh = Delivery.needsFresh(context);
+    if (!fresh && !context.usage?.maxTokens) {
+      const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+        messageRunIds: runs
+          .filter((r) => !r.completedAt || r.completedAt.epochMilliseconds >= since)
+          .map((r) => r.id),
+      });
+      const chars = messages.reduce(
+        (n, m) => n + (m.createdAt.epochMilliseconds >= since ? m.text.length : 0),
+        0,
+      );
+      fresh = Delivery.needsFresh({ ...context, chars });
+    }
     if (!fresh) return command;
     yield* atomic(autoFile(command.messageId), "auto").pipe(Effect.provide(env));
     return { ...command, freshContext: true };
   }, Effect.mapError(Profile.failed));
   const recent = Effect.fn("SuperAgent.recent")(function* (currentId: MessageId) {
-    const { runs, messages } = yield* projections.getThreadRecords(threadId, ["runs", "messages"]);
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
     const current = runs.find((r) => r.userMessageId === currentId);
     if (!current) return [];
     const boundary = runs.findLast((r) => r.ordinal <= current.ordinal && r.freshContext);
@@ -235,15 +245,23 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
       )
     )
       return [];
-    let clearId: string | undefined;
+    const previous = [];
     for (const run of runs.toReversed()) {
-      if (run.ordinal >= boundary.ordinal || !run.freshContext) continue;
-      if (!(yield* fs.exists(autoFile(run.userMessageId)))) {
-        clearId = run.userMessageId;
+      if (run.ordinal >= boundary.ordinal) continue;
+      previous.push(run.id);
+      if (
+        previous.length === 20 ||
+        (run.freshContext && !(yield* fs.exists(autoFile(run.userMessageId))))
+      )
         break;
-      }
     }
-    return Delivery.recentMessages(messages, boundary.userMessageId, clearId);
+    if (!previous.length) return [];
+    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+      messageRunIds: previous,
+      messageRoles: ["user", "assistant"],
+      recentMessageLimit: 20,
+    });
+    return messages.map((m) => m.role + ": " + m.text);
   });
   const prepare = Effect.fn("SuperAgent.delivery")(
     function* (
@@ -285,12 +303,22 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
       const snapshot = yield* store.subscribe().pipe(Stream.runHead);
       const cards =
         Option.isSome(snapshot) && snapshot.value.kind === "snapshot" ? snapshot.value.cards : [];
-      const projectList = (yield* visible).map((p) => ({
-        id: p.id,
-        title: p.title,
-        lastActivityAt: Date.parse(last.get(p.id)?.at ?? ""),
-        purpose: cards.find((c) => c.projectId === p.id)?.title ?? last.get(p.id)?.title ?? p.title,
-      }));
+      const projectList = yield* Effect.forEach(
+        yield* visible,
+        Effect.fnUntraced(function* (p) {
+          const latest = last.get(p.id);
+          const card = cards.find(
+            (c) => c.projectId === p.id && c.status !== "done" && c.status !== "dropped",
+          );
+          return {
+            id: p.id,
+            title: p.title,
+            lastActivityAt: Date.parse(latest?.at ?? ""),
+            purpose: latest || card ? yield* ProjectPurpose.read(p.workspaceRoot) : "",
+            recentTitle: latest?.title ?? card?.title ?? "",
+          };
+        }),
+      );
       const common = Rules.renderRuleBody(
         { ...config, sharedRules: "" },
         ruleTarget?.id ?? "",

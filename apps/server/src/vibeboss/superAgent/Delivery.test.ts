@@ -30,6 +30,7 @@ const data: Parameters<typeof Delivery.pack>[0] = {
     id,
     title: "项目" + id,
     purpose: "做" + id,
+    recentTitle: "活动" + id,
     lastActivityAt: id === "recent" ? 8 * day : 0,
   })),
   cards: [
@@ -162,15 +163,41 @@ it("never resets steering, respects successful compaction and differentiates a c
   expect(Delivery.needsFresh({ ...base, usage: { usedTokens: 61, maxTokens: 100 } })).toBe(true);
   expect(Delivery.needsFresh({ ...base, usage: null, chars: 400001 })).toBe(true);
   expect(Delivery.needsFresh({ ...base, steering: true, driverChanged: true })).toBe(false);
-  expect(
-    Delivery.recentMessages(
-      [
-        { id: "a", text: "secret", role: "user" },
-        { id: "b", text: "new", role: "assistant" },
-        { id: "c", text: "next", role: "user" },
-      ],
-      "c",
-      "b",
-    ),
-  ).toEqual(["assistant: new"]);
+});
+
+it("separates the project purpose from its latest activity even without a description", () => {
+  const { sections } = Delivery.pack({
+    ...data,
+    projects: data.projects.map((p) => (p.id === "busy" ? { ...p, purpose: "" } : p)),
+  });
+  expect(sections.projects).toContain("项目recent（recent） 做recent。最近在做：活动recent");
+  expect(sections.projects).toContain("项目busy（busy） 最近在做：活动busy");
+});
+it("uses the Chinese task card labels including the running activity", () => {
+  const cards = [
+    ["idea", undefined, "想法"],
+    ["draft", undefined, "未派出"],
+    ["running", undefined, "执行中"],
+    ["running", "reworking", "返工中"],
+    ["running", "resolving", "解决冲突中"],
+    ["running", "merging", "合并中"],
+    ["confirm", undefined, "待确认"],
+    ["approve", undefined, "待批准"],
+    ["error", undefined, "有异常"],
+    ["conflict", undefined, "有冲突"],
+    ["check", undefined, "待验收"],
+    ["waiting", undefined, "等待中"],
+  ] as const;
+  const text = Delivery.pack({
+    ...data,
+    cards: cards.map(([status, activity], index) => ({
+      ...data.cards[0]!,
+      number: index + 1,
+      status,
+      ...(activity ? { activity } : {}),
+    })),
+  }).sections.cards;
+  cards.forEach(([, , label], index) =>
+    expect(text).toContain("#" + (index + 1) + " 项目busy 开工 [" + label + "]"),
+  );
 });

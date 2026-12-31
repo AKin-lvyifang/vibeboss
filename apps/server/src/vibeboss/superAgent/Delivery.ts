@@ -7,6 +7,23 @@ import type { TaskCardSummary } from "@t3tools/contracts/vibebossTaskCards";
 import { SUPER_AGENT_ROLE, SUPER_AGENT_REMINDER, TASK_CARD_FALLBACK } from "./SuperAgentText.ts";
 
 const clip = (s: string, max: number) => Array.from(s).slice(0, max).join("");
+// Match the task card badge, including the activity override while running.
+const labels = {
+  idea: "想法",
+  draft: "未派出",
+  running: "执行中",
+  reworking: "返工中",
+  resolving: "解决冲突中",
+  merging: "合并中",
+  confirm: "待确认",
+  approve: "待批准",
+  error: "有异常",
+  conflict: "有冲突",
+  check: "待验收",
+  waiting: "等待中",
+  done: "已完成",
+  dropped: "不做了",
+} satisfies Record<TaskCardSummary["status"] | NonNullable<TaskCardSummary["activity"]>, string>;
 const day = 86400000;
 export const activeWindow = 14 * day;
 interface Input {
@@ -16,10 +33,16 @@ interface Input {
   files: boolean;
   toolsMissing: boolean;
   now: number;
-  projects: readonly { id: string; title: string; purpose: string; lastActivityAt: number }[];
+  projects: readonly {
+    id: string;
+    title: string;
+    purpose: string;
+    recentTitle: string;
+    lastActivityAt: number;
+  }[];
   cards: readonly Pick<
     TaskCardSummary,
-    "number" | "title" | "updatedAt" | "projectId" | "status"
+    "number" | "title" | "updatedAt" | "projectId" | "status" | "activity"
   >[];
   recent?: readonly string[];
 }
@@ -56,7 +79,7 @@ export function pack(input: Input) {
       " " +
       c.title +
       " [" +
-      c.status +
+      labels[c.status === "running" ? (c.activity ?? c.status) : c.status] +
       "]",
   );
   const sections = {
@@ -67,7 +90,19 @@ export function pack(input: Input) {
     story: "一起做过的事\n" + numbered(chapters.story.slice(-5)),
     projects: [
       "在进行的项目",
-      ...active.map((p) => p.title + "（" + p.id + "） " + p.purpose.replaceAll(/\s+/gu, " ")),
+      ...active.map((p) => {
+        const stop = !p.purpose || /[。！？.!?…]$/u.test(p.purpose) ? "" : "。";
+        return (
+          p.title +
+          "（" +
+          p.id +
+          "） " +
+          p.purpose +
+          stop +
+          "最近在做：" +
+          p.recentTitle.replaceAll(/\s+/gu, " ")
+        );
+      }),
       "另有 " + (projects.length - active.length) + " 个没列，听到不认识的先查，不要说没有",
     ].join("\n"),
     cards: "没做完的卡\n" + clip(cardLines.join("\n") || "无", 4000),
@@ -91,18 +126,4 @@ export function needsFresh(input: {
       (!input.compacts && input.age > day) ||
       (usage?.maxTokens ? usage.usedTokens > 0.6 * usage.maxTokens : input.chars > 400000))
   );
-}
-export function recentMessages(
-  messages: readonly { id: string; text: string; role: string }[],
-  currentId: string,
-  clearId?: string,
-) {
-  const last = messages.findIndex((m) => m.id === currentId);
-  const first = clearId ? messages.findIndex((m) => m.id === clearId) : 0;
-  if (first < 0 || last <= first) return [];
-  return messages
-    .slice(first, last)
-    .filter((m) => m.role === "user" || m.role === "assistant")
-    .slice(-20)
-    .map((m) => m.role + ": " + m.text);
 }
