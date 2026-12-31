@@ -745,6 +745,13 @@ export function undo(card: State, at: string): State | TaskCardError {
   if (!card.undo || card.undo.until <= at) return invalid("已超过可撤回时间。");
   return {
     ...card.undo.previous,
+    lead: card.lead,
+    leadThreadId: card.leadThreadId,
+    roles: card.roles,
+    pullRequests: card.pullRequests,
+    ...(card.meta?.taskFile
+      ? { meta: { ...card.undo.previous.meta, taskFile: card.meta.taskFile } }
+      : {}),
     revision: card.revision,
     updatedAt: at,
     unread: card.unread,

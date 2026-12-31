@@ -40,6 +40,8 @@ const uuid = Effect.flatMap(SecureRandom.SecureRandom, (r) => r.uuidV4()).pipe(
 const denied = () => error("forbidden", "Only the owning lead may modify this card.");
 const matches = (c: Model.State, id: string | number) => c.id === id || c.number === id;
 const live = (c: Model.State) => c.stage === "active" || c.stage === "waiting";
+const canContinue = (c: Model.State) =>
+  c.waiting?.reason === "paused" || c.waiting?.reason === "blocked";
 const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
 function verified(sources: readonly Model.Source[], quote: string) {
   const key = clean(quote);
@@ -154,13 +156,21 @@ function apply(
     (c.size !== "small" || (c.qa?.verdict === "failed" && i.qa.verdict === "passed"))
   )
     return Model.invalid("This card needs independent QA.");
+  const advancing = !!(
+    i.steps ||
+    i.start?.length ||
+    i.finish?.length ||
+    i.qa ||
+    i.state === "running" ||
+    i.progress?.state === "working"
+  );
   const stage =
     i.state === "running" || i.state === "error"
       ? "active"
       : (i.state ??
         (i.progress?.state === "waiting"
           ? "waiting"
-          : c.waiting?.reason === "paused"
+          : advancing && canContinue(c)
             ? "active"
             : c.stage));
   if (
@@ -240,17 +250,17 @@ function apply(
       }
     : null;
   return {
-    ...Struct.omit(c, ["unrecorded"]),
+    ...Struct.omit(c, ["unrecorded", "reason"]),
     ...(shipped ? { grants: c.grants.filter((g) => g.gate !== "ship" || g.scope !== "once") } : {}),
     steps,
     ask,
     qa,
     stage,
     idea,
-    ...(note ? { reason: note } : {}),
+    ...(note ? { reason: note } : !advancing && c.reason ? { reason: c.reason } : {}),
     waiting:
       stage === "waiting"
-        ? { reason: "blocked", autoStart: false, ...(note ? { note } : {}) }
+        ? { ...(c.waiting ?? { reason: "blocked", autoStart: false }), ...(note ? { note } : {}) }
         : null,
     title: i.title ?? c.title,
     description: i.description ?? c.description,
@@ -402,8 +412,8 @@ export function make(store: Store, actions: Actions, io: Ports) {
     return yield* store.change(
       { kind: "bind", input: { id, clientRequestId: "bind:" + task.taskId } },
       (s) => ({
-        ...s,
-        ...(s.waiting?.reason === "paused" ? { stage: "active" as const, waiting: null } : {}),
+        ...Struct.omit(s, ["reason"]),
+        ...(canContinue(s) ? { stage: "active" as const, waiting: null } : {}),
         lead: { ...s.lead, ...p.lead, running: true },
         meta: {
           ...s.meta,

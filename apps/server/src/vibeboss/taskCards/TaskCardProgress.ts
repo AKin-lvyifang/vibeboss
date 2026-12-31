@@ -21,6 +21,15 @@ export type Activity = {
   error?: string | undefined;
 };
 
+export function workerState(status: string): Model.State["roles"][number]["state"] {
+  return status === "completed"
+    ? "done"
+    : status === "failed"
+      ? "failed"
+      : status === "cancelled" || status === "interrupted"
+        ? "stopped"
+        : "running";
+}
 export function canWake(activity: Activity, cards: readonly Model.State[]) {
   return (
     !activity.active &&
@@ -333,14 +342,7 @@ export function make(
       const task = e.payload;
       if (task.origin !== "app_owned") return;
       const binding = yield* store.owner(task.id);
-      const state =
-        task.status === "completed"
-          ? "done"
-          : task.status === "failed"
-            ? "failed"
-            : task.status === "cancelled" || task.status === "interrupted"
-              ? "stopped"
-              : "running";
+      const state = workerState(task.status);
       if (!binding) return yield* store.endDeferred(thread, task.id, state);
       const card = yield* store.get(binding.id);
       if (!card.roles.some((r) => r.taskId === task.id && r.state !== state)) return;

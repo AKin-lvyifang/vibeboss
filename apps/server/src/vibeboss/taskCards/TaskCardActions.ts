@@ -74,6 +74,13 @@ export interface Ports {
   record: (r: TaskCardRecord) => Result<void>;
   readRecord?: (thread: ThreadId, id: string) => Result<TaskCardRecord>;
   running?: (threadId: ThreadId) => Result<RunId | null>;
+  activity?: (
+    threadId: ThreadId,
+    taskIds: readonly string[],
+  ) => Result<{
+    running: boolean;
+    workers: ReadonlyMap<string, Model.State["roles"][number]["state"]>;
+  }>;
   stop: (
     card: Model.State,
     tasks: readonly string[],
@@ -119,6 +126,7 @@ const reply: Readonly<Record<string, string>> = {
 };
 type Designer = { authorId: string | null; taskId?: string };
 type Input = {
+  expectedRevision?: number;
   selected?: Designer;
   rejected?: readonly Designer[];
   to?: Model.Move;
@@ -407,6 +415,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     attachments: Model.Source["attachments"] = [],
   ) {
     if (!c.leadThreadId) return yield* Model.invalid("任务尚未派出。");
+    if (source && c.stage === "done" && io.running) yield* io.running(c.leadThreadId);
     const body: Message = {
       id,
       threadId: c.leadThreadId,
@@ -475,7 +484,11 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       return yield* io.pr(c, op);
     }
     const at = yield* now;
-    const edit = { id: c.id, clientRequestId: id, expectedRevision: c.revision };
+    const edit = {
+      id: c.id,
+      clientRequestId: id,
+      expectedRevision: kind === "rework" ? (input.expectedRevision ?? c.revision) : c.revision,
+    };
     const to = kind === "start" && c.leadThreadId ? "resume" : (input.to ?? (kind as Model.Move));
     const stop = to === "later" || to === "recall" || to === "drop";
     if (stop) {
@@ -580,6 +593,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       return Model.toCard(updated);
     }
     if (!c.leadThreadId) return yield* Model.invalid("任务还没有主控会话。");
+    if (rework && io.running) yield* io.running(c.leadThreadId);
     if (!answer && !rework && kind !== "comment" && kind !== "adopt")
       return yield* Model.invalid("Unsupported action");
     const option = c.ask?.options.find((o) => o.id === input.optionId);
@@ -910,6 +924,24 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       cardId,
     );
   });
+  const reconcile = Effect.fn("TaskCardActions.reconcile")(function* (c: Model.State) {
+    if (c.stage !== "active" && c.stage !== "waiting") return;
+    yield* scheduleAsk(c);
+    if (!io.activity || !c.leadThreadId) return;
+    const ids = c.roles.flatMap((r) => (r.taskId && r.state === "running" ? [r.taskId] : []));
+    const { running, workers } = yield* io.activity(c.leadThreadId, ids);
+    const roles = c.roles.map((r) => {
+      if (!r.taskId || r.state !== "running") return r;
+      const state = workers.get(r.taskId) ?? "stopped";
+      return state === r.state ? r : { ...r, state };
+    });
+    if (c.lead?.running === running && roles.every((r, i) => r === c.roles[i])) return;
+    const updated = yield* store.change(
+      { kind: "role", input: { id: c.id, expectedRevision: c.revision } },
+      (s, at) => Model.completeIfReady({ ...s, lead: { ...s.lead, running }, roles }, at),
+    );
+    if (updated.stage === "done") yield* notify(updated);
+  });
   const recover = Effect.fn("TaskCardActions.recover")(function* (
     pending: Effect.Success<ReturnType<Store.Store["recover"]>>,
   ) {
@@ -934,6 +966,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         Effect.catchCause(Effect.logWarning),
       );
     }
+    for (const card of yield* store.list(undefined))
+      yield* reconcile(card).pipe(Effect.catchCause(Effect.logWarning));
   });
   return {
     nativeQuestion,
