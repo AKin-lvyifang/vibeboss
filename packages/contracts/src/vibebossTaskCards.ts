@@ -621,6 +621,7 @@ export class TaskCardError extends Schema.TaggedError<TaskCardError>()("TaskCard
     "undelivered",
     "forbidden",
     "unreachable",
+    "unavailable",
     "failed",
   ]),
   /** For agents and logs. Clients word the message from `code`. */
