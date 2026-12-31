@@ -26,6 +26,7 @@ import { vibeBossEnvironment } from "~/state/vibeboss";
 import { attachMcpAppDocumentLink } from "../../chat/mcpAppDocumentLink";
 import { Button } from "../../ui/button";
 import { pluginDownloads, withDownloadGesture } from "./pluginDownloads";
+import { createPluginMounts } from "./pluginMounts";
 import { loadPluginPanel } from "./pluginPanelAsset";
 import { Spinner } from "../../ui/spinner";
 
@@ -54,20 +55,45 @@ interface FrameProps {
 }
 
 export function PluginFrame(props: FrameProps) {
+  const connected = useEnvironmentConnected(props.environmentId);
+  const { id, surface, projectId, threadId, itemId } = props.input;
+  if (!connected) return <LoadingFrame />;
+  return (
+    <ConnectedPluginFrame
+      key={JSON.stringify([props.environmentId, id, surface, projectId, threadId, itemId])}
+      {...props}
+    />
+  );
+}
+
+function LoadingFrame() {
+  return (
+    <div className="grid min-h-20 place-items-center">
+      <Spinner />
+    </div>
+  );
+}
+
+function ConnectedPluginFrame(props: FrameProps) {
   const { environmentId, revision, input } = props;
-  const connected = useEnvironmentConnected(environmentId);
   const registry = use(RegistryContext);
   const gt = useGT();
+  const [mounts] = useState(createPluginMounts);
   const [view, setView] = useState<PluginView | null>(null);
-  const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const { id, surface, projectId, threadId, itemId } = input;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server owns a mount per live view. Close even if open settles after the user leaves.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the page on exit, not during a storage refresh.
   useEffect(() => {
-    if (!connected) return;
+    if (failed) return;
+    return mounts.clear;
+  }, [mounts, failed]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each storage revision opens a replacement server mount.
+  useEffect(() => {
+    if (failed) return;
     let disposed = false;
-    let mountId: string | undefined;
+    let opening: string | undefined;
     const release = (mounted: string) =>
       void runAtomCommand(
         registry,
@@ -94,38 +120,39 @@ export function PluginFrame(props: FrameProps) {
         if (!disposed) setFailed(true);
         return;
       }
-      mountId = result.value.mountId;
+      const { mountId } = result.value;
       if (disposed) return release(mountId);
+      opening = mountId;
       const value = result.value;
       const html = value.panelAsset
         ? await loadPluginPanel(environmentId, value.panelAsset).catch(() => null)
         : value.html;
       if (disposed) return;
+      opening = undefined;
       if (!html) {
         release(mountId);
-        mountId = undefined;
         setFailed(true);
         return;
       }
+      mounts.activate(mountId, () => release(mountId));
       setView({ ...value, html });
-      setFailed(false);
     });
     return () => {
       disposed = true;
-      if (mountId) release(mountId);
+      if (opening) release(opening);
     };
   }, [
+    mounts,
     registry,
     environmentId,
-    connected,
+    failed,
     id,
     surface,
     projectId,
     threadId,
     itemId,
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- reopen for a new storage revision or explicit retry.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- reopen for a new storage revision.
     revision,
-    attempt,
   ]);
 
   if (failed)
@@ -138,28 +165,29 @@ export function PluginFrame(props: FrameProps) {
           onClick={() => {
             setFailed(false);
             setView(null);
-            setAttempt(attempt + 1);
           }}
         >{gt`Retry`}</Button>
       </div>
     );
-  if (!view || !connected)
-    return (
-      <div className="grid min-h-20 place-items-center">
-        <Spinner />
-      </div>
-    );
+  if (!view) return <LoadingFrame />;
   return (
     <PluginDocument
       key={view.plugin.digest}
       {...props}
       view={view}
+      mounts={mounts}
       onFailure={() => setFailed(true)}
     />
   );
 }
 
-function PluginDocument(props: FrameProps & { view: PluginView; onFailure: () => void }) {
+function PluginDocument(
+  props: FrameProps & {
+    view: PluginView;
+    mounts: ReturnType<typeof createPluginMounts>;
+    onFailure: () => void;
+  },
+) {
   const { view, environmentId, fullscreen, chart, onHeight, onFailure } = props;
   const registry = use(RegistryContext);
   const theme = useHtmlRenderTheme();
@@ -232,13 +260,14 @@ function PluginDocument(props: FrameProps & { view: PluginView; onFailure: () =>
         };
       },
       callTool: async ({ name, arguments: args }) => {
-        const { mountId } = read().view;
+        const lease = props.mounts.acquire();
+        if (!lease) throw new McpAppHostRefusal({ message: "stopped" });
         const result = await runAtomCommand(
           registry,
           invoke,
-          { environmentId, input: { mountId, tool: name, input: args } },
+          { environmentId, input: { mountId: lease.mountId, tool: name, input: args } },
           { reportFailure: false },
-        );
+        ).finally(lease.release);
         if (result._tag === "Success") return toolResult(result.value);
         const error = squashAtomCommandFailure(result);
         const reason =
