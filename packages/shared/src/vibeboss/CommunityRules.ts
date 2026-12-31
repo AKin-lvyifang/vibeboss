@@ -4,6 +4,13 @@ export const itemPattern = /^[a-z0-9][a-z0-9-]{0,38}\.[a-z0-9][a-z0-9-]{0,99}$/u
 export const reservedName = /vibe[\s_-]*boss|官方|认证|\bofficial\b|\bverified\b/iu;
 export const maxBytes = 50_000_000;
 export const pluginFiles = ["plugin.json", "panel.html", "tools.js", "SKILL.md"] as const;
+export const pluginFileLimits = {
+  "plugin.json": 65_536,
+  "tools.js": 5 * 1024 * 1024,
+  "panel.html": maxBytes,
+  "SKILL.md": 65_536,
+} as const;
+
 export function safeName(name: string) {
   return (
     name.length <= 280 &&

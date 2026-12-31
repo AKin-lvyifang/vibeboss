@@ -1,4 +1,9 @@
 {
+  "ce4ab1efa8717f03": "Plugin kan inte exportera körbara filer eller installationspaket.",
+  "c36831d56a9d791f": "Plugin kan bara exportera inbäddade filer.",
+  "b48d84feaee86f21": "Klicka på exportknappen i pluginet för att spara filen.",
+  "d1a007f21d61ef5c": "Varje fil som exporteras av ett plugin får vara högst 25 MB.",
+  "475ae37d2d777d6a": "Pluginet får vara högst 50 MB före och efter uppackning. Gränsen för verktygskod är 5 MB och för manifest och guide 64 KB vardera.",
   "c1448b1a11ddc95b": "Installerar cirka 200 MB. Det kan ta några minuter.",
   "02d77c5cd1e5c193": ["Den här agenten kräver Node.js ", ["range"], ". Installera en kompatibel version och försök igen."],
   "dc6079f3133800d2": "Det gick inte att ladda ned Antigravity. Försök igen med ett nätverk eller en proxy som kan nå Google.",

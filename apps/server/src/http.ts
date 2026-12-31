@@ -59,6 +59,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as NodeZlib from "node:zlib";
+import * as Plugins from "./vibeboss/plugins/Plugins.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
@@ -855,7 +856,7 @@ export const withRootRequestSpans = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
     ),
   );
 
-export const layerAssetRoute = HttpRouter.add(
+const assetRoute = HttpRouter.route(
   "GET",
   `${ASSET_ROUTE_PREFIX}/*`,
   Effect.gen(function* () {
@@ -944,7 +945,18 @@ export const layerAssetRoute = HttpRouter.add(
       Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
     );
   }),
-  SIGNED_URL_ROUTE_OPTIONS,
+);
+
+// Plugin services are available at route registration, not in the per-request context.
+export const layerAssetRoute = Layer.unwrap(
+  Effect.map(Plugins.Runtime, (engine) =>
+    HttpRouter.add(
+      "GET",
+      assetRoute.path,
+      assetRoute.handler.pipe(Effect.provideService(Plugins.Runtime, engine)),
+      SIGNED_URL_ROUTE_OPTIONS,
+    ),
+  ),
 );
 
 export const layerAttachmentUploadRoute = HttpRouter.add(

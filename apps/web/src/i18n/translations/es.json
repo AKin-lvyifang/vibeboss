@@ -1,4 +1,9 @@
 {
+  "ce4ab1efa8717f03": "Los complementos no pueden exportar ejecutables ni instaladores.",
+  "c36831d56a9d791f": "Los complementos solo pueden exportar archivos incrustados.",
+  "b48d84feaee86f21": "Pulsa el botón de exportar del complemento para guardar el archivo.",
+  "d1a007f21d61ef5c": "Cada archivo exportado por un complemento debe ocupar como máximo 25 MB.",
+  "475ae37d2d777d6a": "El complemento no puede superar 50 MB comprimido ni descomprimido, 5 MB de código de herramientas o 64 KB por manifiesto o guía.",
   "c1448b1a11ddc95b": "Se están instalando unos 200 MB. Puede tardar unos minutos.",
   "02d77c5cd1e5c193": ["Este agente requiere Node.js ", ["range"], ". Instala una versión compatible y vuelve a intentarlo."],
   "dc6079f3133800d2": "No se pudo descargar Antigravity. Vuelve a intentarlo con una red o un proxy que permita acceder a Google.",

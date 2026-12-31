@@ -8,6 +8,9 @@ import {
   type PluginOpen,
 } from "@t3tools/contracts/vibebossPlugins";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ServerConfig from "../../config.ts";
 import * as Clock from "effect/Clock";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Schema from "effect/Schema";
@@ -42,12 +45,28 @@ export const ensurePluginSchema = Effect.gen(function* () {
   yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_plugin_catalog (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)`;
 });
 
+const panelHash = (html: string) =>
+  Effect.promise(async () =>
+    Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(html))).toString(
+      "hex",
+    ),
+  );
+
 const loadPackages = Effect.flatMap(
   Effect.promise(() => import("./PluginPackages.ts")),
   (module) => module.makePackages,
 );
 export const makeStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const fs = yield* FileSystem.FileSystem,
+    path = yield* Path.Path;
+  const panels = path.join(
+    (yield* ServerConfig.ServerConfig).stateDir,
+    "vibeboss",
+    "plugins",
+    "panels",
+  );
+  const panelPath = (plugin: PluginListing) => path.join(panels, plugin.id, plugin.digest);
   const services = yield* Effect.context<Effect.Services<typeof loadPackages>>();
   const packages = yield* Effect.cached(loadPackages.pipe(Effect.provideContext(services)));
   const runner = yield* Effect.cached(
@@ -240,7 +259,7 @@ export const makeStore = Effect.gen(function* () {
       Effect.mapError(sqlFailure),
     );
     if (!row) return yield* new PluginError({ reason: "load_failed" });
-    return decodeJson(row.body) as Files;
+    return decodeJson(row.body) as Files & { panelDigest?: string };
   });
   const target = Effect.fn("PluginStore.target")(function* (
     { id, digest }: Selection,
@@ -263,6 +282,9 @@ export const makeStore = Effect.gen(function* () {
     const old = yield* files(current);
     const { fileNames, retrieve } = yield* packages;
     const next = yield* retrieve(plugin);
+    const panelChanged = old.panelDigest
+      ? old.panelDigest !== (yield* panelHash(next["panel.html"]))
+      : old["panel.html"] !== next["panel.html"];
     const consentRef = yield* nonce;
     consents.set(client.key, {
       id: selection.id,
@@ -273,7 +295,9 @@ export const makeStore = Effect.gen(function* () {
     return {
       current,
       target: plugin,
-      changedFiles: fileNames.filter((name) => old[name] !== next[name]),
+      changedFiles: fileNames.filter((name) =>
+        name === "panel.html" ? panelChanged : old[name] !== next[name],
+      ),
       consentRef,
     };
   });
@@ -306,10 +330,25 @@ export const makeStore = Effect.gen(function* () {
             return yield* changed();
           consents.delete(client.key);
         } else if (input.consentRef) return yield* changed();
+        const html = bundle["panel.html"];
+        let stored: Files & { panelDigest?: string } = bundle;
+        if (Buffer.byteLength(html) > 256 * 1024) {
+          const file = panelPath(plugin);
+          const temp = file + "." + (yield* nonce);
+          yield* fs
+            .makeDirectory(path.dirname(file), { recursive: true })
+            .pipe(Effect.mapError(sqlFailure));
+          yield* fs.writeFileString(temp, html, { flag: "wx", mode: 0o600 }).pipe(
+            Effect.andThen(fs.rename(temp, file)),
+            Effect.onError(() => fs.remove(temp, { force: true }).pipe(Effect.ignore)),
+            Effect.mapError(sqlFailure),
+          );
+          stored = { ...bundle, "panel.html": "", panelDigest: yield* panelHash(html) };
+        }
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`INSERT OR REPLACE INTO vibeboss_plugin_files(id,digest,body) VALUES(${input.id},${input.digest},${encodeJson(bundle)})`;
+              yield* sql`INSERT OR REPLACE INTO vibeboss_plugin_files(id,digest,body) VALUES(${input.id},${input.digest},${encodeJson(stored)})`;
               yield* sql`DELETE FROM vibeboss_plugin_files WHERE id=${input.id} AND digest NOT IN (${input.digest},${previous?.digest ?? input.digest})`;
               yield* save({
                 plugin,
@@ -320,6 +359,10 @@ export const makeStore = Effect.gen(function* () {
             }),
           )
           .pipe(Effect.mapError(sqlFailure));
+        for (const old of [current?.plugin, current?.previous]) {
+          if (old && old.digest !== input.digest && old.digest !== previous?.digest)
+            yield* fs.remove(panelPath(old), { force: true }).pipe(Effect.ignore);
+        }
         stopAll(input.id);
       }),
     );
@@ -466,6 +509,7 @@ export const makeStore = Effect.gen(function* () {
     list,
     installed,
     files,
+    panelPath,
     snapshot,
     refresh,
     prepare,

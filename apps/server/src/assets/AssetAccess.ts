@@ -45,6 +45,7 @@ import * as Stream from "effect/Stream";
 
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as AssetSigner from "./AssetSigner.ts";
+import * as Plugins from "../vibeboss/plugins/Plugins.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -129,6 +130,15 @@ const isPreviewDependencyPath = (filePath: string, path: Path.Path) =>
   PREVIEW_ASSET_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
 const AssetClaimsSchema = Schema.Union([
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("plugin-panel"),
+    id: Schema.String,
+    digest: Schema.String,
+    release: Schema.String,
+    panelDigest: Schema.String,
+    expiresAt: Schema.Number,
+  }),
   Schema.Struct({
     version: Schema.Literal(1),
     kind: Schema.Literal("workspace-file"),
@@ -1008,6 +1018,30 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
+// Only the authorized plugin open operation can mint a panel, never assets.createUrl.
+export const issuePluginPanel = Effect.fn("AssetAccess.issuePluginPanel")(function* (
+  plugin: { id: string; digest: string; version: string },
+  panelDigest: string,
+) {
+  const expiresAt = (yield* Clock.currentTimeMillis) + 120_000;
+  const payload = base64UrlEncode(
+    encodeAssetClaims({
+      version: 1,
+      kind: "plugin-panel",
+      id: plugin.id,
+      release: plugin.version,
+      digest: plugin.digest,
+      panelDigest,
+      expiresAt,
+    }),
+  );
+  const signature = yield* (yield* AssetSigner.AssetSigner).sign(payload);
+  return {
+    relativeUrl: `${ASSET_ROUTE_PREFIX}/${payload}.${signature}/panel.bin`,
+    digest: panelDigest,
+  };
+});
+
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,
   relativePath: string,
@@ -1025,6 +1059,35 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   const claims = decodeClaims(encodedPayload);
   if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
 
+  if (claims.kind === "plugin-panel") {
+    if (relativePath !== "panel.bin") return null;
+    const engine = yield* Plugins.Runtime;
+    if (!engine) return null;
+    const { store } = engine;
+    return yield* Effect.gen(function* () {
+      const active = yield* store.installed(claims.id, claims.digest);
+      if (
+        !active.enabled ||
+        active.blockedReason ||
+        active.plugin.version !== claims.release ||
+        (yield* store.restricted(active.plugin)) ||
+        (yield* store.files(active.plugin)).panelDigest !== claims.panelDigest
+      )
+        return null;
+      const path = store.panelPath(active.plugin);
+      const file = yield* openMediaFile(path);
+      return file && file.info.nlink === 1n && file.info.size <= 50_000_000n
+        ? ({
+            kind: "file",
+            path,
+            file,
+            download: true,
+            fileName: "panel.bin",
+            mimeType: "text/plain",
+          } as const)
+        : null;
+    }).pipe(Effect.orElseSucceed(() => null));
+  }
   if (claims.kind === "attachment") {
     const config = yield* ServerConfig.ServerConfig;
     const attachmentPath = resolveAttachmentPathById({

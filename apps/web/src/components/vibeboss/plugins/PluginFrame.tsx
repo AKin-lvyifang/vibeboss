@@ -13,7 +13,7 @@ import {
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
 } from "@t3tools/shared/mcpApp";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { use, useEffect, useRef, useState, type RefObject } from "react";
 import { APP_VERSION } from "~/branding";
 import { isElectron } from "~/env";
@@ -25,6 +25,8 @@ import { useEnvironmentConnected } from "~/state/environments";
 import { vibeBossEnvironment } from "~/state/vibeboss";
 import { attachMcpAppDocumentLink } from "../../chat/mcpAppDocumentLink";
 import { Button } from "../../ui/button";
+import { pluginDownloads, withDownloadGesture } from "./pluginDownloads";
+import { loadPluginPanel } from "./pluginPanelAsset";
 import { Spinner } from "../../ui/spinner";
 
 const { open, invoke, close } = vibeBossEnvironment.plugins;
@@ -87,17 +89,26 @@ export function PluginFrame(props: FrameProps) {
         },
       },
       { reportFailure: false },
-    ).then((result) => {
+    ).then(async (result) => {
       if (result._tag !== "Success") {
         if (!disposed) setFailed(true);
         return;
       }
       mountId = result.value.mountId;
-      if (disposed) release(mountId);
-      else {
-        setView(result.value);
-        setFailed(false);
+      if (disposed) return release(mountId);
+      const value = result.value;
+      const html = value.panelAsset
+        ? await loadPluginPanel(environmentId, value.panelAsset).catch(() => null)
+        : value.html;
+      if (disposed) return;
+      if (!html) {
+        release(mountId);
+        mountId = undefined;
+        setFailed(true);
+        return;
       }
+      setView({ ...value, html });
+      setFailed(false);
     });
     return () => {
       disposed = true;
@@ -154,10 +165,12 @@ function PluginDocument(props: FrameProps & { view: PluginView; onFailure: () =>
   const theme = useHtmlRenderTheme();
   const locale = useLocale();
   const [proof] = useState(randomUUID);
+  const messages = useMessages();
   const hostRef = useRef<McpAppHost | null>(null);
   const updateResult = useRef<((view: PluginView) => void) | null>(null);
   const read = useStableCallback(() => ({
     view,
+    messages,
     theme,
     locale,
     fullscreen,
@@ -165,13 +178,18 @@ function PluginDocument(props: FrameProps & { view: PluginView; onFailure: () =>
     onHeight,
     onFailure,
   }));
-  const html = injectMcpAppDocumentBootstrap(injectMcpAppThemeBootstrap(view.html), proof);
+  const html = withDownloadGesture(
+    injectMcpAppDocumentBootstrap(injectMcpAppThemeBootstrap(view.html), proof),
+    proof,
+  );
   const attach = useStableCallback((frame: HTMLIFrameElement) => {
     let pending: ((blob: Blob | null) => void) | undefined;
+    const save = pluginDownloads(frame, props.name, read().messages);
     const link = attachMcpAppDocumentLink(
       frame,
       proof,
       (message) => {
+        if (message === proof) return save.activate();
         if (
           pending &&
           message instanceof Blob &&
@@ -239,7 +257,8 @@ function PluginDocument(props: FrameProps & { view: PluginView; onFailure: () =>
       openLink: refuse,
       updateModelContext: refuse,
       sendMessage: refuse,
-      downloadFile: refuse,
+      downloadMessageLimit: save.limit,
+      downloadFile: save.downloadFile,
     });
     hostRef.current = host;
     const stop = observeResize(frame, () => host.updateHostContext());

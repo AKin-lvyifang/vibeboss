@@ -117,6 +117,7 @@ export type PluginOpen = typeof PluginOpen.Type;
 export const PluginView = Schema.Struct({
   mountId: Text,
   html: Text,
+  panelAsset: Schema.optionalKey(Schema.Struct({ relativeUrl: Text, digest: MarketDigest })),
   plugin: PluginListing,
   surface: Surface,
   revision: NonNegativeInt,
@@ -130,6 +131,7 @@ export class PluginError extends Schema.TaggedError<PluginError>()("PluginError"
   reason: Schema.Literals([
     "offline",
     "bad_package",
+    "too_large",
     "write_failed",
     "not_found",
     "delist",

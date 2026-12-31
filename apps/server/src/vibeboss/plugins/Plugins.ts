@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 import * as Effect from "effect/Effect";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Projects from "../../project/ProjectService.ts";
+import type * as AssetSigner from "../../assets/AssetSigner.ts";
 import { makeStore, type Client } from "./PluginStore.ts";
 
 // Stop is also available to the user in another open view of the same environment.
@@ -46,6 +47,7 @@ const decodeCard = Schema.decodeUnknownEffect(
 );
 export const make = Effect.gen(function* () {
   const store = yield* makeStore;
+  const signing = yield* Effect.context<AssetSigner.AssetSigner>();
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* Projects.ProjectService;
   const { mounts } = store;
@@ -233,13 +235,24 @@ export const make = Effect.gen(function* () {
         : first
           ? (yield* call(client, input, first.name, {}, plugin.digest)).output
           : undefined;
-    const html = injectMcpAppCsp((yield* store.files(plugin))["panel.html"], undefined);
+    const files = yield* store.files(plugin);
     const mountId = yield* nonce;
     const current = yield* active(client, input, plugin.digest);
+    const panelAsset = files.panelDigest
+      ? yield* (yield* Effect.promise(() => import("../../assets/AssetAccess.ts")))
+          .issuePluginPanel(plugin, files.panelDigest)
+          .pipe(Effect.provideContext(signing), Effect.mapError(unavailable))
+      : undefined;
     mounts.set(mountId, { ...input, client: client.key, digest: plugin.digest });
     return {
       mountId,
-      html,
+      html: injectMcpAppCsp(
+        panelAsset
+          ? "<p>请更新 VibeBoss 后打开此插件。 Update VibeBoss to open this plugin.</p>"
+          : files["panel.html"],
+        undefined,
+      ),
+      ...(panelAsset ? { panelAsset } : {}),
       plugin,
       surface: input.surface,
       revision: current.revision,

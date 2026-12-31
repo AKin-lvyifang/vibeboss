@@ -98,6 +98,7 @@ export interface McpAppHostOptions {
     readonly structuredContent?: Record<string, unknown>;
   }) => Promise<void>;
   readonly requestDisplayMode: (mode: McpAppDisplayMode) => Promise<McpAppDisplayMode>;
+  readonly downloadMessageLimit?: { readonly bytes: number; readonly onExceeded: () => void };
   readonly downloadFile: (files: ReadonlyArray<McpAppDownload>) => Promise<void>;
   readonly onRequestTeardown: () => void;
   readonly onSizeChanged: (size: { readonly width?: number; readonly height?: number }) => void;
@@ -423,7 +424,13 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         if (requestId !== undefined) fail(requestId, -32602, "Params must be JSON.");
         return;
       }
-      if (encoder.encode(json).byteLength > MAX_MESSAGE_BYTES) {
+      const download =
+        requestId !== undefined && data.method === "ui/download-file"
+          ? options.downloadMessageLimit
+          : undefined;
+      const limit = download?.bytes ?? MAX_MESSAGE_BYTES;
+      if (json.length > limit || encoder.encode(json).byteLength > limit) {
+        download?.onExceeded();
         if (requestId !== undefined) fail(requestId, -32600, "Message too large.");
         return;
       }

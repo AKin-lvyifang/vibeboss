@@ -1,4 +1,9 @@
 {
+  "ce4ab1efa8717f03": "Les plugins ne peuvent pas exporter de fichiers exécutables ni de programmes d’installation.",
+  "c36831d56a9d791f": "Les plugins ne peuvent exporter que des fichiers intégrés.",
+  "b48d84feaee86f21": "Pour enregistrer un fichier, cliquez sur le bouton d’exportation du plugin.",
+  "d1a007f21d61ef5c": "Chaque fichier exporté par un plugin est limité à 25 Mo.",
+  "475ae37d2d777d6a": "La taille du plugin est limitée à 50 Mo avant et après extraction, le code des outils à 5 Mo et le manifeste et le guide à 64 Ko chacun.",
   "c1448b1a11ddc95b": "Installation d’environ 200 Mo en cours. Cela peut prendre quelques minutes.",
   "02d77c5cd1e5c193": ["Cet agent nécessite Node.js ", ["range"], ". Installez une version compatible et réessayez."],
   "dc6079f3133800d2": "Impossible de télécharger Antigravity. Réessayez avec un réseau ou un proxy qui permet d’accéder à Google.",

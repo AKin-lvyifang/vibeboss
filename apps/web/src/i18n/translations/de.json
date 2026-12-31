@@ -1,4 +1,9 @@
 {
+  "ce4ab1efa8717f03": "Plugins können keine ausführbaren Dateien oder Installationspakete exportieren.",
+  "c36831d56a9d791f": "Plugins können nur eingebettete Dateien exportieren.",
+  "b48d84feaee86f21": "Klicke im Plugin auf „Exportieren“, um eine Datei zu speichern.",
+  "d1a007f21d61ef5c": "Jede exportierte Datei darf höchstens 25 MB groß sein.",
+  "475ae37d2d777d6a": "Plugins dürfen vor und nach dem Entpacken höchstens 50 MB groß sein. Für Toolcode gelten 5 MB, für Manifest und Anleitung jeweils 64 KB.",
   "c1448b1a11ddc95b": "Etwa 200 MB werden installiert. Das kann einige Minuten dauern.",
   "02d77c5cd1e5c193": ["Dieser Agent benötigt Node.js ", ["range"], ". Installieren Sie eine passende Version und versuchen Sie es erneut."],
   "dc6079f3133800d2": "Antigravity konnte nicht heruntergeladen werden. Versuchen Sie es mit einem Netzwerk oder Proxy, der Google erreichen kann.",

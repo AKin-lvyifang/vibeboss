@@ -12,7 +12,12 @@ import * as NodeVM from "node:vm";
 import { openMediaFile, streamMediaFile } from "../../assets/MediaFile.ts";
 import { makeIsServerInternalPath } from "../../auth/serverInternalPaths.ts";
 import { isWithinRoot } from "../../workspace/KnownWorkspaces.ts";
-import { fileNames, limits, manifestProblem, type Files } from "./PluginPackages.ts";
+import {
+  maxBytes,
+  pluginFileLimits as limits,
+  pluginFiles as fileNames,
+} from "@t3tools/shared/VibeBossCommunityRules";
+import { manifestProblem, type Files } from "./PluginPackages.ts";
 
 export class TrialError extends Schema.TaggedError<TrialError>()("PluginTrialError", {
   file: Schema.String,
@@ -54,7 +59,17 @@ export const readTrial = Effect.fn("PluginTrial.read")(function* (
   for (const name of fileNames) {
     const file = path.join(folder, name);
     const missing = () => problem(name, "", "请补齐可读取的普通 UTF-8 文件，不要使用链接。");
-    const invalid = () => problem(name, "", "文件为空或超过大小限制，请精简内容后再试。");
+    const invalid = () => problem(name, "", "文件内容不能为空。");
+    const tooLarge = (size: bigint) =>
+      problem(
+        name,
+        "",
+        size > BigInt(maxBytes - bytes)
+          ? "插件页面和整个插件均不能超过 50 MB。请精简内容后再试。"
+          : name === "tools.js"
+            ? "工具代码不能超过 5 MB。"
+            : "文件不能超过 64 KB。",
+      );
     if (
       (yield* internal(file)) ||
       (yield* fs.realPath(file).pipe(Effect.mapError(missing))) !== file
@@ -67,12 +82,13 @@ export const readTrial = Effect.fn("PluginTrial.read")(function* (
       (yield* fs.realPath(file).pipe(Effect.mapError(missing))) !== file
     )
       return yield* missing();
-    const max = BigInt(limits[name]);
-    if (!opened.info.size || opened.info.size > max) return yield* invalid();
+    const max = BigInt(Math.min(limits[name], maxBytes - bytes));
+    if (opened.info.size > max) return yield* tooLarge(opened.info.size);
+    if (!opened.info.size) return yield* invalid();
     const stream = streamMediaFile(opened, 0n, max + 1n);
     if (!stream) return yield* missing();
     const body = Buffer.concat(yield* Stream.runCollect(stream).pipe(Effect.mapError(missing)));
-    if (body.length > max) return yield* invalid();
+    if (body.length > max) return yield* tooLarge(BigInt(body.length));
     bytes += body.length;
     const text = yield* Effect.try({
       try: () => new TextDecoder("utf-8", { fatal: true }).decode(body),
