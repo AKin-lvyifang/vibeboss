@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -7,7 +6,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { isElectron } from "../../../env";
 import { usePrimaryEnvironmentId } from "../../../state/environments";
-import { environmentPresentations } from "../../../state/presentation";
+import { SingleEnvironmentMenu } from "../../settings/SettingsScopeSentence";
 import { Button } from "../../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { SidebarInset } from "../../ui/sidebar";
@@ -25,8 +24,7 @@ import css from "./Community.module.css";
 export function CommunityPage() {
   const primary = usePrimaryEnvironmentId();
   const target = useSearch({ from: "/_chat/community", select: (s) => s.environmentId });
-  const known = useAtomValue(environmentPresentations.presentationsAtom);
-  const environmentId = target && known.has(target) ? target : primary;
+  const environmentId = target ?? primary;
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden">
       {environmentId ? <Community key={environmentId} environmentId={environmentId} /> : null}
@@ -84,7 +82,7 @@ function Community({ environmentId }: { environmentId: EnvironmentId }) {
   const installed = () =>
     void navigate({
       to: "/settings/capabilities",
-      search: { tab: pluginTab ? "plugins" : "skills" },
+      search: { environmentId, tab: pluginTab ? "plugins" : "skills" },
     });
   const retry = (
     <Button size="sm" disabled={store.loading} onClick={store.retry}>
@@ -170,6 +168,17 @@ function Community({ environmentId }: { environmentId: EnvironmentId }) {
           ref={scroll}
         >
           <div className={css.inner}>
+            <div className="flex min-w-0 empty:hidden">
+              <SingleEnvironmentMenu
+                environmentId={environmentId}
+                onChange={(next) =>
+                  void navigate({
+                    to: "/community",
+                    search: { environmentId: next, ...(search.tab ? { tab: search.tab } : {}) },
+                  })
+                }
+              />
+            </div>
             {!pluginTab && !data?.index.skills.length && plugins.items.length ? tabs : null}
             {pluginTab ? (
               <PluginCatalog store={plugins} rank={rank} onRank={showRank}>

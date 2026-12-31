@@ -27,9 +27,10 @@ import { useContext, useState } from "react";
 import { cn } from "~/lib/utils";
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
-import { primaryServerConfigAtom, serverEnvironment } from "../../state/server";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
+import { SingleEnvironmentMenu } from "../settings/SettingsScopeSentence";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -70,7 +71,7 @@ import { InstalledPlugins, DelistedSkillAction } from "./InstalledCommunityItems
 import { LarkMcpDialog } from "./LarkMcpDialog";
 import { McpFailureBadge, McpFailureNotice } from "./McpFailureMarks";
 import { UnifiedMcpPanel, type UnifiedPanelMode, type UnifiedSubmit } from "./UnifiedMcpPanel";
-import { ProviderIcon, providerName, useVibeBossState, VibeBossPage } from "./VibeBossShared";
+import { ProviderIcon, providerName, useVibeBossStateFor, VibeBossPage } from "./VibeBossShared";
 
 type Filter = "all" | "shared" | "own" | "differs";
 
@@ -115,6 +116,7 @@ const formatShare = (value: number, window: number) => `${((value / window) * 10
 
 /** Selected agent in front; the rest tuck behind it and fan out on hover. */
 function AgentStack(props: {
+  environmentId: EnvironmentId | null;
   agents: ReadonlyArray<PageAgent>;
   selected: string;
   roles: (agent: PageAgent) => string;
@@ -150,7 +152,7 @@ function AgentStack(props: {
               />
             }
           >
-            <ProviderIcon provider={agent.provider} />
+            <ProviderIcon environmentId={props.environmentId} provider={agent.provider} />
           </SharedTooltipTrigger>
         );
       })}
@@ -192,7 +194,11 @@ function useInstanceCapabilities(
   };
 }
 
-function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> }) {
+function InstallIcons(props: {
+  environmentId: EnvironmentId | null;
+  item: PageItem;
+  agents: ReadonlyArray<PageAgent>;
+}) {
   const gt = useGT();
   const installs = props.agents.flatMap((agent) => {
     const install = installOf(props.item, agent.key);
@@ -222,7 +228,7 @@ function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> 
             />
           }
         >
-          <ProviderIcon provider={agent.provider} />
+          <ProviderIcon environmentId={props.environmentId} provider={agent.provider} />
         </SharedTooltipTrigger>
       ))}
     </span>
@@ -230,14 +236,16 @@ function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> 
 }
 
 export function CapabilitiesPage({
+  environmentId,
   initialSection = "skills",
 }: {
-  initialSection?: "skills" | "plugins" | undefined;
+  environmentId: EnvironmentId | null;
+  initialSection?: VibeBossCapabilitySection | undefined;
 }) {
   const navigate = useNavigate();
   const gt = useGT();
   const m = useMessages();
-  const { environmentId, data: vibeboss } = useVibeBossState();
+  const { data: vibeboss } = useVibeBossStateFor(environmentId);
   const { data, error, refresh } = useEnvironmentQuery(
     environmentId === null ? null : vibeBossEnvironment.capabilities({ environmentId, input: {} }),
   );
@@ -252,7 +260,8 @@ export function CapabilitiesPage({
   const installBuiltin = useAtomCommand(vibeBossEnvironment.installBuiltin);
   const [installing, setInstalling] = useState(false);
   const [larkMcpOpen, setLarkMcpOpen] = useState(false);
-  const serverConfig = useAtomValue(primaryServerConfigAtom);
+  const configAtom = serverEnvironment.configValueAtom(environmentId);
+  const serverConfig = useAtomValue(configAtom);
   const mayListPlugins = useAtomValue(
     vibeBossEnvironment.plugins.list.permissionAtom(environmentId),
   );
@@ -425,7 +434,7 @@ export function CapabilitiesPage({
    */
   const writeUnified = async (name: string, config: McpServerConfig | null) => {
     if (config?.enabled === true) {
-      const latest = registry.get(primaryServerConfigAtom)?.settings.mcpServers ?? {};
+      const latest = registry.get(configAtom)?.settings.mcpServers ?? {};
       const current = Object.hasOwn(latest, name) ? latest[name] : undefined;
       const missing = missingValues(config, current);
       if (missing.length > 0) {
@@ -872,7 +881,7 @@ export function CapabilitiesPage({
                     />
                   }
                 >
-                  <ProviderIcon provider={agent.provider} />
+                  <ProviderIcon environmentId={environmentId} provider={agent.provider} />
                 </SharedTooltipTrigger>
               );
             })}
@@ -1020,6 +1029,7 @@ export function CapabilitiesPage({
   return (
     <VibeBossPage
       title={gt`Skills, MCP & plugins`}
+      wrapActions
       asideOverWide
       aside={
         panel ? (
@@ -1035,14 +1045,40 @@ export function CapabilitiesPage({
         ) : null
       }
       actions={
-        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-          <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/community" })}>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 py-1.5">
+          {environmentId ? (
+            <SingleEnvironmentMenu
+              environmentId={environmentId}
+              onChange={(next) =>
+                void navigate({
+                  to: "/settings/capabilities",
+                  search: { environmentId: next, tab: section },
+                })
+              }
+            />
+          ) : null}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!environmentId}
+            onClick={() =>
+              environmentId &&
+              void navigate({
+                to: "/community",
+                search: {
+                  environmentId,
+                  ...(section === "plugins" ? { tab: "plugins" as const } : {}),
+                },
+              })
+            }
+          >
             <MessageSquareCodeIcon />
             {gt`Developer community`}
           </Button>
           {selected ? (
-            <div className="scrollbar-none min-w-0 overflow-x-auto">
+            <div className="scrollbar-none ml-auto min-w-0 overflow-x-auto">
               <AgentStack
+                environmentId={environmentId}
                 agents={agents}
                 selected={selected.key}
                 roles={roles}
@@ -1337,7 +1373,7 @@ export function CapabilitiesPage({
                       failures={mcpFailures.agent.get(item.name)}
                     />
                   ) : null}
-                  <InstallIcons item={item} agents={agents} />
+                  <InstallIcons environmentId={environmentId} item={item} agents={agents} />
                   {tokensFor(item)}
                 </div>
                 {switchFor(section, item)}
