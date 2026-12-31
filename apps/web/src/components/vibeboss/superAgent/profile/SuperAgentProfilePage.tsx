@@ -12,7 +12,7 @@ import type { RobotPlay } from "./PixelRobot";
 import type { ProfileChapters } from "./profile.logic";
 import { ProfileCard } from "./ProfileCard";
 import { ProfileHistoryDialog, type ProfileHistory } from "./ProfileHistoryDialog";
-import { type PassageSave, ProfileJournal, type ProfileProblem } from "./ProfileJournal";
+import { type PassageSave, ProfileJournal } from "./ProfileJournal";
 import type { RobotAction } from "./robot";
 import styles from "./SuperAgentProfile.module.css";
 import { useLevelUp } from "./useLevelUp";
@@ -28,7 +28,7 @@ export interface SuperAgentProfilePageProps {
     readonly words: readonly string[];
     readonly chapters: ProfileChapters;
   } | null;
-  readonly problem: ProfileProblem | null;
+  readonly problem: string | null;
   readonly history: ProfileHistory;
   readonly onRetry: () => void;
   readonly onOpenHistory: () => void;

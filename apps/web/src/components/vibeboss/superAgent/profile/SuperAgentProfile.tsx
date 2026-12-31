@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -14,7 +13,7 @@ import {
 } from "@t3tools/contracts/vibebossSuperAgent";
 import type { TaskCardRef } from "@t3tools/contracts/vibebossTaskCards";
 import * as Schema from "effect/Schema";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { toastManager } from "~/components/ui/toast";
@@ -30,9 +29,24 @@ const QUIET = { reportFailure: false } as const;
 const PASSAGE_LIMIT = 4000;
 
 const errorCode = (failure: unknown) => (isSuperAgentError(failure) ? failure.code : null);
-/** Another computer keeps the profile and did not answer. */
-const isHostOffline = (failure: unknown) =>
-  errorCode(failure) === "unavailable" || errorCode(failure) === "not_host";
+
+/** The page's own words for a failure. The server's are for its log. */
+function useFailureReason() {
+  const gt = useGT();
+  return (failure: unknown) => {
+    switch (errorCode(failure)) {
+      case "not_host":
+      case "unavailable":
+        return gt`The main computer is offline.`;
+      case "conflict":
+        return gt`Changed elsewhere, so the latest version stays.`;
+      case "not_found":
+        return gt`This passage no longer exists.`;
+      default:
+        return undefined;
+    }
+  };
+}
 
 type Answer<A> = Promise<AtomCommandResult<A, unknown>>;
 
@@ -99,7 +113,7 @@ export function SuperAgentProfileView({
   readonly onOpenTask: (ref: TaskCardRef) => void;
 }) {
   const gt = useGT();
-  const messages = useMessages();
+  const reason = useFailureReason();
   const { profile: query, allowed } = source;
 
   // What a change returned shows until the next read replaces what it was made against.
@@ -122,13 +136,6 @@ export function SuperAgentProfileView({
   const [history, setHistory] = useState<ProfileHistory>({ changes: null, error: null });
   const historyRead = useRef(0);
 
-  const explain = (failure: unknown) =>
-    isHostOffline(failure)
-      ? gt`The main computer is offline.`
-      : failure instanceof Error
-        ? (errorDisplayMessage(failure, messages) ?? undefined)
-        : undefined;
-
   const selectRobot = async (next: SuperAgentRobot) => {
     setChoice({ basis: live?.robot, robot: next });
     const result = await source.configure({ robot: next });
@@ -138,7 +145,7 @@ export function SuperAgentProfileView({
     toastManager.add({
       type: "error",
       title: gt({ context: "the robot's new look" })`Look not changed`,
-      description: explain(squashAtomCommandFailure(result)),
+      description: reason(squashAtomCommandFailure(result)),
     });
   };
 
@@ -169,9 +176,7 @@ export function SuperAgentProfileView({
     toastManager.add({
       type: changed ? "warning" : "error",
       title: gt({ context: "an edit to the Super Agent's profile" })`Not saved`,
-      description: changed
-        ? gt`The profile changed elsewhere. Your text is still here, save it again.`
-        : explain(failure),
+      description: reason(failure),
     });
     return false;
   };
@@ -186,7 +191,7 @@ export function SuperAgentProfileView({
       setHistory({ changes, error: null });
       return;
     }
-    const error = explain(squashAtomCommandFailure(result)) ?? gt`Couldn't read the changes.`;
+    const error = reason(squashAtomCommandFailure(result)) ?? gt`Couldn't read this.`;
     setHistory((before) => ({ changes: before.changes, error }));
   };
 
@@ -217,9 +222,7 @@ export function SuperAgentProfileView({
     toastManager.add({
       type: changed ? "warning" : "error",
       title: gt({ context: "a change to the Super Agent's profile" })`Not undone`,
-      description: changed
-        ? gt`This passage has changed since, so the latest version stays.`
-        : explain(failure),
+      description: reason(failure),
     });
   };
 
@@ -229,13 +232,7 @@ export function SuperAgentProfileView({
       robot={robot}
       level={live?.level ?? profile?.level ?? null}
       profile={profile}
-      problem={
-        !failed
-          ? null
-          : isHostOffline(query.failure)
-            ? { title: gt`The main computer is offline.` }
-            : { title: gt`Couldn't read the profile.`, detail: query.error ?? undefined }
-      }
+      problem={failed ? (reason(query.failure) ?? gt`Couldn't read this.`) : null}
       history={history}
       onRetry={query.refresh}
       onOpenHistory={() => void openHistory()}

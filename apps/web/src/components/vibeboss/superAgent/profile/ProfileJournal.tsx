@@ -34,11 +34,6 @@ export interface PassageSave {
   readonly text: string;
 }
 
-export interface ProfileProblem {
-  readonly title: string;
-  readonly detail?: string | undefined;
-}
-
 function Pieces({ pieces }: { readonly pieces: readonly TextPiece[] }) {
   let offset = 0;
   return pieces.map((piece) => {
@@ -265,7 +260,7 @@ export function ProfileJournal({
   /** Null until they arrive. */
   readonly chapters: ProfileChapters | null;
   readonly words: readonly string[];
-  readonly problem: ProfileProblem | null;
+  readonly problem: string | null;
   readonly onRetry: () => void;
   /** Resolves to false when it was not saved; the draft then stays open. */
   readonly onSavePassage: ((save: PassageSave) => Promise<boolean>) | null;
@@ -368,10 +363,7 @@ export function ProfileJournal({
   if (problem !== null) {
     body = (
       <div className={styles.notice} role="alert">
-        <div className={cn(styles.prose, "cursor-auto")}>
-          {problem.title}
-          {problem.detail === undefined ? null : `\n${problem.detail}`}
-        </div>
+        <div className={cn(styles.prose, "cursor-auto")}>{problem}</div>
         <Button variant="outline" onClick={onRetry}>
           {gt({ context: "button, reads the page again" })`Retry`}
         </Button>

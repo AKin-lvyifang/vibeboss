@@ -93,6 +93,7 @@ const RESTING = [
   "B13-第一次打开",
   "B13-没读到",
   "B13-主电脑不在线",
+  "B13-连不上",
   "B13-只能看",
 ];
 const openTask = async (index: number) => {
@@ -170,6 +171,10 @@ const STEPS: Readonly<Record<string, () => void | Promise<void>>> = {
     host.fail.save = "conflict";
     return saveEdit("别处改过，这句还在。");
   },
+  "B13-这一段不在了": () => {
+    host.fail.save = "not_found";
+    return saveEdit("这一段在别处删掉了，字还在。");
+  },
   "B13-换款没存上": () => {
     host.fail.robot = "failed";
     return dress(1);
@@ -181,13 +186,18 @@ function ProfileState() {
   const [read, setRead] = useState(
     state === "B13-正在读"
       ? "loading"
-      : state === "B13-没读到"
+      : state === "B13-没读到" || state === "B13-连不上"
         ? "failed"
         : state === "B13-主电脑不在线"
           ? "unavailable"
           : "ready",
   );
-  const problem = read === "failed" || read === "unavailable" ? failure(read) : null;
+  const problem =
+    read !== "failed" && read !== "unavailable"
+      ? null
+      : state === "B13-连不上"
+        ? new Error("WebSocket is closed")
+        : failure(read);
   return (
     <SuperAgentProfileView
       live={read === "ready" ? host.live : null}
@@ -196,7 +206,7 @@ function ProfileState() {
         allowed: state !== "B13-只能看",
         profile: {
           data: read === "ready" ? host.profile : null,
-          error: problem?.detail ?? null,
+          error: problem?.message ?? null,
           failure: problem,
           isPending: read === "loading",
           refresh: () => {
