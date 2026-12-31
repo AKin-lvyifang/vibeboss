@@ -158,7 +158,9 @@ async function bridge(endpoint, base, modern) {
     modern ? (base ? [400] : [200, 200, 200]) : [200, 202, 200],
   );
   if (!modern) {
-    NodeAssert.ok(traces.every((t) => !t.route && !t.name));
+    NodeAssert.equal(traces[0].route, null);
+    NodeAssert.ok(traces.every((t) => !t.name));
+    NodeAssert.ok(traces.slice(1).every((t) => (base ? !t.route : t.route === t.method)));
     NodeAssert.equal(traces[0].version, null);
     NodeAssert.ok(traces.slice(1).every((t) => t.session && t.version === "2025-06-18"));
   } else if (!base) {
