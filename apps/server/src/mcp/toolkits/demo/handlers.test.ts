@@ -51,6 +51,9 @@ import { settle } from "../../../vibeboss/DemoWorker.ts";
 import { backfillQuestions } from "../../../vibeboss/TasteQuestions.ts";
 import * as Recall from "../../../vibeboss/TasteRecall.ts";
 import * as Store from "../../../vibeboss/TasteStore.ts";
+import * as CardActions from "../../../vibeboss/taskCards/TaskCardActions.ts";
+import * as CardStore from "../../../vibeboss/taskCards/TaskCardStore.ts";
+import * as CardTools from "../../../vibeboss/taskCards/TaskCardTools.ts";
 import * as DemoStatus from "../../../vibeboss/VibeBossDemoStatus.ts";
 import { ensureVibeBossSchema } from "../../../vibeboss/VibeBossSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -158,6 +161,8 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, famil
         ),
       toolkit,
       sent,
+      withCards: (adopt: Parameters<typeof DemoStatus.makeWithAdoption>[0]) =>
+        DemoStatus.makeWithAdoption(adopt).pipe(Effect.provide(dependencies)),
       rpc: DemoStatus.make.pipe(Effect.provide(dependencies)),
       config: Config.ServerConfig.pipe(Effect.provide(dependencies)),
     })),
@@ -962,4 +967,235 @@ it.effect(
       );
       expect(yield* fs.exists(`${attachmentsDir}/${filed!.id}.png`)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+const cardRound = Effect.gen(function* () {
+  const round = yield* designRound;
+  const { asLead, fs, panel } = round;
+  const store = yield* CardStore.make;
+  const messages: CardActions.Message[] = [];
+  const stopped: string[] = [];
+  const demo = yield* asLead.rpc;
+  const io: CardActions.Ports = {
+    environmentId: EnvironmentId.make("local"),
+    projects: Effect.succeed([]),
+    superThread: Effect.succeed(null),
+    origin: () => Effect.succeed({ messages: [] }),
+    prepare: () => Effect.die("unexpected dispatch"),
+    record: () => Effect.void,
+    send: (message) =>
+      Effect.sync(() => {
+        messages.push(message);
+      }),
+    stop: (_card, tasks, interrupt) =>
+      Effect.sync(() => {
+        stopped.push(...tasks, ...(interrupt ? ["lead"] : []));
+      }),
+    versions: (threadId, cardId) =>
+      demo
+        .versionsForCard(threadId, cardId)
+        .pipe(Effect.mapError((e) => CardActions.error("unavailable", e.detail))),
+  };
+  const ops = yield* CardActions.make(store, io);
+  const api = CardTools.make(store, ops, io);
+  const rpc = yield* asLead.withCards(ops.adopt);
+  const create = (id: string) =>
+    store.create({
+      id,
+      projectId,
+      leadThreadId: lead,
+      projectTitle: "Test",
+      title: "Design",
+      description: "Compare drafts",
+      kind: "feature",
+      size: "medium",
+      origin: "superAgent",
+      stage: "active",
+    });
+  const ask = (card: string) =>
+    api.update(
+      { threadId: lead, projectId, role: "lead", title: "Lead" },
+      { card, ask: { gate: "pick", question: "选哪一稿？" } },
+    );
+  const publish = Effect.fn(function* (actor: Actor) {
+    const draft = yield* open(actor);
+    yield* fs.writeFileString(draft.page, "<title>Same title</title>");
+    const version = yield* submit(actor, { draftId: draft.draftId });
+    return yield* Library.readMeta(panel, version.versionId);
+  });
+  return { ...round, store, rpc, create, ask, publish, messages, stopped, io };
+});
+
+it.effect("card drafts use the member binding or one lead card and keep it only while open", () =>
+  Effect.gen(function* () {
+    const { create, assign, asLead, publish, store } = yield* cardRound;
+    yield* create("a");
+    expect((yield* publish(asLead)).taskCardId).toBe("a");
+    yield* create("b");
+    const member = yield* assign("bound", codex);
+    const task = yield* assign("task", codex);
+    yield* store.change({ kind: "bind", input: { id: "b" } }, (s) => ({
+      ...s,
+      roles: [
+        { name: "design", threadId: member.id, taskId: "another-run", state: "running" },
+        { name: "design", taskId: task.demoDraft.draftId, state: "running" },
+      ],
+    }));
+    expect((yield* publish(member)).taskCardId).toBe("b");
+    expect((yield* publish(task)).taskCardId).toBe("b");
+    expect((yield* publish(yield* assign("ambiguous", codex))).taskCardId).toBeUndefined();
+    expect((yield* publish(asLead)).taskCardId).toBe("a");
+    yield* store.change({ kind: "close", input: { id: "a" } }, (s) => ({ ...s, stage: "done" }));
+    expect((yield* publish(asLead)).taskCardId).toBe("b");
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "card drafts claim only displayed versions in slot order and never mix another card",
+  () =>
+    Effect.gen(function* () {
+      const { create, assign, publish, store, ask, panel } = yield* cardRound;
+      const early = yield* assign("early", codex);
+      const hidden = yield* publish(early);
+      const old = yield* publish(early);
+      const second = yield* publish(yield* assign("second", gemini));
+      const first = yield* publish(early);
+      yield* create("other");
+      const other = yield* publish(yield* assign("other", codex));
+      yield* create("a");
+      yield* Library.arrange(panel, {
+        threadId: lead,
+        expectedLayoutRevision: (yield* Library.load(panel)).layoutRevision,
+        slots: [old.id, second.id, other.id],
+        extraSlots: [first.id],
+      });
+      yield* ask("a");
+      expect((yield* store.get("a")).ask?.demoVersions).toEqual([
+        { threadId: lead, versionId: second.id, label: "第 2 稿", draftNumber: 2 },
+        { threadId: lead, versionId: first.id, label: "第 1 稿", draftNumber: 1 },
+      ]);
+      expect((yield* Library.readMeta(panel, first.id)).taskCardId).toBe("a");
+      expect((yield* Library.readMeta(panel, old.id)).taskCardId).toBeUndefined();
+      expect((yield* Library.readMeta(panel, hidden.id)).taskCardId).toBeUndefined();
+      expect((yield* Library.readMeta(panel, other.id)).taskCardId).toBe("other");
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "card drafts answer once, stop only rejected running designers and preserve a merge question on repick",
+  () =>
+    Effect.gen(function* () {
+      const { create, assign, asLead, rpc, publish, store, ask, messages, stopped } =
+        yield* cardRound;
+      yield* create("a");
+      const authors = yield* Effect.forEach(["one", "two", "three"], (name) => assign(name, codex));
+      yield* store.change({ kind: "bind", input: { id: "a" } }, (s) => ({
+        ...s,
+        roles: [
+          ...authors.map((a, i) => ({
+            name: "design",
+            threadId: a.id,
+            taskId: a.demoDraft.draftId,
+            state: i === 2 ? ("done" as const) : ("running" as const),
+          })),
+          { name: "qa", taskId: "qa", state: "running" },
+        ],
+      }));
+      const drafts = yield* Effect.forEach(authors, (author) => publish(author));
+      yield* ask("a");
+      const chosen = {
+        threadId: lead,
+        versionId: drafts[0]!.id,
+        requestId: "choose",
+        text: "保留原配色",
+      };
+      yield* rpc.adopt(chosen);
+      const first = yield* store.get("a");
+      expect(first).toMatchObject({
+        stage: "active",
+        ask: null,
+        picks: [{ versionId: chosen.versionId, chosen: "第 1 稿" }],
+      });
+      expect(first.roles).toMatchObject([
+        { state: "running" },
+        { state: "stopped", notPicked: true },
+        { state: "done", notPicked: true },
+        { state: "running" },
+      ]);
+      expect(first.roles[0]?.notPicked).toBeUndefined();
+      expect(first.roles[3]?.notPicked).toBeUndefined();
+      expect(stopped).toEqual([authors[1]!.demoDraft.draftId]);
+      yield* rpc.adopt(chosen);
+      expect(yield* store.get("a")).toEqual(first);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]?.threadId).toBe(lead);
+      expect(messages[0]?.text).toContain(chosen.text);
+      const waiting = yield* store.change({ kind: "merge", input: { id: "a" } }, (s) => ({
+        ...s,
+        stage: "waiting",
+        ask: {
+          id: "merge",
+          gate: "merge",
+          question: "是否合并？",
+          askedAt: s.updatedAt,
+          options: [],
+        },
+      }));
+      const change = { ...chosen, versionId: drafts[1]!.id, requestId: "change" };
+      yield* rpc.adopt(change);
+      const second = yield* store.get("a");
+      expect(second.ask).toEqual(waiting.ask);
+      expect(second.grants).toEqual(waiting.grants);
+      expect(second.stage).toBe(waiting.stage);
+      expect(second.picks.at(-1)).toMatchObject({ versionId: change.versionId, chosen: "第 2 稿" });
+      expect(second.roles[1]?.notPicked).toBeUndefined();
+      expect(second.roles[1]?.state).toBe("stopped");
+      expect(second.roles[0]).toMatchObject({ state: "stopped", notPicked: true });
+      expect(stopped).toEqual([authors[1]!.demoDraft.draftId, authors[0]!.demoDraft.draftId]);
+      expect(messages).toHaveLength(2);
+      expect(messages[1]?.text).toContain("改为采用第 2 稿");
+      expect(asLead.sent).toHaveLength(0);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("card drafts leave unrelated work running for an ordinary adoption", () =>
+  Effect.gen(function* () {
+    const { assign, publish, rpc, asLead, messages, stopped } = yield* cardRound;
+    const first = yield* publish(yield* assign("one", codex));
+    yield* publish(yield* assign("two", gemini));
+    yield* rpc.adopt({ threadId: lead, versionId: first.id, requestId: "plain" });
+    expect(messages).toHaveLength(0);
+    expect(stopped).toHaveLength(0);
+    expect(asLead.sent).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("card drafts still record the choice if stopping fails and no question is pending", () =>
+  Effect.gen(function* () {
+    const { create, assign, publish, store, asLead, io, messages } = yield* cardRound;
+    yield* create("a");
+    const chosen = yield* publish(asLead);
+    const other = yield* assign("other", codex);
+    yield* publish(other);
+    const before = yield* store.change({ kind: "bind", input: { id: "a" } }, (s) => ({
+      ...s,
+      stage: "waiting",
+      roles: [{ name: "design", taskId: other.demoDraft.draftId, state: "running" }],
+    }));
+    const ops = yield* CardActions.make(store, {
+      ...io,
+      stop: () => Effect.fail(CardActions.error("unreachable", "offline")),
+    });
+    const rpc = yield* asLead.withCards(ops.adopt);
+    const request = { threadId: lead, versionId: chosen.id, requestId: "choose" };
+    yield* rpc.adopt(request);
+    yield* rpc.adopt(request);
+    const after = yield* store.get("a");
+    expect(after.stage).toBe(before.stage);
+    expect(after.grants).toEqual(before.grants);
+    expect(after.picks).toMatchObject([{ versionId: chosen.id }]);
+    expect(after.roles[0]?.notPicked).toBe(true);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.text).toContain("改为采用第 1 稿");
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
