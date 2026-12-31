@@ -9,6 +9,8 @@ import {
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import {
+  type McpSignInAttemptInput,
+  type McpSignInAttemptResult,
   type McpGatewayServerInput,
   type McpGatewayServers,
   type McpGatewayServersInput,
@@ -62,6 +64,7 @@ import * as ServerSettings from "../serverSettings.ts";
 export class McpSignIn extends Context.Service<
   McpSignIn,
   {
+    readonly attempt: (input: McpSignInAttemptInput) => Effect.Effect<McpSignInAttemptResult>;
     readonly start: (
       input: ProviderMcpSignInStartInput,
     ) => Effect.Effect<ProviderMcpSignInStartResult, ProviderMcpSignInError>;
@@ -334,6 +337,7 @@ const make = Effect.gen(function* () {
       if (target !== undefined) {
         const started = yield* target.oauth
           .start(target.server, {
+            dialog: { threadId: input.threadId },
             onAutomatic: signedIn(input.server, input).pipe(
               Effect.andThen(connectSignedIn(input)),
               Effect.ignoreCause,
@@ -342,7 +346,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.result);
         if (started._tag === "Success") {
           owners.set(key, { owner: "t3" });
-          return { authorizationUrl: started.success.authorizationUrl, signedInAt: null };
+          return { ...started.success, signedInAt: null };
         }
         // VibeBoss refused where the server sends its sign-in: nothing else may sign it in either.
         if (started.failure.untrusted === true) {
@@ -677,12 +681,12 @@ const make = Effect.gen(function* () {
     input: McpGatewayServerInput,
   ) {
     const { server, oauth: client } = yield* gatewayServer(input);
-    const { authorizationUrl } = yield* client
+    return yield* client
       .start(server, {
+        dialog: {},
         onAutomatic: gatewayConnected(input, client).pipe(Effect.ignoreCause),
       })
       .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
-    return { authorizationUrl };
   });
 
   const gatewaySignInComplete = Effect.fn("McpSignIn.gatewaySignInComplete")(function* (
@@ -894,6 +898,11 @@ const make = Effect.gen(function* () {
   });
 
   return McpSignIn.of({
+    attempt: Effect.fn("McpSignIn.attempt")((input: McpSignInAttemptInput) =>
+      Option.isSome(oauth) && oauth.value.attempt
+        ? oauth.value.attempt(input)
+        : Effect.succeed({ status: "expired" } as const),
+    ),
     start,
     complete,
     gatewayServers,

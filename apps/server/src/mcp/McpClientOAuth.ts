@@ -2,7 +2,12 @@
 // Only the MCP gateway reads them, to add them to the upstream request; they never reach
 // provider config, logs, transcripts or tool output.
 import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { McpSignInAttemptInput, McpSignInAttemptResult } from "@t3tools/contracts/provider";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -82,6 +87,7 @@ interface Discovery {
 }
 
 interface LoginOptions {
+  readonly dialog?: { readonly threadId?: ThreadId };
   readonly callbackPort?: number;
   readonly resourceHeaders?: Readonly<Record<string, string>>;
   readonly resource?: string;
@@ -92,6 +98,7 @@ interface LoginOptions {
   ) => Effect.Effect<void>;
 }
 interface PendingSignIn {
+  readonly dialog?: { readonly id: string; readonly result: Deferred.Deferred<boolean> };
   readonly close: () => void;
   readonly options: LoginOptions;
   claimed?: boolean;
@@ -279,11 +286,15 @@ export class McpClientOAuth extends Context.Service<
   McpClientOAuth,
   {
     /** The page to approve on. Pasting the callback also works from another device. */
+    readonly attempt?: (input: McpSignInAttemptInput) => Effect.Effect<McpSignInAttemptResult>;
     readonly cancel?: (server: ResolvedMcpServer) => Effect.Effect<void>;
     readonly start: (
       server: ResolvedMcpServer,
       options?: LoginOptions,
-    ) => Effect.Effect<{ readonly authorizationUrl: string }, McpClientOAuthError>;
+    ) => Effect.Effect<
+      { readonly authorizationUrl: string; readonly attemptId?: string },
+      McpClientOAuthError
+    >;
     readonly complete: (
       server: ResolvedMcpServer,
       callbackUrl: string,
@@ -559,14 +570,46 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const cancel = Effect.fnUntraced(function* (server: ResolvedMcpServer) {
-    const key = yield* keyOf(server);
+  // Only the most recent non-secret results survive their listeners. A status request may
+  // arrive just after the browser completed, even when the paste form also submitted.
+  const results = new Map<string, McpSignInAttemptResult>();
+  const finish = Effect.fnUntraced(function* (
+    key: string,
+    attempt: PendingSignIn,
+    result: McpSignInAttemptResult,
+  ) {
+    if (pending.get(key) !== attempt) return;
+    pending.delete(key);
+    if (!attempt.claimed || attempt.dialog) attempt.close();
+    if (attempt.dialog) {
+      results.set(attempt.dialog.id, result);
+      if (results.size > 128) results.delete(results.keys().next().value!);
+      yield* Deferred.succeed(attempt.dialog.result, result.status === "succeeded");
+    }
+    const status = result.status;
+    if (status !== "pending" && status !== "finishing") {
+      yield* attempt.options.finished?.(status === "declined" ? "failed" : status) ?? Effect.void;
+    }
+  });
+  const cancelKey = Effect.fnUntraced(function* (key: string) {
     signOuts.set(key, (signOuts.get(key) ?? 0) + 1);
     const attempt = pending.get(key);
-    if (!attempt) return;
-    pending.delete(key);
-    attempt.close();
-    yield* attempt.options.finished?.("cancelled") ?? Effect.void;
+    if (attempt) yield* finish(key, attempt, { status: "cancelled" });
+  });
+  const cancel = (server: ResolvedMcpServer) => keyOf(server).pipe(Effect.flatMap(cancelKey));
+  const inspectAttempt = Effect.fnUntraced(function* ({
+    attemptId,
+    action,
+  }: McpSignInAttemptInput) {
+    for (const [key, active] of pending) {
+      if (active.dialog?.id !== attemptId) continue;
+      if (action === "cancel") {
+        yield* cancelKey(key);
+        break;
+      }
+      return { status: active.claimed ? "finishing" : "pending" } as const;
+    }
+    return results.get(attemptId) ?? ({ status: "expired" } as const);
   });
   const start = Effect.fn("McpClientOAuth.start")(function* (
     server: ResolvedMcpServer,
@@ -648,12 +691,16 @@ const make = Effect.gen(function* () {
         params.set("access_type", "offline");
         params.set("prompt", "consent");
       }
+      const dialog = options.dialog
+        ? { id: yield* randomText(16), result: yield* Deferred.make<boolean>() }
+        : undefined;
       const startedAt = yield* Clock.currentTimeMillis;
       // Checked and published with nothing in between, so a sign-out can't land between the two.
       if ((signOuts.get(key) ?? 0) !== signOutsAtStart) {
         return yield* fail(server, `Start the sign-in to ${server.name} again.`);
       }
       const attempt: PendingSignIn = {
+        ...(dialog ? { dialog } : {}),
         close: listener.close,
         options,
         startedAt,
@@ -673,18 +720,23 @@ const make = Effect.gen(function* () {
         );
         if (Option.isNone(result)) {
           if (pending.get(key) === attempt && !attempt.claimed) {
-            pending.delete(key);
-            listener.close();
-            yield* options.finished?.("expired") ?? Effect.void;
+            yield* finish(key, attempt, { status: "expired" });
           }
         } else if (result.value) {
           const callback = result.value;
           const ok = yield* complete(server, callback.url).pipe(Effect.isSuccess);
-          callback.reply(ok);
+          // A paste may already be redeeming the same code. Report its result to
+          // the browser without redeeming it twice or reconnecting the agent twice.
+          callback.reply(
+            !ok && dialog && attempt.claimed ? yield* Deferred.await(dialog.result) : ok,
+          );
           if (ok && options.onAutomatic) yield* options.onAutomatic;
         }
       }).pipe(Effect.forkIn(scope));
-      return { authorizationUrl: authorization.toString() };
+      return {
+        authorizationUrl: authorization.toString(),
+        ...(dialog ? { attemptId: dialog.id } : {}),
+      };
     }).pipe(Effect.onError(() => Effect.sync(listener.close)));
   });
 
@@ -709,9 +761,7 @@ const make = Effect.gen(function* () {
     ) {
       // A newer attempt stored meanwhile stays: only this one is stale.
       if (attempt && pending.get(key) === attempt) {
-        pending.delete(key);
-        attempt.close();
-        yield* attempt.options.finished?.("expired") ?? Effect.void;
+        yield* finish(key, attempt, { status: "expired" });
       }
       return yield* fail(server, `Start the sign-in to ${server.name} again.`);
     }
@@ -735,7 +785,7 @@ const make = Effect.gen(function* () {
     if (attempt.claimed || (!code && !callback.searchParams.get("error")))
       return yield* fail(server, "Invalid callback.");
     attempt.claimed = true;
-    attempt.close();
+    if (!attempt.dialog) attempt.close();
     return yield* Effect.gen(function* () {
       if (!code) {
         return yield* fail(
@@ -794,12 +844,22 @@ const make = Effect.gen(function* () {
     }).pipe(
       Effect.onExit((exit) =>
         Effect.gen(function* () {
-          if (pending.get(key) !== attempt) return;
-          pending.delete(key);
-          yield* (
-            attempt.options.finished?.(exit._tag === "Success" ? "succeeded" : "failed") ??
-            Effect.void
-          );
+          if (exit._tag === "Success") {
+            return yield* finish(key, attempt, {
+              status: "succeeded",
+              server: server.name,
+              signedInAt: DateTime.formatIso(yield* DateTime.now),
+              ...attempt.options.dialog,
+            });
+          }
+          if (!code && callback.searchParams.get("error") === "access_denied") {
+            return yield* finish(key, attempt, { status: "declined" });
+          }
+          const error = Cause.findErrorOption(exit.cause);
+          yield* finish(key, attempt, {
+            status: "failed",
+            ...(Option.isSome(error) ? { detail: error.value.detail } : {}),
+          });
         }),
       ),
     );
@@ -992,7 +1052,16 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return McpClientOAuth.of({ start, cancel, complete, status, accessToken, holdsToken, signOut });
+  return McpClientOAuth.of({
+    start,
+    cancel,
+    attempt: inspectAttempt,
+    complete,
+    status,
+    accessToken,
+    holdsToken,
+    signOut,
+  });
 });
 
 export const layer = Layer.effect(McpClientOAuth, make);

@@ -39,6 +39,7 @@ const oauthServer = (
     readonly serverScopes?: readonly string[];
     readonly resource?: string;
     readonly tokenError?: string;
+    readonly holdGrant?: { readonly arrived: () => void; readonly release: Promise<void> };
     /** Where the metadata lives: the usual well-knowns, only under an issuer's path (OpenID
      * Connect), or only in the challenge to an unauthenticated request. */
     readonly discovery?: "standard" | "oidc-appended" | "challenge";
@@ -143,6 +144,12 @@ const oauthServer = (
                   basic: (request.headers.authorization ?? "").startsWith("Basic "),
                   secretInBody: form.has("client_secret"),
                 });
+                if (options.holdGrant) {
+                  options.holdGrant.arrived();
+                  return void options.holdGrant.release.then(() =>
+                    json(200, { access_token: "first" }),
+                  );
+                }
                 if (options.tokenError !== undefined) {
                   return json(400, { error: options.tokenError });
                 }
@@ -335,8 +342,13 @@ it.effect("shows only standard OAuth error codes from a token endpoint", () =>
       name: "noisy",
       transport: { type: "http", url: mock.url, headers: [] },
     };
-    const callback = approve((yield* oauth.start(server)).authorizationUrl);
+    const login = yield* oauth.start(server, { dialog: {} });
+    const callback = approve(login.authorizationUrl);
     const error = yield* Effect.flip(oauth.complete(server, callback.toString()));
+    assert.deepEqual(yield* oauth.attempt!({ attemptId: login.attemptId!, action: "status" }), {
+      status: "failed",
+      detail: error.detail,
+    });
     assert.notInclude(error.detail, "upstream.example");
     assert.include(error.detail, "didn't accept the sign-in");
   }).pipe(Effect.scoped, Effect.provide(layer)),
@@ -609,6 +621,106 @@ it.effect("authenticates a confidential client with Basic when the server lists 
       { grant: "authorization_code", basic: true, secretInBody: false },
     ]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("cancels only the dialog's own listener and reports its automatic result", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer();
+    const client = yield* McpClientOAuth.McpClientOAuth;
+    const server: ResolvedMcpServer = {
+      name: "manual",
+      transport: { type: "http", url: mock.url, headers: [] },
+    };
+    const start = Effect.fnUntraced(function* () {
+      const login = yield* client.start(server, { dialog: {} });
+      assert.isString(login.attemptId);
+      return { attemptId: login.attemptId!, url: approve(login.authorizationUrl) };
+    });
+    const check = (login: { attemptId: string }, action: "status" | "cancel" = "status") =>
+      client.attempt!({ attemptId: login.attemptId, action });
+    const visit = (url: URL) =>
+      HttpClient.get(url).pipe(
+        Effect.map((res) => res.status),
+        Effect.orElseSucceed(() => 0),
+      );
+    const first = yield* start();
+    assert.equal((yield* check(first)).status, "pending");
+    assert.equal((yield* check(first, "cancel")).status, "cancelled");
+    assert.equal(yield* visit(first.url), 0);
+    yield* Effect.flip(client.complete(server, first.url.toString()));
+    assert.isFalse(yield* client.holdsToken(server));
+    const old = yield* start();
+    const current = yield* start();
+    yield* check(old, "cancel");
+    assert.equal(yield* visit(old.url), 0);
+    assert.equal(yield* visit(current.url), 200);
+    assert.equal((yield* check(current)).status, "succeeded");
+    assert.isTrue(yield* client.holdsToken(server));
+    const denied = yield* start();
+    denied.url.searchParams.delete("code");
+    denied.url.searchParams.set("error", "access_denied");
+    assert.equal(yield* visit(denied.url), 400);
+    assert.equal((yield* check(denied)).status, "declined");
+    const expired = yield* start();
+    yield* TestClock.adjust("11 minutes");
+    assert.equal((yield* check(expired)).status, "expired");
+    const paste = yield* start();
+    yield* client.complete(server, paste.url.toString());
+    assert.equal((yield* check(paste)).status, "succeeded");
+    assert.lengthOf(mock.grants, 2);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a browser returning during a paste shares its result, unless the dialog was cancelled",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* McpClientOAuth.McpClientOAuth;
+      for (const cancel of [false, true]) {
+        const arrived = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const mock = yield* oauthServer({
+          holdGrant: { arrived: arrived.resolve, release: release.promise },
+        });
+        const server: ResolvedMcpServer = {
+          name: "manual",
+          transport: { type: "http", url: mock.url, headers: [] },
+        };
+        const login = yield* client.start(server, { dialog: {} });
+        const url = approve(login.authorizationUrl);
+        const paste = yield* client
+          .complete(server, url.toString())
+          .pipe(Effect.isSuccess, Effect.forkChild);
+        yield* Effect.promise(() => arrived.promise);
+        const attemptId = login.attemptId!;
+        assert.equal((yield* client.attempt!({ attemptId, action: "status" })).status, "finishing");
+        const browser = Promise.withResolvers<number>();
+        // Wait until the browser has actually sent its callback before releasing the token.
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              NodeHttp.get(url, (response) => {
+                response.resume();
+                browser.resolve(response.statusCode ?? 0);
+              })
+                .once("finish", resolve)
+                .once("error", () => {
+                  browser.resolve(0);
+                  resolve();
+                });
+            }),
+        );
+        // An invalid probe must still get a response: a socket write alone doesn't
+        // mean the listener has accepted the browser's connection yet.
+        assert.equal((yield* HttpClient.get(new URL("/probe", url))).status, 400);
+        if (cancel) yield* client.attempt!({ attemptId, action: "cancel" });
+        release.resolve();
+        assert.equal(yield* Fiber.join(paste), !cancel);
+        assert.equal(yield* Effect.promise(() => browser.promise), cancel ? 400 : 200);
+        assert.equal(yield* client.holdsToken(server), !cancel);
+        assert.lengthOf(mock.grants, 1);
+      }
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("uses one callback for automatic and pasted sign-in and frees every listener", () =>

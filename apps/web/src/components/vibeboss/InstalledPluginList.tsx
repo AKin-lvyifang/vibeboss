@@ -201,30 +201,12 @@ function AddedServerRow({
   const m = useMessages();
   const { name, config, failures, control, edit, remove } = server;
   const { transport } = config;
-  const start = useAtomCommand(serverEnvironment.mcpGatewaySignInStart, { reportFailure: false });
-  const complete = useAtomCommand(serverEnvironment.mcpGatewaySignInComplete, {
-    reportFailure: false,
-  });
   const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
   const input = { server: name };
   const canSignIn = useAtomValue(
     serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
   );
-  const { begin, dialog } = useMcpSignInDialog({
-    server: name,
-    start: async () => {
-      const result = await start({ environmentId, input });
-      return result._tag === "Failure"
-        ? { ok: false, message: formatEnvironmentQueryError(result.cause, m) }
-        : { ok: true, value: result.value.authorizationUrl };
-    },
-    complete: async (callbackUrl) => {
-      const result = await complete({ environmentId, input: { ...input, callbackUrl } });
-      return result._tag === "Failure"
-        ? { ok: false, message: formatEnvironmentQueryError(result.cause, m) }
-        : { ok: true, value: result.value };
-    },
-  });
+  const { begin, dialog } = useMcpSignInDialog(environmentId, input);
   const leave = async () => {
     const result = await signOut({ environmentId, input });
     toastManager.add(

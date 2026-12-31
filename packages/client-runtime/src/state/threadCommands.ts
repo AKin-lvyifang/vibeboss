@@ -424,6 +424,23 @@ export function createThreadEnvironmentAtoms<R, E>(
           }
         }),
     }),
+    mcpSignInAttempt: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:mcp-sign-in-attempt",
+      tag: WS_METHODS.providerMcpSignInAttempt,
+      onSuccess: ({ environmentId, input }, registry, result) =>
+        Effect.sync(() => {
+          if (input.action !== "status" || result.status !== "succeeded") return;
+          if (result.threadId !== undefined) {
+            markMcpSignedIn(
+              registry,
+              environmentId,
+              { threadId: result.threadId, server: result.server },
+              result.signedInAt,
+            );
+          }
+          bumpMcpGatewayRevision(registry, environmentId);
+        }),
+    }),
     mcpSignInComplete: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:commands:thread:mcp-sign-in-complete",
       tag: WS_METHODS.providerMcpSignInComplete,

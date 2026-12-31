@@ -1,9 +1,19 @@
-import { T, useGT } from "gt-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  McpGatewayServerInput,
+  ProviderMcpSignInStartInput,
+} from "@t3tools/contracts/provider";
+import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../../localApi";
+import { formatEnvironmentQueryError } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -17,75 +27,163 @@ import {
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 
-/** A step's outcome: the page to approve on (null: already signed in), or why it failed. */
-export type McpSignInStep<A> =
-  | { readonly ok: true; readonly value: A }
-  | { readonly ok: false; readonly message: string };
-
+type Target = McpGatewayServerInput | ProviderMcpSignInStartInput;
 type SignIn =
   | { readonly phase: "starting" }
-  | { readonly phase: "ready" | "finishing"; readonly url: string }
-  | { readonly phase: "failed"; readonly url: string | null; readonly message: string };
+  | { readonly phase: "ready" | "finishing"; readonly url: string; readonly automatic: boolean }
+  | {
+      readonly phase: "failed";
+      readonly url: string | null;
+      readonly message: string;
+      readonly automatic: boolean;
+    };
 
-/**
- * The paste-back sign-in for an MCP server: the user approves in a browser, then pastes the
- * address it lands on, which is often a localhost page on another machine. Callers decide who
- * signs in, the agent or T3.
- */
+type Attempt = {
+  readonly target: Target;
+  id?: string;
+  timer?: ReturnType<typeof setTimeout>;
+  cancel?: () => void;
+};
+
 export function useMcpSignInDialog(
-  options: {
-    readonly server: string;
-    readonly start: () => Promise<McpSignInStep<string | null>>;
-    readonly complete: (callbackUrl: string) => Promise<McpSignInStep<unknown>>;
-  } | null,
+  environmentId: EnvironmentId,
+  target: Target | null | undefined,
 ) {
   const gt = useGT();
+  const m = useMessages();
   const formId = useId();
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const [signIn, setSignIn] = useState<SignIn | null>(null);
   const [callbackUrl, setCallbackUrl] = useState("");
-  // Counts attempts, so a result that lands after a close or a restart changes nothing.
-  const attempt = useRef(0);
-  // A second thread may report the same failure while the browser is open.
-  const [active, setActive] = useState<typeof options>(null);
+  const [active, setActive] = useState<Target | null>(null);
+  const current = useRef<Attempt | null>(null);
+  const startGateway = useAtomCommand(serverEnvironment.mcpGatewaySignInStart, {
+    reportFailure: false,
+  });
+  const finishGateway = useAtomCommand(serverEnvironment.mcpGatewaySignInComplete, {
+    reportFailure: false,
+  });
+  const startThread = useAtomCommand(threadEnvironment.mcpSignInStart, { reportFailure: false });
+  const finishThread = useAtomCommand(threadEnvironment.mcpSignInComplete, {
+    reportFailure: false,
+  });
+  const request = useAtomCommand(threadEnvironment.mcpSignInAttempt, { reportFailure: false });
 
+  const stop = useStableCallback(() => {
+    const attempt = current.current;
+    current.current = null;
+    clearTimeout(attempt?.timer);
+    attempt?.cancel?.();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the remote listener if the row disappears
+  useEffect(() => stop, [stop]);
   const close = () => {
-    attempt.current += 1;
+    stop();
     setSignIn(null);
     setActive(null);
   };
-  const done = (server: string) => {
+  const done = (attempt: Attempt) => {
+    delete attempt.cancel;
     close();
-    toastManager.add({ type: "success", title: gt`Signed in to ${{ server }}` });
+    toastManager.add({
+      type: "success",
+      title: gt`Signed in to ${{ server: attempt.target.server }}`,
+    });
+  };
+  const watch = async (attempt: Attempt, pasteError?: string) => {
+    if (attempt !== current.current || !attempt.id) return;
+    clearTimeout(attempt.timer);
+    const result = await request({
+      environmentId,
+      input: { attemptId: attempt.id, action: "status" },
+    });
+    if (attempt !== current.current) return;
+    if (result._tag === "Failure") {
+      stop();
+      setSignIn({
+        phase: "failed",
+        automatic: true,
+        url: null,
+        message: formatEnvironmentQueryError(result.cause, m),
+      });
+      return;
+    }
+    const { status } = result.value;
+    if (status === "succeeded") return done(attempt);
+    if (status === "pending" || status === "finishing") {
+      // A browser callback already exchanging the code wins over a simultaneous paste.
+      if (pasteError && status === "pending") {
+        setSignIn((state) =>
+          state?.phase === "finishing" ? { ...state, phase: "failed", message: pasteError } : state,
+        );
+      }
+      clearTimeout(attempt.timer);
+      attempt.timer = setTimeout(() => void watch(attempt), 1000);
+      return;
+    }
+    const message =
+      status === "expired"
+        ? gt`Sign-in expired. Try again.`
+        : status === "declined"
+          ? gt`Access was denied. Try signing in again.`
+          : status === "cancelled"
+            ? gt`Sign-in was cancelled. Try again.`
+            : (result.value.status === "failed" && result.value.detail) ||
+              gt`Could not complete sign-in. Try again.`;
+    delete attempt.cancel;
+    stop();
+    setSignIn({ phase: "failed", automatic: true, url: null, message });
   };
   const begin = async () => {
-    const flow = active ?? options;
-    if (!flow) return;
-    const current = ++attempt.current;
-    setActive(flow);
+    const input = active ?? target;
+    if (!input) return;
+    stop();
+    const attempt: Attempt = { target: input };
+    current.current = attempt;
+    setActive(input);
     setSignIn({ phase: "starting" });
     setCallbackUrl("");
-    const result = await flow.start();
-    if (current !== attempt.current) return;
-    if (!result.ok) {
-      setSignIn({ phase: "failed", url: null, message: result.message });
-    } else if (result.value === null) {
-      done(flow.server);
-    } else {
-      setSignIn({ phase: "ready", url: result.value });
+    const result =
+      "threadId" in input
+        ? await startThread({ environmentId, input })
+        : await startGateway({ environmentId, input });
+    if (result._tag === "Failure") {
+      if (attempt === current.current)
+        setSignIn({
+          phase: "failed",
+          url: null,
+          automatic: true,
+          message: formatEnvironmentQueryError(result.cause, m),
+        });
+      return;
     }
+    const { attemptId, authorizationUrl } = result.value;
+    if (attemptId) {
+      attempt.id = attemptId;
+      attempt.cancel = () =>
+        void request({ environmentId, input: { attemptId, action: "cancel" } });
+    }
+    // A close while discovery was in flight must also cancel the listener it just created.
+    if (attempt !== current.current) return attempt.cancel?.();
+    if (authorizationUrl === null) return done(attempt);
+    setSignIn({ phase: "ready", url: authorizationUrl, automatic: !!attemptId });
+    if (attemptId) void watch(attempt);
   };
   const finish = async (url: string) => {
-    if (!active || callbackUrl.trim().length === 0) return;
-    const current = attempt.current;
-    setSignIn({ phase: "finishing", url });
-    const result = await active.complete(callbackUrl.trim());
-    if (current !== attempt.current) return;
-    if (!result.ok) {
-      setSignIn({ phase: "failed", url, message: result.message });
-    } else {
-      done(active.server);
-    }
+    const attempt = current.current;
+    const address = callbackUrl.trim();
+    if (!attempt || !address) return;
+    const { target: input } = attempt;
+    setSignIn({ phase: "finishing", url, automatic: !!attempt.id });
+    const result =
+      "threadId" in input
+        ? await finishThread({ environmentId, input: { ...input, callbackUrl: address } })
+        : await finishGateway({ environmentId, input: { ...input, callbackUrl: address } });
+    if (attempt !== current.current) return;
+    if (result._tag === "Success") return done(attempt);
+    const message = formatEnvironmentQueryError(result.cause, m);
+    if (attempt.id) return watch(attempt, message);
+    setSignIn({ phase: "failed", url, automatic: false, message });
   };
   const url = signIn !== null && signIn.phase !== "starting" ? signIn.url : null;
 
@@ -100,10 +198,18 @@ export function useMcpSignInDialog(
         <DialogHeader>
           <DialogTitle>{gt`Sign in to ${{ server: active.server }}`}</DialogTitle>
           <DialogDescription>
-            <T>
-              Approve access in your browser. It then opens a page that may not load: copy that
-              page's address and paste it here.
-            </T>
+            {signIn && signIn.phase !== "starting" && !signIn.automatic ? (
+              <T>
+                Approve access in your browser. It then opens a page that may not load: copy that
+                page's address and paste it here.
+              </T>
+            ) : (
+              <T>
+                Sign-in completes automatically after you approve access in your browser. If you
+                sign in on another device, copy the address of the page that opens and paste it
+                here.
+              </T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
