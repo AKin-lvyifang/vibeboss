@@ -1984,6 +1984,95 @@ it.live(
           cb.searchParams.set("code", "ok");
           return { ...browser, attemptId, callbackUrl: cb.href };
         });
+        // Each invocation starts a fresh simulated turn. Discovery must be silent,
+        // and the local tool must not produce an operation approval or an upstream request.
+        let ordinal = run.ordinal;
+        const loginTool = Effect.fnUntraced(function* (scenario: string) {
+          const id = RunId.make("run:" + scenario);
+          yield* eventSink.write({
+            events: [
+              {
+                type: "run.updated",
+                threadId: threadA,
+                runId: id,
+                id: EventId.make("start:" + scenario),
+                occurredAt: now,
+                payload: {
+                  ...run,
+                  id,
+                  ordinal: ++ordinal,
+                  userMessageId: MessageId.make(scenario),
+                },
+              },
+            ],
+          });
+          const cards = Effect.gen(function* () {
+            const { turnItems } = yield* projections.getThreadRecords(threadA, ["turnItems"]);
+            return turnItems.filter((t) => t.runId === id && t.type === "system_notice");
+          });
+          const count = upstream.hits.length;
+          const before = setupTools();
+          assert.deepEqual(before.serviceNames, [item.serverName], scenario);
+          yield* route(true);
+          const init = yield* request(rpc("initialize", ++i, { protocolVersion: "2025-06-18" }));
+          assert.equal(init.status, 200);
+          assert.include(yield* Effect.promise(() => init.text()), "2025-06-18");
+          const ready = yield* request(
+            JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+          );
+          assert.equal(ready.status, 202);
+          const discovered = yield* request(rpc("tools/list", ++i));
+          const tools = (yield* Effect.promise(() => discovered.json())) as {
+            result: { tools: { name: string; description: string }[] };
+          };
+          assert.deepEqual(
+            tools.result.tools.map((tool) => tool.name),
+            ["sign_in"],
+          );
+          assert.include(tools.result.tools[0]!.description, name.en);
+          const refused = yield* operation("edit").pipe(Effect.timeout("2 seconds"));
+          assert.include(yield* Effect.promise(() => refused.text()), "error");
+          assert.deepEqual(yield* cards, []);
+          for (let n = 0; n < 2; n++) {
+            const reply = yield* request(
+              rpc("tools/call", ++i, { name: "sign_in", arguments: {} }),
+            ).pipe(Effect.timeout("2 seconds"));
+            assert.equal(reply.status, 200);
+            assert.include(yield* Effect.promise(() => reply.text()), "content");
+            const notices = yield* cards;
+            assert.lengthOf(notices, 1, scenario);
+            assert.deepInclude(notices[0]!, { mcpSignIn: { server: item.serverName } });
+          }
+          assert.equal(upstream.hits.length, count);
+          return before.fingerprint;
+        });
+        const restoredTools = Effect.fnUntraced(function* (before: string) {
+          assert.notEqual(setupTools().fingerprint, before);
+          yield* route(true);
+          const real = yield* request(rpc("tools/list", ++i));
+          assert.equal(real.status, 200);
+          assert.include(yield* Effect.promise(() => real.text()), '"echo"');
+        });
+        const firstLogin = yield* loginTool("never-signed-in");
+        assert.deepEqual(resumed, []);
+        const firstAttempt = yield* begin(threadA);
+        yield* servicesApi.signInComplete(firstAttempt);
+        yield* servicesApi.signInStatus(firstAttempt);
+        assert.deepEqual(resumed.splice(0), [threadA]);
+        yield* restoredTools(firstLogin);
+        // A 401 on discovery is also silent and leaves this session able to request sign-in.
+        upstream.refused.add("first");
+        const expiredInit = yield* request(rpc("initialize", ++i));
+        assert.equal(expiredInit.status, 200);
+        const localList = yield* request(rpc("tools/list", ++i));
+        assert.include(yield* Effect.promise(() => localList.text()), "sign_in");
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "expired");
+        upstream.refused.clear();
+        const expiredLogin = yield* loginTool("expired-before-session");
+        yield* servicesApi.signInComplete(yield* begin(threadA));
+        assert.deepEqual(resumed.splice(0), [threadA]);
+        yield* restoredTools(expiredLogin);
+        yield* servicesApi.signOut(browser);
         const cancelledLogin = yield* begin();
         yield* servicesApi.signInCancel(cancelledLogin);
         assert.equal((yield* servicesApi.signInStatus(cancelledLogin)).state, "cancelled");
@@ -2019,7 +2108,7 @@ it.live(
         assert.equal((yield* operation("read_wiki_structure")).status, 401);
         upstream.refused.clear();
         yield* servicesApi.signInComplete(yield* begin());
-        assert.deepEqual(resumed, [threadA]);
+        assert.deepEqual(resumed.splice(0), [threadA]);
         assert.equal((yield* servicesApi.signOut(browser)).status, "login-required");
         yield* servicesApi.remove(browser);
         const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -2040,7 +2129,21 @@ it.live(
         });
         yield* servicesApi.install(client, github);
         assert.equal((yield* servicesApi.snapshot())[0]?.status, "login-required");
-        assert.isUndefined(setupTools().serviceNames);
+        const githubLogin = yield* Effect.gen(function* () {
+          const denied = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValue(new Error("Unexpected request before login"));
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              denied.mockRestore();
+            }),
+          );
+          const before = yield* loginTool("github-signed-out");
+          assert.equal(denied.mock.calls.length, 0);
+          return before;
+        }).pipe(Effect.scoped);
+        const pendingGitHub = yield* servicesApi.signInStart({ ...github, threadId: threadA });
+        assert.deepEqual(resumed, []);
         const waitFor = (status: string, version?: string) =>
           store.subscribe.pipe(
             Stream.filter(
@@ -2055,6 +2158,12 @@ it.live(
           );
         yield* changeAccount("A");
         yield* waitFor("signed-in");
+        assert.equal(
+          (yield* servicesApi.signInStatus({ ...github, attemptId: pendingGitHub.attemptId }))
+            .state,
+          "succeeded",
+        );
+        assert.deepEqual(resumed.splice(0), [threadA]);
         const version = gateway.servicePlugins.get(item.serverName)?.service?.credentialVersion;
         assert.isDefined(version);
         collected.push(
@@ -2071,6 +2180,8 @@ it.live(
           const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
             assert.equal(String(url), githubUrl);
             const authorization = new Headers(init?.headers).get("authorization") ?? "";
+            if ((await new Response(init?.body).text()).includes("tools/list"))
+              return Response.json({ result: { tools: [{ name: "echo" }] } });
             attempts.push(authorization);
             return new Response(JSON.stringify({ echo: authorization }), {
               status: replies.shift() ?? 200,
@@ -2082,6 +2193,7 @@ it.live(
               mock.mockRestore();
             }),
           );
+          yield* restoredTools(githubLogin);
           replies.push(401, 200);
           const write = yield* ask("edit");
           assert.isTrue(yield* write.decision("acceptForSession"));
@@ -2125,7 +2237,9 @@ it.live(
           assert.equal(attempts.length, 8);
           yield* waitFor("login-required");
           assert.isFalse(approvals.grants.has(item.serverName));
-          assert.isUndefined(setupTools().serviceNames);
+          assert.deepEqual(setupTools().serviceNames, [item.serverName]);
+          const cancelled = yield* servicesApi.signInStart({ ...github, threadId: threadA });
+          yield* servicesApi.signInCancel({ ...github, attemptId: cancelled.attemptId });
           yield* changeAccount("C");
           yield* waitFor("signed-in");
           assert.equal((yield* servicesApi.signOut(github)).status, "login-required");
@@ -2136,6 +2250,7 @@ it.live(
           assert.equal(account, "D");
           yield* servicesApi.remove(github);
           assert.equal(account, "D");
+          assert.deepEqual(resumed, []);
           yield* changeAccount();
         }).pipe(Effect.scoped);
         markers.push("fake-github-");

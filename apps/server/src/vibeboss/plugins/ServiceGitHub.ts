@@ -40,7 +40,7 @@ export const makeGitHub = Effect.gen(function* () {
     if (!(yield* Effect.isSuccess(app.signOut(host))))
       return yield* new ServicePluginError({ reason: "failed" });
   });
-  const route = () => {
+  const route = (syncLogin: Effect.Effect<void>) => {
     if (!current) return;
     const { app, id } = current;
     // A settings notification may still be queued. Never send an old approval under a new login.
@@ -49,7 +49,11 @@ export const makeGitHub = Effect.gen(function* () {
       // HTTP errors from the driver may carry its request. Keep them out of MCP errors and logs.
       const token = yield* Effect.option(app.token(host));
       if (Option.isNone(token)) return yield* new ServicePluginError({ reason: "unavailable" });
-      return (yield* app.sessionId(host)) === id ? Option.getOrUndefined(token.value) : undefined;
+      if ((yield* app.sessionId(host)) !== id) {
+        yield* syncLogin;
+        return undefined;
+      }
+      return Option.getOrUndefined(token.value);
     });
   };
   return { sync, route, signOut, signedIn: () => !!current, enabled: () => enabled };

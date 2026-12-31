@@ -21,6 +21,7 @@ import {
   makeServiceApprovalHandler,
   serviceRequest,
 } from "../vibeboss/plugins/ServiceApprovals.ts";
+import { signInTool } from "../vibeboss/plugins/ServiceSignInTool.ts";
 import { redactSecrets } from "../vibeboss/plugins/ServiceKeys.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -295,6 +296,18 @@ const makeHandler = Effect.gen(function* () {
       }),
     ).pipe(Effect.map((result) => result?.value ?? revokedResponse));
 
+    if (upstream.service?.signIn) {
+      if (!(yield* authorized)) return revokedResponse;
+      const result = yield* whileRouted(
+        signInTool(
+          upstream.service.signIn,
+          message,
+          threadId,
+          notices.announce(threadId, upstream.name),
+        ),
+      );
+      return result?.value ?? revokedResponse;
+    }
     if (upstream.service && message) {
       const result = yield* whileRouted(
         authorizeService({
@@ -329,8 +342,19 @@ const makeHandler = Effect.gen(function* () {
     const expired = Effect.gen(function* () {
       if (!login && !github) return yield* signInRequired;
       const paused = message?.method === "tools/call";
+      if (login) yield* login.expired();
+      const local = (yield* gateway.upstream(scope, name))?.upstream;
+      if (local?.service?.signIn && (yield* stillAllowed(threadId, local))) {
+        if (!paused)
+          return yield* signInTool(
+            local.service.signIn,
+            message,
+            threadId,
+            notices.announce(threadId, upstream.name),
+          );
+        local.service.signIn.pause(threadId);
+      }
       if (paused) yield* notices.announce(threadId, upstream.name);
-      if (login) yield* login.expired(paused ? threadId : undefined);
       return refuse(
         401,
         "mcp_sign_in_required",

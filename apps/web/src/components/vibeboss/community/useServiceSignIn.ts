@@ -23,6 +23,8 @@ export type ServiceSignInAttempt = {
   plugin: ServiceListing;
   /** Unset until the environment has opened the sign-in. */
   opened?: { attemptId: string; url: string; expiresAt: number };
+  /** Chat continuation only. The source control client owns the device login. */
+  gitHubAttemptId?: string;
   finishing?: boolean;
   problem?: string;
 };
@@ -89,13 +91,17 @@ export function useServiceSignIn(environmentId: EnvironmentId, threadId?: Thread
     const current = ++run.current;
     setEnded(undefined);
     setAttempt({ plugin });
-    if (usesGitHub(plugin)) {
+    const beginGitHub = async (attemptId?: string) => {
+      if (attemptId) setAttempt({ plugin, gitHubAttemptId: attemptId });
       const problem = await gitHub.signIn();
       if (current !== run.current) return;
       if (problem === undefined) settle({ plugin }, { state: "succeeded", connected: true });
-      else end(plugin, problem);
-      return;
-    }
+      else {
+        if (attemptId) void cancelAttempt(request(plugin, attemptId));
+        end(plugin, problem);
+      }
+    };
+    if (usesGitHub(plugin) && !threadId) return beginGitHub();
     const { id, digest } = plugin;
     const result = await start({
       environmentId,
@@ -111,13 +117,15 @@ export function useServiceSignIn(environmentId: EnvironmentId, threadId?: Thread
       void cancelAttempt(request(plugin, attemptId));
       return;
     }
+    if (usesGitHub(plugin)) return beginGitHub(attemptId);
     setAttempt({ plugin, opened: { attemptId, url, expiresAt } });
     if (local) void openPage(url);
   };
   const cancel = () => {
     run.current += 1;
     if (attempt && usesGitHub(attempt.plugin)) gitHub.cancel();
-    if (attempt?.opened) void cancelAttempt(request(attempt.plugin, attempt.opened.attemptId));
+    const attemptId = attempt?.gitHubAttemptId ?? attempt?.opened?.attemptId;
+    if (attempt && attemptId) void cancelAttempt(request(attempt.plugin, attemptId));
     setAttempt(undefined);
     setEnded(undefined);
   };
@@ -174,7 +182,8 @@ export function useServiceSignIn(environmentId: EnvironmentId, threadId?: Thread
         : undefined,
     installUrl: gitHubApp?.installUrl,
     signOutOfGitHub: gitHub.signOut,
-    canBegin: (plugin: ServiceListing) => (usesGitHub(plugin) ? gitHub.canSignIn : canSignIn),
+    canBegin: (plugin: ServiceListing) =>
+      usesGitHub(plugin) ? gitHub.canSignIn && (!threadId || canSignIn) : canSignIn,
     /** The browser that opens can reach the environment, so the sign-in returns on its own. */
     local,
     begin,

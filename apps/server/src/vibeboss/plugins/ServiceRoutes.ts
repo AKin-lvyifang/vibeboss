@@ -16,9 +16,10 @@ import type { McpGatewayUpstream } from "../../mcp/McpGateway.ts";
 type Thread = { projectId: ProjectId | null; toolOverrides?: ThreadToolOverrides | undefined };
 export type ServiceOAuth = {
   server: ResolvedMcpServer;
-  expired: (threadId?: ThreadId) => Effect.Effect<void>;
+  expired: () => Effect.Effect<void>;
 };
 export type ServiceRoute = {
+  signIn?: { name: ServiceListing["name"]; pause: (threadId: ThreadId) => void };
   key?: KeyRoute;
   github?: GitHubRoute;
   oauth?: ServiceOAuth;
@@ -52,11 +53,14 @@ export class ServiceRoutes {
     oauth?: ServiceOAuth,
     key?: KeyRoute,
     github?: GitHubRoute,
+    pause?: (threadId: ThreadId) => void,
   ) {
     this.approvals.reset(name, plugin);
+    const signIn =
+      !oauth && !github && !key && pause && plugin ? { name: plugin.name, pause } : undefined;
     if (
       !plugin ||
-      (plugin.auth.type !== "none" && !oauth && !key && !github) ||
+      (plugin.auth.type !== "none" && !oauth && !key && !github && !signIn) ||
       (plugin.auth.type === "github" &&
         (plugin.connection.type !== "http" ||
           URL.parse(plugin.connection.url)?.origin !== "https://api.githubcopilot.com"))
@@ -82,6 +86,7 @@ export class ServiceRoutes {
         id: plugin.id,
         digest: plugin.digest,
         credentialVersion,
+        ...(signIn ? { signIn } : {}),
         ...(oauth ? { oauth } : {}),
         ...(github ? { github } : key ? { key } : {}),
       },

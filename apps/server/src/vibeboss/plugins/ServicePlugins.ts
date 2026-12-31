@@ -96,7 +96,10 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
             if (items.get(item.plugin.id) === item)
               gateway?.servicePlugins.approvals.observe(item.serverName, line);
           }),
-      item.plugin.auth.type === "github" ? github.route() : undefined,
+      item.plugin.auth.type === "github" ? github.route(syncGitHub.pipe(Effect.ignore)) : undefined,
+      item.plugin.auth.type === "oauth" || (item.plugin.auth.type === "github" && github.enabled())
+        ? (threadId) => login.pause(item.plugin.id, threadId)
+        : undefined,
     );
   };
   const save = Effect.fn("ServicePlugins.save")(function* (
@@ -172,7 +175,9 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
     );
     if (installed.length && (yield* github.sync)) {
       for (const item of installed) {
-        yield* save({ ...item, credentialVersion: yield* store.nonce });
+        const updated = { ...item, credentialVersion: yield* store.nonce };
+        yield* save(updated);
+        if (github.signedIn()) yield* login.githubSignedIn(updated);
       }
     }
   }).pipe(lock);

@@ -259,12 +259,19 @@ const make = Effect.gen(function* () {
     if (!binding.routed.has(name)) return undefined;
     const target = binding.candidates.get(name);
     if (target === undefined) return undefined;
+    // When discovery finds an expired login the same client must still be able to
+    // list and call the local sign-in tool. Never upgrade an old binding to new credentials.
+    const current = target.service && servicePlugins.get(target.name);
+    const local =
+      current?.service?.signIn &&
+      current.service.id === target.service?.id &&
+      current.service.digest === target.service.digest;
     const epoch = yield* Ref.get(policyEpoch);
     const serverEnded = yield* serverEpoch(name);
     const sessions = binding.sessions.get(name) ?? new Set<string>();
     binding.sessions.set(name, sessions);
     return {
-      upstream: target,
+      upstream: local ? current : target,
       ended: Effect.raceAll([
         Deferred.await(binding.revoked),
         Deferred.await(epoch),
