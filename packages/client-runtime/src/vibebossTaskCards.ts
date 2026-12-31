@@ -423,7 +423,10 @@ export function taskCardPullRequestAction(
     case "draft":
       return "ready";
     case "open":
-      return card.status === "done" || card.status === "confirm" || isHeldMerge(card)
+      return card.status === "done" ||
+        card.status === "confirm" ||
+        card.status === "approve" ||
+        isHeldMerge(card)
         ? "merge"
         : null;
     default:
