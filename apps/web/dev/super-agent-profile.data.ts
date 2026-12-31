@@ -117,7 +117,7 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 120));
 export class SampleHost {
   profile: SuperAgentProfile;
   changes: ProfileChange[];
-  live: Pick<SuperAgentState, "robot" | "level">;
+  live: Pick<SuperAgentState, "robot" | "robotChosen" | "level">;
   /** The next change of each kind fails with this once. */
   fail: Partial<Record<"save" | "undo" | "robot" | "history", FailureCode>> = {};
   version = 0;
@@ -132,7 +132,7 @@ export class SampleHost {
   constructor(profile: SuperAgentProfile, changes: ProfileChange[]) {
     this.profile = profile;
     this.changes = changes;
-    this.live = { robot: "crown", level: profile.level };
+    this.live = { robot: "crown", robotChosen: profile !== FIRST_OPEN, level: profile.level };
   }
 
   private refused(
@@ -157,7 +157,10 @@ export class SampleHost {
     };
   }
 
-  push(next: Partial<Pick<SuperAgentState, "robot" | "level">>, finishedCards?: number) {
+  push(
+    next: Partial<Pick<SuperAgentState, "robot" | "robotChosen" | "level">>,
+    finishedCards?: number,
+  ) {
     this.live = { ...this.live, ...next };
     if (finishedCards !== undefined) {
       this.profile = { ...this.profile, level: this.live.level, finishedCards };
@@ -170,7 +173,7 @@ export class SampleHost {
     await pause();
     const refused = this.refused("robot");
     if (refused) return refused;
-    this.push(input);
+    this.push({ ...input, robotChosen: true });
     return AsyncResult.success(null);
   };
 
