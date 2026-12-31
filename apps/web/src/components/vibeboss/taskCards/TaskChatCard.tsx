@@ -5,7 +5,7 @@ import {
   taskCardStatusText,
 } from "@t3tools/client-runtime/vibeboss-task-card-text";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { Button } from "~/components/ui/button";
 import { observeResize } from "~/lib/observeResize";
@@ -115,8 +115,10 @@ export function TaskChatCard(props: {
   readonly entry: TaskCardEntry;
   /** The full card, once it was read. */
   readonly detail: TaskCard | null;
+  /** Stands in for "Send out" on a draft that asks nothing. Null leaves the button out. */
+  readonly draftAction?: ReactNode;
 }) {
-  const { entry, detail } = props;
+  const { entry, detail, draftAction } = props;
   const gt = useGT();
   const m = useMessages();
   const host = useTaskCardHost();
@@ -128,9 +130,11 @@ export function TaskChatCard(props: {
   const count = steps.filter((step) => step.state !== "cut").length;
   const body = useMoreWhenCut(steps.length > 0 && count > 3);
   const asks = taskCardPrompt(card) !== null;
+  const ownAction = !asks && card.status === "draft" ? draftAction : undefined;
   const bare =
     !asks &&
-    (card.activity === "merging" ||
+    (ownAction === null ||
+      card.activity === "merging" ||
       card.activity === "resolving" ||
       (card.status !== "draft" && card.leadThreadId === null));
   return (
@@ -193,11 +197,7 @@ export function TaskChatCard(props: {
               ? taskCardQuestionText(card, m)
               : taskCardStatusText(card, { resolve: m, formatWhen: host.formatWhen })}
           </span>
-          {!bare && (
-            <div className={css.buttons}>
-              <ChatButtons entry={entry} />
-            </div>
-          )}
+          {!bare && <div className={css.buttons}>{ownAction ?? <ChatButtons entry={entry} />}</div>}
         </div>
       </article>
     </div>
