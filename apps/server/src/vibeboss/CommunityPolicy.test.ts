@@ -1,13 +1,108 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { fakeSourceControlDriverInstance } from "@t3tools/source-control-testing/fakeSourceControlDriver";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ServerConfig from "../config.ts";
+import * as McpClientInput from "../mcp/McpClientInput.ts";
+import * as Drivers from "../sourceControl/builtInDrivers.ts";
 import * as Policy from "./CommunityPolicy.ts";
+import * as CommunityPublish from "./CommunityPublish.ts";
+
+it.effect("rejects incomplete translations before public approval but still allows delisting", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped();
+    const market = path.join(root, "note", "market");
+    yield* fs.makeDirectory(market, { recursive: true });
+    yield* fs.writeFileString(path.join(market, "about.md"), "笔记");
+    const request = yield* Ref.make<McpSchema.InputRequired | undefined>(undefined);
+    const submit = (kind: "skill" | "plugin", remove = false, requestState?: string) =>
+      CommunityPublish.publish(
+        root,
+        "thread",
+        { kind, dir: "note", repoId: 33, remove },
+        Effect.succeed(true),
+      ).pipe(
+        Effect.provideService(McpClientInput.McpClientInput, { request }),
+        Effect.provideService(McpSchema.McpRequestContext, {
+          clientId: 1,
+          protocolVersion: "2026-07-28",
+          clientCapabilities: new McpSchema.ClientCapabilities({ elicitation: {} }),
+          ...(requestState
+            ? { requestState, inputResponses: { "community-publish": { action: "accept" } } }
+            : {}),
+        }),
+      );
+    const english = path.join(market, "about.en.md");
+    const manifest = path.join(root, "note", "plugin.json");
+    yield* fs.writeFileString(english, "Note");
+    yield* fs.writeFileString(
+      manifest,
+      '{"id":"demo.note","version":"1.0.0","name":{"zh":"笔记"},"tools":[{"description":{"en":"Load"}}],"permissions":[{"kind":"storage","reason":{"zh":"保存"}}]}',
+    );
+    const plugin = yield* Effect.flip(submit("plugin"));
+    for (const part of [
+      "plugin.json",
+      "name.en",
+      "tools[0].description.zh",
+      "permissions[0].reason.en",
+    ])
+      assert.include(plugin.message, part);
+    assert.isUndefined(yield* Ref.get(request));
+    yield* fs.remove(manifest);
+    yield* fs.writeFileString(
+      path.join(market, "listing.json"),
+      '{"id":"demo.note","version":"1.0.0","category":"office","name":{"zh":"笔记"}}',
+    );
+    yield* fs.writeFileString(english, "");
+    const failure = yield* Effect.flip(submit("skill"));
+    for (const part of [
+      "market/listing.json",
+      "name.en",
+      "summary.zh",
+      "summary.en",
+      "market/about.en.md",
+    ])
+      assert.include(failure.message, part);
+    assert.isUndefined(yield* Ref.get(request));
+    yield* fs.remove(english);
+    yield* Effect.flip(submit("skill", true));
+    const approval = yield* Ref.get(request);
+    assert.ok(approval?.inputRequests?.["community-publish"]);
+    assert.strictEqual((yield* submit("skill", true, approval.requestState)).repoId, 33);
+  }).pipe(
+    Effect.provideService(
+      Drivers.SourceControlDrivers,
+      Drivers.fromInstances([
+        {
+          ...fakeSourceControlDriverInstance("github"),
+          communityPublisher: {
+            viewer: Effect.succeed({ login: "demo", id: 9 }),
+            publish: ({ remove }) =>
+              remove
+                ? Effect.succeed({ repoId: 33, commit: "" })
+                : Effect.die("unexpected publication"),
+          },
+        },
+      ]),
+    ),
+    Effect.provide(
+      ServerConfig.layerTest(import.meta.dirname, { prefix: "community-publish-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
+);
 
 const target = { item: "skill:note", version: "1", digest: "a".repeat(64) };
 it.effect("persists disable decisions across process restarts, outages and older revisions", () =>

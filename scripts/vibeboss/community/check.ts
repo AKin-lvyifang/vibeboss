@@ -11,6 +11,7 @@ import { PluginManifest, PluginListing } from "@t3tools/contracts/vibebossPlugin
 import { MarketSkill, MarketText, MarketId } from "@t3tools/contracts/vibebossMarket";
 import { manifestProblem } from "@t3tools/shared/VibeBossPluginManifest";
 import {
+  bilingualIssue,
   itemPattern,
   maxBytes,
   mediaPath,
@@ -71,7 +72,8 @@ const listing = Schema.decodeSync(
       id: Schema.String,
       version: Schema.String,
       category: MarketId,
-      name: Schema.optionalKey(MarketText),
+      name: MarketText,
+      summary: MarketText,
       tags: Schema.optionalKey(Schema.Array(MarketText)),
       examples: Schema.optionalKey(Schema.Array(MarketText)),
       needs: Schema.optionalKey(Schema.Array(MarketText)),
@@ -292,6 +294,10 @@ export const check = Effect.fn("Community.check")(function* (
       .toString("utf8")
       .trim();
   const verified = rev.verified;
+  if (!verified) {
+    const missing = bilingualIssue(rev.kind, files);
+    if (missing) return yield* deny(missing);
+  }
   const author = verified?.author ?? rev.repo.split("/")[0]!;
   const plugin = rev.kind === "plugin";
   const metadata = plugin ? "plugin.json" : "market/listing.json";
@@ -339,12 +345,10 @@ export const check = Effect.fn("Community.check")(function* (
       "请提供允许再分发的原始许可证。认证来源许可变更须重新核对。",
     );
   if (!read("SKILL.md")) return yield* reject("missing", "SKILL.md", "请补充使用说明。");
-  const about = read("market/about.md");
-  if (!verified && !about) return yield* reject("missing", "market/about.md", "请补充作品介绍。");
   const change = files.has("market/changes.json")
     ? yield* parseFile("market/changes.json", () => changes(read("market/changes.json")))
     : undefined;
-  const detail = decodeText({ zh: about, en: read("market/about.en.md") || about });
+  const detail = decodeText({ zh: read("market/about.md"), en: read("market/about.en.md") });
   const source =
     "https://github.com/" +
     rev.repo +
@@ -425,7 +429,7 @@ export const check = Effect.fn("Community.check")(function* (
         name: verified?.name ?? skill?.name ?? plain(headers.name),
         ...(verified?.agents ? { agents: verified.agents } : {}),
         ...(verified?.exceptions?.length ? { safetyNotes: notes(verified.exceptions) } : {}),
-        summary: plain(headers.description),
+        summary: skill?.summary ?? plain(headers.description),
         detail: verified ? plain("") : detail,
         tags: verified?.tags ?? skill?.tags ?? [],
         needs: verified?.needs ?? skill?.needs ?? [],

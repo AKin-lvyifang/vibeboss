@@ -37,7 +37,7 @@ description: 带用户做一个 VibeBoss 插件，或修改自己做的插件，
 - 不把密钥、账号和个人信息写进插件。
 - 导出文件用原生按钮和标准 `ui/download-file` 消息，详见[写法](references/写法.md)的「导出文件」。由用户确认保存，单个文件不超过 25 MB，不支持可执行文件和安装包。
 - 页面和整个插件解压后均不得超过 50 MB，压缩包也不得超过 50 MB。尽量缩小页面，只嵌入实际使用的字体和字形。
-- 界面跟随深色和浅色，窄屏也能用，没有一直播放的动画。
+- 界面跟随 VibeBoss 的语言和深浅色。中文界面显示中文，其他语言显示英文，切换时一起更新。窄屏也能用，没有一直播放的动画。
 - 没有数据、出错时要显示明确的提示，不放假数据。
 - 改已经在用的插件时，不能让旧数据读不出来。
 
@@ -47,6 +47,8 @@ description: 带用户做一个 VibeBoss 插件，或修改自己做的插件，
 
 ## 发布到社区
 
-只有用户主动要求公开时才发布。在 plugin.json 中写好编号和版本，准备图标 market/icon.png 和至少一张 market/screenshots/ 截图。编号用小写 GitHub 用户名加英文点和作品短名，版本从 1.0.0 开始。补齐 LICENSE 和 market/about.md，移除个人资料。
+只有用户主动要求公开时才发布。在 plugin.json 中写好编号和版本，准备图标 market/icon.png 和至少一张 market/screenshots/ 截图。编号用小写 GitHub 用户名加英文点和作品短名，版本从 1.0.0 开始。补齐 LICENSE，移除个人资料。
 
-先说明要公开哪些文件，再用 `vibeboss_community_publish`（kind 填 plugin，dir 填项目内的作品目录），等用户在确认窗口同意。用回执里的 repoId 和 version 调 `vibeboss_community_result` 查收录结果。未通过时按提示修改，升版后带上原 repoId 再发布。
+中英文都由你写，不让用户自己翻译。`plugin.json` 里的 `name`、`summary`、`example`、工具的 `description` 和权限的 `reason` 都填 `zh` 和 `en`。详细说明分别写在 `market/about.md`（中文）和 `market/about.en.md`（英文）。
+
+先说明要公开哪些文件，再用 `vibeboss_community_publish`（kind 填 plugin，dir 填项目内的作品目录），等用户在确认窗口同意。用 `vibeboss_community_result` 查收录结果，`kind` 填 `plugin`，`repoId` 和 `version` 用回执里的值。未通过时按提示修改，升版后带上原 repoId 再发布。

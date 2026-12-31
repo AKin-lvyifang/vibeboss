@@ -1,3 +1,7 @@
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+
 export type Kind = "skill" | "plugin";
 export const versionPattern = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/u;
 export const itemPattern = /^[a-z0-9][a-z0-9-]{0,38}\.[a-z0-9][a-z0-9-]{0,99}$/u;
@@ -39,6 +43,60 @@ export const issue = (code: string, path: string, hint: string, line?: number): 
   hint,
   ...(line ? { line } : {}),
 });
+
+// Check individual translations before strict decoding can obscure the other missing fields.
+const readListing = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+export function bilingualIssue(
+  kind: Kind,
+  files: ReadonlyMap<string, Uint8Array>,
+): Issue | undefined {
+  const decoder = new TextDecoder();
+  const read = (path: string) => decoder.decode(files.get(path)).trim();
+  const missingFiles = ["market/about.md", "market/about.en.md"].filter((path) => !read(path));
+  const listing = kind === "skill" ? "market/listing.json" : "plugin.json";
+  const raw = read(listing);
+  const data = Option.getOrUndefined(readListing(kind === "skill" && !raw ? "{}" : raw));
+  if (!data)
+    return issue(
+      "format",
+      listing,
+      "请检查 " +
+        listing +
+        " 的 JSON 格式。" +
+        (missingFiles.length ? "请补齐 " + missingFiles.join("、") + "。" : ""),
+    );
+  const fields: string[] = [];
+  const checkPair = (key: string, pair: unknown) => {
+    for (const lang of ["zh", "en"]) {
+      const value = Predicate.isObject(pair) ? pair[lang] : undefined;
+      if (typeof value !== "string" || !value.trim()) fields.push(key + "." + lang);
+    }
+  };
+  checkPair("name", data.name);
+  checkPair("summary", data.summary);
+  if (kind === "plugin") {
+    checkPair("example", data.example);
+    for (const [group, key] of [
+      ["tools", "description"],
+      ["permissions", "reason"],
+    ] as const) {
+      const entries = data[group];
+      if (!Array.isArray(entries)) continue;
+      for (const [i, entry] of entries.entries()) {
+        if (Predicate.isObject(entry)) checkPair(`${group}[${i}].${key}`, entry[key]);
+      }
+    }
+  }
+  const path = fields.length ? listing : missingFiles[0];
+  if (!path) return undefined;
+  const missing = [];
+  if (fields.length) missing.push(listing + " 中的 " + fields.join("、"));
+  if (missingFiles.length) missing.push(missingFiles.join("、"));
+  return issue("missing", path, "请补齐 " + missing.join("，以及 ") + "。");
+}
+
 const rules = [
   [
     "opaque",

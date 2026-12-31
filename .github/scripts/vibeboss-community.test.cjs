@@ -49,12 +49,14 @@ const skill = (version = rev.version) =>
       txt({
         id: "demo.note",
         name: { zh: "会议笔记", en: "Meeting notes" },
+        summary: { zh: "整理会议记录。", en: "Organize meeting notes." },
         version,
         category: "office",
         hosts: ["example.org"],
       }),
     ],
     ["market/about.md", txt("归档会议笔记。")],
+    ["market/about.en.md", txt("Archive meeting notes.")],
     ["LICENSE", license],
   ]);
 const silent = { virus: async () => null, blocked: async () => false };
@@ -117,10 +119,93 @@ test("normal scripted skill, isolated and process plugins are packaged without r
     assert.ok(result.item, JSON.stringify(result.error));
     assert.equal(result.item.entry.label, "community");
     assert.equal(result.item.entry.author, "demo");
-    if (kind === "skill")
+    assert.deepEqual(result.item.entry.detail, {
+      zh: "归档会议笔记。",
+      en: "Archive meeting notes.",
+    });
+    if (kind === "skill") {
       assert.deepEqual(result.item.entry.name, { zh: "会议笔记", en: "Meeting notes" });
+      assert.deepEqual(
+        result.item.entry.summary,
+        JSON.parse(files.get("market/listing.json")).summary,
+      );
+    }
     if (kind === "plugin") assert.match(result.item.entry.screenshots[0].url, /\.webp$/u);
   }
+});
+test("community submissions report all missing translations before packaging", async () => {
+  const listing = "market/listing.json";
+  const english = "market/about.en.md";
+  for (const [edit, missing] of [
+    [(data) => delete data.name.en, [listing, "name.en"]],
+    [(data) => delete data.summary, [listing, "summary.zh", "summary.en"]],
+    [(_, files) => files.delete(english), [english]],
+    [
+      (data, files) => {
+        data.name = { zh: "", en: "   " };
+        data.summary = { zh: " \n" };
+        files.set("market/about.md", txt(""));
+        files.set(english, txt(" \t "));
+      },
+      [listing, "name.zh", "name.en", "summary.zh", "summary.en", "market/about.md", english],
+    ],
+  ]) {
+    const files = skill();
+    const data = JSON.parse(files.get(listing));
+    edit(data, files);
+    files.set(listing, txt(data));
+    const { error } = await runCheck(rev, files, scan);
+    assert.equal(error?.code, "missing");
+    assert.equal(error.path, missing[0]);
+    for (const part of missing) assert.ok(error.hint.includes(part), error.hint);
+  }
+  const files = await plugin();
+  files.delete(english);
+  const { error } = await runCheck({ ...rev, kind: "plugin" }, files, scan);
+  assert.equal(error?.path, english);
+  assert.ok(error.hint.includes(english));
+});
+test("plugin translations identify every missing locale, including tool and permission indices", async () => {
+  const files = await plugin("process");
+  const manifest = JSON.parse(files.get("plugin.json"));
+  const checkManifest = async (value) => {
+    files.set("plugin.json", txt(value));
+    return (await runCheck({ ...rev, kind: "plugin" }, files, scan)).error;
+  };
+  for (const [field, pair] of [
+    ["name", manifest.name],
+    ["summary", manifest.summary],
+    ["example", manifest.example],
+    ["tools[0].description", manifest.tools[0].description],
+    ["permissions[0].reason", manifest.permissions[0].reason],
+  ]) {
+    for (const locale of ["zh", "en"]) {
+      const saved = pair[locale];
+      delete pair[locale];
+      const error = await checkManifest(manifest);
+      assert.equal(error?.path, "plugin.json");
+      assert.ok(error.hint.includes(field + "." + locale), error.hint);
+      pair[locale] = saved;
+    }
+  }
+  files.delete("market/about.en.md");
+  manifest.summary.zh = "";
+  manifest.tools.push({ ...manifest.tools[0], name: "load", description: { en: "  " } });
+  delete manifest.permissions[0].reason;
+  const missing = await checkManifest(manifest);
+  for (const part of [
+    "plugin.json",
+    "summary.zh",
+    "tools[1].description.zh",
+    "tools[1].description.en",
+    "permissions[0].reason.zh",
+    "permissions[0].reason.en",
+    "market/about.en.md",
+  ])
+    assert.ok(missing.hint.includes(part), missing.hint);
+  const malformed = await checkManifest("{");
+  assert.equal(malformed.code, "format");
+  assert.match(malformed.hint, /plugin\.json.*JSON/u);
 });
 for (const [code, file, contents] of [
   ["virus", "scripts/note.js", sample],
@@ -137,7 +222,13 @@ for (const [code, file, contents] of [
   [
     "impersonation",
     "market/listing.json",
-    { id: "demo.note", category: "office", version: "1.0.0", name: bi("官方") },
+    {
+      id: "demo.note",
+      category: "office",
+      version: "1.0.0",
+      name: bi("官方"),
+      summary: bi("笔记"),
+    },
   ],
   ["license", "LICENSE", "reserved"],
   ["video", "market/screenshots/x.mov", "fixture"],
@@ -172,9 +263,12 @@ test("an unavailable scanner cannot approve, verified descriptions follow the or
   };
   const files = skill();
   files.delete("market/about.md");
+  files.delete("market/about.en.md");
   files.delete("market/listing.json");
   const ok = await runCheck(v, files, scan);
+  assert.deepEqual(ok.item.entry.name, bi("note"));
   assert.deepEqual(ok.item.entry.summary, bi("归档会议要点。"));
+  assert.deepEqual(ok.item.entry.detail, bi(""));
   files.set("LICENSE", Buffer.concat([license, txt("license change")]));
   assert.equal((await runCheck(v, files, scan)).error.code, "license");
 });
