@@ -251,6 +251,8 @@ export function taskCardStatusText(
   card: TaskCardSummary,
   { resolve = mSource, formatWhen }: TaskCardTextOptions = {},
 ): string {
+  // Before the start the line only repeats the description.
+  if (card.status === "draft") return taskCardAsksAtText(card.asksAt, resolve);
   if (card.statusLine !== null) return card.statusLine;
   switch (card.status) {
     case "running":
@@ -263,8 +265,6 @@ export function taskCardStatusText(
       return card.pullRequest?.state === "merged"
         ? taskCardPullRequestLabel("merged", resolve)
         : taskCardStateLabel("done", resolve);
-    case "draft":
-      return taskCardAsksAtText(card.asksAt, resolve);
     case "idea":
     case "dropped":
       return taskCardStateLabel(card.status, resolve);
@@ -411,7 +411,7 @@ const isAnswer = (id: string): id is keyof typeof ANSWER_LABELS => Object.hasOwn
 
 export function taskCardAnswerLabel(
   { id, label }: Pick<TaskCardPromptButton, "id" | "label">,
-  ask: Pick<TaskCardAsk, "gate" | "demoVersions"> | null,
+  ask: Pick<TaskCardAsk, "gate" | "demoVersions" | "cause"> | null,
   resolve: M = mSource,
 ): string {
   // The contract gets `draftNumber` from the server's side.
@@ -438,6 +438,10 @@ export function taskCardAnswerLabel(
   }
   if (id === "approve" && ask?.gate === "approve") {
     return resolve(msg({ context: "answer to a permission request" })`Allow`);
+  }
+  const cause = ask?.cause?.kind;
+  if (id === "retry" && (cause === "mergeFailed" || cause === "shipFailed")) {
+    return resolve(msg({ context: "button after something failed" })`Retry`);
   }
   return isAnswer(id) ? resolve(ANSWER_LABELS[id]) : id;
 }

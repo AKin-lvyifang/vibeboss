@@ -1506,10 +1506,31 @@ button.node {
   align-items: center;
   gap: 6px;
 }
+/* Too many answers for one line: they go below the question and the card grows. */
+.chatCard:has(.buttons > :nth-child(5)) {
+  height: auto;
+  min-height: 236px;
+
+  & .chatFoot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  & .saying {
+    flex: none;
+  }
+  & .buttons {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
 @container (max-width: 470px) {
   .chatCard {
     height: 268px;
     padding: 13px 14px 12px;
+  }
+  .chatCard:has(.buttons > :nth-child(5)) {
+    min-height: 268px;
   }
   .chatFoot {
     flex-direction: column;
