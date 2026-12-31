@@ -13,6 +13,7 @@ import type { Store } from "./TaskCardStore.ts";
 type FileWrite = {
   root: string;
   path: string;
+  from?: string;
   version: string | null;
   content: string;
   cardId: string;
@@ -34,7 +35,11 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
       const marker = "<!-- vibeboss-task-card " + environmentId + " #" + s.number + " -->";
       yield* Memory.ensure(root, "任务卡", "system");
       const folder = yield* Memory.folderOf(root);
-      const before = yield* Memory.readOptional(folder, path);
+      const bound = s.meta?.taskFile;
+      const source = refresh && bound?.archive ? bound.archive : path;
+      const archive = s.stage === "done";
+      if (refresh && archive && bound?.archive) return "";
+      const before = yield* Memory.readOptional(folder, source);
       const existing = before?.match(taskCardLine)?.[0];
       if (refresh && existing !== marker) return "";
       if (existing && existing !== marker)
@@ -58,11 +63,30 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
         summary,
       });
       if (typeof result === "string") return yield* Model.invalid(result);
-      const content = result.content.replace(taskCardLine, "").trimEnd() + "\n\n" + marker + "\n";
+      let target = path;
+      if (archive) {
+        const base = "archive/" + path.slice(6, -3);
+        target = base + ".md";
+        for (let n = 2; (yield* Memory.readOptional(folder, target)) !== null; n++)
+          target = base + "-" + n + ".md";
+      }
+      const note = archive
+        ? "\n\n完成备注：" + (s.finishedAt ?? s.updatedAt).slice(0, 10) + " " + summary
+        : "";
+      const content =
+        result.content.replace(taskCardLine, "").trimEnd() + note + "\n\n" + marker + "\n";
       if (new TextEncoder().encode(content).byteLength > 65536)
         return yield* Model.invalid("任务文件超过 64 KB，请拆分。");
-      if (refresh && content === before) return "";
-      const body: FileWrite = { cardId: c.id, number: c.number, root, path, content, version };
+      if (refresh && source === target && content === before) return "";
+      const body: FileWrite = {
+        cardId: c.id,
+        number: c.number,
+        root,
+        path: target,
+        content,
+        version: refresh && source !== target ? (bound?.version ?? version) : version,
+        ...(source !== target ? { from: source } : {}),
+      };
       const id = "file:" + s.id + ":" + s.revision;
       yield* store.change(
         {
@@ -71,7 +95,18 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
           input: { id: s.id, expectedRevision: s.revision },
           delivery: { id, target: "file", body },
         },
-        (old) => ({ ...old, meta: { ...old.meta, taskFile: { root, path } } }),
+        (old) => ({
+          ...old,
+          meta: {
+            ...old.meta,
+            taskFile: {
+              root,
+              path,
+              version: Memory.hashOf(content),
+              ...(archive ? { archive: target } : {}),
+            },
+          },
+        }),
       );
       return id;
     },
@@ -82,12 +117,17 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
     function* (id: string) {
       const row = yield* store.take(id);
       if (!row || row.target !== "file") return;
-      const { root, path, content, version, number, cardId } = row.body as FileWrite;
+      const { root, path, content, version, number, cardId, from } = row.body as FileWrite;
       const folder = yield* Memory.folderOf(root);
       const before = yield* Memory.readOptional(folder, path);
       let target = path;
       let expected = before;
-      if (content !== before && versionOf(before) !== version) {
+      const source = from ? yield* Memory.readOptional(folder, from) : before;
+      const conflict = from
+        ? (source !== null || before !== content) &&
+          (versionOf(source) !== version || (before !== null && before !== content))
+        : content !== before && versionOf(before) !== version;
+      if (conflict) {
         const base = path.slice(0, -3) + "-任务卡-" + number;
         let n = 1;
         do {
@@ -96,12 +136,15 @@ export const make = Effect.fn("TaskCardFiles.make")(function* (
           expected = yield* Memory.readOptional(folder, target);
         } while (expected !== null && expected !== content);
       }
-      if (expected !== content)
+      if (expected !== content || (from && !conflict && source !== null))
         yield* Memory.applyChangeLocked(root, {
           author: "system",
           summary: "任务卡 #" + number + " 更新进度",
           source: "任务卡",
-          files: [{ path: target, content, expected }],
+          files: [
+            { path: target, content, expected },
+            ...(from && !conflict ? [{ path: from, content: null, expected: source }] : []),
+          ],
         });
       if (target !== path) {
         const detail = "任务文件已被修改，原文已保留，另一份在 " + target;

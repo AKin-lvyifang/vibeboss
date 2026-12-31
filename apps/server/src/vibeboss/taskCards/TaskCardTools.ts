@@ -123,6 +123,7 @@ function apply(
     if (f) {
       if (s.gate === "merge" || (s.gate && Model.needsAnswer(c, s.gate, s))) invalid = true;
       finish.delete(s.id);
+      start.delete(s.id);
       return { ...s, state: "done", doneAt: at, ...(f.note ? { note: f.note } : {}) };
     }
     if (start.delete(s.id)) return { ...s, state: "doing" };
@@ -149,7 +150,12 @@ function apply(
   const stage =
     i.state === "running" || i.state === "error"
       ? "active"
-      : (i.state ?? (i.progress?.state === "waiting" ? "waiting" : c.stage));
+      : (i.state ??
+        (i.progress?.state === "waiting"
+          ? "waiting"
+          : c.waiting?.reason === "paused"
+            ? "active"
+            : c.stage));
   if (
     i.state === "done" &&
     Model.toCard({ ...c, steps }).stepsDone !== Model.toCard({ ...c, steps }).stepsTotal
@@ -210,7 +216,7 @@ function apply(
       }
     : null;
   return {
-    ...(i.progress || i.finish ? Struct.omit(c, ["unrecorded"]) : c),
+    ...Struct.omit(c, ["unrecorded"]),
     steps,
     ask,
     qa,
@@ -360,6 +366,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
       { kind: "bind", input: { id, clientRequestId: "bind:" + task.taskId } },
       (s) => ({
         ...s,
+        ...(s.waiting?.reason === "paused" ? { stage: "active" as const, waiting: null } : {}),
         lead: { ...s.lead, ...p.lead, running: true },
         meta: {
           ...s.meta,
@@ -608,16 +615,35 @@ export function make(store: Store, actions: Actions, io: Ports) {
           at,
         );
         if (Model.isError(changed)) return changed;
-        return {
-          ...changed,
-          ...(p.role === "lead"
-            ? { lead: { ...changed.lead, ...p.lead, running: changed.stage === "active" } }
-            : {}),
-          meta: { ...changed.meta, ...(p.runId && p.role === "lead" ? { lastRun: p.runId } : {}) },
-          ...(changed.ask && versions.length
-            ? { ask: { ...changed.ask, demoVersions: versions } }
-            : {}),
-        };
+        return Model.completeIfReady(
+          {
+            ...changed,
+            ...(p.role === "lead"
+              ? { lead: { ...changed.lead, ...p.lead, running: changed.stage === "active" } }
+              : {}),
+            meta: {
+              ...Struct.omit(changed.meta ?? {}, [
+                "retry",
+                "turns",
+                "cancelledStep",
+                "unrecordedEvent",
+                "wake",
+              ]),
+              ...(changed.meta?.retry && !i.steps
+                ? {
+                    retry: changed.meta.retry.filter(
+                      (r) => !i.finish?.some((f) => f.step === r.step),
+                    ),
+                  }
+                : {}),
+              ...(p.runId && p.role === "lead" ? { lastRun: p.runId } : {}),
+            },
+            ...(changed.ask && versions.length
+              ? { ask: { ...changed.ask, demoVersions: versions } }
+              : {}),
+          },
+          at,
+        );
       },
     );
     const card = details(updated);

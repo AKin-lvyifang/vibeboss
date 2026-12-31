@@ -61,6 +61,42 @@ it.effect(
           "New text",
         );
         expect((yield* store.recover()).deliveries).toHaveLength(0);
+        const secondCard = yield* store.create({
+          id: "second",
+          title: "Archive",
+          description: "Ship",
+          projectId: ProjectId.make("p"),
+          projectTitle: "Test",
+          leadThreadId: threadId,
+          stage: "active",
+          origin: "lead",
+          size: "medium",
+          kind: "feature",
+        });
+        const other = "tasks/archive-me.md";
+        yield* files.deliver(
+          yield* files.stage(secondCard, root, { path: other, content: "Original" }),
+        );
+        const active = yield* Memory.readFile(root, other);
+        const edited = active.content.replace("Original", "Manual edit");
+        yield* Memory.writeFile(
+          root,
+          { path: other, content: edited, expectedVersion: active.version },
+          { author: "user", source: "test" },
+        );
+        yield* store.change({ kind: "finish", input: { id: "second" } }, (s, at) => ({
+          ...s,
+          stage: "done",
+          finishedAt: at,
+        }));
+        const foreign = yield* Files.make(store, EnvironmentId.make("other-computer"));
+        yield* foreign.refresh("second");
+        expect((yield* Memory.readFile(root, other)).content).toBe(edited);
+        expect((yield* Effect.flip(files.refresh("second"))).code).toBe("conflict");
+        expect((yield* Memory.readFile(root, other)).content).toBe(edited);
+        expect((yield* Memory.readFile(root, "archive/archive-me-任务卡-2.md")).content).toContain(
+          "完成备注",
+        );
       }).pipe(Effect.provideService(ServerConfig, { stateDir } as ServerConfig["Service"]));
     }).pipe(Effect.provide(Layer.merge(db, NodeServices.layer))),
 );

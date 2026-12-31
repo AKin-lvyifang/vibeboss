@@ -38,6 +38,7 @@ export type Message = {
   text: string;
   attachments?: Model.Source["attachments"];
   user?: boolean;
+  releaseQueue?: boolean;
   runtime?: Model.Meta["runtime"];
   decision?: string;
 };
@@ -180,7 +181,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const threadId = yield* io.superThread;
     if (!threadId || threadId === c.leadThreadId) return;
     const owner = (yield* io.origin(threadId, true)).messages.at(-1)?.messageId ?? "initial";
-    const id = "notify:" + threadId + ":" + owner;
+    const reply = yield* store.lastButtonReply;
+    const id = "notify:" + threadId + ":" + owner + (reply ? ":button:" + reply : "");
     const op = {
       kind: "notify",
       requestId: id,
@@ -412,6 +414,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
                     threadId: c.leadThreadId,
                     text: "#" + c.number + " 接着做",
                     user: true,
+                    releaseQueue: true,
                   },
                 },
               }
@@ -471,6 +474,15 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
             ? { meta: { ...s.meta, sources: [...(s.meta?.sources ?? []), input.source] } }
             : {}),
         };
+        if (answer && s.ask?.gate === "error" && input.optionId === "retry") {
+          const retry =
+            change.meta?.retry?.filter((r) => "failure:" + r.eventId !== s.ask?.id) ?? [];
+          return {
+            ...change,
+            ask: null,
+            meta: { ...Struct.omit(change.meta ?? {}, ["wake"]), retry },
+          };
+        }
         if (rework) {
           const next = {
             ...change,

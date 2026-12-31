@@ -1,4 +1,5 @@
-import { commandIndicatesFailure } from "@t3tools/shared/toolOutput";
+import * as Progress from "./TaskCardProgress.ts";
+import * as TaskCardTurn from "./TaskCardTurn.ts";
 import {
   CommandId,
   MessageId,
@@ -236,7 +237,8 @@ const make = Effect.gen(function* () {
       attachments: m.attachments ?? [],
       mode: "auto",
       createdBy: m.user ? "user" : "agent",
-      creationSource: "server",
+      // Only a client click on Continue releases a queue held by Stop.
+      creationSource: m.user && m.releaseQueue ? "web" : "server",
     });
   }, Effect.mapError(undelivered));
   const item = Effect.fn("TaskCardLive.item")(function* (threadId: ThreadId, id: string) {
@@ -446,7 +448,33 @@ const make = Effect.gen(function* () {
   const tools = Tools.make(store, executor, io);
 
   const fs = yield* FileSystem.FileSystem;
-  const { stateDir } = yield* ServerConfig;
+  const config = yield* ServerConfig;
+  const { stateDir } = config;
+  const activity = Effect.fn("TaskCardLive.activity")(function* (id: ThreadId) {
+    const t = yield* shell(id);
+    const { runs, subagents } = yield* threads.getThreadRecords(id, ["runs", "subagents"], {
+      runStatuses: ["queued", "starting", "preparing", "running", "waiting"],
+      latestRunLimit: 1,
+      subagentStatuses: ["pending", "running", "waiting"],
+    });
+    const latest = runs.find((r) => r.id === t.latestRunId);
+    return {
+      active:
+        !!t.activeRunId ||
+        subagents.length > 0 ||
+        runs.some((r) => ["starting", "preparing", "running", "waiting"].includes(r.status)),
+      queued: runs.some((r) => r.status === "queued"),
+      question: !!t.pendingRuntimeRequest,
+      stopped: !!t.latestRunStopRequested,
+      probing: latest?.userMessageId.startsWith("card-probe:") ?? false,
+      quota: t.lastErrorClass === "usage_limit",
+      error: t.lastError ?? undefined,
+    };
+  }, Effect.mapError(failed));
+  const progress = Progress.make(store, executor, activity, (id) =>
+    caller(id).pipe(Effect.flatMap((p) => tools.automatic(p))),
+  );
+  yield* TaskCardTurn.register(config, progress.note);
   const guardDir = stateDir + "/vibeboss/agent-cli-guard/cards";
   const guard = Effect.fn("TaskCardLive.guard")(function* (id: ThreadId, remote = false) {
     const path = mergeMarker(stateDir, id);
@@ -487,55 +515,9 @@ const make = Effect.gen(function* () {
         );
       return;
     }
-    if (
-      event.type === "run.updated" &&
-      ["completed", "failed", "interrupted", "cancelled", "waiting"].includes(event.payload.status)
-    ) {
-      for (const c of yield* store.list(event.threadId)) {
-        if (
-          c.leadThreadId === event.threadId &&
-          c.lead?.running &&
-          (!c.meta?.lastRun || c.meta.lastRun === event.payload.id)
-        )
-          yield* store.change({ kind: "role", input: { id: c.id } }, (s) => ({
-            ...s,
-            lead: { ...s.lead, running: false },
-          }));
-      }
-      return;
-    }
-    if (event.type === "subagent.updated") {
-      const task = event.payload;
-      if (task.origin !== "app_owned") return;
-      const owner = yield* store.owner(task.id);
-      const state =
-        task.status === "completed"
-          ? "done"
-          : task.status === "failed"
-            ? "failed"
-            : task.status === "cancelled" || task.status === "interrupted"
-              ? "stopped"
-              : "running";
-      if (!owner) return yield* store.endDeferred(event.threadId, task.id, state);
-      const c = yield* store.get(owner.id);
-      if (c.roles.some((r) => r.taskId === task.id && r.state !== state))
-        yield* store.change({ kind: "role", input: { id: c.id } }, (s) => ({
-          ...s,
-          roles: s.roles.map((r) => (r.taskId === task.id ? { ...r, state } : r)),
-        }));
-      return;
-    }
     if (event.type === "turn-item.updated") {
       const item = event.payload;
-      if (
-        item.type === "command_execution" &&
-        item.status === "completed" &&
-        !commandIndicatesFailure(item) &&
-        isCommit(item.input)
-      ) {
-        yield* tools.automatic(yield* caller(event.threadId));
-        return;
-      }
+      yield* progress.observe(event);
       if (item.type !== "user_input_request" && item.type !== "approval_request") return;
       if (item.status === "completed" || item.status === "failed") return;
       const cards = (yield* store.list(event.threadId)).filter(
@@ -591,6 +573,7 @@ const make = Effect.gen(function* () {
           }));
       }
     }
+    yield* progress.observe(event);
   });
   yield* Stream.runForEach(engine.streamReactorEvents("withTurnItems"), (event) =>
     observe(event).pipe(Effect.catchCause(Effect.logWarning)),
@@ -613,27 +596,20 @@ const make = Effect.gen(function* () {
           for (const role of current.roles)
             if (role.threadId && !current.meta?.remote?.[role.taskId ?? ""])
               yield* guard(role.threadId);
+          if (
+            current.leadThreadId &&
+            (current.meta?.wake?.kind === "merge" ||
+              (current.meta?.unrecordedEvent?.id.startsWith("merge:") &&
+                !current.meta.unrecordedEvent.asked))
+          )
+            yield* progress.check(current.leadThreadId);
           if (current.meta?.taskFile) yield* files.refresh(id);
         }
       }).pipe(Effect.catchCause(Effect.logWarning)),
     ),
     Effect.forkScoped,
   );
-  return { store, agent, executor, caller, tools, merge, refresh, files };
+  return { store, agent, executor, caller, tools, merge, refresh, files, progress };
 });
 export type Service = Effect.Success<typeof make>;
 export const layer = Layer.effect(Runtime, make);
-
-export function isCommit(input: unknown) {
-  const cmd =
-    typeof input === "string"
-      ? input
-      : input && typeof input === "object" && "command" in input
-        ? input.command
-        : undefined;
-  return (
-    typeof cmd === "string" &&
-    /(?:^|&&|;|\n)\s*git\s+(?:(?:-C|-c)\s+\S+\s+)*commit(?:\s|$)/u.test(cmd) &&
-    !cmd.includes("--dry-run")
-  );
-}

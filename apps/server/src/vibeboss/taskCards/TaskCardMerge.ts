@@ -125,15 +125,23 @@ function syncState(c: Model.State, fresh: readonly TaskCardPullRequest[], at: st
     ...c.pullRequests.filter((o) => !changes.some((p) => same(o, p))),
     ...changes,
   ];
-  const done = pullRequests.some((p) => p.state === "merged") && !pullRequests.some(open);
+  const landed = changes.filter(
+    (p) => p.state === "merged" && c.pullRequests.find((o) => same(o, p))?.state !== "merged",
+  );
+  const done = landed.length > 0 && pullRequests.every((p) => p.state === "merged");
+  let ticked = false;
   const tick = (s: TaskCardStep): TaskCardStep =>
     s.state === "cut" || s.state === "done"
       ? s
-      : s.gate === "merge"
-        ? { ...s, state: "done", doneAt: at }
-        : s.children
-          ? { ...s, children: s.children.map(tick) }
+      : s.children?.length
+        ? { ...s, children: s.children.map(tick) }
+        : s.gate === "merge"
+          ? complete(s)
           : s;
+  function complete(s: TaskCardStep): TaskCardStep {
+    ticked = true;
+    return { ...s, state: "done", doneAt: at };
+  }
   const stale = changes.some((p) => {
     const prev = c.pullRequests.find((o) => same(o, p));
     return (
@@ -145,12 +153,47 @@ function syncState(c: Model.State, fresh: readonly TaskCardPullRequest[], at: st
         p.state === "checksFailed")
     );
   });
-  return {
+  const synced: Model.State = {
     ...c,
     pullRequests,
     ...(done ? { steps: c.steps.map(tick) } : {}),
     ...(stale && c.ask?.gate === "merge" ? { ask: null } : {}),
     ...(stale && c.meta ? { meta: Struct.omit(c.meta, ["merge"]) } : {}),
+  };
+  const next = Model.currentStep(synced.steps);
+  const completed = Model.completeIfReady(
+    done && !next && synced.steps.length && synced.stage === "active"
+      ? { ...synced, meta: { ...synced.meta, landed: true } }
+      : synced,
+    at,
+  );
+  if (!landed.length || completed.stage !== "active" || completed.ask || completed.meta?.landed)
+    return completed;
+  if (!next || !ticked) {
+    if (synced.meta?.unrecordedEvent) return synced;
+    const id = "merge:" + landed.map((p) => p.host + "/" + p.repository + "#" + p.number).join(",");
+    return {
+      ...synced,
+      unrecorded:
+        "已合并 PR " +
+        landed
+          .map((p) => "#" + p.number)
+          .join("、")
+          .slice(0, 240),
+      meta: { ...synced.meta, lastEvent: id, unrecordedEvent: { id } },
+    };
+  }
+  const prs = pullRequests.map((p) => "#" + p.number).join("、");
+  return {
+    ...Struct.omit(synced, ["unrecorded"]),
+    meta: {
+      ...Struct.omit(synced.meta ?? {}, ["retry", "unrecordedEvent", "cancelledStep", "turns"]),
+      wake: {
+        kind: "merge",
+        eventId: String(c.revision),
+        text: "#" + c.number + " 的 PR " + prs + " 已合并，请接着做下一步「" + next.title + "」。",
+      },
+    },
   };
 }
 const matches = (actual: string, expected: string) =>
@@ -180,7 +223,11 @@ export function make(store: Store, io: Ports) {
     const updated = yield* store.change({ kind: "prSync", input: { id: c.id } }, (s, at) =>
       syncState(s, prs, at),
     );
-    if (updated.ask || prs.some((p) => p.state === "conflict" || p.state === "checksFailed"))
+    if (
+      (updated.stage === "done" && c.stage !== "done") ||
+      updated.ask ||
+      prs.some((p) => p.state === "conflict" || p.state === "checksFailed")
+    )
       yield* io.notify(updated);
     return updated;
   });

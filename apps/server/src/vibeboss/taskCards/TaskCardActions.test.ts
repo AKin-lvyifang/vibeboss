@@ -297,6 +297,55 @@ it.effect(
       expect((yield* store.thread(lead)).cardIds).toHaveLength(1);
     }).pipe(Effect.provide(db)),
 );
+it.effect("adds card reminders on cancellation and a completed child's follow-up only", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    const owner = { ...me, role: "lead" as const, threadId: lead };
+    const child = ThreadId.make("child");
+    const runtime = {
+      tools: api,
+      store,
+      caller: () => Effect.succeed(owner),
+    } as unknown as Runtime["Service"];
+    const run = (name: string, params: object, result: object) =>
+      guard(runtime, name, params, () => Effect.succeed(result)).pipe(
+        Effect.provideService(McpInvocationContext, {
+          environmentId: env,
+          thread: {
+            threadId: lead,
+            providerInstanceId: ProviderInstanceId.make("p"),
+            providerSessionId: "test",
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"] as const),
+          requestNamespace: "t",
+          issuedAt: 0,
+        }),
+      );
+    const cancel = { taskId: "a", status: "cancel_requested" };
+    expect(yield* run("task_cancel", { taskId: "a" }, cancel)).toEqual(cancel);
+    const c = yield* store.create({ ...seed, id: "c", leadThreadId: lead, stage: "active" });
+    yield* api.update(owner, {
+      steps: [{ title: "开发" }],
+      size: "small",
+      expectedRevision: c.revision,
+    });
+    yield* api.attach(owner, { step: "s1" }, { taskId: "a", threadId: child });
+    expect(yield* run("task_cancel", { taskId: "a" }, cancel)).toMatchObject({
+      taskCardReminder: expect.stringMatching(/#1.*第1步.*改卡/u),
+    });
+    yield* store.change({ kind: "role", input: { id: c.id } }, (s) => ({
+      ...s,
+      roles: s.roles.map((r) => ({ ...r, state: "done" })),
+    }));
+    expect(
+      yield* run("task_cancel", { taskId: "a" }, { ...cancel, status: "completed" }),
+    ).toMatchObject({ taskCardReminder: expect.stringContaining("先看结果") });
+    expect(yield* run("t3_thread_send", { threadId: child }, { taskId: "follow" })).toMatchObject({
+      taskCardReminder: expect.stringContaining("旧 PR"),
+    });
+  }).pipe(Effect.provide(db)),
+);
 it.effect("routes a choice, withdraws a delivered sentence and moves it to another lead", () =>
   Effect.gen(function* () {
     const { store, io, timeline, sent } = yield* fixture;

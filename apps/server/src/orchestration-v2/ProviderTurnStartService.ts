@@ -53,6 +53,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
 import * as EffectAcpErrors from "effect-acp/errors";
 import * as ServerConfig from "../config.ts";
+import * as TaskCardTurn from "../vibeboss/taskCards/TaskCardTurn.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -2494,6 +2495,12 @@ export const layer: Layer.Layer<
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),
         stoppedTasks.length === 0 ? "" : stoppedDelegatedTasksNote(stoppedTasks),
+        attempt.reason === "steering_restart" ||
+        compactionMessageIds().has(run.userMessageId) ||
+        run.restartContinuationOfRunId ||
+        run.usageLimitContinuationOfRunId
+          ? ""
+          : yield* TaskCardTurn.note(vibeBossServerConfig, run, providerMessage),
         stoppedPullRequestWatches.length === 0
           ? ""
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),

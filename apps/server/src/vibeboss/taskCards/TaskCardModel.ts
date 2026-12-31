@@ -42,13 +42,21 @@ export type Source = typeof TaskCardUserMessageRef.Type & {
   attachments: OrchestrationV2ConversationMessage["attachments"];
 };
 export type Meta = {
+  unrecordedEvent?: { id: string; asked?: boolean; reminded?: boolean };
+  lastEvent?: string;
+  reportAsked?: boolean;
+  landed?: boolean;
+  cancelledStep?: string;
+  turns?: { last: string; count: number; note: string };
+  retry?: readonly { step: string; count: number; eventId: string; hint?: string }[];
+  wake?: { kind: "merge" | "retry"; text: string; eventId: string };
   merge?: import("./TaskCardMerge.ts").Intent;
   sources?: readonly Source[];
   dispatches?: number;
   lastRun?: RunId;
   remote?: Record<string, EnvironmentId>;
   runtime?: { requestId: string; questionId?: string; threadId: ThreadId };
-  taskFile?: { root: string; path: string };
+  taskFile?: { root: string; path: string; archive?: string; version?: string };
 };
 export type State = Omit<TaskCard, Derived> & {
   stage: "idea" | "draft" | "active" | "waiting" | "done" | "dropped";
@@ -196,6 +204,41 @@ export function currentStep(steps: readonly TaskCardStep[]) {
 const allSteps = (steps: readonly TaskCardStep[]): TaskCardStep[] =>
   steps.flatMap((s) => (s.state === "cut" ? [] : [s, ...(s.children ?? [])]));
 
+export function readyToFinish(c: State) {
+  return (
+    c.stage === "active" &&
+    !c.provisional &&
+    !c.ask &&
+    c.qa?.verdict !== "failed" &&
+    c.steps.some((s) => s.state !== "cut") &&
+    !currentStep(c.steps) &&
+    !c.roles.some((r) => r.state === "running") &&
+    c.pullRequests.every((p) => p.state === "merged" || p.state === "closed")
+  );
+}
+
+export function completeIfReady(c: State, at: string): State {
+  if (!(c.report || c.meta?.landed) || !readyToFinish(c)) return c;
+  return {
+    ...Struct.omit(c, ["unrecorded", "reason", "undelivered", "undo"]),
+    stage: "done",
+    finishedAt: at,
+    unread: true,
+    waiting: null,
+    reworking: false,
+    lead: c.lead ? { ...c.lead, running: false } : null,
+    meta: Struct.omit(c.meta ?? {}, [
+      "wake",
+      "retry",
+      "unrecordedEvent",
+      "cancelledStep",
+      "turns",
+      "reportAsked",
+      "landed",
+      "merge",
+    ]),
+  };
+}
 function sameHeads(a: Heads, b: Heads) {
   const keys = (list: Heads) =>
     new Set(list.map((h) => [h.host, h.repository, h.number, h.headSha].join("\n")));
@@ -483,7 +526,8 @@ export function replan(
         continue;
       }
       const prior = draft.id ? remaining.get(draft.id) : undefined;
-      if (draft.id && !prior) return invalid("步骤重复、已取消或不属于当前阶段。");
+      if (previous.length && draft.id && !prior)
+        return invalid("步骤重复、已取消或不属于当前阶段。");
       if (prior) remaining.delete(prior.id);
       const id = prior?.id ?? "s" + ++serial;
       if (!prior) added.push(draft.title);
@@ -511,6 +555,7 @@ export function replan(
   if (isError(steps)) return steps;
   return {
     ...Struct.omit(next, ["undo"]),
+    meta: Struct.omit(next.meta ?? {}, ["reportAsked", "landed"]),
     steps,
     ask: null,
     qa: null,
