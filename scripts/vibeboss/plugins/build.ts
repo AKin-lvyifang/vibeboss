@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { artwork } from "../community/check.ts";
+import { artwork, encodeArtwork } from "../community/check.ts";
 import {
   mediaPath,
   maxBytes,
@@ -32,7 +32,11 @@ import JSZip from "jszip";
 class BuildError extends Schema.TaggedError<BuildError>()("PluginBuildError", {
   detail: Schema.String,
   cause: Schema.optional(Schema.Defect()),
-}) {}
+}) {
+  override get message() {
+    return this.detail;
+  }
+}
 const decodeChanges = Schema.decodeEffect(Schema.fromJsonString(MarketText));
 const encodeIndex = Schema.encodeEffect(
   Schema.fromJsonString(
@@ -44,6 +48,68 @@ const encodeIndex = Schema.encodeEffect(
 );
 const decodeManifest = Schema.decodeEffect(Schema.fromJsonString(PluginManifest));
 const decodeListing = Schema.decodeEffect(PluginListing);
+
+const decodeServices = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(ServiceManifest)));
+const buildServices = Effect.fn("PluginPreview.buildServices")(function* (
+  repo: string,
+  output: string,
+  plugins: readonly PluginListing[],
+) {
+  const fs = yield* FileSystem.FileSystem,
+    path = yield* Path.Path;
+  const source = Effect.fn(function* (name: string, type: "Directory" | "File") {
+    const info = yield* fs.lstat(path.join(repo, name)).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.undefined,
+      ),
+    );
+    if (info && info.type !== type)
+      return yield* new BuildError({ detail: "Linked or invalid service path: " + name });
+    return info;
+  });
+  const manifests = (yield* source("services.json", "File"))
+    ? yield* decodeServices(yield* fs.readFileString(path.join(repo, "services.json")), {
+        onExcessProperty: "error",
+      })
+    : [];
+  const icons = new Set(
+    (yield* source("services", "Directory")) && (yield* source("services/icons", "Directory"))
+      ? yield* fs.readDirectory(path.join(repo, "services/icons"))
+      : [],
+  );
+  const taken = new Set(plugins.map((plugin) => plugin.id));
+  const services: ServiceListing[] = [];
+  for (const manifest of manifests) {
+    if (manifest.icon !== undefined)
+      return yield* new BuildError({
+        detail: "Remove the generated icon field from services.json: " + manifest.id,
+      });
+    const name = manifest.id.slice("vibeboss.".length) + ".png";
+    let service = manifest;
+    if (icons.delete(name)) {
+      const file = "services/icons/" + name;
+      const info = yield* source(file, "File");
+      if (!info || Number(info.size) > maxBytes)
+        return yield* new BuildError({ detail: "Missing service icon or exceeds 50 MB: " + file });
+      const data = yield* fs.readFile(path.join(repo, file));
+      const { key, bytes } = yield* encodeArtwork(file, data, "serviceIcon").pipe(
+        Effect.mapError(({ issue }) => new BuildError({ detail: issue.path + ": " + issue.hint })),
+      );
+      yield* fs.writeFile(path.join(output, key), bytes);
+      service = { ...manifest, icon: key };
+    }
+    const digest = yield* serviceDigest(service);
+    if (!digest || taken.has(service.id))
+      return yield* new BuildError({ detail: "Invalid or duplicate service: " + service.id });
+    taken.add(service.id);
+    services.push({ ...service, digest });
+  }
+  for (const name of icons)
+    return yield* new BuildError({ detail: "No matching service for services/icons/" + name });
+  return services;
+});
+
 export const build = Effect.fn("PluginPreview.build")(function* ({
   repo,
   output,
@@ -156,20 +222,7 @@ export const build = Effect.fn("PluginPreview.build")(function* ({
     yield* fs.writeFile(path.join(output, digest + ".zip"), bytes);
     plugins.push(listing);
   }
-  const services: ServiceListing[] = [];
-  const file = path.join(repo, "services.json");
-  if (!single && (yield* fs.exists(file))) {
-    const decode = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(ServiceManifest)));
-    const manifests = yield* decode(yield* fs.readFileString(file), { onExcessProperty: "error" });
-    const taken = new Set(plugins.map((plugin) => plugin.id));
-    for (const service of manifests) {
-      const digest = yield* serviceDigest(service);
-      if (!digest || taken.has(service.id))
-        return yield* new BuildError({ detail: "Invalid or duplicate service: " + service.id });
-      taken.add(service.id);
-      services.push({ ...service, digest });
-    }
-  }
+  const services = single ? [] : yield* buildServices(repo, output, plugins);
   const index = path.join(output, "index.json");
   yield* fs.writeFileString(
     index + ".tmp",
