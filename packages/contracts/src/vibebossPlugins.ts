@@ -194,7 +194,10 @@ export const pluginRpcs = [
   }),
   Rpc.make(S.vibebossServiceRemove, { payload: Schema.Struct(serviceSelection), ...mutation }),
   Rpc.make(PLUGIN_METHODS.vibebossPluginsList, {
-    payload: Schema.Struct({ refresh: Schema.optionalKey(Schema.Boolean) }),
+    payload: Schema.Struct({
+      refresh: Schema.optionalKey(Schema.Boolean),
+      serviceId: Schema.optionalKey(serviceSelection.id),
+    }),
     error,
     success: Schema.Struct({
       plugins: Schema.Array(PluginListing),

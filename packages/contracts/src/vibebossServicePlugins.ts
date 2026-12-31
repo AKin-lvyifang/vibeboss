@@ -13,7 +13,11 @@ import { MarketDigest, MarketText } from "./vibebossMarket.ts";
 const ServiceId = Text.check(Schema.isPattern(/^vibeboss\.[a-z0-9][a-z0-9-]{0,99}$/u));
 const names = Schema.Array(Text).check(Schema.isUnique());
 const connection = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("http"), url: Text }),
+  Schema.Struct({
+    type: Schema.Literal("http"),
+    url: Text,
+    headers: Schema.optionalKey(Schema.Record(Text, Schema.String)),
+  }),
   Schema.Struct({
     type: Schema.Literal("stdio"),
     command: Schema.Literals(["npx", "uvx"]),
@@ -57,7 +61,7 @@ export const ServiceManifest = Schema.Struct({
   example: MarketText,
   about: MarketText,
   author: Text,
-  icon: Text,
+  icon: Schema.optionalKey(Text),
   category: Schema.Literals([
     "project",
     "canvas",
@@ -75,7 +79,17 @@ export const ServiceManifest = Schema.Struct({
   actions: Schema.Struct({ read: names, write: names, always: names }),
 });
 export type ServiceManifest = typeof ServiceManifest.Type;
-export const ServiceListing = Schema.Struct({ ...ServiceManifest.fields, digest: MarketDigest });
+export const ServiceCatalogEntry = Schema.Struct({
+  ...ServiceManifest.fields,
+  digest: MarketDigest,
+});
+// Only generated for clients. It is not part of a signed manifest or its digest.
+export const ServiceListing = Schema.Struct({
+  ...ServiceCatalogEntry.fields,
+  actionCounts: Schema.optionalKey(
+    Schema.Struct({ read: NonNegativeInt, write: NonNegativeInt, always: NonNegativeInt }),
+  ),
+});
 export type ServiceListing = typeof ServiceListing.Type;
 
 const operation = Schema.Struct({

@@ -7,7 +7,11 @@ import {
   pluginFiles,
   safeName,
 } from "@t3tools/shared/VibeBossCommunityRules";
-import { ServiceManifest, ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
+import {
+  ServiceManifest,
+  ServiceCatalogEntry,
+  type ServiceListing,
+} from "@t3tools/contracts/vibebossServicePlugins";
 import { serviceDigest } from "@t3tools/shared/VibeBossServicePluginCatalog";
 import { MarketText } from "@t3tools/contracts/vibebossMarket";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -34,7 +38,7 @@ const encodeIndex = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
       plugins: Schema.Array(PluginListing),
-      services: Schema.optionalKey(Schema.Array(ServiceListing)),
+      services: Schema.optionalKey(Schema.Array(ServiceCatalogEntry)),
     }),
   ),
 );

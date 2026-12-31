@@ -31,18 +31,14 @@ export const serviceDigest = Effect.fn("ServicePluginCatalog.digest")(function* 
       auth.fields.some((f) => (f.placement.type === "env") !== (connection.type === "stdio")))
   )
     return undefined;
+  const sorted = (values: Readonly<Record<string, string>>) =>
+    Object.fromEntries(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   const normalized =
     connection.type === "stdio" && connection.env
-      ? {
-          ...service,
-          connection: {
-            ...connection,
-            env: Object.fromEntries(
-              Object.entries(connection.env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-            ),
-          },
-        }
-      : service;
+      ? { ...service, connection: { ...connection, env: sorted(connection.env) } }
+      : connection.type === "http" && connection.headers
+        ? { ...service, connection: { ...connection, headers: sorted(connection.headers) } }
+        : service;
   const bytes = new TextEncoder().encode(serialize(normalized));
   const result = yield* Effect.promise(() => crypto.subtle.digest("SHA-256", bytes));
   return Buffer.from(result).toString("hex");
