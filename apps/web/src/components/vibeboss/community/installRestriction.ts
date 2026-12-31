@@ -7,10 +7,6 @@ export function installRestriction(
 ) {
   if (typeof error !== "object" || !error || !("reason" in error)) return;
   switch (error.reason) {
-    case "hold":
-      return kind === "skill"
-        ? gt`Installation is paused while we review a report about this skill.`
-        : gt`Installation is paused while we review a report about this plugin.`;
     case "delist":
       return kind === "skill"
         ? gt`This skill is no longer available.`

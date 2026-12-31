@@ -8,6 +8,7 @@ import {
 import { SYNC_SKILL_MAX_BYTES } from "@t3tools/contracts/vibebossSync";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -47,6 +48,10 @@ const targetOf = (marker: Marker): Policy.Target | undefined => {
   };
 };
 const decodeMarker = Schema.decodeUnknownOption(Schema.fromJsonString(Marker));
+const isBatch = Schema.is(Schema.String.check(Schema.isUUID(4)));
+const decodePending = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 const validId = Schema.is(MarketId);
 const stamp = (at: string) => at.replaceAll(":", "-");
 export const validPath = (relative: string) =>
@@ -126,9 +131,40 @@ export const make = Effect.gen(function* () {
         () => Effect.succeed([]),
       ),
     );
-  const atomic = Effect.fn("SkillMarket.writeFile")(function* ({ file, bytes, mode }: Write) {
+  const pending = path.join(config.stateDir, "vibeboss", "market", "pending");
+  const recovery = yield* Effect.gen(function* () {
+    for (const batch of yield* names(pending)) {
+      if (!isBatch(batch)) continue;
+      const log = path.join(pending, batch);
+      if ((yield* stat(log))?.type !== "File") continue;
+      const paths = decodePending(yield* fs.readFileString(log));
+      if (Option.isSome(paths)) {
+        const bases = [
+          ...Object.values(yield* roots).flat(),
+          path.join(config.stateDir, "vibeboss", "backups", "skills"),
+        ];
+        for (const file of paths.value) {
+          if (path.basename(file) !== batch + ".tmp") continue;
+          const base = bases.find((b) => file.startsWith(path.resolve(b) + path.sep));
+          if (!base || path.resolve(file) !== file) continue;
+          const relative = path.relative(base, file).split(path.sep).join("/");
+          yield* Effect.gen(function* () {
+            if ((yield* stat(base))?.type !== "Directory") return;
+            const safe = yield* syncFilePath(fs, path, base, relative, false);
+            if (safe === file && (yield* stat(file))?.type === "File") yield* fs.remove(file);
+          }).pipe(Effect.ignore);
+        }
+      }
+      yield* fs.remove(log, { force: true }).pipe(Effect.ignore);
+    }
+  }).pipe(Effect.ignore, Effect.forkScoped);
+  const temporary = (file: string, batch: string) => path.join(path.dirname(file), batch + ".tmp");
+  const atomic = Effect.fn("SkillMarket.writeFile")(function* (
+    { file, bytes, mode }: Write,
+    batch = id(),
+  ) {
     yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-    const temp = path.join(path.dirname(file), id() + ".tmp");
+    const temp = temporary(file, batch);
     const executable = bytes[0] === 35 && bytes[1] === 33;
     yield* fs
       .writeFile(temp, bytes, { flag: "wx", mode: mode ?? (executable ? 0o755 : undefined) })
@@ -335,20 +371,30 @@ export const make = Effect.gen(function* () {
     );
     if (markerBytes.length + size > SYNC_SKILL_MAX_BYTES) return yield* bad;
     const mark = { file: path.join(dir, MARKER), bytes: markerBytes };
+    const batch = id();
+    const log = path.join(pending, batch);
+    // Writes are sequential, so one temporary path per destination directory is enough.
+    const write = (entry: Write) => atomic(entry, batch);
     return {
       backupPath,
       saved,
       apply: Effect.gen(function* () {
-        if (fresh) yield* atomic(mark);
-        for (const entry of saved) yield* atomic(entry);
-        for (const entry of restore) yield* atomic(entry);
+        yield* Fiber.join(recovery);
+        const temps = new Set(
+          [mark, ...saved, ...restore, ...writes].map((w) => temporary(w.file, batch)),
+        );
+        yield* fs.makeDirectory(pending, { recursive: true });
+        yield* fs.writeFileString(log, json([...temps]), { flag: "wx", mode: 0o600 });
+        if (fresh) yield* write(mark);
+        for (const entry of saved) yield* write(entry);
+        for (const entry of restore) yield* write(entry);
         for (const file of deletes) yield* fs.remove(file);
         const main = path.join(dir, MAIN);
-        for (const entry of writes) if (entry.file !== main) yield* atomic(entry);
+        for (const entry of writes) if (entry.file !== main) yield* write(entry);
         const body = writes.find((entry) => entry.file === main);
-        if (body) yield* atomic(body);
-        if (!fresh) yield* atomic(mark);
-      }),
+        if (body) yield* write(body);
+        if (!fresh) yield* write(mark);
+      }).pipe(Effect.ensuring(fs.remove(log, { force: true }).pipe(Effect.ignore))),
     };
   });
   const remove = Effect.fn("SkillMarket.remove")(function* (

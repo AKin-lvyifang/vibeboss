@@ -82,7 +82,8 @@ export const makeRunner = Effect.gen(function* () {
           }
           const abort = () => cancel("stopped");
           signal.addEventListener("abort", abort, { once: true });
-          const deadline = native ? undefined : AbortSignal.timeout(job.table ? 15000 : 3000);
+          const deadline =
+            native && !job.checkOnly ? undefined : AbortSignal.timeout(job.table ? 15000 : 3000);
           const onTimeout = () => cancel("timeout");
           deadline?.addEventListener("abort", onTimeout, { once: true });
           child.stdout.on("data", (chunk: Buffer) => {

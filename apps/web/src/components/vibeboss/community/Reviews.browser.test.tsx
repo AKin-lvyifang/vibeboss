@@ -140,6 +140,7 @@ it("binds reports to the visible review revision or package digest", async () =>
   await button("Report item").click();
   await page.getByRole("textbox").fill("Misleading description");
   await button("Submit report").click();
+  await expect.element(screen.getByText("Report submitted for review.")).toBeVisible();
   expect(calls[0]).toMatchObject({ item, targetType: "review", reviewId: 14, revision: 7 });
   expect(calls[1]).toMatchObject({ item, targetType: "item", revision: digest });
 });

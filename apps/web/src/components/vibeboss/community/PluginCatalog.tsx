@@ -77,10 +77,18 @@ export function PluginImage({
 }
 export function Artwork({ plugin, cover = false }: { plugin: PluginListing; cover?: boolean }) {
   const icon = <PluginIcon plugin={{ id: plugin.id }} />;
-  const fallback = plugin.icon ? <PluginImage src={plugin.icon} fallback={icon} /> : icon;
+  const fallback = plugin.icon ? (
+    <PluginImage key={plugin.icon} src={plugin.icon} fallback={icon} />
+  ) : (
+    icon
+  );
   return (
     <span className={cover ? css.cover : css.art} aria-hidden="true">
-      {cover && plugin.cover ? <PluginImage src={plugin.cover} fallback={fallback} /> : fallback}
+      {cover && plugin.cover ? (
+        <PluginImage key={plugin.cover} src={plugin.cover} fallback={fallback} />
+      ) : (
+        fallback
+      )}
     </span>
   );
 }
@@ -101,10 +109,12 @@ export function PluginAction({
   store,
   plugin,
   detail = false,
+  origin,
 }: {
   store: CommunityPlugins;
   plugin: PluginListing;
   detail?: boolean;
+  origin?: string;
 }) {
   const gt = useGT();
   const { installed, canWrite, canOpen, offline, busy, run } = store;
@@ -127,7 +137,7 @@ export function PluginAction({
     <Button
       size={size}
       disabled={!!busy || offline || !canWrite}
-      onClick={() => void run(plugin, action)}
+      onClick={() => void run(plugin, action, origin)}
     >
       {action === "install" ? gt`Install` : action === "prepare" ? gt`Update` : gt`Enable`}
     </Button>
@@ -147,6 +157,7 @@ function PluginCard({
 }) {
   const gt = useGT();
   const { text } = store;
+  const origin = number ? "trending" : "catalog";
   const stat = use(FeedbackContext).stats["plugin:" + plugin.id];
   const name = text(plugin.name);
   return (
@@ -178,9 +189,10 @@ function PluginCard({
             {recent ? plugin.updatedAt.slice(5) : null}
           </span>
           <div className={css.action}>
-            <PluginAction store={store} plugin={plugin} />
+            <PluginAction store={store} plugin={plugin} origin={origin} />
           </div>
         </div>
+        {store.feedback(store.installed(plugin.id), origin)}
       </div>
     </article>
   );
@@ -290,7 +302,8 @@ export function PluginCatalog({
           number={offset + index + 1}
           text={store.text}
           open={() => store.show(plugin.id)}
-          action={<PluginAction store={store} plugin={plugin} />}
+          action={<PluginAction store={store} plugin={plugin} origin={period} />}
+          feedback={store.feedback(store.installed(plugin.id), period)}
           art={<Artwork plugin={plugin} />}
           score={metric(plugin)?.score}
           count={metric(plugin)?.[period]}

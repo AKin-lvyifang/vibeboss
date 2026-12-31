@@ -17,6 +17,7 @@ import { InstalledPluginDetails, RemovePluginDialog } from "./community/PluginDi
 import { MarketDialog, Warning } from "./community/SkillDialog";
 import { agentName } from "./community/community";
 import { useRemovePlugin } from "./community/useCommunityPlugins";
+import { usePluginActivation } from "./plugins/PluginActivation";
 import { PluginIcon } from "./plugins/PluginNavigation";
 import { usePluginText } from "./plugins/usePlugins";
 
@@ -34,7 +35,7 @@ export function InstalledPlugins({
   const navigate = useNavigate();
   const canToggle = useAtomValue(plugins.setEnabled.permissionAtom(environmentId));
   const canRemove = useAtomValue(plugins.remove.permissionAtom(environmentId));
-  const toggle = useAtomCommand(plugins.setEnabled);
+  const activation = usePluginActivation(environmentId);
   const remove = useRemovePlugin(environmentId);
   const [dialog, setDialog] = useState<{ mode: "detail" | "remove"; id: string }>();
   const [busy, setBusy] = useState<string>();
@@ -42,14 +43,14 @@ export function InstalledPlugins({
   const close = () => setDialog(undefined);
   const change = async (entry: PluginInstalled, enabled?: boolean) => {
     if (busy) return;
-    const { id, digest } = entry.plugin;
+    const { id } = entry.plugin;
     setBusy(id);
     const applyChange = async () => {
       if (enabled === undefined) {
         await remove(entry.plugin);
         close();
       } else {
-        await toggle({ environmentId, input: { id, digest, enabled } });
+        await activation.change(entry.plugin, enabled);
       }
     };
     return applyChange()
@@ -75,7 +76,7 @@ export function InstalledPlugins({
         return (
           <div
             key={id}
-            className="flex min-w-0 items-center gap-3 border-b px-4 py-2.5 last:border-b-0 @max-sm/installed:gap-2 @max-sm/installed:px-3"
+            className="flex min-w-0 flex-wrap items-center gap-3 border-b px-4 py-2.5 last:border-b-0 @max-sm/installed:gap-2 @max-sm/installed:px-3"
           >
             <PluginIcon plugin={{ id }} className="size-4 shrink-0 text-muted-foreground" />
             <div className="flex min-w-0 flex-1 items-center gap-2 @max-md/installed:flex-col @max-md/installed:items-start @max-md/installed:gap-0.5">
@@ -118,6 +119,7 @@ export function InstalledPlugins({
               aria-label={gt`Uninstall ${{ name }}`}
               onClick={() => setDialog({ mode: "remove", id })}
             >{gt`Uninstall`}</Button>
+            {activation.feedback(entry)}
           </div>
         );
       })}

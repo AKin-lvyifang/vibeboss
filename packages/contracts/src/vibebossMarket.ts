@@ -119,7 +119,6 @@ export const MarketFailure = Schema.Literals([
   "bad_package",
   "write_failed",
   "not_found",
-  "hold",
   "delist",
   "disable",
 ]);

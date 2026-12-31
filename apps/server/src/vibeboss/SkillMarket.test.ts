@@ -111,3 +111,34 @@ it("uses the current meeting skill when both names exist and the legacy pair oth
     ["lark-shared", "lark-vc", "lark-minutes"],
   );
 });
+
+it.effect("recovers only journaled regular files from an interrupted market write", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const market = path.join(config.stateDir, "vibeboss", "market");
+    const pending = path.join(market, "pending");
+    const batch = "dc68e932-042a-4793-9aa9-023a32b4d931";
+    const dir = path.join(config.stateDir, "vibeboss", "preview", "codex", "skills", "writing");
+    const temp = path.join(dir, batch + ".tmp");
+    const other = path.join(dir, "62d9b2d0-8805-48b1-a85b-06eb6bf86c46.tmp");
+    const own = path.join(dir, "user.tmp");
+    const outside = path.join(market, batch + ".tmp");
+    const folder = path.join(dir, "folder", batch + ".tmp");
+    yield* fs.makeDirectory(pending, { recursive: true });
+    yield* fs.makeDirectory(folder, { recursive: true });
+    for (const file of [temp, other, own, outside]) yield* fs.writeFileString(file, "data");
+    const log = path.join(pending, batch);
+    yield* fs.writeFileString(log, JSON.stringify([temp, own, outside, folder]));
+    const { plan } = yield* fixture;
+    const change = yield* plan("b", { "notes.md": "test" });
+    if (!change) return assert.fail("expected a fresh installation");
+    yield* change.apply;
+    assert.isFalse(yield* fs.exists(temp));
+    assert.isFalse(yield* fs.exists(log));
+    assert.strictEqual((yield* fs.stat(folder)).type, "Directory");
+    for (const file of [other, own, outside])
+      assert.strictEqual(yield* fs.readFileString(file), "data");
+  }).pipe(Effect.scoped, Effect.provide(runtime)),
+);

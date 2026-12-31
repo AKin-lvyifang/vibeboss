@@ -142,3 +142,21 @@ it.effect("keeps trials and delisted plugins manageable with only a cached catal
     assert.isFalse(restored?.enabled);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+it.live("enabling a broken plugin fails without turning it on or invoking a tool", () =>
+  Effect.gen(function* () {
+    const { store, install, put } = yield* sample;
+    yield* put("tools.js", "throw new Error('private detail'); function run() {}");
+    const broken = yield* install;
+    const toggle = (plugin: typeof broken, enabled: boolean) =>
+      store.setEnabled(client, { id: plugin.id, digest: plugin.digest, enabled });
+    yield* toggle(broken, false);
+    assert.equal((yield* Effect.flip(toggle(broken, true))).reason, "load_failed");
+    assert.isFalse((yield* store.installed(broken.id)).enabled);
+    yield* put("tools.js", "function run(){throw new Error('only on a tool call')}");
+    const fixed = yield* install;
+    yield* toggle(fixed, false);
+    yield* toggle(fixed, true);
+    assert.isTrue((yield* store.installed(fixed.id)).enabled);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);

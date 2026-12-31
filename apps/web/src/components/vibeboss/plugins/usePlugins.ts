@@ -29,6 +29,7 @@ export function usePlugins(environmentId: EnvironmentId | null) {
     supported,
     error: query.error,
     ready: query.isSuccess,
+    installed: query.data?.installed,
     running: query.data?.running ?? [],
     enabled: query.data?.installed.filter((entry) => entry.enabled && !entry.blockedReason) ?? [],
   };

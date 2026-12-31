@@ -329,7 +329,7 @@ test("Git objects, discovery, atomic publication, transfer, retag, offline and d
     (
       await step({
         revision: 2,
-        entries: [{ item: "skill:demo.note", version: "*", action: "hold", reason: "example" }],
+        entries: [{ item: "skill:demo.note", version: "*", action: "delist", reason: "example" }],
       })
     ).items.length,
     0,
