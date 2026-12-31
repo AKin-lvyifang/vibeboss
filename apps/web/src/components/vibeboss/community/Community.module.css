@@ -1351,17 +1351,25 @@
 .reviewTop {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
   color: var(--muted-foreground);
   font-size: 12px;
 }
 .reviewTop b {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 500;
   color: var(--foreground);
 }
+.reviewTop time,
+.reviewTop .rating,
+.mine {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .reviewTop time {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .comments {
   display: grid;
@@ -1373,6 +1381,7 @@
 }
 .comments article {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   align-content: start;
   gap: 4px;
@@ -1385,11 +1394,66 @@
 .reviews[data-plugin="false"] article:not(:last-child) {
   border-bottom: 1px solid var(--border);
 }
+.comments article > :is(p, .jump, small) {
+  padding-inline-start: calc(1.75rem + 8px);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.signature,
+.person,
+.choice,
+.person label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+.signature {
+  min-height: 36px;
+  justify-content: space-between;
+}
+.person,
+.person label {
+  flex: 1;
+}
+.person b {
+  min-width: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.person label,
+.choice {
+  gap: 8px;
+  white-space: nowrap;
+}
+.person label > span {
+  max-width: 240px;
+}
+.choice {
+  min-height: 32px;
+  flex: none;
+  cursor: pointer;
+  padding-inline: 2px;
+}
+.popBody:has(> .signature) {
+  gap: 16px;
+}
+.pick button:hover {
+  background: var(--accent);
+}
+.pick:has(button:hover) button svg {
+  color: var(--muted-foreground);
+  fill: none;
+}
+.pick button:is(:hover, :has(~ button:hover)) svg {
+  color: var(--warning-foreground);
+  fill: currentColor;
+}
 .pick button {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   color: var(--muted-foreground);
   border-radius: 6px;
 }
@@ -1719,5 +1783,69 @@
   }
   .paging:has(.sort ~ .sort) h2 {
     flex-basis: 100%;
+  }
+}
+
+@container detail (max-width:640px) {
+  .reviewHead {
+    gap: 5px 12px;
+  }
+  .reviewTop {
+    gap: 6px;
+  }
+  .comments article > :is(p, .jump, small) {
+    padding-inline-start: calc(1.75rem + 6px);
+  }
+  .reviewLinks {
+    gap: 4px 12px;
+  }
+}
+.reviewTop[data-anonymous="true"] {
+  flex-wrap: wrap;
+}
+.reviewTop[data-anonymous="true"] b {
+  white-space: nowrap;
+}
+@container detail (max-width:430px) {
+  .person label {
+    flex-direction: column;
+    align-items: start;
+    gap: 4px;
+  }
+  .signature:has([data-slot="input-control"]),
+  .signature:has([data-slot="input-control"]) .person {
+    align-items: flex-end;
+  }
+  .signature {
+    gap: 12px;
+  }
+  .choice {
+    min-height: 38px;
+  }
+  .person {
+    gap: 8px;
+  }
+}
+@media (max-width: 767px) {
+  .pick button {
+    width: 36px;
+    height: 36px;
+  }
+  .pick button svg {
+    width: 21px;
+    height: 21px;
+  }
+  .reviewLinks .jump,
+  .comments article > .jump {
+    min-height: 32px;
+  }
+  .reviewLinks .jump {
+    font-size: 14px;
+  }
+  .dialog:has(.signature) .popFoot button {
+    min-height: 38px;
+  }
+  .reviews {
+    gap: 9px;
   }
 }

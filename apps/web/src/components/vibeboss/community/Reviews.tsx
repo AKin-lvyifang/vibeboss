@@ -4,11 +4,16 @@ import type {
   CommunityReview,
   CommunityReviews,
 } from "@t3tools/contracts/vibebossCommunity";
+import type { VibeBossProfile } from "@t3tools/contracts/vibebossMobileAccess";
 import { useGT } from "gt-react";
 import { StarIcon } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { Button } from "../../ui/button";
 import { Textarea } from "../../ui/textarea";
+import { VibeBossAvatar } from "../VibeBossAvatar";
+import { hasLocalAccount, useOpenVibeBossAccount, useVibeBossAccount } from "../useVibeBossAccount";
+import { useCommunityError } from "../useCommunityError";
+import { ReviewIdentity } from "./ReviewIdentity";
 import { FeedbackContext } from "./feedback";
 import { MarketDialog, Warning } from "./SkillDialog";
 import { Metrics } from "./Catalog";
@@ -24,20 +29,28 @@ type Category = Extract<CommunityCommand, { type: "report" }>["category"];
 const stars = [1, 2, 3, 4, 5] as const;
 type Rating = (typeof stars)[number];
 
+type Values = { stars: Rating; category: Category; text: string; anonymous: boolean };
+
 function Editor({
   form,
   initial,
+  profile,
   name,
   close,
   post,
 }: {
   form: Form;
   initial: CommunityReview | null;
+  profile: VibeBossProfile | undefined;
   name: string;
   close: () => void;
-  post: (values: { stars: Rating; category: Category; text: string }) => Promise<CommunityReply>;
+  post: (values: Values) => Promise<CommunityReply>;
 }) {
   const gt = useGT();
+  const { desktop } = use(FeedbackContext);
+  const message = useCommunityError();
+  const [anonymous, setAnonymous] = useState(initial ? (initial.anonymous ?? true) : false);
+  const [nickname, setNickname] = useState("");
   const review = form.type === "review";
   const remove = form.type === "remove";
   const [rating, setRating] = useState<Rating | null>(initial?.stars ?? null);
@@ -51,27 +64,30 @@ function Editor({
     if (busy || (!remove && (!text || Array.from(text).length > limit)) || (review && !rating))
       return;
     setBusy(true);
+    setError("");
     const submitForm = async () => {
-      const reply = await post({ stars: rating ?? 1, category, text });
-      if (reply.type !== "error") return;
-      const messages = {
-        offline: gt`Unable to connect to the community right now.`,
-        login: gt`Sign in to VibeBoss and try again.`,
-        conflict: gt`The content changed. Reopen it before submitting.`,
-        invalid: gt`Check your input and try again.`,
-        forbidden: gt`This connection does not have permission to perform this action.`,
-        not_found: gt`This content is no longer available.`,
-        rate_limit: gt`Too many requests. Try again later.`,
-      };
-      setError(messages[reply.reason]);
+      if (review && !anonymous && !profile?.nickname) {
+        if (!nickname.trim()) {
+          setError(gt`Enter a nickname or post anonymously.`);
+          return;
+        }
+        const saved = await desktop?.({
+          type: "profile",
+          action: "nickname",
+          nickname: nickname.trim(),
+        }).catch(() => null);
+        if (saved?.type !== "profile") {
+          const failure = gt`Could not save your nickname. Your review was not published. Try again.`;
+          setError(saved?.type === "error" ? message(saved, failure) : failure);
+          return;
+        }
+      }
+      const reply = await post({ stars: rating ?? 1, category, text, anonymous });
+      if (reply.type === "error") setError(message(reply));
     };
     return submitForm()
-      .catch(() => {
-        setError(gt`Unable to connect to the community right now.`);
-      })
-      .finally(() => {
-        setBusy(false);
-      });
+      .catch(() => setError(gt`Unable to connect to the community right now.`))
+      .finally(() => setBusy(false));
   };
   const title = review
     ? gt`Review ${{ name }}`
@@ -84,7 +100,9 @@ function Editor({
     <MarketDialog
       title={title}
       small
-      close={close}
+      close={() => {
+        if (!busy) close();
+      }}
       footer={
         <>
           <Button variant="outline" disabled={busy} onClick={close}>{gt`Cancel`}</Button>
@@ -111,20 +129,38 @@ function Editor({
       ) : (
         <>
           {review ? (
-            <div className={css.pick}>
-              {stars.map((n) => (
-                <button
-                  key={n}
-                  aria-label={gt`${{ n }} stars`}
-                  aria-pressed={rating === n}
-                  data-lit={n <= (rating ?? 0)}
-                  type="button"
-                  onClick={() => setRating(n)}
-                >
-                  <StarIcon size={18} />
-                </button>
-              ))}
-            </div>
+            <>
+              <ReviewIdentity
+                profile={profile}
+                anonymous={anonymous}
+                alias={initial && initial.anonymous !== false ? initial.alias : undefined}
+                nickname={nickname}
+                disabled={busy}
+                onAnonymous={(checked) => {
+                  setAnonymous(checked);
+                  setError("");
+                }}
+                onNickname={(name) => {
+                  setNickname(name);
+                  setError("");
+                }}
+              />
+              <div className={css.pick}>
+                {stars.map((n) => (
+                  <button
+                    key={n}
+                    aria-label={gt`${{ n }} stars`}
+                    aria-pressed={rating === n}
+                    data-lit={n <= (rating ?? 0)}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setRating(n)}
+                  >
+                    <StarIcon size={18} />
+                  </button>
+                ))}
+              </div>
+            </>
           ) : (
             <label className="grid gap-1">
               {gt`Report category`}
@@ -143,6 +179,7 @@ function Editor({
           <label className="grid gap-1">
             {review ? gt`Your experience` : gt`Reason for reporting`}
             <Textarea
+              disabled={busy}
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={review ? gt`Write your review` : gt`Describe the problem`}
@@ -156,17 +193,36 @@ function Editor({
   );
 }
 
-export function Reviews({
+type ReviewProps = { item: string; name: string; plugin?: boolean };
+
+export function Reviews(props: ReviewProps) {
+  const account = useVibeBossAccount();
+  if (account === undefined) return null;
+  const signedOut = account?.state === "signed-out" || account?.state === "pending";
+  return (
+    <ReviewPage
+      {...props}
+      key={account?.email ?? (signedOut ? "out" : "in")}
+      signedOut={signedOut}
+      profile={account?.profile}
+    />
+  );
+}
+
+function ReviewPage({
   item,
   name,
   plugin = false,
-}: {
-  item: string;
-  name: string;
-  plugin?: boolean;
+  profile,
+  signedOut,
+}: ReviewProps & {
+  profile: VibeBossProfile | undefined;
+  signedOut: boolean;
 }) {
   const gt = useGT();
-  const { read, desktop, stats, update } = use(FeedbackContext);
+  const openAccount = useOpenVibeBossAccount();
+  const { read, desktop: submit, stats, update } = use(FeedbackContext);
+  const desktop = signedOut ? undefined : submit;
   const [page, setPage] = useState<CommunityReviews>();
   const [mine, setMine] = useState<Mine | null>();
   const [form, setForm] = useState<Form>();
@@ -212,19 +268,11 @@ export function Reviews({
   if (!read) return null;
   if (!page && !failed) return null;
   const author = mine?.review;
-  const post = async ({
-    stars,
-    category,
-    text,
-  }: {
-    stars: Rating;
-    category: Category;
-    text: string;
-  }) => {
+  const post = async ({ stars, category, text, anonymous }: Values) => {
     if (!desktop || !form) throw Error();
     const command: CommunityCommand =
       form.type === "review"
-        ? { type: "review", item, expectedRevision: form.revision, stars, text }
+        ? { type: "review", item, expectedRevision: form.revision, stars, text, anonymous }
         : form.type === "remove"
           ? { type: "remove", item, expectedRevision: form.revision }
           : form.type === "report"
@@ -252,6 +300,25 @@ export function Reviews({
       setNotice(gt`Report submitted for review.`);
       setHistory([...history]);
     } else if (reply.type === "remove" || reply.type === "review") {
+      // Switching between signed and anonymous replaces the public review ID.
+      setMine({
+        ...reply,
+        type: "mine",
+        reportedItem: mine?.reportedItem ?? false,
+        reportedReviews: mine?.reportedReviews ?? [],
+      });
+      setPage(
+        (current) =>
+          current && {
+            ...current,
+            score: reply.score,
+            count: reply.count,
+            stars: reply.stars,
+            rows: current.rows.flatMap((row) =>
+              row.id === author?.id ? (reply.review ?? []) : row,
+            ),
+          },
+      );
       update?.(item, reply);
       setNotice(reply.type === "remove" ? gt`Review deleted.` : gt`Review published.`);
       setHistory([]);
@@ -259,7 +326,13 @@ export function Reviews({
     return reply;
   };
   const write =
-    desktop && mine !== undefined ? (
+    signedOut && submit && hasLocalAccount() ? (
+      <button
+        type="button"
+        className={css.jump}
+        onClick={openAccount}
+      >{gt`Sign in to VibeBoss`}</button>
+    ) : desktop && mine !== undefined ? (
       <div className={css.reviewLinks}>
         <button
           className={css.jump}
@@ -337,10 +410,26 @@ export function Reviews({
         <div className={css.comments}>
           {page.rows.map((row) => {
             const own = row.id === author?.id;
+            const anonymous = row.anonymous ?? true;
+            // Use the desktop snapshot immediately, without waiting for another public page request.
+            const ownProfile = own && !anonymous ? profile : undefined;
+            const alias = ownProfile?.nickname ?? row.alias;
             return (
               <article key={row.id}>
-                <div className={css.reviewTop}>
-                  <b>{own ? gt`Me` : row.alias}</b>
+                <div className={css.reviewTop} data-anonymous={anonymous}>
+                  {anonymous ? (
+                    <VibeBossAvatar anonymous alias={row.alias} />
+                  ) : (
+                    <VibeBossAvatar
+                      nickname={alias}
+                      avatarUrl={ownProfile ? ownProfile.avatarUrl : row.avatarUrl}
+                      color={ownProfile?.color ?? row.color}
+                    />
+                  )}
+                  <b dir="auto">{alias}</b>
+                  {own ? (
+                    <span className={css.mine}>{anonymous ? gt`Me · Anonymous` : gt`(Me)`}</span>
+                  ) : null}
                   <span className={css.rating}>
                     <StarIcon />
                     {row.stars}
@@ -385,6 +474,7 @@ export function Reviews({
       {form ? (
         <Editor
           form={form}
+          profile={profile}
           name={name}
           initial={form.type === "review" && author ? author : null}
           close={() => setForm(undefined)}

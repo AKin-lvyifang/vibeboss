@@ -8,6 +8,7 @@ import { Button } from "../ui/button";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import type { MobileAccess } from "./VibeBossMobileAccessProvider";
+import { VibeBossAccountProfile } from "./VibeBossAccountProfile";
 import { VibeBossSignInOffer } from "./VibeBossPhoneGuide";
 
 export function VibeBossAccountSettings({
@@ -84,20 +85,42 @@ export function VibeBossAccountSettings({
     >
       {access.showGuide ? (
         <VibeBossSignInOffer problem={problem}>{signIn}</VibeBossSignInOffer>
-      ) : (
+      ) : signedOut || pending ? (
         <SettingsRow
-          title={<span className="break-all">{account.email ?? label}</span>}
+          title={label}
           description={
             <span role="status" className="grid gap-1">
               {pending ? (
                 <span className="font-mono text-sm text-foreground">{account.code}</span>
               ) : null}
-              {account.email ? (
-                <span>
-                  {label}
-                  {account.endsAt !== undefined ? " · " + date(account.endsAt) : null}
-                </span>
-              ) : null}
+              {problem ? <span className="text-destructive">{problem}</span> : null}
+            </span>
+          }
+          control={
+            signedOut ? (
+              signIn
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void send({ action: "cancel-login" })}
+              >
+                <T>Cancel</T>
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <VibeBossAccountProfile
+          key={account.email}
+          profile={account.profile}
+          email={account.email}
+          status={account.endsAt === undefined ? label : label + " · " + date(account.endsAt)}
+          busy={busy}
+        >
+          <div className="col-span-full mt-3 flex flex-wrap items-center justify-between gap-2 empty:hidden">
+            <div className="grid gap-1 text-xs text-muted-foreground empty:hidden">
               {account.nextStartsAt !== undefined ? (
                 <span>{gt`Starts ${{ date: date(account.nextStartsAt) }}`}</span>
               ) : null}
@@ -108,57 +131,40 @@ export function VibeBossAccountSettings({
                 <span>{gt`Linked to ${{ name: account.otherComputer }}`}</span>
               ) : null}
               {problem ? <span className="text-destructive">{problem}</span> : null}
-            </span>
-          }
-          control={
-            <div className="flex flex-wrap items-center gap-2">
-              {signedOut ? (
-                signIn
-              ) : pending ? (
+            </div>
+            <div className="ms-auto flex flex-wrap gap-2 empty:hidden">
+              {account.otherComputer !== undefined ? (
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={busy}
-                  onClick={() => void send({ action: "cancel-login" })}
+                  onClick={() => open("https://vibeboss.io/account")}
                 >
-                  <T>Cancel</T>
+                  {gt`Change computer`}
+                  <ExternalLinkIcon />
                 </Button>
-              ) : (
-                <>
-                  {account.otherComputer !== undefined ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => open("https://vibeboss.io/account")}
-                    >
-                      {gt`Change computer`}
-                      <ExternalLinkIcon />
-                    </Button>
-                  ) : account.canStart ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy || account.refreshing}
-                      onClick={() => void send({ action: "trial" })}
-                    >{gt`Start trial`}</Button>
-                  ) : null}
-                  {!lifetime && account.state !== "unknown" ? (
-                    <Button
-                      size="sm"
-                      variant={account.state === "active" ? "outline" : "default"}
-                      onClick={() => open("https://vibeboss.io/plans")}
-                    >
-                      {account.state === "trial" || account.state === "none"
-                        ? gt`Subscribe`
-                        : gt`Renew`}
-                      <ExternalLinkIcon />
-                    </Button>
-                  ) : null}
-                </>
-              )}
+              ) : account.canStart ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || account.refreshing}
+                  onClick={() => void send({ action: "trial" })}
+                >{gt`Start trial`}</Button>
+              ) : null}
+              {!lifetime && account.state !== "unknown" ? (
+                <Button
+                  size="sm"
+                  variant={account.state === "active" ? "outline" : "default"}
+                  onClick={() => open("https://vibeboss.io/plans")}
+                >
+                  {account.state === "trial" || account.state === "none"
+                    ? gt`Subscribe`
+                    : gt`Renew`}
+                  <ExternalLinkIcon />
+                </Button>
+              ) : null}
             </div>
-          }
-        />
+          </div>
+        </VibeBossAccountProfile>
       )}
     </SettingsSection>
   );

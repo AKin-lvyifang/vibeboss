@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  CommunityCommand,
+  DesktopCommunityCommand,
   CommunityReply,
   CommunityReviews,
   CommunityReviewsInput,
@@ -20,7 +20,7 @@ export type Feedback = {
   read?:
     | ((input: CommunityReviewsInput, signal: AbortSignal) => Promise<CommunityReviews | undefined>)
     | undefined;
-  desktop?: ((command: CommunityCommand) => Promise<CommunityReply>) | undefined;
+  desktop?: ((command: DesktopCommunityCommand) => Promise<CommunityReply>) | undefined;
   update?: (item: string, result: Pick<CommunityReviews, "score" | "count">) => void;
 };
 export const FeedbackContext = createContext<Feedback>({ stats: {} });
