@@ -143,17 +143,54 @@ export const TaskCardDemoVersion = Schema.Struct({
   label: short(60),
 });
 export type TaskCardDemoVersion = typeof TaskCardDemoVersion.Type;
+/** Answers the server offers itself. Clients word them in the user's language. */
+export const TASK_CARD_ANSWERS = [
+  "merge",
+  "hold",
+  "resolve",
+  "viewPr",
+  "accept",
+  "rework",
+  "approve",
+  "reject",
+  "ship",
+  "viewResult",
+  "viewDrafts",
+  "retry",
+  "stop",
+  "useReturned",
+] as const;
+export type TaskCardAnswer = (typeof TASK_CARD_ANSWERS)[number];
 export const TaskCardAskOption = Schema.Struct({
   id: short(64),
-  label: short(40),
+  /** Missing when `id` is one of TASK_CARD_ANSWERS. */
+  label: Schema.optionalKey(short(40)),
   role: Schema.Literals(["primary", "secondary", "view"]),
 });
 /** The one question a card is stopped on. */
 export const TaskCardAsk = Schema.Struct({
   id: Id,
   gate: Schema.Literals([...TASK_CARD_GATES, "question", "approve", "error"]),
-  question: Line,
+  /** An agent's own wording. Null when the server asks; clients then word it from gate and cause. */
+  question: Schema.NullOr(Line),
   detail: Schema.optionalKey(Text),
+  /** What went wrong, for the server's own "error" questions and after a solved conflict. */
+  cause: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literals([
+        "noResult",
+        "draftMissing",
+        "quota",
+        "mergeFailed",
+        "shipFailed",
+        "conflictResolved",
+      ]),
+      /** Member or agent it is about. */
+      who: Schema.optionalKey(Line),
+      /** Which numbered design is missing. */
+      draft: Schema.optionalKey(PositiveInt),
+    }),
+  ),
   /** The command waiting for approval. */
   code: Schema.optionalKey(Text),
   options: Schema.Array(TaskCardAskOption).check(Schema.isMaxLength(12)),
@@ -177,7 +214,8 @@ export const TaskCardPick = Schema.Struct({
 
 /** Why a card waits. Only `autoStart` ones may start by themselves. */
 export const TaskCardWaiting = Schema.Struct({
-  reason: Schema.Literals(["user", "paused", "time", "quota", "blocked", "queued"]),
+  /** user is "when there is time", paused was stopped by the user, hold is a merge put off. */
+  reason: Schema.Literals(["user", "paused", "hold", "time", "quota", "blocked", "queued"]),
   note: Schema.optionalKey(Line),
   until: Schema.optionalKey(IsoDateTime),
   /** The user agreed to do it and only the start was put off. */
@@ -226,11 +264,19 @@ export const TaskCardSummary = Schema.Struct({
   size: TaskCardSize,
   status: TaskCardStatus,
   activity: Schema.optionalKey(TaskCardActivity),
-  /** One sentence: why it waits, what is being done, or how it ended. */
-  statusLine: Schema.String,
+  /**
+   * How it goes or how it ended, in an agent's or the user's words. Null when nobody wrote one;
+   * clients then word it from `working`, `activity`, `waiting` and `pullRequest`.
+   */
+  statusLine: Schema.NullOr(Line),
+  /** Members at work right now. Empty while the lead itself works or sets things up. */
+  working: Schema.Array(Schema.Struct({ name: Schema.String, doing: Schema.optionalKey(Line) })),
+  /** Started by the automatic start and nobody has taken a step yet. */
+  autoStarted: Schema.optionalKey(Schema.Boolean),
+  reworkCount: NonNegativeInt,
   ask: Schema.NullOr(TaskCardAsk),
   waiting: Schema.NullOr(TaskCardWaiting),
-  /** Counts up whenever the steps are drawn up again. Drafts show it as "version 2". */
+  /** Counts up whenever the steps are drawn up again, or the description of a draft changes. */
   planVersion: PositiveInt,
   /** Made by the server from what the lead did; the lead has not set size and steps yet. */
   provisional: Schema.Boolean,
@@ -321,7 +367,6 @@ export const TaskCard = Schema.Struct({
     }),
   ),
   pullRequests: Schema.Array(TaskCardPullRequest),
-  reworkCount: NonNegativeInt,
   /** A message to the lead that could not be delivered. */
   undelivered: Schema.optionalKey(Line),
   /** Commits or pull requests appeared while no step was ticked. */
@@ -484,7 +529,20 @@ export const TaskCardRecord = Schema.Struct({
       cards: Schema.Array(RecordCard),
       planVersion: Schema.optionalKey(PositiveInt),
     }),
-    /** Several small confirmations answered together. */
+    /** What the lead did to its card's steps, in its own thread. */
+    Schema.Struct({
+      kind: Schema.Literal("steps"),
+      card: RecordCard,
+      /** Steps written for the first time. */
+      written: Schema.optionalKey(PositiveInt),
+      /** `label` is the number on screen at that moment, such as 2 or 1.3. */
+      finished: Schema.Array(
+        Schema.Struct({ label: short(8), title: Line, note: Schema.optionalKey(Text) }),
+      ),
+      removed: NonNegativeInt,
+      added: NonNegativeInt,
+    }),
+    /** Several small confirmations answered together, numbered from 1 in this order for good. */
     Schema.Struct({ kind: Schema.Literal("confirmMany"), cards: Schema.Array(RecordCard) }),
     Schema.Struct({
       kind: Schema.Literal("choose"),
@@ -534,6 +592,13 @@ export function taskCardRecordText({ body }: TaskCardRecord): string {
       return body.cards.map(line).join("\n");
     case "choose":
       return [body.question, ...body.cards.map(line)].join("\n");
+    case "steps":
+      return [
+        line(body.card),
+        ...body.finished.map(({ label, title, note }) =>
+          note ? `${label} ${title}: ${note}` : `${label} ${title}`,
+        ),
+      ].join("\n");
     case "forward":
       return `${line(body.card)}\n${body.text}`;
     case "answered":
@@ -558,6 +623,7 @@ export class TaskCardError extends Schema.TaggedError<TaskCardError>()("TaskCard
     "unreachable",
     "failed",
   ]),
+  /** For agents and logs. Clients word the message from `code`. */
   detail: Schema.String,
 }) {
   override get message() {
@@ -758,8 +824,9 @@ export const taskCardRpcs = [
       action: Schema.Union([
         /** Answers "which one do you mean?". Null means it is a new one. */
         Schema.Struct({ kind: Schema.Literal("choose"), card: Schema.NullOr(TaskCardRef) }),
-        /** Takes back a sentence passed on to a card, or passes it to another one. */
+        /** Takes back a sentence passed on to a card, sends it again, or passes it to another one. */
         Schema.Struct({ kind: Schema.Literal("withdraw") }),
+        Schema.Struct({ kind: Schema.Literal("resend") }),
         Schema.Struct({ kind: Schema.Literal("move"), card: TaskCardRef }),
       ]),
     }),
