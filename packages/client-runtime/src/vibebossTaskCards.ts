@@ -233,13 +233,12 @@ export function taskCardBoard(input: {
     ...waiting,
     ...finished,
   ];
+  /** Tasks at work or asking on each machine, as the filter would show them. */
   const environmentCounts = new Map<EnvironmentId, number>();
-  for (const entry of everyCard) {
-    if (!matches(entry.card)) continue;
-    environmentCounts.set(
-      entry.environmentId,
-      (environmentCounts.get(entry.environmentId) ?? 0) + 1,
-    );
+  for (const item of all) {
+    if (item.kind === "question" || !matches(item.entry.card)) continue;
+    const { environmentId } = item.entry;
+    environmentCounts.set(environmentId, (environmentCounts.get(environmentId) ?? 0) + 1);
   }
   const projects = new Map<string, TaskCardEntry>();
   for (const entry of everyCard) {

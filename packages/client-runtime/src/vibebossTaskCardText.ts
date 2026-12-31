@@ -161,6 +161,7 @@ export interface TaskCardTextOptions {
 }
 
 function runningText(card: TaskCardSummary, resolve: M): string {
+  if (card.activity === "merging") return resolve(msg("Merging"));
   const [first, ...others] = card.working;
   const nameOf = (member: TaskCardSummary["working"][number]) =>
     member.lead === true ? resolve(msg("Project lead")) : member.name;
@@ -174,9 +175,7 @@ function runningText(card: TaskCardSummary, resolve: M): string {
               { one: "1 file", other: part`${{ count: card.pullRequest.conflictFiles }} files` },
             )}`,
           )
-      : card.activity === "merging"
-        ? resolve(msg("Merging"))
-        : null;
+      : null;
   if (first === undefined) {
     return (
       own ??

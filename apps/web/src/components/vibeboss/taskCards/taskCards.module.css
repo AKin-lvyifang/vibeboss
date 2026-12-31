@@ -1373,6 +1373,10 @@ button.node {
   .buttons {
     flex-wrap: wrap;
     justify-content: flex-end;
+
+    & > .offlineNote {
+      margin-right: 0;
+    }
   }
 }
 
@@ -1516,6 +1520,7 @@ button.node {
   & > .origin {
     margin-top: 16px;
     font-size: 13px;
+    line-height: 19.5px;
   }
   & > .command {
     line-height: 18px;
@@ -1667,6 +1672,9 @@ button.node {
     font-size: 14px;
     line-height: 1.7;
     overflow-wrap: anywhere;
+  }
+  & .change p {
+    color: color-mix(in srgb, var(--foreground) 80%, transparent);
   }
   & > .steps {
     margin-top: 10px;
