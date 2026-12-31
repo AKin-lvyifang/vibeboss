@@ -9,6 +9,9 @@ import * as Tools from "./TaskCardTools.ts";
 import * as Store from "./TaskCardStore.ts";
 import * as Model from "./TaskCardModel.ts";
 import * as Progress from "./TaskCardProgress.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { layerMemory } from "../../persistence/Sqlite.ts";
+import * as Stats from "./TaskCardStats.ts";
 const db = NodeSqliteClient.layer({ filename: ":memory:" });
 const threadId = ThreadId.make("lead"),
   projectId = ProjectId.make("project"),
@@ -55,8 +58,8 @@ const fixture = Effect.gen(function* () {
       size: "small",
     });
   });
-  const event = (type: string, payload: object) =>
-    flow.observe({ type, threadId, payload } as OrchestrationV2DomainEvent);
+  const event = (type: string, payload: object, target = threadId) =>
+    flow.observe({ type, threadId: target, payload } as OrchestrationV2DomainEvent);
   const commit = (id = "c", exitCode = 0) =>
     event("turn-item.updated", {
       id,
@@ -93,6 +96,117 @@ const fixture = Effect.gen(function* () {
     read: store.get("a"),
   };
 });
+it.effect("keeps the latest assignment per step on the card and counts every delegation", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup;
+    const child = ThreadId.make("dev");
+    const name = "@backend：开发 · 网络出口统一";
+    const bind = (taskId: string, brief: string) =>
+      f.api.attach(
+        caller,
+        { step: "s1" },
+        { taskId, threadId: child, brief, ...(taskId === "a1" ? { name } : {}) },
+      );
+    const card = f.read.pipe(Effect.map(Model.toCard));
+    yield* bind("a1", "统一出口");
+    expect((yield* card).roles).toMatchObject([
+      { name: "backend", brief: "统一出口", state: "running" },
+    ]);
+    const agent = { driver: "codex", providerInstanceId: "dev-profile", model: "actual" };
+    const update = f.event("subagent.updated", {
+      id: "a1",
+      origin: "app_owned",
+      status: "running",
+      ...agent,
+      model: "requested",
+      executedModel: "actual",
+    });
+    yield* update;
+    const assigned = yield* card;
+    expect(assigned.roles).toMatchObject([{ ...agent, name: "backend", brief: "统一出口" }]);
+    const plan = (steps: string[]) =>
+      f.event(
+        "plan.updated",
+        { kind: "todo_list", steps: steps.map((status) => ({ status })) },
+        child,
+      );
+    yield* update;
+    yield* plan([]);
+    expect((yield* card).revision).toBe(assigned.revision);
+    const list = ["completed", "running", "pending", "pending"];
+    yield* plan(["running", "pending", "pending", "pending"]);
+    expect((yield* card).roles[0]).toMatchObject({ planDone: 0, planTotal: 4 });
+    yield* plan(list);
+    const row = { ...agent, name: "backend", planDone: 1, planTotal: 4 };
+    const planned = yield* card;
+    expect(planned.roles).toMatchObject([{ ...row, brief: "统一出口" }]);
+    yield* plan(list);
+    expect((yield* card).revision).toBe(planned.revision);
+    yield* bind("a2", "核查两条线路");
+    const follow = yield* card;
+    expect(follow.roles).toMatchObject([
+      { ...row, brief: "核查两条线路", taskId: "a2", state: "running" },
+    ]);
+    expect(Model.summary(follow).working.filter((w) => !w.lead)).toEqual([
+      { name: "backend", doing: "核查两条线路" },
+    ]);
+    yield* f.task("a1", "completed");
+    expect((yield* card).roles[0]?.state).toBe("running");
+    yield* f.task("a2", "completed");
+    expect((yield* card).roles).toMatchObject([{ ...row, brief: "核查两条线路", state: "done" }]);
+    expect(Model.summary(yield* card).working.some((w) => w.name === "backend")).toBe(false);
+    yield* f.api.attach(caller, { step: "s1" }, { name: "联调: 复查", taskId: "b" });
+    expect((yield* card).roles[1]).toMatchObject({ name: "联调: 复查", brief: "复查" });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO orchestration_v2_projection_subagents
+      (subagent_id,thread_id,parent_node_id,provider,driver,child_thread_id,origin,status,started_at,updated_at,payload_json)
+      SELECT task_id,'lead','node','codex','codex',thread_id,'app_owned','completed',created_at,created_at,
+        json_object('title',CASE WHEN task_id='b' THEN '联调: 复查' ELSE ${name} END)
+      FROM vibeboss_task_card_threads WHERE role!='lead'`;
+    const stats = yield* Stats.make;
+    expect((yield* stats({ days: 7, utcOffsetMinutes: 480 })).roles).toMatchObject([
+      { name: "backend", assigned: 2, threads: 1 },
+      { name: "other", assigned: 1 },
+    ]);
+  }).pipe(Effect.provide(layerMemory)),
+);
+it.effect("tracks a remote agent's actual model even when its state is unchanged", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup;
+    const child = ThreadId.make("peer-child");
+    yield* f.api.attach(
+      caller,
+      { step: "s1" },
+      {
+        taskId: "remote",
+        threadId: child,
+        environmentId: EnvironmentId.make("peer"),
+        name: "@QA：两块屏各展开 3 次",
+      },
+    );
+    const agent = { driver: "codex", providerInstanceId: "peer-profile", model: "model" };
+    yield* f.event("subagent.updated", {
+      id: "remote",
+      origin: "app_owned",
+      status: "running",
+      remoteChild: { threadId: child },
+      ...agent,
+    });
+    const c = Model.toCard(yield* f.read);
+    expect(c.roles).toMatchObject([{ ...agent, name: "QA", brief: "两块屏各展开 3 次" }]);
+    expect(c.working).toContainEqual({ name: "QA", doing: "两块屏各展开 3 次" });
+    yield* f.event("subagent.updated", {
+      id: "remote",
+      origin: "app_owned",
+      status: "completed",
+      ...agent,
+      executedModel: "actual",
+    });
+    expect((yield* f.read).roles[0]).toMatchObject({ model: "actual", state: "done" });
+  }).pipe(Effect.provide(db)),
+);
 it.effect("batches successful commits, waits for turn end and stops asking after a finish", () =>
   Effect.gen(function* () {
     const f = yield* fixture;

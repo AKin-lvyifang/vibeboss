@@ -3805,12 +3805,15 @@ const make = Effect.gen(function* () {
           target: { ...input.target, environmentId },
         });
         if (cards && owner && binding) {
-          const child = (yield* loadTasks(owner.threadId, [taskId]))[0]?.remoteChild;
+          const record = (yield* loadTasks(owner.threadId, [taskId]))[0];
+          const child = record?.remoteChild;
           yield* cards.tools
             .attach(owner, binding, {
               taskId,
               role: input.role,
               name: title,
+              brief: input.brief,
+              record,
               environmentId,
               ...(child ? { threadId: child.threadId } : {}),
             })
@@ -4042,6 +4045,8 @@ const make = Effect.gen(function* () {
                 taskId,
                 role: input.role,
                 name: title,
+                brief: input.brief,
+                record: taskEvent.event.payload,
                 ...(childThreadId ? { threadId: childThreadId } : {}),
               })
               .pipe(Effect.mapError(cardFailure));

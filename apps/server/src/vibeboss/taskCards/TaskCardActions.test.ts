@@ -354,9 +354,14 @@ it.effect("adds card reminders on cancellation and a completed child's follow-up
     expect(
       yield* run("task_cancel", { taskId: "a" }, { ...cancel, status: "completed" }),
     ).toMatchObject({ taskCardReminder: expect.stringContaining("先看结果") });
-    expect(yield* run("t3_thread_send", { threadId: child }, { taskId: "follow" })).toMatchObject({
+    expect(
+      yield* run("t3_thread_send", { threadId: child, brief: "确认旧 PR" }, { taskId: "follow" }),
+    ).toMatchObject({
       taskCardReminder: expect.stringContaining("旧 PR"),
     });
+    expect(Model.toCard(yield* store.get("c")).roles).toMatchObject([
+      { taskId: "follow", brief: "确认旧 PR" },
+    ]);
   }).pipe(Effect.provide(db)),
 );
 it.effect("routes a choice, withdraws a delivered sentence and moves it to another lead", () =>

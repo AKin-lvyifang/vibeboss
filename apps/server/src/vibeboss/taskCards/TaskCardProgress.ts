@@ -278,6 +278,27 @@ export function make(
 
   const observe = Effect.fn("TaskCardProgress.observe")(function* (e: OrchestrationV2DomainEvent) {
     const thread = e.threadId;
+    if (e.type === "plan.updated") {
+      const plan = e.payload;
+      if (plan.kind !== "todo_list" || plan.status === "superseded" || !plan.steps.length) return;
+      const planTotal = plan.steps.length;
+      const planDone = plan.steps.filter((step) => step.status === "completed").length;
+      for (const card of yield* store.list(thread)) {
+        const role = card.roles.findLast((r) => r.threadId === thread);
+        if (
+          !role?.taskId ||
+          role.state !== "running" ||
+          card.meta?.remote?.[role.taskId] ||
+          (role.planDone === planDone && role.planTotal === planTotal)
+        )
+          continue;
+        yield* store.change({ kind: "role", input: { id: card.id } }, (s) => ({
+          ...s,
+          roles: s.roles.map((r) => (r.taskId === role.taskId ? { ...r, planDone, planTotal } : r)),
+        }));
+      }
+      return;
+    }
     if (e.type === "turn-item.updated") {
       const item = e.payload;
       if (
@@ -347,19 +368,29 @@ export function make(
       if (task.origin !== "app_owned") return;
       const binding = yield* store.owner(task.id);
       const state = workerState(task.status);
-      if (!binding) return yield* store.endDeferred(thread, task.id, state);
+      const patch = { state, ...Model.agentFields(task) };
+      if (!binding) return yield* store.updateDeferred(thread, task.id, patch);
       const card = yield* store.get(binding.id);
-      if (!card.roles.some((r) => r.taskId === task.id && r.state !== state)) return;
+      const member = card.roles.find((r) => r.taskId === task.id);
+      if (
+        !member ||
+        Object.entries(patch).every(([key, v]) => member[key as keyof typeof patch] === v)
+      )
+        return;
+      const transitioned = member.state !== state;
       const c = yield* store.change({ kind: "role", input: { id: card.id } }, (s, at) => {
         const ended: Model.State = {
           ...s,
-          roles: s.roles.map((r) => (r.taskId === task.id ? { ...r, state } : r)),
-          ...(state === "stopped" && (s.stage === "active" || s.waiting?.reason === "paused")
+          roles: s.roles.map((r) => (r.taskId === task.id ? { ...r, ...patch } : r)),
+          ...(transitioned &&
+          state === "stopped" &&
+          (s.stage === "active" || s.waiting?.reason === "paused")
             ? { meta: { ...s.meta, cancelledStep: binding.step ?? "" } }
             : {}),
         };
-        return state === "done" ? Model.completeIfReady(ended, at) : ended;
+        return transitioned && state === "done" ? Model.completeIfReady(ended, at) : ended;
       });
+      if (!transitioned) return;
       if (c.stage === "done" && card.stage !== "done") yield* actions.notify(c);
       if (state === "failed") {
         const live = yield* read(
