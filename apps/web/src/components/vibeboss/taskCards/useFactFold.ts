@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 
-const ORDER = ["machine", "kind", "project"] as const;
+const ORDER = ["machine", "priority", "kind", "project"] as const;
 
 const spills = (row: HTMLElement, last: boolean) => {
   if (row.scrollWidth > row.clientWidth + 4) return true;
@@ -26,8 +26,8 @@ function fold(row: HTMLElement) {
 }
 
 /**
- * Folds what does not fit in a card's second line to its icon: the computer, then the kind, then
- * the project name. Only the laid out width tells, so it measures after drawing.
+ * Folds what does not fit in a card's second line to its icon: the computer, or how important an
+ * idea is, then the kind, then the project name. Only the laid out width tells, so it measures after drawing.
  */
 export function useFactFold() {
   const ref = useRef<HTMLDivElement>(null);

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ListMotion } from "./ListMotion";
 import css from "./taskCards.module.css";
 import { useTaskCardHost } from "./taskCardHost";
+import { TaskIdeasPage, type TaskIdeasPageProps } from "./TaskIdeasPage";
 import { TaskListPage, type TaskListPageProps } from "./TaskListPage";
 
 export type SuperWorkstationTab = "tasks" | "ideas" | "stats";
@@ -37,10 +38,13 @@ export function SuperWorkstationView(
     readonly onTabChange: (tab: SuperWorkstationTab) => void;
     /** An idea arrived since the user last looked. */
     readonly newIdeas: boolean;
+    readonly ideas: TaskIdeasPageProps;
+    /** Only drawn while its tab is open, as it reads numbers nothing else needs. */
+    readonly stats: ReactNode;
   },
 ) {
   const gt = useGT();
-  const { tab, onTabChange, newIdeas, ...list } = props;
+  const { tab, onTabChange, newIdeas, ideas, stats, ...list } = props;
   const { rework } = useTaskCardHost();
   return (
     <ListMotion
@@ -67,7 +71,13 @@ export function SuperWorkstationView(
           onSelect={() => onTabChange("stats")}
         />
       </div>
-      {tab === "tasks" ? <TaskListPage {...list} /> : <div className={css.page} />}
+      {tab === "tasks" ? (
+        <TaskListPage {...list} />
+      ) : tab === "ideas" ? (
+        <TaskIdeasPage {...ideas} />
+      ) : (
+        stats
+      )}
     </ListMotion>
   );
 }

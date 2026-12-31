@@ -1,10 +1,12 @@
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   TaskCardGate,
   TaskCardPrAction,
+  TaskCardPriority,
   TaskCardPullRequest,
   TaskCardRole,
+  TaskCardSize,
 } from "@t3tools/contracts/vibebossTaskCards";
 import type {
   TaskCardEntry,
@@ -28,7 +30,17 @@ export type TaskCardCommand =
       readonly action: TaskCardPrAction;
     }
   | { readonly kind: "rework"; readonly text: string }
-  | { readonly kind: "move"; readonly to: "start" | "resume" | "recall" }
+  | { readonly kind: "move"; readonly to: "later" | "start" | "resume" | "recall" }
+  | {
+      readonly kind: "saveIdea";
+      readonly change: {
+        /** Null puts it under no project. */
+        readonly projectId?: ProjectId | null;
+        readonly size?: TaskCardSize;
+        readonly priority?: TaskCardPriority;
+      };
+    }
+  | { readonly kind: "removeIdea" }
   | { readonly kind: "settle"; readonly settled: boolean }
   | {
       readonly kind: "setAsk";
@@ -47,6 +59,10 @@ export type TaskCardAgent = Pick<TaskCardRole, "driver" | "providerInstanceId" |
 export interface TaskCardHost {
   readonly machine: (environmentId: EnvironmentId) => TaskCardMachine;
   readonly projectIcon: (entry: TaskCardEntry, className: string) => ReactNode;
+  /** Projects an idea can go to: those of the computer it is kept on. */
+  readonly projectsOf: (
+    entry: TaskCardEntry,
+  ) => ReadonlyArray<{ readonly id: ProjectId; readonly title: string }>;
   readonly agentIcon: (entry: TaskCardEntry, agent: TaskCardAgent) => ReactNode;
   readonly modelName: (entry: TaskCardEntry, agent: TaskCardAgent) => string | null;
   /** A time of day the reader's own way, such as "Friday 9:00". */

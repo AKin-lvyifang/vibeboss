@@ -16,6 +16,7 @@ import {
   TaskPullRequestChip,
   TaskSizeLights,
   TaskStatusBadge,
+  useTaskProjectName,
 } from "./parts";
 import css from "./taskCards.module.css";
 import { useTaskCardHost } from "./taskCardHost";
@@ -47,11 +48,12 @@ function useMoreWhenCut(always: boolean) {
 
 /** The project, the computer and the pull request, on a line of their own. */
 export function TaskProjectRow({ entry }: { readonly entry: TaskCardEntry }) {
+  const project = useTaskProjectName(entry.card);
   return (
     <div className={css.projectRow}>
       <TaskProjectIcon entry={entry} className={css.projectIcon!} />
       <span className={css.projectName} dir="auto">
-        {entry.card.projectTitle}
+        {project}
       </span>
       <TaskMachineTag entry={entry} />
       <div className={css.spring} />

@@ -35,6 +35,7 @@ import { TASK_KIND_ICONS, TaskChevron } from "./parts";
 import css from "./taskCards.module.css";
 import { type TaskCardMachine, useTaskCardHost } from "./taskCardHost";
 import { TaskPanelCard, TaskProjectIcon, TaskQuestionCard } from "./TaskPanelCard";
+import { TaskSegments } from "./TaskSegments";
 
 export interface TaskListView {
   readonly filter: TaskCardFilter;
@@ -240,27 +241,17 @@ function Segments(props: TaskListPageProps) {
   const m = useMessages();
   const { board, view } = props;
   return (
-    <div className={css.segments} role="tablist" aria-label={gt`Show by status`}>
-      {TASK_CARD_SEGMENTS.map((segment) => {
-        const selected = view.segment === segment;
-        const count = board.segments[segment];
-        return (
-          <button
-            key={segment}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            onClick={() => props.onViewChange({ segment })}
-          >
-            {selected && <i className={css.thumb} data-motion="thumb:segment" />}
-            <span>
-              {m(SEGMENT_LABELS[segment])}
-              {count > 0 && <b>{count}</b>}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+    <TaskSegments
+      name="segment"
+      label={gt`Show by status`}
+      value={view.segment}
+      options={TASK_CARD_SEGMENTS.map((value) => ({
+        value,
+        label: m(SEGMENT_LABELS[value]),
+        count: board.segments[value],
+      }))}
+      onChange={(segment) => props.onViewChange({ segment })}
+    />
   );
 }
 

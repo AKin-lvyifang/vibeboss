@@ -49,6 +49,15 @@ import { useTaskCardHost } from "./taskCardHost";
 
 const LIT: Record<TaskCardSize, number> = { small: 1, medium: 2, large: 3 };
 
+/** What a task belongs to, also when that is no project. */
+export function useTaskProjectName({
+  projectId,
+  projectTitle,
+}: Pick<TaskCardSummary, "projectId" | "projectTitle">): string {
+  const gt = useGT();
+  return projectId === null && projectTitle === "" ? gt`No project` : projectTitle;
+}
+
 /** Three lights for how large a task is: one green, two amber, three red. */
 export function TaskSizeLights({ size }: { readonly size: TaskCardSize }) {
   const label = taskCardSizeLabel(size, useMessages());

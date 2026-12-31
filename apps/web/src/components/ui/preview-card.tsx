@@ -11,6 +11,7 @@ function PreviewCardTrigger(props: PreviewCardPrimitive.Trigger.Props) {
 
 function PreviewCardPopup({
   className,
+  anchor,
   align = "start",
   side = "top",
   sideOffset = 6,
@@ -20,6 +21,8 @@ function PreviewCardPopup({
   align?: PreviewCardPrimitive.Positioner.Props["align"];
   side?: PreviewCardPrimitive.Positioner.Props["side"];
   sideOffset?: PreviewCardPrimitive.Positioner.Props["sideOffset"];
+  /** For a card that several places open: the one it belongs to now. */
+  anchor?: PreviewCardPrimitive.Positioner.Props["anchor"];
   /** float is the rounder, higher surface that task cards open. */
   variant?: "default" | "float";
 }) {
@@ -27,6 +30,7 @@ function PreviewCardPopup({
     <PreviewCardPrimitive.Portal container={usePortalContainer()}>
       <PreviewCardPrimitive.Positioner
         align={align}
+        anchor={anchor}
         className="z-[140] max-w-(--available-width) data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
         data-slot="preview-card-positioner"
         side={side}
