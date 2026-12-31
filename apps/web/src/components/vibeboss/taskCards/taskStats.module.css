@@ -410,12 +410,12 @@
       overflow: hidden;
       animation: share-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
       border-radius: 0 4px 4px 0;
-      background: var(--primary);
+      background: var(--info-foreground);
       transform-origin: 0 50%;
 
       & > i {
         height: 100%;
-        background: color-mix(in srgb, var(--primary) 32%, var(--card));
+        background: color-mix(in srgb, var(--info-foreground) 32%, var(--card));
         box-shadow: -2px 0 0 var(--card);
       }
     }
@@ -456,11 +456,11 @@
       height: 8px;
       flex: none;
       border-radius: 2.5px;
-      background: var(--primary);
+      background: var(--info-foreground);
 
       &[data-again] {
         margin-left: 8px;
-        background: color-mix(in srgb, var(--primary) 32%, var(--card));
+        background: color-mix(in srgb, var(--info-foreground) 32%, var(--card));
       }
     }
   }
@@ -514,7 +514,7 @@
 }
 .now i,
 .hours i {
-  background: var(--primary);
+  background: var(--info-foreground);
 
   &[data-who="user"] {
     background: color-mix(in srgb, var(--foreground) 62%, transparent);
@@ -612,16 +612,16 @@
       background: none;
     }
     &[data-level="1"] {
-      background: color-mix(in srgb, var(--primary) 24%, var(--card));
+      background: color-mix(in srgb, var(--info-foreground) 24%, var(--card));
     }
     &[data-level="2"] {
-      background: color-mix(in srgb, var(--primary) 46%, var(--card));
+      background: color-mix(in srgb, var(--info-foreground) 46%, var(--card));
     }
     &[data-level="3"] {
-      background: color-mix(in srgb, var(--primary) 72%, var(--card));
+      background: color-mix(in srgb, var(--info-foreground) 72%, var(--card));
     }
     &[data-level="4"] {
-      background: var(--primary);
+      background: var(--info-foreground);
     }
     &:not([data-level="none"]):hover {
       box-shadow:

@@ -4,6 +4,7 @@ import type {
   TaskCardAsk,
   TaskCardKind,
   TaskCardRole,
+  TaskCardWaiting,
 } from "@t3tools/contracts/vibebossTaskCards";
 import type {
   TaskCardLevel,
@@ -108,8 +109,9 @@ const openQuestions = (over: Partial<Loose<TaskCard>>) =>
       : "没有");
 const card = (
   machine: Machine,
-  over: Partial<Omit<Loose<TaskCard>, "id" | "roles">> & {
+  over: Partial<Omit<Loose<TaskCard>, "id" | "roles" | "waiting">> & {
     readonly id: string;
+    readonly waiting?: (Loose<TaskCardWaiting> & { readonly gate?: "merge" | "ship" }) | null;
     readonly roles?: ReadonlyArray<Loose<TaskCardRole> & { readonly notPicked?: true }>;
   },
 ): SampleCard => ({
@@ -5244,7 +5246,7 @@ const CARDS = {
     kind: "improve",
     size: "small",
     status: "waiting",
-    waiting: { reason: "hold", note: "你说先不上线", autoStart: false },
+    waiting: { reason: "hold", gate: "ship", autoStart: false },
     asksAt: ["ship"],
     pullRequest: {
       ...PULL_REQUEST,
