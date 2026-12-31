@@ -425,7 +425,7 @@ export function PluginCatalog({
               <Button size="sm" onClick={store.retry}>{gt`Retry connection`}</Button>
             </div>
           ) : null}
-          {!store.canWrite ? (
+          {!store.loading && !store.canWrite ? (
             <Warning>{gt`This connection cannot change settings.`}</Warning>
           ) : null}
         </>
