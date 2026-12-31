@@ -453,7 +453,7 @@
 .standing .metric {
   grid-column: 3;
 }
-.reviewHead > span:last-child {
+.columnHead .reviewHead > span:last-child {
   margin-left: auto;
   white-space: nowrap;
 }
