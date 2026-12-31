@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts/orchestrationV2";
 import type {
   TaskCardRecord,
   TaskCardRecordCard,
@@ -9,7 +10,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   cardRecordParts,
+  chatDayStarts,
   forwardTargets,
+  isHandoverRefusal,
   memoryCitationId,
   recordActionInput,
   taskCardPlaces,
@@ -288,5 +291,35 @@ describe("the thread of a task", () => {
     expect(end({}, { state: "failed" })).toBeNull();
     expect(end({}, { state: "stopped" })).toEqual({ kind: "memberReplaced" });
     expect(end({ status: "waiting" }, { state: "stopped" })).toEqual({ kind: "memberStopped" });
+  });
+});
+
+describe("the conversation of the Super Agent", () => {
+  it("names the day only once there is one before today", () => {
+    const today = [
+      { id: "c", day: 2 },
+      { id: "d", day: 2 },
+    ];
+    const before = [
+      { id: "a", day: 1 },
+      { id: "b", day: 1 },
+    ];
+    expect(chatDayStarts(today, 2)).toEqual([]);
+    expect(chatDayStarts([...before, ...today], 2)).toEqual([before[0], today[0]]);
+    // A conversation nobody touched today still says from when it is.
+    expect(chatDayStarts(before, 2)).toEqual([before[0]]);
+  });
+
+  it("holds a message only when the Super Agent was moving", () => {
+    const refused = (code: string) =>
+      new OrchestrationV2DispatchCommandError({
+        commandId: CommandId.make("send"),
+        commandType: "message.dispatch",
+        message: "",
+        code,
+      });
+    expect(isHandoverRefusal(refused("super_agent_handover"))).toBe(true);
+    expect(isHandoverRefusal(refused("background_work_running"))).toBe(false);
+    expect(isHandoverRefusal(new TypeError("offline"))).toBe(false);
   });
 });

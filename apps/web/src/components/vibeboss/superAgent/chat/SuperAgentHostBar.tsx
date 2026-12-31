@@ -10,6 +10,7 @@ import { Button } from "~/components/ui/button";
 import { useTaskCardStore } from "~/components/vibeboss/taskCards/taskCardStore";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { vibeBossEnvironment } from "~/rpc/vibeboss";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { HostOfflineBar, useSuperAgentTakeover } from "../HostOfflineBar";
@@ -73,6 +74,8 @@ export interface SuperAgentSender {
   readonly send: (sendNow: () => void) => void;
 }
 
+const NEWS_OF_MOVE_MS = 2_000;
+
 /** Above the composer. Keeps a message from being lost while the host is away. */
 export function SuperAgentHostBar(props: {
   readonly threadRef: ScopedThreadRef;
@@ -84,31 +87,51 @@ export function SuperAgentHostBar(props: {
   const { threadRef, ready, onSend } = props;
   const { environmentId } = threadRef;
   const navigate = useNavigate();
-  const { host } = useSuperAgentComputers();
+  const { host, hostComputer } = useSuperAgentComputers();
   const { bar, reachHost } = useSuperAgentTakeover((text, forMs) =>
     useTaskCardStore.getState().notify(text, { forMs }),
   );
   const notice = useSuperAgentNotice();
   const sendsFrom = useSuperAgentSendStore((state) => state.sendsFrom);
+  const held = useSuperAgentSendStore((state) => state.held !== null && state.finding);
 
-  const moveTo = (next: EnvironmentId) => {
-    useComposerDraftStore.getState().moveComposerContent(threadRef, {
+  const moveTo = (next: EnvironmentId, from: ScopedThreadRef) => {
+    useComposerDraftStore.getState().moveComposerContent(from, {
       environmentId: next,
       threadId: superAgentThreadId,
     });
     void navigate({ to: "/super-agent" });
   };
+  const sendOnceReached = () =>
+    void reachHost().then((reached) => {
+      const from = useSuperAgentSendStore.getState().held?.from ?? threadRef;
+      // Nobody took over, so the text stays and is a new message when it is sent again.
+      const lost = reached === null ? { held: null } : {};
+      useSuperAgentSendStore.setState({ finding: false, sendsFrom: reached, ...lost });
+      if (reached !== null && reached !== from.environmentId) moveTo(reached, from);
+    });
   useImperativeHandle(props.senderRef, () => ({
     send: (sendNow) => {
       if (bar === null && host?.environmentId === environmentId) return sendNow();
       if (useSuperAgentSendStore.getState().finding) return;
       useSuperAgentSendStore.setState({ finding: true });
-      void reachHost().then((reached) => {
-        useSuperAgentSendStore.setState({ finding: false, sendsFrom: reached });
-        if (reached !== null && reached !== environmentId) moveTo(reached);
-      });
+      sendOnceReached();
     },
   }));
+  const moving = bar === null && hostComputer?.state?.handover?.phase === "preparing";
+  const sendHeldStable = useStableCallback(sendOnceReached);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends a refused message again once the computers report that the move is over
+  useEffect(() => {
+    if (!held) return;
+    if (moving) {
+      useSuperAgentSendStore.setState({ sawMove: true });
+      return;
+    }
+    // The refusal can get here before the news of the move, or after its end.
+    const { sawMove } = useSuperAgentSendStore.getState();
+    const timer = setTimeout(sendHeldStable, sawMove ? 0 : NEWS_OF_MOVE_MS);
+    return () => clearTimeout(timer);
+  }, [held, moving, sendHeldStable]);
   const sends = sendsFrom === environmentId && ready;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends what waited for a computer, once that computer's conversation is on screen
   useEffect(() => {

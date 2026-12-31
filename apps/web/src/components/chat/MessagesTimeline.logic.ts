@@ -695,6 +695,8 @@ type MessagesTimelineRowContent =
       createdAt: string;
       runId: RunId;
       label: string;
+      /** How long a turn took that ran to its end. */
+      workedFor?: string | undefined;
       expanded: boolean;
     }
   | {
@@ -907,6 +909,7 @@ interface TurnFold {
   /** Every entry in the segment, including the cards a fold never hides. */
   entryIds: ReadonlySet<string>;
   label: string;
+  workedFor?: string | undefined;
 }
 
 interface SupersededAttemptFold {
@@ -1706,6 +1709,7 @@ function deriveTurnFolds(input: {
       hiddenEntryIds: segmentHiddenIds(firstSegment),
       entryIds: new Set(firstSegment.map((entry) => entry.id)),
       label,
+      workedFor: isStoppedTurn ? undefined : (duration ?? undefined),
     });
     for (const [index, { startIndex, steer }] of group.steerSegments.entries()) {
       const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
@@ -2572,6 +2576,7 @@ export function deriveMessagesTimelineRows(
             ),
         runId: turnFold.runId,
         label: turnFold.label,
+        workedFor: turnFold.workedFor,
         agents: agentsByRun.get(turnFold.runId),
         expanded,
       });

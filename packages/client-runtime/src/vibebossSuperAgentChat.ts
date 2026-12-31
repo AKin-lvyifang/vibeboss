@@ -1,12 +1,35 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts/orchestrationV2";
 import type {
   TaskCardRecord,
   TaskCardRecordCard,
   TaskCardRole,
   TaskCardSummary,
 } from "@t3tools/contracts/vibebossTaskCards";
+import * as Schema from "effect/Schema";
 
 import { type TaskCardEntry, taskCardKey, taskCardNeedsUser } from "./vibebossTaskCards.ts";
+
+const isDispatchCommandError = Schema.is(OrchestrationV2DispatchCommandError);
+
+/** The Super Agent is moving to another computer. The same message is taken once that is over. */
+export const isHandoverRefusal = (error: unknown): boolean =>
+  isDispatchCommandError(error) && error.code === "super_agent_handover";
+
+interface ChatDay {
+  readonly id: string;
+  /** The midnight it began at. */
+  readonly day: number;
+}
+
+/** Rows that begin a new day. None while everything is from today. */
+export function chatDayStarts(rows: ReadonlyArray<ChatDay>, today: number): ReadonlyArray<ChatDay> {
+  const starts: ChatDay[] = [];
+  for (const row of rows) {
+    if (row.day > (starts.at(-1)?.day ?? -Infinity)) starts.push(row);
+  }
+  return starts.length === 1 && starts[0]!.day === today ? [] : starts;
+}
 
 /** What a message that came through a task card reads as in its thread. */
 export type TaskThreadMessage =

@@ -30,7 +30,7 @@ import {
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { skillReloadRefresh } from "@t3tools/client-runtime/providerSkills";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   ComposerContextRecord,
   ResponseContextRecord,
@@ -77,7 +77,7 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
-import { newMessageId, newThreadId } from "~/lib/utils";
+import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
 import { planAdvanceToNextThread } from "../../advanceToNextThread";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
@@ -130,6 +130,8 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import { holdDuringHandover, takeHeldMessage } from "../vibeboss/superAgent/chat/superAgentSend";
 import type { SideChatMessage } from "./useSideChat";
 import {
   FORK_UNAVAILABLE,
@@ -1302,7 +1304,10 @@ export function useComposerSend(input: ComposerSendInput) {
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );
-    const messageIdForSend = newMessageId();
+    const toSuperAgent = isSuperAgent({ threadId: threadIdForSend });
+    const resent = toSuperAgent ? takeHeldMessage() : null;
+    const messageIdForSend = resent?.messageId ?? newMessageId();
+    const commandIdForSend = resent?.commandId ?? CommandId.make(randomUUID());
     const messageCreatedAt = new Date().toISOString();
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
@@ -1812,6 +1817,7 @@ export function useComposerSend(input: ComposerSendInput) {
         environmentId,
         input: {
           threadId: threadIdForSend,
+          ...(toSuperAgent ? { commandId: commandIdForSend } : {}),
           message: {
             messageId: messageIdForSend,
             role: "user",
@@ -1920,6 +1926,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     // A message can wait while its server is removed, which cleared the drafts of its threads.
     const serverRemoved = readEnvironmentPresentation(environmentId) === undefined;
+    let waitsForMove = false;
     if (failure !== null && !serverRemoved) {
       if (isLocalDraftThread && draftId && draftThread) {
         const failureError = squashAtomCommandFailure(failure);
@@ -2049,6 +2056,15 @@ export function useComposerSend(input: ComposerSendInput) {
         );
       } else {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
+        // It goes out by itself once the Super Agent has moved. Only the first time.
+        waitsForMove =
+          toSuperAgent &&
+          resent === null &&
+          holdDuringHandover(failure, {
+            messageId: messageIdForSend,
+            commandId: commandIdForSend,
+            from: scopeThreadRef(environmentId, threadIdForSend),
+          });
         if (wasFollowUpDraft) markFollowUpDraft(composerDraftTarget);
         const cursor = collapseExpandedComposerCursor(
           sendSnapshot.draftText,
@@ -2060,7 +2076,7 @@ export function useComposerSend(input: ComposerSendInput) {
           composerTerminalContextsRef.current = composerTerminalContextsSnapshot;
         }
       }
-      if (!isAtomCommandInterrupted(failure)) {
+      if (!waitsForMove && !isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
         setThreadError(
           threadIdForSend,
