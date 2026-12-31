@@ -1,5 +1,10 @@
-import type { AgentToolsMcpServer, ThreadToolOverrides } from "@t3tools/contracts/agentTools";
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  AgentToolsMcpServer,
+  ThreadToolOverrides,
+  ResolvedMcpServer,
+} from "@t3tools/contracts/agentTools";
+import type * as Effect from "effect/Effect";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
@@ -7,7 +12,16 @@ import { ServiceApprovals } from "./ServiceApprovals.ts";
 import type { McpGatewayUpstream } from "../../mcp/McpGateway.ts";
 
 type Thread = { projectId: ProjectId | null; toolOverrides?: ThreadToolOverrides | undefined };
-export type ServiceRoute = { id: string; digest: string; credentialVersion: string };
+export type ServiceOAuth = {
+  server: ResolvedMcpServer;
+  expired: (threadId?: ThreadId) => Effect.Effect<void>;
+};
+export type ServiceRoute = {
+  oauth?: ServiceOAuth;
+  id: string;
+  digest: string;
+  credentialVersion: string;
+};
 export type ServiceTools = McpProviderSessionTools & { serviceNames?: readonly string[] };
 
 // The prefix cannot occur in a configured MCP server name, even after an uninstall.
@@ -27,17 +41,26 @@ export class ServiceRoutes {
   readonly approvals = new ServiceApprovals();
   private readonly routes = new Map<string, McpGatewayUpstream>();
 
-  update(name: string, plugin: ServiceListing | undefined, credentialVersion: string) {
+  update(
+    name: string,
+    plugin: ServiceListing | undefined,
+    credentialVersion: string,
+    oauth?: ServiceOAuth,
+  ) {
     this.approvals.reset(name, plugin);
-    // Only anonymous HTTP is operational until the other credential handlers are connected.
-    if (!plugin || plugin.connection.type !== "http" || plugin.auth.type !== "none") {
+    if (!plugin || plugin.connection.type !== "http" || (plugin.auth.type !== "none" && !oauth)) {
       this.routes.delete(name);
       return;
     }
     this.routes.set(name, {
       name,
       transport: { type: "http", url: plugin.connection.url, headers: [] },
-      service: { id: plugin.id, digest: plugin.digest, credentialVersion },
+      service: {
+        id: plugin.id,
+        digest: plugin.digest,
+        credentialVersion,
+        ...(oauth ? { oauth } : {}),
+      },
     });
   }
 

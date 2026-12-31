@@ -299,15 +299,30 @@ const makeHandler = Effect.gen(function* () {
               error: { code: -32000, message: "service_request_denied" },
             });
     }
-    const token = upstream.service
-      ? { value: undefined }
-      : yield* whileRouted(oauth.accessToken(upstream));
+    const login = upstream.service?.oauth;
+    const expired = Effect.gen(function* () {
+      if (!login) return yield* signInRequired;
+      const paused = message?.method === "tools/call";
+      if (paused) yield* notices.announce(threadId, upstream.name);
+      yield* login.expired(paused ? threadId : undefined);
+      return refuse(
+        401,
+        "mcp_sign_in_required",
+        "Sign in to " + upstream.name + " in VibeBoss, then try again.",
+      );
+    });
+    const token = login
+      ? yield* whileRouted(oauth.accessToken(login.server))
+      : upstream.service
+        ? { value: undefined }
+        : yield* whileRouted(oauth.accessToken(upstream));
     if (token === undefined) return revokedResponse;
-    if (!upstream.service && token.value === undefined) return yield* signInRequired;
+    if ((!upstream.service || login) && token.value === undefined) return yield* expired;
     if (!(yield* authorized)) return revokedResponse;
     const sent = yield* whileRouted(send(token.value));
     if (sent === undefined) return revokedResponse;
     let response = sent.value;
+    if (login && response.status === 401) return yield* expired;
     if (!upstream.service && response.status === 401) {
       // The upstream may have revoked it early: refresh once, then ask for a new sign-in.
       const next = yield* whileRouted(oauth.accessToken(upstream, token.value));

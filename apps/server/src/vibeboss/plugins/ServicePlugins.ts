@@ -1,7 +1,11 @@
 import { McpServerName, suggestMcpServerName } from "@t3tools/contracts/agentTools";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { PluginError } from "@t3tools/contracts/vibebossPlugins";
-import { ServiceListing, type ServiceInstalled } from "@t3tools/contracts/vibebossServicePlugins";
+import {
+  ServicePluginError,
+  ServiceListing,
+  type ServiceInstalled,
+} from "@t3tools/contracts/vibebossServicePlugins";
 import type { CommunityPolicySnapshot } from "@t3tools/contracts/vibebossCommunity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -13,6 +17,7 @@ import * as Settings from "../../serverSettings.ts";
 import * as Policy from "../CommunityPolicy.ts";
 import type { Catalog } from "./PluginPackages.ts";
 import type { Client } from "./PluginStore.ts";
+import { makeLogin } from "./ServiceLogin.ts";
 import { routeKey } from "./ServiceRoutes.ts";
 
 const record = Schema.Struct({
@@ -20,9 +25,10 @@ const record = Schema.Struct({
   serverName: McpServerName,
   enabled: Schema.Boolean,
   credentialVersion: Schema.String,
+  login: Schema.optionalKey(Schema.Literals(["signed-in", "expired", "login-required"])),
   blockedReason: Schema.optionalKey(Schema.String),
 });
-type Installation = typeof record.Type;
+export type Installation = typeof record.Type;
 type Selection = { id: string; digest: string };
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(record));
 const encode = Schema.encodeSync(Schema.fromJsonString(record));
@@ -32,6 +38,7 @@ const target = ({ id, version, digest }: ServiceListing) => ({
   digest,
 });
 const changed = () => new PluginError({ reason: "changed" });
+const authFailure = () => new ServicePluginError({ reason: "failed" });
 const failed = () => new PluginError({ reason: "write_failed" });
 
 export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>(store: {
@@ -56,10 +63,25 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
       item.serverName,
       available && item.enabled && !item.blockedReason ? item.plugin : undefined,
       item.credentialVersion,
+      login.route(item),
     );
   };
-  const save = Effect.fn("ServicePlugins.save")(function* (item: Installation, remove = false) {
+  const save = Effect.fn("ServicePlugins.save")(function* (
+    item: Installation,
+    remove = false,
+  ): Effect.fn.Return<void, PluginError> {
     const id = item.plugin.id;
+    const previous = items.get(id);
+    if (
+      previous &&
+      (remove ||
+        previous.plugin.digest !== item.plugin.digest ||
+        (previous.enabled && !item.enabled))
+    ) {
+      yield* login
+        .cancel(previous, remove || previous.plugin.digest !== item.plugin.digest)
+        .pipe(Effect.mapError(failed));
+    }
     if (remove) {
       yield* sql`DELETE FROM vibeboss_service_plugins WHERE id=${id}`.pipe(Effect.mapError(failed));
       items.delete(id);
@@ -74,6 +96,30 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
     yield* store.notify;
   }, Effect.uninterruptible);
 
+  const login = yield* makeLogin({
+    available,
+    notify: store.notify,
+    nonce: store.nonce,
+    get: (id) => items.get(id),
+    change: (item, state) =>
+      lock(
+        Effect.gen(function* () {
+          if (items.get(item.plugin.id) !== item)
+            return yield* new ServicePluginError({ reason: "expired" });
+          const updated = { ...item, credentialVersion: yield* store.nonce, login: state };
+          yield* save(updated).pipe(Effect.mapError(authFailure));
+          return updated;
+        }),
+      ),
+    installed: Effect.fn("ServicePlugins.installed")(function* (
+      id: string,
+    ): Effect.fn.Return<ServiceInstalled, ServicePluginError> {
+      const list = yield* snapshot().pipe(Effect.mapError(authFailure));
+      const entry = list.find((x) => x.plugin.id === id);
+      if (!entry) return yield* new ServicePluginError({ reason: "unavailable" });
+      return entry;
+    }),
+  });
   const applyPolicy = Effect.fn("ServicePlugins.applyPolicy")(function* (
     rules: CommunityPolicySnapshot,
   ) {
@@ -100,19 +146,23 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
   const load = yield* Effect.cached(restore.pipe(Effect.mapError(failed)));
   if (gateway || policy) yield* load.pipe(Effect.orDie);
 
-  const snapshot = Effect.fn("ServicePlugins.snapshot")(function* (listed?: ReadonlySet<string>) {
+  const snapshot = Effect.fn("ServicePlugins.snapshot")(function* (
+    listed?: ReadonlySet<string>,
+  ): Effect.fn.Return<ServiceInstalled[], PluginError> {
     yield* load;
     const rules = policy && items.size ? yield* policy.snapshot() : undefined;
     return Array.from(
       items.values(),
-      ({ plugin, enabled, serverName, blockedReason }): ServiceInstalled => {
+      ({ plugin, enabled, serverName, blockedReason, login: loginState }): ServiceInstalled => {
         const status =
           !available || blockedReason
             ? "unavailable"
             : plugin.auth.type === "none"
               ? "no-login"
               : plugin.auth.type === "oauth"
-                ? "login-required"
+                ? login.connecting(plugin.id)
+                  ? "signing-in"
+                  : (loginState ?? "login-required")
                 : "key-required";
         const delisted =
           (listed && !listed.has(plugin.id)) ||
@@ -234,6 +284,11 @@ export const makeServicePlugins = Effect.fn("ServicePlugins.make")(function* <R>
   }, lock);
   return {
     list,
+    signInStart: (input: Parameters<typeof login.signInStart>[0]) => lock(login.signInStart(input)),
+    signInStatus: login.signInStatus,
+    signInComplete: login.signInComplete,
+    signInCancel: login.signInCancel,
+    signOut: login.signOut,
     tools: available ? gateway.servicePlugins : undefined,
     snapshot,
     install,

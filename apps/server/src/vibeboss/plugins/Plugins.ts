@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Projects from "../../project/ProjectService.ts";
 import type * as AssetSigner from "../../assets/AssetSigner.ts";
+import { ResumeThread, makeResume } from "./ServiceResume.ts";
 import { makeStore, type Client } from "./PluginStore.ts";
 
 // Stop is also available to the user in another open view of the same environment.
@@ -47,7 +48,7 @@ const decodeCard = Schema.decodeUnknownEffect(
   Schema.Struct({ result: Schema.Struct({ structuredContent: PluginOutput }) }),
 );
 export const make = Effect.gen(function* () {
-  const store = yield* makeStore;
+  const store = yield* makeStore.pipe(Effect.provideService(ResumeThread, yield* makeResume));
   const signing = yield* Effect.context<AssetSigner.AssetSigner>();
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* Projects.ProjectService;
@@ -314,6 +315,7 @@ export const connection = Effect.fn("Plugins.connection")(function* (
     readFiles: scopes.includes("filesystem:read"),
   };
   const refuse = () => Effect.fail(unavailable());
+  const authUnavailable = () => Effect.fail(new ServicePluginError({ reason: "unavailable" }));
   const pending = () => Effect.fail(new ServicePluginError({ reason: "not_implemented" }));
   if (engine) yield* Effect.addFinalizer(() => Effect.sync(() => engine.release(client)));
   return {
@@ -335,11 +337,12 @@ export const connection = Effect.fn("Plugins.connection")(function* (
       engine
         ? engine.store.servicePlugins.remove(input).pipe(Effect.andThen(engine.store.snapshot()))
         : refuse(),
-    [M.vibebossServiceSignInStart]: pending,
-    [M.vibebossServiceSignInStatus]: pending,
-    [M.vibebossServiceSignInComplete]: pending,
-    [M.vibebossServiceSignInCancel]: pending,
-    [M.vibebossServiceSignOut]: pending,
+    [M.vibebossServiceSignInStart]: engine?.store.servicePlugins.signInStart ?? authUnavailable,
+    [M.vibebossServiceSignInStatus]: engine?.store.servicePlugins.signInStatus ?? authUnavailable,
+    [M.vibebossServiceSignInComplete]:
+      engine?.store.servicePlugins.signInComplete ?? authUnavailable,
+    [M.vibebossServiceSignInCancel]: engine?.store.servicePlugins.signInCancel ?? authUnavailable,
+    [M.vibebossServiceSignOut]: engine?.store.servicePlugins.signOut ?? authUnavailable,
     [M.vibebossServiceSaveKey]: pending,
     [M.vibebossServiceRemoveKey]: pending,
     [M.vibebossPluginsList]: (i: { refresh?: boolean }) =>

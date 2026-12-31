@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+import * as HttpClient from "effect/http/HttpClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -31,6 +32,9 @@ const oauthServer = (
     readonly authorizationServer?: string;
     readonly issuer?: string;
     readonly basicOnly?: boolean;
+    readonly method?: string;
+    readonly cimd?: boolean;
+    readonly resource?: string;
     readonly tokenError?: string;
     /** Where the metadata lives: the usual well-knowns, only under an issuer's path (OpenID
      * Connect), or only in the challenge to an unauthenticated request. */
@@ -69,7 +73,7 @@ const oauthServer = (
               const issuer =
                 options.issuer ?? (discovery === "oidc-appended" ? `${base}/tenant` : base);
               const resourceDocument = {
-                resource: `${base}/mcp`,
+                resource: options.resource ?? `${base}/mcp`,
                 authorization_servers: [options.authorizationServer ?? issuer],
               };
               if (path.startsWith("/.well-known/oauth-protected-resource")) {
@@ -95,13 +99,30 @@ const oauthServer = (
                   issuer,
                   authorization_endpoint: `${base}/authorize`,
                   token_endpoint: `${options.tokenEndpointBase ?? base}/token`,
-                  registration_endpoint: `${options.tokenEndpointBase ?? base}/register`,
+                  ...(options.cimd
+                    ? { client_id_metadata_document_supported: true }
+                    : { registration_endpoint: `${options.tokenEndpointBase ?? base}/register` }),
+                  ...(options.method
+                    ? { token_endpoint_auth_methods_supported: [options.method] }
+                    : {}),
                   ...(options.basicOnly
                     ? { token_endpoint_auth_methods_supported: ["client_secret_basic"] }
                     : {}),
                 });
               }
-              if (path === "/register") return json(201, { client_id: "registered" });
+              if (path === "/register") {
+                if (
+                  options.method &&
+                  JSON.parse(body).token_endpoint_auth_method !== options.method
+                )
+                  return json(400, {});
+                return json(201, {
+                  client_id: "registered",
+                  ...(options.method && options.method !== "none"
+                    ? { client_secret: "issued-secret" }
+                    : {}),
+                });
+              }
               if (path === "/token") {
                 const form = new URLSearchParams(body);
                 grants.push(form.get("grant_type") ?? "");
@@ -557,4 +578,86 @@ it.effect("authenticates a confidential client with Basic when the server lists 
       { grant: "authorization_code", basic: true, secretInBody: false },
     ]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("uses one callback for automatic and pasted sign-in and frees every listener", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer();
+    const client = yield* McpClientOAuth.McpClientOAuth;
+    const server: ResolvedMcpServer = {
+      name: "manual",
+      transport: { type: "http", url: mock.url, headers: [] },
+    };
+    const start = Effect.fnUntraced(function* (callbackPort?: number) {
+      const auth = yield* client.start(server, callbackPort ? { callbackPort } : {});
+      return approve(auth.authorizationUrl);
+    });
+    const visit = (url: URL) =>
+      HttpClient.get(url).pipe(
+        Effect.map((res) => res.status),
+        Effect.orElseSucceed(() => 0),
+      );
+    const first = yield* start();
+    const port = Number(first.port);
+    const wrong = new URL(first);
+    wrong.searchParams.set("state", "incorrect");
+    assert.equal(yield* visit(wrong), 400);
+    assert.deepEqual(mock.grants, []);
+    assert.equal(yield* visit(first), 200);
+    assert.isTrue(yield* client.holdsToken(server));
+    const paste = yield* start(port);
+    yield* client.complete(server, paste.toString());
+    const both = yield* start(port);
+    yield* Effect.all([visit(both), client.complete(server, both.toString()).pipe(Effect.ignore)], {
+      concurrency: 2,
+    });
+    assert.lengthOf(mock.grants, 3);
+    const stale = yield* start(port);
+    const current = yield* start();
+    assert.equal(yield* visit(stale), 0);
+    yield* client.cancel!(server);
+    assert.equal(yield* visit(current), 0);
+    const expired = yield* start(port);
+    yield* TestClock.adjust("11 minutes");
+    assert.equal(yield* visit(expired), 0);
+    const logout = yield* start(port);
+    yield* client.signOut(server);
+    assert.equal(yield* visit(logout), 0);
+    assert.isTrue(
+      (yield* Effect.flip(client.start(server, { callbackPort: Number(new URL(mock.url).port) })))
+        .portBusy,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("uses the registered method, the declared resource and CIMD without registration", () =>
+  Effect.gen(function* () {
+    const client = yield* McpClientOAuth.McpClientOAuth;
+    const resource = "https://resource.example/api";
+    for (const method of ["none", "client_secret_post", "client_secret_basic", "cimd"]) {
+      const mock = yield* oauthServer(method === "cimd" ? { cimd: true, resource } : { method });
+      const server: ResolvedMcpServer = {
+        name: "manual",
+        transport: { type: "http", url: mock.url, headers: [] },
+      };
+      if (method === "cimd") yield* Effect.flip(client.start(server));
+      const auth = yield* client.start(server, method === "cimd" ? { resource } : {});
+      const params = new URL(auth.authorizationUrl).searchParams;
+      assert.equal(
+        params.get("client_id"),
+        method === "cimd" ? "https://vibeboss.io/oauth/client-metadata.json" : "registered",
+      );
+      assert.equal(params.get("resource"), method === "cimd" ? resource : mock.url);
+      const callback = approve(auth.authorizationUrl);
+      assert.equal(callback.pathname, "/callback");
+      yield* client.complete(server, callback.toString());
+      assert.deepEqual(mock.tokenRequests, [
+        {
+          grant: "authorization_code",
+          basic: method === "client_secret_basic",
+          secretInBody: method === "client_secret_post",
+        },
+      ]);
+    }
+  }).pipe(Effect.provide(layer)),
 );

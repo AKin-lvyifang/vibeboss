@@ -32,6 +32,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as HttpClient from "effect/http/HttpClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -43,6 +44,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as McpSignInNotices from "./McpSignInNotices.ts";
 import * as RuntimeRequestService from "../orchestration-v2/RuntimeRequestService.ts";
+import { ResumeThread } from "../vibeboss/plugins/ServiceResume.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -1436,7 +1438,15 @@ it.live(
       };
       yield* Effect.gen(function* () {
         yield* ensurePluginSchema;
-        const store = yield* makeStore;
+        const resumed: ThreadId[] = [];
+        const store = yield* makeStore.pipe(
+          Effect.provideService(ResumeThread, (id) =>
+            Effect.sync(() => {
+              resumed.push(id);
+              return "resumed" as const;
+            }),
+          ),
+        );
         const list = yield* store.list({ refresh: true });
         assert.deepEqual(
           list.services.map((p) => p.id),
@@ -1809,6 +1819,71 @@ it.live(
         assert.equal((yield* request(rpc("initialize"))).status, 404);
         assert.equal(upstream.hits.length, 7);
         assert.deepEqual((yield* (yield* makeStore).snapshot()).installedServices, []);
+        yield* eventSink.write({
+          events: [
+            {
+              type: "run.updated",
+              threadId: threadA,
+              runId: run.id,
+              id: EventId.make("restart:run"),
+              occurredAt: now,
+              payload: run,
+            },
+          ],
+        });
+        const browser = yield* catalog({ ...manifest, auth: { type: "oauth" } });
+        const servicesApi = store.servicePlugins;
+        yield* servicesApi.install(client, browser);
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "login-required");
+        const begin = Effect.fnUntraced(function* (threadId?: ThreadId) {
+          const { authorizationUrl, attemptId } = yield* servicesApi.signInStart({
+            ...browser,
+            ...(threadId ? { threadId } : {}),
+          });
+          const params = new URL(authorizationUrl).searchParams;
+          const cb = new URL(params.get("redirect_uri")!);
+          cb.searchParams.set("state", params.get("state")!);
+          cb.searchParams.set("code", "ok");
+          return { ...browser, attemptId, callbackUrl: cb.href };
+        });
+        const cancelledLogin = yield* begin();
+        yield* servicesApi.signInCancel(cancelledLogin);
+        assert.equal((yield* servicesApi.signInStatus(cancelledLogin)).state, "cancelled");
+        const initial = yield* begin();
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "signing-in");
+        assert.equal((yield* HttpClient.get(initial.callbackUrl)).status, 200);
+        assert.equal((yield* servicesApi.signInStatus(initial)).state, "succeeded");
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "signed-in");
+        assert.deepEqual(resumed, []);
+        yield* route(true);
+        assert.equal((yield* operation("read_wiki_structure")).status, 200);
+        assert.equal(upstream.hits.at(-1)?.headers.authorization, "Bearer first");
+        upstream.refused.add("first");
+        const hits = upstream.hits.length;
+        assert.equal((yield* operation("read_wiki_structure")).status, 401);
+        assert.equal(upstream.hits.length, hits + 1);
+        assert.equal((yield* servicesApi.snapshot())[0]?.status, "expired");
+        const notices = (yield* projections.getThreadRecords(threadA, [
+          "turnItems",
+        ])).turnItems.filter((t) => t.type === "system_notice");
+        assert.deepInclude(notices.at(-1) ?? {}, { mcpSignIn: { server: item.serverName } });
+        upstream.refused.clear();
+        const recover = yield* begin(threadA);
+        assert.deepEqual(yield* servicesApi.signInComplete(recover), {
+          state: "succeeded",
+          connected: true,
+        });
+        yield* Effect.flip(servicesApi.signInComplete(recover));
+        yield* servicesApi.signInStatus(recover);
+        assert.deepEqual(resumed, [threadA]);
+        yield* route(true);
+        upstream.refused.add("first");
+        assert.equal((yield* operation("read_wiki_structure")).status, 401);
+        upstream.refused.clear();
+        yield* servicesApi.signInComplete(yield* begin());
+        assert.deepEqual(resumed, [threadA]);
+        assert.equal((yield* servicesApi.signOut(browser)).status, "login-required");
+        yield* servicesApi.remove(browser);
         const local = yield* catalog({
           ...manifest,
           connection: { type: "stdio", command: "npx", args: ["-y", "local-test@1.2.3"] },
