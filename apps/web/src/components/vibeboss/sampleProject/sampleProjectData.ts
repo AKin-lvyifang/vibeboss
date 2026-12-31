@@ -3,7 +3,8 @@ import {
   OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import type { DemoLayout, SlotStatus, VibeBossDemoVersion } from "@t3tools/contracts/vibebossDemo";
+import type { DemoPosition } from "@t3tools/client-runtime/vibeboss-demo-panel";
+import type { VibeBossDemoVersion } from "@t3tools/contracts/vibebossDemo";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
@@ -92,6 +93,8 @@ export const SAMPLE_TURN_ITEM_SOURCE: TurnItemSource = {
 export const sampleVisualUrl = (name: string) => `${ASSET_ROOT}/visuals/${name}.html`;
 export const sampleDemoPageUrl = (versionId: string) =>
   `${ASSET_ROOT}/demos/${SAMPLE_DEMO_PAGES[versionId] ?? ""}.html`;
+export const sampleDemoThumbnailUrl = (versionId: string) =>
+  `${ASSET_ROOT}/demos/${SAMPLE_DEMO_PAGES[versionId] ?? ""}.webp`;
 
 /** The files the samples wrote, by their path in the sample project. */
 const SAMPLE_FILE_LOADERS: Readonly<Record<string, () => Promise<string>>> = {
@@ -150,6 +153,7 @@ export function sampleDemoVersions(): ReadonlyArray<VibeBossDemoVersion> {
       agentKind: "antigravity",
       title: DEMO_TITLES.minimal,
       seq: 2,
+      draftNumber: 3,
       submittedAt: todayAt(14, 26),
     },
     {
@@ -159,6 +163,7 @@ export function sampleDemoVersions(): ReadonlyArray<VibeBossDemoVersion> {
       agentKind: "codex",
       title: DEMO_TITLES.schedule,
       seq: 1,
+      draftNumber: 2,
       submittedAt: todayAt(14, 19),
     },
     {
@@ -168,6 +173,7 @@ export function sampleDemoVersions(): ReadonlyArray<VibeBossDemoVersion> {
       agentKind: "claude",
       title: DEMO_TITLES.editorial,
       seq: 1,
+      draftNumber: 1,
       submittedAt: todayAt(14, 18),
     },
     {
@@ -177,40 +183,14 @@ export function sampleDemoVersions(): ReadonlyArray<VibeBossDemoVersion> {
       agentKind: "antigravity",
       title: DEMO_TITLES.minimal,
       seq: 1,
+      draftNumber: 3,
       submittedAt: todayAt(14, 17),
     },
   ];
 }
 
-export const SAMPLE_DEMO_LAYOUT: DemoLayout = [
-  VERSION_IDS.claudeV1,
-  VERSION_IDS.codexV1,
-  VERSION_IDS.agyV2,
+export const SAMPLE_DEMO_POSITIONS: ReadonlyArray<DemoPosition> = [
+  { versionId: VERSION_IDS.claudeV1 },
+  { versionId: VERSION_IDS.codexV1 },
+  { versionId: VERSION_IDS.agyV2 },
 ];
-
-export function sampleSlotStatuses(
-  versions: ReadonlyArray<VibeBossDemoVersion>,
-  layout: DemoLayout,
-): ReadonlyArray<SlotStatus> {
-  return layout.flatMap((versionId, index) => {
-    const version = versions.find((candidate) => candidate.id === versionId);
-    if (version === undefined) return [];
-    const slot = (index + 1) as SlotStatus["slot"];
-    return [
-      {
-        slot,
-        versionId: version.id,
-        seq: version.seq,
-        status: {
-          agent: version.agent,
-          agentKind: version.agentKind,
-          progress: 100,
-          waiting: false,
-          failed: false,
-          title: version.title,
-          version: version.id,
-        },
-      },
-    ];
-  });
-}
