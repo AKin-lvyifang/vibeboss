@@ -1332,6 +1332,8 @@ export function CapabilitiesPage({
               );
             const nameClass = cn(
               "min-w-0 flex-1 truncate text-sm",
+              section === "skills" &&
+                "@max-xl/skills:whitespace-normal @max-xl/skills:wrap-anywhere",
               install?.enabled === false && "text-muted-foreground",
             );
             return (
@@ -1339,7 +1341,8 @@ export function CapabilitiesPage({
                 key={item.key}
                 className={cn(
                   capabilityRowClass,
-                  removed && "@max-xl/skills:flex-wrap @max-xl/skills:gap-2 @max-xl/skills:px-3",
+                  section === "skills" &&
+                    "@max-xl/skills:flex-wrap @max-xl/skills:gap-x-2 @max-xl/skills:gap-y-1 @max-xl/skills:px-3",
                 )}
               >
                 {/* Two servers of one name come from different plugins; the id tells them apart. */}
@@ -1353,7 +1356,7 @@ export function CapabilitiesPage({
                 <div
                   className={cn(
                     mcpDetailsClass,
-                    removed &&
+                    section === "skills" &&
                       "@max-xl/skills:order-last @max-xl/skills:flex @max-xl/skills:w-full @max-xl/skills:flex-wrap @max-xl/skills:items-center @max-xl/skills:gap-2 @max-xl/skills:[&>:last-child]:ml-auto @max-xl/skills:[&>:last-child]:w-auto",
                   )}
                 >
