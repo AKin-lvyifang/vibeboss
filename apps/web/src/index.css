@@ -1418,6 +1418,21 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --terminal-foreground: var(--foreground);
   --terminal-cursor: rgb(38 56 78);
   --terminal-selection-background: rgb(37 63 99 / 20%);
+  /* Task cards: how large a task is, the mark of finished work waiting for the user, the kind of
+     task and the state of its pull request. */
+  --task-large: #e7000b;
+  --task-medium: #e88600;
+  --task-small: #00a86b;
+  --task-review: var(--color-cyan-500);
+  --task-review-foreground: #0e7490;
+  --task-kind-bug: #2f6fe4;
+  --task-kind-improve: #1fa896;
+  --task-kind-feature: #ec8a3f;
+  --task-kind-doc: #58a6d6;
+  --task-kind-research: #d9648f;
+  --task-pr-open: var(--color-emerald-600);
+  --task-pr-merged: var(--color-violet-600);
+  --task-row-hover: rgb(0 0 0 / 3.5%);
 
   @variant dark {
     color-scheme: dark;
@@ -1470,6 +1485,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --sidebar-stage-fade: var(--card);
     --terminal-cursor: rgb(180 203 255);
     --terminal-selection-background: rgb(180 203 255 / 25%);
+    --task-large: #ff5b61;
+    --task-medium: #ffb020;
+    --task-small: #00d492;
+    --task-review: var(--color-cyan-400);
+    --task-review-foreground: #53d3ee;
+    --task-kind-bug: #3f7ff0;
+    --task-kind-improve: #17a08c;
+    --task-kind-feature: #dd7a35;
+    --task-kind-doc: #4f9ccc;
+    --task-kind-research: #cf5c86;
+    --task-pr-open: var(--color-emerald-300);
+    --task-pr-merged: var(--color-violet-300);
+    --task-row-hover: rgb(255 255 255 / 8%);
   }
 }
 

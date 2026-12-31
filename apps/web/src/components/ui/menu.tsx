@@ -27,6 +27,15 @@ function MenuTrigger({ className, children, ...props }: MenuPrimitive.Trigger.Pr
   );
 }
 
+const FILTERS_MENU_CLASS = [
+  "w-59 rounded-xl",
+  "[&_[role^=menuitem]]:h-7.5 [&_[role^=menuitem]]:min-h-0 [&_[role^=menuitem]]:min-w-0 [&_[role^=menuitem]]:gap-2 [&_[role^=menuitem]]:rounded-md [&_[role^=menuitem]]:px-2 [&_[role^=menuitem]]:py-0 [&_[role^=menuitem]]:text-[13px] max-md:[&_[role^=menuitem]]:h-9.5",
+  "[&_[role^=menuitem]_svg]:size-3.5 [&_[role^=menuitem]_svg]:mx-0 [&_[aria-checked=true]]:font-medium",
+  "[&_[data-slot=menu-radio-item]]:data-checked:bg-transparent [&_[data-slot=menu-radio-item]]:data-highlighted:bg-accent [&_[data-slot=menu-checkbox-item]]:data-checked:bg-foreground/6",
+  "[&_[data-slot=menu-label]]:px-2 [&_[data-slot=menu-label]]:pt-1.5 [&_[data-slot=menu-label]]:pb-0.5 [&_[data-slot=menu-label]]:font-normal [&_[data-slot=menu-label]]:text-2xs",
+  "[&_[data-slot=menu-separator]]:mx-0.5 [&_[data-slot=menu-separator]]:my-1.25 [&_[data-slot=menu-separator]:has(+*_[data-slot=menu-label])]:mb-0",
+].join(" ");
+
 function MenuPopup({
   children,
   className,
@@ -38,6 +47,7 @@ function MenuPopup({
   anchor,
   keepMounted = false,
   width = "default",
+  variant = "default",
   ...props
 }: MenuPrimitive.Popup.Props & {
   align?: MenuPrimitive.Positioner.Props["align"];
@@ -48,6 +58,8 @@ function MenuPopup({
   anchor?: MenuPrimitive.Positioner.Props["anchor"];
   keepMounted?: boolean;
   width?: "default" | "content";
+  /** filters fits many choices with counts into one narrow column. */
+  variant?: "default" | "filters";
 }) {
   return (
     <MenuPrimitive.Portal container={usePortalContainer()} keepMounted={keepMounted}>
@@ -71,13 +83,23 @@ function MenuPopup({
             // hoverable.
             "[-webkit-app-region:no-drag]",
             "max-w-[calc(100vw-2rem)]",
+            variant === "filters" && FILTERS_MENU_CLASS,
             width === "content" ? "w-max min-w-0" : "min-w-[min(10rem,calc(100vw-2rem))]",
             className,
           )}
           data-slot="menu-popup"
           {...props}
         >
-          <div className="max-h-(--available-height) w-full overflow-y-auto p-1">{children}</div>
+          <div
+            className={cn(
+              "max-h-(--available-height) w-full overflow-y-auto",
+              variant === "filters"
+                ? "max-h-[min(460px,62vh,var(--available-height))] overscroll-contain p-1.5"
+                : "p-1",
+            )}
+          >
+            {children}
+          </div>
         </MenuPrimitive.Popup>
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>

@@ -19,6 +19,14 @@ const buttonVariants = cva(
       size: {
         compact:
           "h-7 gap-1.5 rounded-md px-[calc(--spacing(2)-1px)] text-xs before:rounded-[calc(var(--radius-md)-1px)] [&_svg:not([class*='size-'])]:size-3.5",
+        /* Task cards. Inside a list that is used by touch they grow below 768px. */
+        card: "h-7 gap-1.5 px-[9px] text-[13px] leading-none in-data-touch-controls:max-md:h-8.5 in-data-touch-controls:max-md:px-3.5 sm:text-[13px]",
+        "card-text":
+          "h-7 gap-1 px-[7px] text-[13px] in-data-touch-controls:max-md:h-8.5 sm:text-[13px]",
+        "card-row":
+          "h-6.5 px-2.5 text-[12.5px] leading-none in-data-touch-controls:max-md:h-7.5 sm:text-[12.5px]",
+        "card-foot":
+          "h-6.5 gap-1 px-[7px] text-[12.5px] in-data-touch-controls:max-md:h-8.5 sm:text-[12.5px]",
         default: "h-9 px-[calc(--spacing(3)-1px)] sm:h-8",
         icon: "size-9 sm:size-8",
         "icon-pill": "size-9 rounded-full before:rounded-full sm:size-8",

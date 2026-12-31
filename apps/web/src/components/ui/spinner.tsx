@@ -15,6 +15,7 @@ const spinnerVariants = cva("motion-safe:visible-animate-spin", {
     },
     tone: {
       current: "",
+      info: "text-info-foreground",
       muted: "text-muted-foreground",
     },
   },
