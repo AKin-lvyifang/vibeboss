@@ -94,6 +94,7 @@ export const MOBILE_ACCESS_CHANNEL = "desktop:vibeboss-mobile-access";
 export const VIBEBOSS_NOTICES_GET_CHANNEL = "desktop:vibeboss-notices-get";
 export const VIBEBOSS_APP_ICON_GET_CHANNEL = "desktop:vibeboss-app-icon-get";
 export const VIBEBOSS_APP_ICON_SET_CHANNEL = "desktop:vibeboss-app-icon-set";
+export const VIBEBOSS_WINDOW_CAPTURE_CHANNEL = "desktop:vibeboss-window-capture";
 export const GET_ADVERTISED_ENDPOINTS_CHANNEL = "desktop:get-advertised-endpoints";
 export const GET_WSL_STATE_CHANNEL = "desktop:get-wsl-state";
 export const SET_WSL_BACKEND_ENABLED_CHANNEL = "desktop:set-wsl-backend-enabled";

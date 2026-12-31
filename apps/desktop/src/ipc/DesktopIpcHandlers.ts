@@ -109,6 +109,7 @@ import { community } from "./methods/vibebossCommunity.ts";
 import { mobileAccess } from "./methods/vibebossMobileAccess.ts";
 import { getVibeBossNotices } from "./methods/vibebossNotices.ts";
 import { getVibeBossAppIcon, setVibeBossAppIcon } from "./methods/vibebossAppIcon.ts";
+import { captureVibeBossWindow } from "./methods/vibebossWindowCapture.ts";
 
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
@@ -183,6 +184,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(getVibeBossNotices);
   yield* ipc.handle(getVibeBossAppIcon);
   yield* ipc.handle(setVibeBossAppIcon);
+  yield* ipc.handle(captureVibeBossWindow);
 
   yield* ipc.handle(getWslState);
   yield* ipc.handle(setWslBackendEnabled);
