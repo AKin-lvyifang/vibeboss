@@ -1287,7 +1287,7 @@ export function createEnvironmentThreadShellAtoms(input: {
    * threadShellsAtom without the threads the tag filter hides or moved copies whose continuation
    * was archived or deleted, for pickers and palettes.
    */
-  const visibleThreadShellsAtom = Atom.make((get) => {
+  const visibleThreadShellsAtom = Atom.make((get): ReadonlyArray<EnvironmentThreadShell> => {
     const threads = get(threadShellsAtom);
     const hidden = get(hiddenThreadKeysAtom);
     const movedCopies = get(movedCopyKeysAtom);
