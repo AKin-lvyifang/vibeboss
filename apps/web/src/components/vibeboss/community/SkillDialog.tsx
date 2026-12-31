@@ -1,6 +1,6 @@
 import { useStableCallback } from "../../../hooks/useStableCallback";
 import { Dialog as Primitive } from "@animate-ui/react/primitives/base-ui/dialog";
-import type { VibeBossAgentKind } from "@t3tools/contracts/vibeboss";
+import type { MarketTargetKind } from "@t3tools/contracts/vibeboss";
 import type {
   MarketInstallState,
   MarketSkill,
@@ -229,7 +229,7 @@ export function SkillAction({
 }: {
   skill: MarketSkill;
   store: Community;
-  selected?: readonly VibeBossAgentKind[];
+  selected?: readonly MarketTargetKind[];
 }) {
   const gt = useGT();
   const { api, busy, state, text, setPage, run, offline } = store;

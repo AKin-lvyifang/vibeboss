@@ -3,7 +3,8 @@ import {
   VibeBossError,
   type VibeBossAgentKind,
   type VibeBossCapabilities,
-  type VibeBossDelistedSkill,
+  VibeBossDelistedSkill,
+  type MarketDelistedSkill,
   type VibeBossCapability,
   type VibeBossCapabilitySection,
   type VibeBossListCapabilitiesInput,
@@ -661,7 +662,7 @@ const adaptersBySettings = new WeakMap<
 export function capabilityAccess(
   settings: CapabilitySettings,
   registry: Pick<ProviderRegistry["Service"], "getProviders">,
-  delistedSkills: Effect.Effect<readonly VibeBossDelistedSkill[]> = Effect.succeed([]),
+  delistedSkills: Effect.Effect<readonly MarketDelistedSkill[]> = Effect.succeed([]),
 ) {
   let instances = adaptersBySettings.get(settings);
   if (!instances) {
@@ -678,7 +679,12 @@ export function capabilityAccess(
         ? Effect.gen(function* () {
             const result = yield* listCapabilities();
             const delisted = yield* delistedSkills;
-            return delisted.length ? { ...result, delistedSkills: delisted } : result;
+            const native = delisted.filter(Schema.is(VibeBossDelistedSkill));
+            return {
+              ...result,
+              ...(native.length ? { delistedSkills: native } : {}),
+              ...(input.targetVersion === 2 ? { marketDelistedSkills: delisted } : {}),
+            };
           })
         : adapters.list(input.instanceId),
     set: (input: VibeBossSetCapabilityInput) =>

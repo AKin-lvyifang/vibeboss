@@ -8,7 +8,7 @@ import {
   PositiveInt,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { VibeBossAgentKind } from "./vibeboss.ts";
+import { MarketTargetKind, VibeBossAgentKind } from "./vibeboss.ts";
 
 export const MARKET_METHODS = {
   vibebossMarketList: "vibeboss.market.list",
@@ -129,7 +129,8 @@ export class MarketError extends Schema.TaggedError<MarketError>()("MarketError"
 }) {}
 
 export const MarketInstallState = Schema.Struct({
-  kind: VibeBossAgentKind,
+  kind: MarketTargetKind,
+  codexPrivateOnly: Schema.optionalKey(Schema.Boolean),
   state: Schema.Literals(["missing", "installed", "outdated", "own"]),
   installedVersion: Schema.optionalKey(TrimmedNonEmptyString),
   disabledBackupPath: Schema.optionalKey(TrimmedNonEmptyString),
@@ -143,11 +144,13 @@ export const MarketDownloads = Schema.Struct({ total: NonNegativeInt, week: NonN
 export type MarketDownloads = typeof MarketDownloads.Type;
 
 export const MarketListInput = Schema.Struct({
+  targetVersion: Schema.optionalKey(Schema.Literal(2)),
   refresh: Schema.optionalKey(Schema.Boolean),
   previewId: Schema.optionalKey(MarketId),
 });
 export type MarketListInput = typeof MarketListInput.Type;
 export const MarketListResult = Schema.Struct({
+  targetVersion: Schema.optionalKey(Schema.Literal(2)),
   index: MarketIndex,
   checkedAt: Schema.NullOr(IsoDateTime),
   offline: Schema.Boolean,
@@ -179,7 +182,7 @@ export type MarketReadResult = typeof MarketReadResult.Type;
 export const MarketInstallInput = Schema.Struct({
   kind: Schema.optionalKey(Schema.Literal("skill")),
   id: MarketId,
-  kinds: Agents,
+  kinds: Schema.NonEmptyArray(MarketTargetKind).check(Schema.isUnique()),
 });
 export type MarketInstallInput = typeof MarketInstallInput.Type;
 export const MarketRemoveInput = MarketInstallInput;

@@ -1,6 +1,6 @@
 import { useStableCallback } from "../../../hooks/useStableCallback";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { VibeBossAgentKind } from "@t3tools/contracts/vibeboss";
+import type { MarketTargetKind } from "@t3tools/contracts/vibeboss";
 import type {
   MarketAgentResult,
   MarketListResult,
@@ -85,7 +85,7 @@ export function useCommunity(environmentId: EnvironmentId) {
   const run = async (
     skill: MarketSkill,
     operation: Operation,
-    kinds: readonly VibeBossAgentKind[],
+    kinds: readonly MarketTargetKind[],
     at?: string,
   ) => {
     const { id } = skill;

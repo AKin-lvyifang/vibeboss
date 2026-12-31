@@ -1,4 +1,4 @@
-import type { VibeBossAgentKind as Kind } from "@t3tools/contracts/vibeboss";
+import { MarketTargetKind as Kind } from "@t3tools/contracts/vibeboss";
 import {
   MarketDigest,
   MarketError,
@@ -6,6 +6,8 @@ import {
   type MarketInstallState,
 } from "@t3tools/contracts/vibebossMarket";
 import { SYNC_SKILL_MAX_BYTES } from "@t3tools/contracts/vibebossSync";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -106,9 +108,39 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const config = yield* ServerConfig.ServerConfig;
+  const env = yield* HostProcess.Environment;
+  const platform = yield* HostProcess.Platform;
   const roots = yield* Effect.cached(
     homes.pipe(
-      Effect.map((h) => h.skillDirs),
+      Effect.map(({ home, skillDirs, previewOnly }) => {
+        const suffix = env.HERMES_DATA_DIR_SUFFIX ?? "";
+        const hermes =
+          platform === "win32"
+            ? path.join(env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "hermes" + suffix)
+            : path.join(home, ".hermes" + suffix);
+        const skills = (base: string) => [path.join(expandHomePath(base, home), "skills")];
+        const dirs = {
+          ...skillDirs,
+          hermes: skills(env.HERMES_HOME?.trim() || hermes),
+          trae: skills(path.join(home, ".trae")),
+          bob: skills(path.join(home, ".bob")),
+          "cortex-code": skills(path.join(home, ".snowflake", "cortex")),
+          harn: skills(path.join(home, ".harn")),
+          kimchi: skills(
+            env.KIMCHI_CODING_AGENT_DIR?.trim() || path.join(home, ".config", "kimchi", "harness"),
+          ),
+          "minion-code": skills(path.join(home, ".minion")),
+          sigit: skills(env.SIGIT_CONFIG_DIR?.trim() || path.join(home, ".config", "sigit")),
+          stakpak: skills(path.join(home, ".stakpak")),
+        } satisfies Record<Kind, string[]>;
+        if (previewOnly) {
+          for (const kind of Kind.literals) {
+            if (!Object.hasOwn(skillDirs, kind))
+              dirs[kind] = [path.join(config.stateDir, "vibeboss", "preview", kind, "skills")];
+          }
+        }
+        return dirs;
+      }),
       Effect.mapError(() => failed),
       Effect.provideService(Path.Path, path),
       Effect.provideService(ServerConfig.ServerConfig, config),
@@ -447,7 +479,7 @@ export const make = Effect.gen(function* () {
   const inventory = Effect.fn("SkillMarket.inventory")(function* () {
     const entries = [];
     const locations = yield* roots;
-    for (const kind of ["claude", "codex", "agy"] as const) {
+    for (const kind of Kind.literals) {
       const seen = new Set<string>();
       for (const [index, parent] of locations[kind].entries()) {
         if ((yield* stat(parent))?.type !== "Directory") continue;

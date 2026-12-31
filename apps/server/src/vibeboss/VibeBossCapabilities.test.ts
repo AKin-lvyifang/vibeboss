@@ -358,8 +358,26 @@ it.effect("serves the old empty request while a slow instance is waiting and tim
       const legacy = capabilityAccess(
         { getSettings: Effect.die("unexpected settings lookup") },
         { getProviders: Effect.die("unexpected provider lookup") },
+        Effect.succeed([
+          { id: "writing", kind: "codex", folders: ["writing"] },
+          { id: "writing", kind: "hermes", folders: ["writing"] },
+        ]),
       );
       const data = yield* legacy.list(yield* decodeListInput({}));
+      assert.deepStrictEqual(
+        data.delistedSkills?.map((item) => item.kind),
+        ["codex"],
+      );
+      assert.isUndefined(data.marketDelistedSkills);
+      const extended = yield* legacy.list({ targetVersion: 2 });
+      assert.deepStrictEqual(
+        extended.delistedSkills?.map((item) => item.kind),
+        ["codex"],
+      );
+      assert.deepStrictEqual(
+        extended.marketDelistedSkills?.map((item) => item.kind),
+        ["codex", "hermes"],
+      );
       assert.isTrue(data.skills.length > 0);
       for (const rows of [data.skills, data.mcpServers, data.plugins]) {
         for (const item of rows) {

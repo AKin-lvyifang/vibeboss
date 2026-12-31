@@ -16,7 +16,7 @@ export type Page =
   | { id: string; mode: "detail" | "remove" | "update" | "source" }
   | { mode: "updates" };
 export type Translate = (text: MarketText) => string;
-export const agentName = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
+export { marketTargetNames as agentName } from "@t3tools/shared/VibeBossMarketTargets";
 
 export function skillState(skill: MarketSkill, data: MarketListResult, agents: readonly Agent[]) {
   const entries = data.installs[skill.id] ?? [];
@@ -34,7 +34,8 @@ export function skillState(skill: MarketSkill, data: MarketListResult, agents: r
   });
   const targets = entries.filter(
     ({ kind }) =>
-      (!skill.agents || skill.agents.includes(kind)) && agents.some((a) => a.kind === kind),
+      (!skill.agents || skill.agents.some((target) => target === kind)) &&
+      agents.some((a) => a.kind === kind),
   );
   return {
     disabled,

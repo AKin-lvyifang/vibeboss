@@ -1,8 +1,9 @@
 /* oxlint-disable shadcn/no-unknown-classes -- Classes are scoped in VibeBossOnboardingActions.css, which mirrors the approved demo's action pages. */
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { VibeBossAgentKind } from "@t3tools/contracts/vibeboss";
+import type { MarketTargetKind } from "@t3tools/contracts/vibeboss";
 import type { MarketListResult, MarketSkill } from "@t3tools/contracts/vibebossMarket";
+import { marketTargetNames as AGENT_LABEL } from "@t3tools/shared/VibeBossMarketTargets";
 import { T, useGT } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -21,14 +22,13 @@ import {
 } from "./VibeBossOnboardingStore";
 
 const QUIET = { reportFailure: false, reportDefect: false } as const;
-const KIND_BY_DRIVER: Readonly<Record<string, VibeBossAgentKind>> = {
+const KIND_BY_DRIVER: Readonly<Record<string, MarketTargetKind>> = {
   claudeAgent: "claude",
   codex: "codex",
   antigravity: "agy",
 };
 
 type GroupKey = OnboardingSkillGroupKey;
-const AGENT_LABEL = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
 const GROUPS: ReadonlyArray<GroupKey> = ["fdesign", "video", "doc", "lark"];
 
 const inGroup = (group: GroupKey, item: MarketSkill) => {
@@ -100,15 +100,15 @@ export function SkillsPage(props: ActionPageProps) {
       providers
         .filter((provider) => provider.enabled && provider.installed)
         .map((provider) => KIND_BY_DRIVER[provider.driver])
-        .filter((kind): kind is VibeBossAgentKind => kind !== undefined),
+        .filter((kind): kind is MarketTargetKind => kind !== undefined),
     ),
   ];
   const items = (group: GroupKey) =>
     market?.index.skills.filter((item) => inGroup(group, item)) ?? [];
-  const stateOf = (item: MarketSkill, kind: VibeBossAgentKind) =>
+  const stateOf = (item: MarketSkill, kind: MarketTargetKind) =>
     market?.installs[item.id]?.find((entry) => entry.kind === kind)?.state;
   // Per agent: what this group still needs there. A same-named skill of the user's own counts as done.
-  const missingIn = (group: GroupKey, kind: VibeBossAgentKind) =>
+  const missingIn = (group: GroupKey, kind: MarketTargetKind) =>
     items(group)
       .filter((item) => !settled(stateOf(item, kind) ?? ""))
       .map((item) => item.id);
@@ -117,7 +117,7 @@ export function SkillsPage(props: ActionPageProps) {
     kinds.length > 0 &&
     items(group).length > 0 &&
     kinds.every((kind) => missingIn(group, kind).length === 0);
-  const statusFor = (group: GroupKey, kind: VibeBossAgentKind) => {
+  const statusFor = (group: GroupKey, kind: MarketTargetKind) => {
     const states = items(group).map((item) => stateOf(item, kind));
     const own = states.includes("own");
     const status = states.includes("outdated")
@@ -162,7 +162,7 @@ export function SkillsPage(props: ActionPageProps) {
       async () => {
         setError(null);
         const failed: string[] = [];
-        const changed = new Set<VibeBossAgentKind>();
+        const changed = new Set<MarketTargetKind>();
         const queue = chosen.flatMap((group) => items(group));
         const explain = (reason: unknown) =>
           reason === "offline"
