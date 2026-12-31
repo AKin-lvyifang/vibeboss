@@ -73,7 +73,11 @@ export function noticeContent(notice: VibeBossNotice, context: NoticeContext) {
   if (notice.timing === "idle" && !context.idle) return;
   if (notice.timing === "page" && (!notice.page || noticePaths[notice.page] !== context.path))
     return;
-  if (notice.size === "l" && !notice.imageUrl) return;
   if (notice.action?.type === "update" && !context.canUpdate) return;
-  return context.locale === "zh" ? notice.zh : notice.en;
+  const chinese = context.locale === "zh";
+  const copy = chinese ? notice.zh : notice.en;
+  if (!copy) return;
+  const imageUrl = chinese ? notice.imageUrl : (notice.imageEnUrl ?? notice.imageUrl);
+  if (notice.size === "l" && !imageUrl) return;
+  return { copy, imageUrl };
 }

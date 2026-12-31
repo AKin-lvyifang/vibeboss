@@ -47,7 +47,7 @@ function displayNotice(
   router: AppRouter,
   bridge: DesktopBridge,
   notice: VibeBossNotice,
-  copy: VibeBossNotice["zh"],
+  { copy, imageUrl }: NonNullable<ReturnType<typeof noticeContent>>,
   onClose: () => void,
 ) {
   const { action } = notice;
@@ -67,7 +67,7 @@ function displayNotice(
       title: copy.title,
       description: copy.body,
       ...(notice.size === "s" ? {} : { timeout: 0 }),
-      ...(notice.imageUrl ? { data: { image: notice.imageUrl } } : {}),
+      ...(imageUrl ? { data: { image: imageUrl } } : {}),
       ...(action && copy.button ? { actionProps: { children: copy.button, onClick } } : {}),
     }),
     onClose,
@@ -135,26 +135,28 @@ export function startVibeBossNotices(router: AppRouter) {
     let requested = false;
     let unsettled = false;
     for (const notice of batch.notices) {
-      if (!noticeContent(notice, context())) continue;
+      let content = noticeContent(notice, context());
+      if (!content) continue;
       if (notice.audience !== "all" && !requested) {
         requested = true;
         account = (await bridge.mobileAccess?.({ action: "status" }).catch(() => undefined))
           ?.account;
         if (run !== revision || !canShow()) return;
+        content = noticeContent(notice, context());
+        if (!content) continue;
       }
       const match = matchesNoticeAudience(notice.audience, account);
       if (!match) {
         if (account && match === undefined) unsettled = true;
         continue;
       }
-      if (notice.imageUrl) {
-        const state = images.get(notice.imageUrl);
+      const { imageUrl } = content;
+      if (imageUrl) {
+        const state = images.get(imageUrl);
         if (state === "failed") continue;
-        if (!state) preload(notice.imageUrl);
+        if (!state) preload(imageUrl);
         if (state !== "ready") return;
       }
-      const content = noticeContent(notice, context());
-      if (!content || !canShow()) continue;
       active = true;
       displayNotice(router, bridge, notice, content, () => {
         active = false;
