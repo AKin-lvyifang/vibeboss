@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   AcpRegistryOperationError,
@@ -409,6 +410,8 @@ import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import { TaskCardError } from "@t3tools/contracts/vibebossTaskCards";
+import * as SuperAgentHost from "./vibeboss/superAgent/Host.ts";
+import * as SuperAgentRuntime from "./vibeboss/superAgent/Runtime.ts";
 import * as TaskCards from "./vibeboss/taskCards/TaskCards.ts";
 import * as VibeBossPlugins from "./vibeboss/plugins/Plugins.ts";
 import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
@@ -3840,10 +3843,12 @@ const layerWsRpc = (
         // VibeBoss: project memory lives in the project folder itself, not in a worktree.
         const deviceSync = yield* VibeBossSync.Runtime;
         const memoryRoot = (projectId: ProjectId) =>
-          projectService.getById(projectId).pipe(
-            Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
-            Effect.orElseSucceed(() => undefined),
-          );
+          isSuperAgent({ projectId })
+            ? Effect.undefined
+            : projectService.getById(projectId).pipe(
+                Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+                Effect.orElseSucceed(() => undefined),
+              );
         const withMemoryRoot = <A, E>(
           projectId: ProjectId,
           use: (
@@ -6065,6 +6070,7 @@ export const layer = Layer.unwrap(
     const pluginRuntime = yield* VibeBossPlugins.Runtime;
     const syncRuntime = yield* VibeBossSync.Runtime;
     const cards = yield* TaskCards.make().pipe(Effect.orDie);
+    yield* SuperAgentRuntime.install(yield* SuperAgentHost.make(cards));
     const community = yield* CommunityPolicy.Runtime;
     const market = yield* SkillMarket.make;
     const planUsage = yield* VibeBossPlanUsage.make;

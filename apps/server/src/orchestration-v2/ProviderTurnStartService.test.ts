@@ -1,3 +1,6 @@
+import * as SuperRuntime from "../vibeboss/superAgent/Runtime.ts";
+import { projectId as specialProject } from "../vibeboss/superAgent/Identity.ts";
+import { SUPER_AGENT_ROLE, SUPER_AGENT_REMINDER } from "../vibeboss/superAgent/SuperAgentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
@@ -2406,7 +2409,7 @@ const projectTurns = Effect.gen(function* () {
   const turn = Effect.fnUntraced(function* (
     turnNumber: number,
     compacted: boolean | "failed" | "interrupted" = false,
-    mode: "prompt" | "refused" | "slash" | "resume" | "member" | "provider" = "prompt",
+    mode: "prompt" | "refused" | "slash" | "resume" | "member" | "provider" | "special" = "prompt",
     withRules: boolean | "claudeAgent" | "codex" | "antigravity" = false,
   ) {
     const h = makeLocalCommandHarness({
@@ -2426,6 +2429,20 @@ const projectTurns = Effect.gen(function* () {
       stateDir,
       sideChat: { contextRun: "delivered" },
     });
+    if (mode === "special") {
+      const p = h.projection();
+      h.setProjection({ ...p, thread: { ...p.thread, projectId: specialProject } });
+      yield* SuperRuntime.install({
+        stateDir,
+        projections: {},
+        prepare: () =>
+          Effect.succeed({
+            note: SUPER_AGENT_ROLE + "\n" + SUPER_AGENT_REMINDER,
+            accepted: Effect.void,
+            dropped: Effect.void,
+          }),
+      } as unknown as Parameters<typeof SuperRuntime.install>[0]);
+    }
     if (mode === "member") {
       const p = h.projection();
       h.setProjection({
@@ -2514,6 +2531,26 @@ const leadTurns = Effect.gen(function* () {
   yield* save();
   return { turn, save };
 });
+
+effectIt.effect.each(["codex", "claudeAgent", "antigravity", true] as const)(
+  "sends only the dedicated pack on %s and leaves other threads unchanged",
+  (driver) =>
+    Effect.gen(function* () {
+      const { turn } = yield* leadTurns;
+      const { text, harness } = yield* turn(1, false, "special", driver);
+      expect(text.split(SUPER_AGENT_ROLE)).toHaveLength(2);
+      expect(text).toContain(SUPER_AGENT_REMINDER);
+      expect(text).not.toContain("Leader only");
+      expect(text).not.toContain("<project_memory>");
+      expect(harness.startTurn.mock.calls[0]![0].leadRules).toBeUndefined();
+      expect((yield* turn(2, false, "member", driver)).text).not.toContain(SUPER_AGENT_REMINDER);
+      expect((yield* turn(3, false, "prompt", driver)).text).not.toContain(SUPER_AGENT_ROLE);
+    }).pipe(
+      Effect.provideService(LeadRulesBySession, true),
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer),
+    ),
+);
 
 effectIt.effect.each(["member", "super", "other"] as const)(
   "keeps personal and common rules but withholds lead rules from %s sessions",

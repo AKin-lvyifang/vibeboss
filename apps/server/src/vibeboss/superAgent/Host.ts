@@ -1,0 +1,360 @@
+import * as Tools from "./Tools.ts";
+import { CommandId, type MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Config from "../../config.ts";
+import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
+import { resolveRuntimeMode } from "../../mcp/delegatedTaskModes.ts";
+import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
+import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
+import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
+import { ownerMessageFilter } from "../ownerMessages.ts";
+import * as Memory from "../ProjectMemory.ts";
+import * as Rules from "../VibeBoss.ts";
+import * as Targets from "../RuleTargets.ts";
+import * as RuleDelivery from "../RuleDelivery.ts";
+import { atomic } from "../RulesVersions.ts";
+import type * as Cards from "../taskCards/TaskCards.ts";
+import * as Profile from "./Profile.ts";
+import * as Identity from "./Identity.ts";
+import { projectId, threadId, isSuperAgent } from "./Identity.ts";
+import * as Delivery from "./Delivery.ts";
+import { driver } from "./SuperAgent.ts";
+
+type Command = Extract<OrchestrationV2Command, { type: "message.dispatch" }>;
+export const make = Effect.fn("SuperAgent.Host")(function* ({
+  store,
+  agent,
+}: Effect.Success<ReturnType<typeof Cards.make>>) {
+  const { stateDir } = yield* Config.ServerConfig;
+  const fs = yield* FileSystem.FileSystem,
+    path = yield* Path.Path;
+  const root = yield* Identity.root;
+  const projects = yield* ProjectService,
+    launches = yield* ThreadLaunchService,
+    engine = yield* OrchestratorV2;
+  const projections = yield* ProjectionStoreV2;
+  const registry = yield* ProviderRegistry,
+    settings = yield* ServerSettingsService;
+  const environment = yield* ServerEnvironment;
+  const environmentId = yield* environment.getEnvironmentId;
+  const sql = yield* SqlClient.SqlClient;
+  const env = yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | Config.ServerConfig | ServerSettingsService
+  >();
+  const choices = Effect.gen(function* () {
+    const current = yield* settings.getSettings;
+    const providers = yield* registry.getProviders;
+    const drivers = providers
+      .filter((p) => p.instanceId !== "devReplay" && (p.enabled || p.driver === "grok"))
+      .map((p) =>
+        driver(
+          p.instanceId,
+          p.driver,
+          p.displayName ?? PROVIDER_DISPLAY_NAMES[p.driver] ?? p.instanceId,
+          p.enabled && p.installed,
+          current.providerInstances[p.instanceId]?.config,
+        ),
+      );
+    const usable = providers.filter((p) =>
+      drivers.some((d) => d.available && d.providerInstanceId === p.instanceId),
+    );
+    const preferred = current.defaultModelSelection;
+    const provider =
+      usable.find((p) => p.instanceId === preferred?.instanceId) ??
+      usable.find((p) => p.models.length);
+    const model = (provider?.models.find((m) => m.isDefault) ?? provider?.models[0])?.slug;
+    return {
+      drivers,
+      modelSelection:
+        provider && preferred?.instanceId === provider.instanceId
+          ? preferred
+          : provider && model
+            ? { instanceId: provider.instanceId, model }
+            : null,
+    };
+  }).pipe(Effect.mapError(Profile.failed));
+  const profile = yield* Profile.make({
+    root,
+    environmentId,
+    store,
+    state: agent.state,
+    providers: registry.getProviders,
+    remember: (change) => {
+      if (!change.position) return Effect.void;
+      const text = (change.after || change.before).replaceAll(/\s+/gu, " ").slice(0, 300);
+      return engine
+        .dispatch({
+          type: "task_card.record",
+          commandId: CommandId.make("remember:" + change.id + ":" + change.revision),
+          threadId,
+          ...change.position,
+          record: {
+            recordId: "remember:" + change.id,
+            threadId,
+            revision: change.revision,
+            body: { kind: "remembered", changeId: change.id, text, undone: change.undone },
+          },
+        })
+        .pipe(Effect.asVoid, Effect.mapError(Profile.failed));
+    },
+  });
+  agent.connect(
+    {
+      environmentId,
+      label: environment.getDescriptor.pipe(Effect.map((d) => d.label)),
+      choices,
+      ensure: Effect.fn("SuperAgent.ensure")(function* (modelSelection) {
+        yield* fs.makeDirectory(root, { recursive: true });
+        const existing = yield* projects.getById(projectId);
+        if (Option.isNone(existing))
+          yield* projects.bootstrap({
+            commandId: CommandId.make("open:" + projectId),
+            projectId,
+            title: "Super Agent",
+            workspaceRoot: root,
+          });
+        else if (existing.value.workspaceRoot !== root)
+          return yield* Profile.error("conflict", "专属项目目录已变化。");
+        if (yield* engine.getThreadShell(threadId)) return;
+        const provider = (yield* registry.getProviders).find(
+          (p) => p.instanceId === modelSelection.instanceId,
+        );
+        const runtimeMode = yield* resolveRuntimeMode(
+          (yield* settings.getSettings).defaultRuntimeMode,
+          undefined,
+          { modelSelection, supportedRuntimeModes: provider?.supportedRuntimeModes },
+        );
+        yield* launches.launch({
+          threadId,
+          commandId: CommandId.make("open:" + threadId),
+          title: "Super Agent",
+          titleRenamed: true,
+          projectId,
+          modelSelection,
+          runtimeMode,
+          interactionMode: "default",
+          workspaceStrategy: { type: "root" },
+          createdBy: "user",
+          creationSource: "server",
+          reuseExistingThread: true,
+        });
+      }, Effect.mapError(Profile.failed)),
+    },
+    profile,
+  );
+  const visible = projects
+    .listShells()
+    .pipe(
+      Effect.map((rows) => rows.filter((p) => !p.archivedAt && !isSuperAgent({ projectId: p.id }))),
+    );
+  const autoFile = (messageId: string) =>
+    path.join(stateDir, "vibeboss", "super-agent-resets", Memory.hashOf(messageId));
+  const intake = Effect.fn("SuperAgent.intake")(function* (command: Command) {
+    const config = yield* agent.state;
+    if (config.host?.environmentId !== environmentId) return yield* Profile.notHost();
+    if (
+      command.deliveryIntent !== "steer" &&
+      command.dispatchMode.type !== "steer_active" &&
+      !command.modelSelection &&
+      config.modelSelection
+    )
+      command = { ...command, modelSelection: config.modelSelection };
+    if (
+      command.freshContext ||
+      command.deliveryIntent === "steer" ||
+      command.dispatchMode.type === "steer_active" ||
+      command.idleCompaction
+    )
+      return command;
+    const { runs, messages, providerThreads, turnItems } = yield* projections.getThreadRecords(
+      threadId,
+      ["runs", "messages", "providerThreads", "turnItems"],
+      { turnItemTypes: ["compaction"] },
+    );
+    const previous = runs.at(-1);
+    const selected = command.modelSelection ?? config.modelSelection;
+    if (!previous || !selected) return command;
+    const provider = providerThreads.find((p) => p.id === previous.providerThreadId);
+    const compact = turnItems
+      .filter(
+        (i) =>
+          i.type === "compaction" &&
+          i.status === "completed" &&
+          i.providerThreadId === previous.providerThreadId,
+      )
+      .at(-1);
+    const since = Math.max(
+      runs.findLast((r) => r.freshContext)?.requestedAt.epochMilliseconds ?? 0,
+      compact?.updatedAt.epochMilliseconds ?? 0,
+    );
+    const chars = messages.reduce(
+      (n, m) => n + (m.createdAt.epochMilliseconds >= since ? m.text.length : 0),
+      0,
+    );
+    const now = yield* Clock.currentTimeMillis;
+    const fresh = Delivery.needsFresh({
+      steering: false,
+      driverChanged:
+        previous.providerInstanceId !== selected.instanceId ||
+        Date.parse(config.host.claimedAt) > previous.requestedAt.epochMilliseconds,
+      age: now - (previous.completedAt ?? previous.requestedAt).epochMilliseconds,
+      compacts: !!compact || provider?.driver === "codex" || provider?.driver === "claudeAgent",
+      chars,
+      usage:
+        provider && provider.updatedAt.epochMilliseconds >= since
+          ? (provider.contextUsage ?? null)
+          : null,
+    });
+    if (!fresh) return command;
+    yield* atomic(autoFile(command.messageId), "auto").pipe(Effect.provide(env));
+    return { ...command, freshContext: true };
+  }, Effect.mapError(Profile.failed));
+  const recent = Effect.fn("SuperAgent.recent")(function* (currentId: MessageId) {
+    const { runs, messages } = yield* projections.getThreadRecords(threadId, ["runs", "messages"]);
+    const current = runs.find((r) => r.userMessageId === currentId);
+    if (!current) return [];
+    const boundary = runs.findLast((r) => r.ordinal <= current.ordinal && r.freshContext);
+    if (!boundary || !(yield* fs.exists(autoFile(boundary.userMessageId)))) return [];
+    if (
+      runs.some(
+        (r) =>
+          r.ordinal >= boundary.ordinal && r.ordinal < current.ordinal && r.status === "completed",
+      )
+    )
+      return [];
+    let clearId: string | undefined;
+    for (const run of runs.toReversed()) {
+      if (run.ordinal >= boundary.ordinal || !run.freshContext) continue;
+      if (!(yield* fs.exists(autoFile(run.userMessageId)))) {
+        clearId = run.userMessageId;
+        break;
+      }
+    }
+    return Delivery.recentMessages(messages, boundary.userMessageId, clearId);
+  });
+  const prepare = Effect.fn("SuperAgent.delivery")(
+    function* (
+      instanceId: ProviderInstanceId,
+      target: Memory.NoteTarget,
+      options: {
+        messageId?: MessageId;
+        steer?: boolean;
+        recovered?: boolean;
+        toolsMissing?: boolean;
+      },
+    ) {
+      const { chapters } = yield* profile.get;
+      const current = yield* agent.state;
+      const toolsMissing = options.toolsMissing ?? current.toolsMissing ?? false;
+      if (toolsMissing !== !!current.toolsMissing)
+        yield* agent.update((current) => ({ ...current, toolsMissing }));
+      const config = yield* Rules.readConfig();
+      const providers = yield* registry.getProviders;
+      const ruleTarget = Targets.resolve(providers, "", yield* settings.getSettings).find((t) =>
+        t.providerInstanceIds.includes(instanceId),
+      );
+      const now = yield* Clock.currentTimeMillis;
+      const since = DateTime.formatIso(DateTime.makeUnsafe(now - Delivery.activeWindow));
+      // SQLite returns the title from the row that supplied MAX(at), even for a
+      // recently settled card no longer in the live task-card subscription.
+      const activity = yield* sql<{ id: string; at: string; title: string }>`
+        SELECT id, MAX(at) AS at, title FROM (
+          SELECT t.project_id AS id, m.created_at AS at, t.title AS title
+          FROM orchestration_v2_projection_messages m
+          JOIN orchestration_v2_projection_threads t ON t.thread_id=m.thread_id
+          WHERE m.created_at >= ${since} AND ${ownerMessageFilter(sql)}
+          UNION ALL
+          SELECT project_id, updated_at, json_extract(body,'$.title')
+          FROM vibeboss_task_cards
+          WHERE updated_at >= ${since} AND project_id IS NOT NULL AND json_extract(body,'$.removed') IS NOT 1
+        ) GROUP BY id`;
+      const last = new Map(activity.map((a) => [a.id, a]));
+      const snapshot = yield* store.subscribe().pipe(Stream.runHead);
+      const cards =
+        Option.isSome(snapshot) && snapshot.value.kind === "snapshot" ? snapshot.value.cards : [];
+      const projectList = (yield* visible).map((p) => ({
+        id: p.id,
+        title: p.title,
+        lastActivityAt: Date.parse(last.get(p.id)?.at ?? ""),
+        purpose: cards.find((c) => c.projectId === p.id)?.title ?? last.get(p.id)?.title ?? p.title,
+      }));
+      const common = Rules.renderRuleBody(
+        { ...config, sharedRules: "" },
+        ruleTarget?.id ?? "",
+        false,
+        providers,
+      );
+      const about = (config.sharedRules ?? "")
+        .split("\n")
+        .map((line) => {
+          const text = line.trim().replace(/^[-*]\s+/u, "");
+          const item = chapters.about.find((p) => p.text === text);
+          return item ? line + "（编号 " + item.id + "）" : line;
+        })
+        .join("\n");
+      const pack = Delivery.pack({
+        chapters,
+        common,
+        about,
+        files: ruleTarget?.delivery === "file",
+        toolsMissing,
+        now,
+        projects: projectList,
+        cards,
+        recent: options.messageId ? yield* recent(options.messageId) : [],
+      });
+      return yield* RuleDelivery.prepare(
+        { ...pack, steer: !!options.steer },
+        { threadId, instanceId, providerThreadId: target.providerThreadId },
+        target,
+        !!options.recovered,
+      );
+    },
+    Effect.provide(env),
+    Effect.mapError(Profile.failed),
+  );
+  const finalReply = Effect.fn("SuperAgent.finalReply")(function* (ordinal: number) {
+    const current = yield* agent.state;
+    if (!current.toolsMissing || current.host?.environmentId !== environmentId) return;
+    const { runs, messages } = yield* projections.getThreadRecords(threadId, ["runs", "messages"]);
+    const run = runs.find((r) => r.ordinal === ordinal);
+    if (!run?.rootNodeId) return;
+    const message = messages.findLast(
+      (m) => m.role === "assistant" && m.runId === run.id && m.nodeId === run.rootNodeId,
+    );
+    if (!message) return;
+    const record = yield* Tools.fallback(store, yield* visible, environmentId, true, message);
+    if (!record) return;
+    yield* engine.dispatch({
+      type: "task_card.record",
+      commandId: CommandId.make(record.recordId),
+      threadId,
+      runId: run.id,
+      nodeId: run.rootNodeId,
+      record,
+    });
+  });
+  return {
+    finalReply,
+    stateDir,
+    projections,
+    profile,
+    prepare,
+    intake,
+    visible,
+    isAuto: (id: MessageId) => fs.exists(autoFile(id)).pipe(Effect.orElseSucceed(() => false)),
+  };
+});

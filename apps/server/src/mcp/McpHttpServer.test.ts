@@ -1,3 +1,4 @@
+import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import { expect, it } from "@effect/vitest";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
@@ -2155,10 +2156,10 @@ it.live("keeps project memory internal and gives members read-only access", () =
         title: "Test",
         workspaceRoot,
       });
-      const issue = (subagent: boolean) =>
+      const issue = (subagent: boolean, caller = threadId) =>
         registry
           .issue({
-            threadId,
+            threadId: caller,
             subagent,
             providerInstanceId: ProviderInstanceId.make("codex"),
             capabilities: new Set(["orchestration"]),
@@ -2206,6 +2207,16 @@ it.live("keeps project memory internal and gives members read-only access", () =
       expect(
         (yield* main.call("project_memory_write", input)).result?.structuredContent,
       ).toMatchObject({ path });
+      const special = yield* connectToolSession(yield* issue(false, superAgentThreadId));
+      expect(
+        (yield* special.call("project_memory_read", { project: "Test", path })).result
+          ?.structuredContent,
+      ).toMatchObject({ text: "# 甲\n进度：进行中｜开始\n正文" });
+      expect(
+        (yield* main.call("project_memory_read", { project: "Test", path })).result?.isError,
+      ).toBe(true);
+      const crossWrite = yield* special.call("project_memory_write", { ...input, project: "Test" });
+      expect(crossWrite.error?.message).toContain('Unknown argument "project"');
       expect(yield* member.listed).toContain("project_memory_read");
       expect(
         (yield* member.call("project_memory_read", { path })).result?.structuredContent,

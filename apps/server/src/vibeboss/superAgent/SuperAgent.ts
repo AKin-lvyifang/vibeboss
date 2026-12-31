@@ -1,3 +1,11 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { SuperAgentDriver } from "@t3tools/contracts/vibebossSuperAgent";
+import * as DateTime from "effect/DateTime";
+import * as Semaphore from "effect/Semaphore";
+import * as Identity from "./Identity.ts";
+import type * as Profile from "./Profile.ts";
 import {
   DEFAULT_SUPER_AGENT_AUTO_START,
   SUPER_AGENT_METHODS as M,
@@ -15,6 +23,7 @@ import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Store } from "../taskCards/TaskCardStore.ts";
 
+const SchemaEquivalence = Schema.toEquivalence(SuperAgentState.fields.drivers);
 const Stored = Schema.Struct(Struct.omit(SuperAgentState.fields, ["level", "finishedCards"]));
 const decode = Schema.decodeEffect(Schema.fromJsonString(Stored));
 const encode = Schema.encodeEffect(Schema.fromJsonString(Stored));
@@ -33,6 +42,39 @@ const initial: typeof Stored.Type = {
   autoStart: DEFAULT_SUPER_AGENT_AUTO_START,
 };
 
+export function driver(
+  providerInstanceId: ProviderInstanceId,
+  kind: string,
+  label: string,
+  ready: boolean,
+  config: unknown,
+): SuperAgentDriver {
+  const external =
+    kind === "opencode" &&
+    config !== null &&
+    typeof config === "object" &&
+    "serverUrl" in config &&
+    typeof config.serverUrl === "string" &&
+    config.serverUrl.trim();
+  const note = external
+    ? "使用外部服务器时无法接入任务卡工具。"
+    : kind === "grok"
+      ? "Grok Build 暂不支持审批回调。"
+      : !ready
+        ? "智能体尚未安装或启用。"
+        : undefined;
+  return { providerInstanceId, driver: kind, label, available: !note, ...(note ? { note } : {}) };
+}
+type Host = {
+  environmentId: EnvironmentId;
+  label: Effect.Effect<string>;
+  choices: Effect.Effect<
+    { drivers: readonly SuperAgentDriver[]; modelSelection: ModelSelection | null },
+    SuperAgentError
+  >;
+  ensure: (selection: ModelSelection) => Effect.Effect<void, SuperAgentError>;
+};
+const notHost = () => new SuperAgentError({ code: "not_host", detail: "主电脑不在线。" });
 export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
   const sql = yield* SqlClient.SqlClient;
   const read = Effect.gen(function* () {
@@ -67,6 +109,52 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
         Effect.tap(() => store.notify({ agent: true })),
         Effect.andThen(state),
       );
+  const serial = (yield* Semaphore.make(1)).withPermits(1);
+  let service: { host: Host; profile: Effect.Success<ReturnType<typeof Profile.make>> } | undefined;
+  const open = (host: Host) =>
+    serial(
+      Effect.gen(function* () {
+        const config = yield* state;
+        if (config.host && config.host.environmentId !== host.environmentId)
+          return yield* notHost();
+        const { drivers, modelSelection: preferred } = yield* host.choices;
+        const selection =
+          config.modelSelection &&
+          drivers.some(
+            (d) => d.available && d.providerInstanceId === config.modelSelection?.instanceId,
+          )
+            ? config.modelSelection
+            : preferred;
+        if (!selection)
+          return yield* new SuperAgentError({
+            code: "unavailable",
+            detail: "请先添加可用的智能体。",
+          });
+        const created = Identity.isSuperAgent(config);
+        if (!created) yield* host.ensure(selection);
+        if (
+          created &&
+          SchemaEquivalence(config.drivers, drivers) &&
+          config.modelSelection === selection
+        )
+          return config;
+        const claimedAt = DateTime.formatIso(yield* DateTime.now);
+        const label = config.host?.label ?? (yield* host.label);
+        return yield* update((current) => ({
+          ...current,
+          host: current.host ?? {
+            environmentId: host.environmentId,
+            label,
+            claimedAt,
+            epoch: 1,
+          },
+          projectId: Identity.projectId,
+          threadId: Identity.threadId,
+          drivers,
+          modelSelection: selection,
+        }));
+      }),
+    );
   const handlers = {
     [M.vibebossSuperAgentSubscribe]: () =>
       Stream.unwrap(
@@ -81,22 +169,43 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
           ).pipe(Stream.changesWith((a, b) => a.revision === b.revision));
         }),
       ),
-    [M.vibebossSuperAgentConfigure]: (input) =>
-      input.autoStart?.enabled
+    [M.vibebossSuperAgentConfigure]: Effect.fn("SuperAgent.configure")(function* (input) {
+      if (service) {
+        const config = yield* state;
+        if (config.host && config.host.environmentId !== service.host.environmentId)
+          return yield* notHost();
+        if (
+          input.modelSelection &&
+          !(yield* service.host.choices).drivers.some(
+            (d) => d.available && d.providerInstanceId === input.modelSelection?.instanceId,
+          )
+        )
+          return yield* unavailable();
+      }
+      return yield* input.autoStart?.enabled
         ? unavailable()
         : update((current) => ({
             ...current,
             ...input,
             robotChosen: current.robotChosen || input.robot !== undefined,
-          })),
-    [M.vibebossSuperAgentOpen]: unavailable,
+          }));
+    }),
+    [M.vibebossSuperAgentOpen]: () => (service ? open(service.host) : unavailable()),
     [M.vibebossSuperAgentClaimHost]: unavailable,
     [M.vibebossSuperAgentReleaseHost]: unavailable,
-    [M.vibebossSuperAgentProfile]: unavailable,
-    [M.vibebossSuperAgentSavePassage]: unavailable,
-    [M.vibebossSuperAgentProfileHistory]: unavailable,
-    [M.vibebossSuperAgentUndoPassage]: unavailable,
-    [M.vibebossSuperAgentCitation]: unavailable,
+    [M.vibebossSuperAgentProfile]: () => service?.profile.get ?? unavailable(),
+    [M.vibebossSuperAgentSavePassage]: (input) => service?.profile.save(input) ?? unavailable(),
+    [M.vibebossSuperAgentProfileHistory]: () => service?.profile.history ?? unavailable(),
+    [M.vibebossSuperAgentUndoPassage]: (input) => service?.profile.undo(input) ?? unavailable(),
+    [M.vibebossSuperAgentCitation]: ({ id }) => service?.profile.citation(id) ?? unavailable(),
   } satisfies RpcGroup.HandlersFrom<(typeof superAgentRpcs)[number]>;
-  return { state, update, handlers };
+  return {
+    state,
+    update,
+    handlers,
+    open,
+    connect: (host: Host, profile: Effect.Success<ReturnType<typeof Profile.make>>) => {
+      service = { host, profile };
+    },
+  };
 });
