@@ -190,6 +190,38 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+describe("ClientSettings chat appearance", () => {
+  it("keeps older clients on their theme until they opt into overrides", () => {
+    const defaults = decodeClientSettings({}).chatAppearance;
+    expect(defaults).toMatchObject({
+      background: "theme",
+      border: "theme",
+      fontSize: null,
+      radius: null,
+      wallpaperId: null,
+      motion: "theme",
+      bold: "theme",
+      underline: "theme",
+    });
+    const chatAppearance = {
+      border: "dotted",
+      italic: "marker",
+      italicColor: "#6cfc8a",
+      fontSize: 18,
+    };
+    const decoded = decodeClientSettings({ chatAppearance });
+    expect(decoded.chatAppearance).toEqual({ ...defaults, ...chatAppearance });
+    expect(decodeClientSettings(encodeClientSettings(decoded))).toEqual(decoded);
+  });
+
+  it.each([{ fontSize: 25 }, { borderWidth: 3 }, { intensity: 95 }, { boldColor: "url(file)" }])(
+    "rejects an invalid override %o",
+    (chatAppearance) => {
+      expect(() => decodeClientSettings({ chatAppearance })).toThrow();
+    },
+  );
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],
