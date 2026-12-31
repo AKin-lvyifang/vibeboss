@@ -1,3 +1,4 @@
+import { taskCardRecordText } from "@t3tools/contracts/vibebossTaskCards";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
   CommandId,
@@ -1669,6 +1670,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return `Forked to thread ${item.targetThreadId}.`;
     case "thread_created":
       return `Created thread ${item.targetThreadId} with ${item.targetProviderInstanceId} (${item.targetModel}).`;
+    case "task_card":
+      return taskCardRecordText(item.record);
     case "memory_proposal":
       return item.proposal.items.map((row) => row.state + " · " + row.text).join("\n");
     case "secret_request":
