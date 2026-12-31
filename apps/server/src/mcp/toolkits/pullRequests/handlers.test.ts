@@ -1677,6 +1677,12 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
             ...makeThread([makeLink(43, { source: "stack-dismissed" })]),
             worktreePath: "/workspace/worktree",
           },
+          cards: {
+            caller: () => Effect.succeed({}),
+            refresh: () => Effect.void,
+            tools: { automatic: () => Effect.void, resolve: () => Effect.succeed({ card: "a" }) },
+            merge: { sync: () => Effect.fail({ detail: "offline" }) },
+          } as unknown as CardRuntime["Service"],
           git: {
             createPullRequest: (input) =>
               Effect.sync(() =>
@@ -1698,8 +1704,10 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           body: "Adds tools.",
           draft: true,
           private: true,
+          card: 1,
         });
         expect(result).toMatchObject({
+          note: expect.stringContaining("offline"),
           number: 43,
           created: true,
           next: expect.stringContaining("unlink_pull_request"),

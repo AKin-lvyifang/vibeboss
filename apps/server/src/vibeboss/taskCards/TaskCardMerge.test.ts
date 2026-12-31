@@ -1,4 +1,6 @@
 import { it, expect } from "@effect/vitest";
+import * as Cards from "./TaskCards.ts";
+import { TASK_CARD_METHODS as M } from "@t3tools/contracts/vibebossTaskCards";
 import * as Tools from "./TaskCardTools.ts";
 import { EnvironmentId, ProjectId, ThreadId, MessageId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestActionInput } from "@t3tools/contracts/pullRequest";
@@ -29,6 +31,7 @@ const make = Effect.gen(function* () {
     base = "main",
     state: Merge.Inspection["state"] = "open",
     conflict = false,
+    pending = false,
     failure = false,
     queued = false,
     timeout = false;
@@ -46,7 +49,14 @@ const make = Effect.gen(function* () {
     state,
     mergeability: conflict ? "conflicting" : "mergeable",
     autoMergeEnabled: queued,
-    checks: [{ name: "ci", status: failure ? "failure" : "success", description: null, url: null }],
+    checks: [
+      {
+        name: "ci",
+        status: failure ? "failure" : pending ? "pending" : "success",
+        description: null,
+        url: null,
+      },
+    ],
   });
   const notifications: string[] = [];
   const ports: Parameters<typeof Merge.make>[1] = {
@@ -126,6 +136,7 @@ const make = Effect.gen(function* () {
       base?: string;
       state?: typeof state;
       conflict?: boolean;
+      pending?: boolean;
       failure?: boolean;
       queued?: boolean;
       timeout?: boolean;
@@ -134,6 +145,7 @@ const make = Effect.gen(function* () {
       base = input.base ?? base;
       state = input.state ?? state;
       conflict = input.conflict ?? false;
+      pending = input.pending ?? false;
       failure = input.failure ?? false;
       queued = input.queued ?? false;
       timeout = input.timeout ?? false;
@@ -515,19 +527,140 @@ it.effect.each(["done", "waiting"] as const)("only a user can restart a merge fr
     expect(f.actions).toHaveLength(1);
   }).pipe(Effect.provide(db)),
 );
-it.effect("cancels our queued submission on a new head after failed checks", () =>
+it.effect.each(["ready", "new head", "rework", "ask", "hold", "question", "cancel"] as const)(
+  "rechecks a locally pending merge after %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const f = yield* make;
+      yield* f.init;
+      f.change({ pending: true });
+      yield* Effect.flip(f.api.before(threadId, f.request));
+      expect((yield* f.confirm()).pullRequest?.state).toBe("merging");
+      expect(f.actions).toEqual([]);
+      const c = yield* f.store.get("a");
+      if (scenario === "ask")
+        yield* f.store.change({ kind: "setAsk", input: { id: "a" } }, (s) =>
+          Model.setAsk(s, { gate: "merge" }, true),
+        );
+      if (scenario === "cancel")
+        yield* f.store.change({ kind: "stop", input: { id: "a" } }, (s, at) =>
+          Model.move(s, "drop", at),
+        );
+      if (scenario === "rework")
+        yield* f.store.change({ kind: "rework", input: { id: "a" } }, Model.rework);
+      if (scenario === "hold")
+        yield* f.api.pr(c, {
+          kind: "pullRequest",
+          cardId: "a",
+          requestId: "hold",
+          input: { action: "hold", pullRequest: ref },
+        });
+      if (scenario === "question")
+        yield* f.store.change({ kind: "ask", input: { id: "a" } }, (s, at) => ({
+          ...s,
+          ask: { id: "q", gate: "question", question: "下一步？", askedAt: at, options: [] },
+        }));
+      f.change(scenario === "new head" ? { sha: "next" } : {});
+      yield* f.api.sync(threadId, ref);
+      yield* f.api.sync(threadId, ref);
+      expect(f.actions.map((a) => a.action)).toEqual(scenario === "ready" ? ["merge"] : []);
+      if (scenario === "new head")
+        expect((yield* f.store.get("a")).meta?.wake?.text).toContain("重新验收");
+    }).pipe(Effect.provide(db)),
+);
+it.effect("keeps independent approvals for two pending PRs and never waits without auto", () =>
   Effect.gen(function* () {
     const f = yield* make;
     yield* f.init;
-    yield* Effect.flip(f.api.before(threadId, f.request));
+    const other = { ...ref, number: 4 };
+    yield* f.api.sync(threadId, other);
+    const tools = yield* fakeTools(f, () => "验收");
+    yield* tools.update(
+      { threadId, projectId, title: "Lead", role: "lead" },
+      { card: 1, qa: { verdict: "passed" } },
+    );
+    f.change({ pending: true });
+    for (const [number, expectedHeadSha] of [
+      [2, "a"],
+      [4, "b"],
+    ] as const) {
+      yield* Effect.flip(f.api.before(threadId, { ...f.request, number, expectedHeadSha }));
+      const c = yield* f.store.get("a");
+      yield* f.api.pr(c, {
+        kind: "answer",
+        cardId: "a",
+        requestId: "yes" + number,
+        input: { askId: c.ask?.id, optionId: "merge" },
+      });
+    }
+    expect(f.actions).toHaveLength(0);
+    f.change({});
+    yield* f.api.sync(threadId, other);
+    yield* f.api.sync(threadId, ref);
+    expect(f.actions.map((a) => a.number)).toEqual([4, 2]);
+    f.change({ pending: true });
+    yield* Effect.flip(f.api.before(threadId, { ...f.request, auto: false }));
     yield* f.confirm();
-    f.change({ queued: true, failure: true });
-    yield* f.api.sync(threadId, ref);
-    expect((yield* f.store.get("a")).meta?.merge?.submitted).toBeTruthy();
-    f.change({ queued: true, sha: "new" });
-    yield* f.api.sync(threadId, ref);
-    expect(f.actions.map((a) => a.action)).toEqual(["merge", "disable-auto-merge"]);
-    expect((yield* f.store.get("a")).meta?.merge).toBeUndefined();
+    expect(f.actions.map((a) => a.action)).toEqual(["merge", "merge", "merge"]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect.each([true, false])(
+  "finishes after one PR lands and one closes, closed first %s",
+  (first) =>
+    Effect.gen(function* () {
+      const f = yield* make;
+      yield* f.init;
+      const old = { ...ref, number: 4 };
+      yield* f.api.sync(threadId, old);
+      if (first) yield* f.api.sync(threadId, old, "closed");
+      yield* f.api.sync(threadId, ref, true);
+      if (!first) {
+        expect((yield* f.store.get("a")).meta?.wake?.text).toContain("#2 已合并，还差 #4");
+        yield* f.api.sync(threadId, old, "closed");
+      }
+      expect((yield* f.store.get("a")).stage).toBe("done");
+    }).pipe(Effect.provide(db)),
+);
+it.effect("ignores undispatched ideas and asks for QA when claiming a new PR or resuming", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.store.create({ ...f.seed, id: "idea", stage: "idea" });
+    expect(yield* f.api.before(threadId, f.request)).toBe(false);
+    const tools = yield* fakeTools(f, () => "改一下");
+    const auto = yield* tools.automatic({ threadId, projectId, title: "Lead", role: "lead" });
+    expect(auto).toBeTruthy();
+    const id = auto!.id;
+    expect((yield* Effect.flip(f.api.before(threadId, f.request))).detail).toContain(
+      "PR #2 刚记到卡上",
+    );
+    yield* f.store.change({ kind: "done", input: { id } }, (s) => ({ ...s, stage: "done" }));
+    yield* Effect.flip(click(f, id));
+    expect(f.messages.at(-1)).toContain("请先补验收再合");
+    expect((yield* f.store.get(id)).stage).toBe("active");
+  }).pipe(Effect.provide(db)),
+);
+it.effect("cancels externally enabled auto merge when manual confirmation is required", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    f.change({ queued: true });
+    const rpc = Cards.connection(
+      f.store,
+      {
+        canMerge: true,
+        lead: () => Effect.succeed({ projectId, title: "lead" }),
+        projectTitle: () => Effect.succeed("Project"),
+      },
+      { cancelMerge: f.api.cancelMerge } as unknown as Cards.Executor,
+    );
+    yield* rpc[M.vibebossTaskCardsSetAsk]({
+      id: "a",
+      clientRequestId: "ask",
+      target: { stepId: "s1" },
+      ask: true,
+      expectedRevision: (yield* f.store.get("a")).revision,
+    });
+    expect(f.actions.map((a) => a.action)).toEqual(["disable-auto-merge"]);
   }).pipe(Effect.provide(db)),
 );
 it.effect("accepts a new submission after eviction and reports actual host state", () =>

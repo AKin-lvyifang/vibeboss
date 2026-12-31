@@ -31,6 +31,7 @@ type Access = {
 type Execute<T> = (op: Store.Operation) => Effect.Effect<T, TaskCardError>;
 export interface Executor {
   card: Execute<TaskCard>;
+  cancelMerge?: (c: Model.State) => Effect.Effect<void, TaskCardError>;
   choice?: (threadId: ThreadId, cardId?: string) => Effect.Effect<void, TaskCardError>;
   record: Execute<TaskCardRecord>;
   recover: (
@@ -97,8 +98,11 @@ export function connection(
     [M.vibebossTaskCardsMarkRead]: (input) =>
       change("markRead", input, (c) => ({ ...c, unread: false })).pipe(Effect.map(Model.summary)),
     [M.vibebossTaskCardsSettle]: ({ ids, settled }) => store.settle(ids, settled),
-    [M.vibebossTaskCardsSetAsk]: (input) =>
-      change("setAsk", input, (c) => {
+    [M.vibebossTaskCardsSetAsk]: Effect.fnUntraced(function* (
+      input: Payload<"vibebossTaskCardsSetAsk">,
+    ) {
+      let cancel = false;
+      const updated = yield* change("setAsk", input, (c) => {
         const target = input.target;
         const gate =
           "gate" in target
@@ -110,8 +114,12 @@ export function connection(
             code: "forbidden",
             detail: "修改合并或发版确认需要仓库写入权限。",
           });
+        cancel = input.ask && gate === "merge";
         return Model.setAsk(c, target, input.ask);
-      }),
+      });
+      if (cancel && executor?.cancelMerge) yield* executor.cancelMerge(yield* store.get(input.id));
+      return updated;
+    }),
     [M.vibebossTaskCardsMove]: (input) =>
       executor && input.to !== "start"
         ? external(input.to, input)

@@ -517,11 +517,7 @@ const make = Effect.gen(function* () {
   const guard = Effect.fn("TaskCardLive.guard")(function* (id: ThreadId, remote = false) {
     const path = mergeMarker(stateDir, id);
     const choice = remote ? "carded" : (yield* store.thread(id)).choice;
-    const active =
-      remote ||
-      choice === "asking" ||
-      (choice === "carded" &&
-        (yield* store.list(id)).some((c) => c.stage === "active" || c.stage === "waiting"));
+    const active = choice === "asking" || choice === "carded";
     if (active && !(yield* fs.exists(path))) {
       yield* fs.makeDirectory(guardDir, { recursive: true });
       yield* fs.writeFileString(path, "");

@@ -51,6 +51,7 @@ export type Meta = {
   retry?: readonly { step: string; count: number; eventId: string; hint?: string }[];
   wake?: { kind: "merge" | "retry"; text: string; eventId: string };
   merge?: import("./TaskCardMerge.ts").Intent;
+  pendingMerges?: readonly import("./TaskCardMerge.ts").Intent[];
   sources?: readonly Source[];
   scheduledAsk?: NonNullable<State["ask"]>;
   openedFrom?: { threadId: ThreadId; messageId?: Source["messageId"] };
@@ -323,6 +324,13 @@ function visibleGates(card: State, steps: readonly TaskCardStep[]) {
   return card.gates.filter((g) => planned.includes(g.gate));
 }
 export function normalize(card: State): State {
+  if (
+    card.meta?.pendingMerges?.length &&
+    (card.stage !== "active" ||
+      card.qa?.verdict !== "passed" ||
+      card.qa.planVersion !== card.planVersion)
+  )
+    card = { ...card, meta: Struct.omit(card.meta, ["pendingMerges"]) };
   const stale =
     card.ask?.gate === "merge" &&
     card.pullRequests.some((p) => p.state === "resolving" || p.state === "conflict");
@@ -399,8 +407,21 @@ function primaryPr(prs: readonly TaskCardPullRequest[]) {
     null
   );
 }
+export const includesPr = (
+  q: import("./TaskCardMerge.ts").Intent,
+  p: Pick<TaskCardPullRequest, "host" | "repository" | "number">,
+) =>
+  q.host === p.host && q.repository === p.repository && q.pins.some((h) => h.number === p.number);
 export function toCard(input: State): TaskCard {
-  const card = normalize(input);
+  let card = normalize(input);
+  const queued = card.meta?.pendingMerges;
+  if (queued?.length)
+    card = {
+      ...card,
+      pullRequests: card.pullRequests.map((p) =>
+        queued.some((q) => includesPr(q, p)) ? { ...p, state: "merging" } : p,
+      ),
+    };
   const {
     stage: _stage,
     plannedGates: _planned,
@@ -636,6 +657,9 @@ export function setAsk(
         ...card,
         gates,
         steps,
+        ...(gate === "merge" && ask && card.meta
+          ? { meta: Struct.omit(card.meta, ["pendingMerges"]) }
+          : {}),
         grants: ask ? card.grants.filter((g) => g.gate !== gate) : card.grants,
       }
     : invalid("这一步已结束或不存在。");
@@ -745,13 +769,14 @@ export function undo(card: State, at: string): State | TaskCardError {
   if (!card.undo || card.undo.until <= at) return invalid("已超过可撤回时间。");
   return {
     ...card.undo.previous,
+    meta: {
+      ...Struct.omit(card.undo.previous.meta ?? {}, ["pendingMerges"]),
+      ...(card.meta?.taskFile ? { taskFile: card.meta.taskFile } : {}),
+    },
     lead: card.lead,
     leadThreadId: card.leadThreadId,
     roles: card.roles,
     pullRequests: card.pullRequests,
-    ...(card.meta?.taskFile
-      ? { meta: { ...card.undo.previous.meta, taskFile: card.meta.taskFile } }
-      : {}),
     revision: card.revision,
     updatedAt: at,
     unread: card.unread,

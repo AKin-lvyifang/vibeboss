@@ -132,7 +132,7 @@ export const make = Effect.gen(function* () {
   const thread = Effect.fn("TaskCardStore.thread")(function* (threadId: ThreadId) {
     const rows = yield* sql<{
       id: string;
-    }>`SELECT DISTINCT c.id FROM vibeboss_task_cards c JOIN vibeboss_task_card_threads t ON c.id=t.card_id WHERE t.thread_id=${threadId} ORDER BY c.number`;
+    }>`SELECT DISTINCT c.id FROM vibeboss_task_cards c JOIN vibeboss_task_card_threads t ON c.id=t.card_id WHERE t.thread_id=${threadId} AND json_extract(c.body,'$.startedAt') IS NOT NULL ORDER BY c.number`;
     const [pref] =
       yield* sql<Body>`SELECT body FROM vibeboss_task_card_prefs WHERE scope=${"thread:" + threadId}`;
     const choice: TaskCardThreadState["choice"] = rows.length

@@ -594,6 +594,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     }
     if (!c.leadThreadId) return yield* Model.invalid("任务还没有主控会话。");
     if (rework && io.running) yield* io.running(c.leadThreadId);
+    if (rework && io.cancelMerge) yield* io.cancelMerge(c);
     if (!answer && !rework && kind !== "comment" && kind !== "adopt")
       return yield* Model.invalid("Unsupported action");
     const option = c.ask?.options.find((o) => o.id === input.optionId);
@@ -971,6 +972,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
   });
   return {
     nativeQuestion,
+    cancelMerge: (c: Model.State) => io.cancelMerge?.(c) ?? Effect.void,
     scheduleAsk,
     card: execute,
     choice,
