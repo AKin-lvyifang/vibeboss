@@ -48,11 +48,18 @@ export function fetchNotices(
       });
       if (response.status !== 200) return failed;
       const data = decodeFeed(await response.json());
+      const images = feed + "/images/";
       const notices = data.notices.flatMap((item) => {
         const decoded = decodeNotice(item);
         if (Option.isNone(decoded)) return [];
         const notice = decoded.value;
-        return [notice.image ? { ...notice, imageUrl: feed + "/images/" + notice.image } : notice];
+        return [
+          {
+            ...notice,
+            ...(notice.image ? { imageUrl: images + notice.image } : {}),
+            ...(notice.imageEn ? { imageEnUrl: images + notice.imageEn } : {}),
+          },
+        ];
       });
       return {
         ok: true,
