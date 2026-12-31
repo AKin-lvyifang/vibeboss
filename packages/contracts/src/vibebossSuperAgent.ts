@@ -101,6 +101,8 @@ export const SuperAgentState = Schema.Struct({
   autoStart: SuperAgentAutoStart,
   /** Changes the moment a card finishes, so an open profile page can play the level up. */
   level: SuperAgentLevel,
+  /** Counts a card once, even when it finishes again after rework. */
+  finishedCards: Schema.optionalKey(NonNegativeInt),
   /** A switch that is under way or went wrong. The old host stays in charge until it is done. */
   handover: Schema.optionalKey(
     Schema.Struct({
