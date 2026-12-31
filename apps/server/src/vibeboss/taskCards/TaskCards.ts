@@ -102,7 +102,7 @@ export function connection(
       input: Payload<"vibebossTaskCardsSetAsk">,
     ) {
       let cancel = false;
-      const updated = yield* change("setAsk", input, (c) => {
+      const updated = yield* change("setAsk", input, (c, at) => {
         const target = input.target;
         const gate =
           "gate" in target
@@ -115,7 +115,7 @@ export function connection(
             detail: "修改合并或发版确认需要仓库写入权限。",
           });
         cancel = input.ask && gate === "merge";
-        return Model.setAsk(c, target, input.ask);
+        return Model.setAsk(c, target, input.ask, at);
       });
       if (cancel && executor?.cancelMerge) yield* executor.cancelMerge(yield* store.get(input.id));
       return updated;

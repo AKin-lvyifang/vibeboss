@@ -418,6 +418,7 @@ const fakeTools = (f: Effect.Success<typeof make>, current: () => string) =>
               threadId: superId,
               environmentId: env,
               messageId: MessageId.make(current()),
+              createdAt: "1970-01-01T00:00:01.000Z",
               text: current(),
               attachments: [],
             },
@@ -539,8 +540,8 @@ it.effect.each(["ready", "new head", "rework", "ask", "hold", "question", "cance
       expect(f.actions).toEqual([]);
       const c = yield* f.store.get("a");
       if (scenario === "ask")
-        yield* f.store.change({ kind: "setAsk", input: { id: "a" } }, (s) =>
-          Model.setAsk(s, { gate: "merge" }, true),
+        yield* f.store.change({ kind: "setAsk", input: { id: "a" } }, (s, at) =>
+          Model.setAsk(s, { gate: "merge" }, true, at),
         );
       if (scenario === "cancel")
         yield* f.store.change({ kind: "stop", input: { id: "a" } }, (s, at) =>
@@ -713,6 +714,7 @@ it.effect("uses the quoted Super Agent decision, reopens on feedback and guards 
     const askId = (yield* f.store.get("a")).ask!.id;
     yield* api.update(me, { card: 1, answer: { askId, text, quote: text, option: "merge" } });
     expect(f.actions.map((a) => a.number)).toEqual([2]);
+    expect((yield* f.store.get("a")).meta?.sources?.at(-1)?.messageId).toBe(text);
     yield* f.api.sync(threadId, ref, true);
     expect((yield* f.store.get("a")).stage).toBe("done");
     text = "再改一下";

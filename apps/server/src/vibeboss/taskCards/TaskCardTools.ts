@@ -1,6 +1,7 @@
 import type { EnvironmentId, ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
 import type {
   TaskCardOpenInput,
+  TaskCardGate,
   TaskCardReadInput,
   TaskCardUpdateInput,
   TaskCardStep,
@@ -42,20 +43,23 @@ const matches = (c: Model.State, id: string | number) => c.id === id || c.number
 const live = (c: Model.State) => c.stage === "active" || c.stage === "waiting";
 const canContinue = (c: Model.State) =>
   c.waiting?.reason === "paused" || c.waiting?.reason === "blocked";
-const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
-function verified(sources: readonly Model.Source[], quote: string) {
+const { clean, verified } = Model;
+function approvalSource(
+  sources: readonly Model.Source[],
+  quote: string,
+  ...cutoffs: (string | undefined)[]
+) {
   const key = clean(quote);
-  return key
-    ? (sources.findLast((s) => clean(s.text) === key) ??
-        (Array.from(key).length >= 2
-          ? sources.findLast((s) => clean(s.text).includes(key))
-          : undefined))
-    : undefined;
-}
-function approvalSource(sources: readonly Model.Source[], quote: string) {
-  const key = clean(quote);
-  const source = key && sources.findLast((s) => clean(s.text).includes(key));
+  const source =
+    key &&
+    sources.findLast((s) => !s.messageId.startsWith("answer:") && clean(s.text).includes(key));
   if (!source) return error("forbidden", "找不到对应的用户原话。");
+  if (
+    cutoffs.some(
+      (at) => at && (!source.createdAt || Date.parse(source.createdAt) <= Date.parse(at)),
+    )
+  )
+    return error("forbidden", "用户后来改过主意，请重新问。");
   // Compare as before, but preserve the original clause boundaries and wording for retries.
   const text = clean(source.text);
   const first = text.indexOf(key);
@@ -99,7 +103,7 @@ function grant(
 ) {
   const grants: Model.State["grants"][number][] = [];
   for (const a of input ?? []) {
-    const m = approvalSource(sources, a.quote);
+    const m = approvalSource(sources, a.quote, c?.meta?.revokedAt?.[a.gate]);
     if (Model.isError(m)) return m;
     const { environmentId, threadId, messageId, runId } = m;
     grants.push({
@@ -143,15 +147,15 @@ function apply(
 ): Model.State | ReturnType<typeof Model.invalid> {
   const start = new Set(i.start ?? []),
     finish = new Map(i.finish?.map((f) => [f.step, f]));
-  let invalid = false,
-    shipped = false;
+  let invalid = false;
+  const completed: TaskCardGate[] = [];
   const update = (s: TaskCardStep): TaskCardStep => {
     if (s.state === "cut" || s.state === "done") return s;
     if (s.children?.length) return { ...s, children: s.children.map(update) };
     const f = finish.get(s.id);
     if (f) {
       if (s.gate === "merge" || (s.gate && Model.needsAnswer(c, s.gate, s))) invalid = true;
-      if (s.gate === "ship") shipped = true;
+      if (s.gate) completed.push(s.gate);
       finish.delete(s.id);
       start.delete(s.id);
       return { ...s, state: "done", doneAt: at, ...(f.note ? { note: f.note } : {}) };
@@ -202,6 +206,8 @@ function apply(
   let ask = c.ask;
   if (i.ask?.gate === "merge")
     return Model.invalid("请用 pull_request_merge 提交要合并的 PR 和提交号。");
+  if (i.ask?.gate === "pick")
+    i = { ...i, ask: Struct.omit(i.ask, ["options", "agree", "recommended"]) };
   if (i.ask?.agree && !i.ask.options?.includes(i.ask.agree))
     return Model.invalid("agree 必须是选项里的原文。");
   if (i.ask)
@@ -270,9 +276,9 @@ function apply(
         ...(i.findings ? { findings: i.findings } : {}),
       }
     : null;
+  c = Model.consume(c, at, completed);
   return {
     ...Struct.omit(c, ["unrecorded", "reason"]),
-    ...(shipped ? { grants: c.grants.filter((g) => g.gate !== "ship" || g.scope !== "once") } : {}),
     steps,
     ask,
     qa,
@@ -475,14 +481,16 @@ export function make(store: Store, actions: Actions, io: Ports) {
       .filter((s) => s.meta?.openedFrom?.threadId === p.threadId)
       .sort((a, b) => b.number - a.number)[0];
     const messages =
-      old?.meta?.sources ??
-      (yield* io.origin(p.threadId, true, previous?.createdAt ?? "")).messages;
+      old?.meta?.sources ?? (yield* io.origin(p.threadId, true, previous?.createdAt)).messages;
+    const turn = old ? [] : (yield* io.origin(p.threadId)).messages;
     const cut = messages.findLastIndex(
       (m) => m.messageId === previous?.meta?.openedFrom?.messageId,
     );
-    const sources = old?.meta?.sources ?? messages.slice(cut + 1);
+    const sources = old?.meta?.sources ?? Model.sources(messages.slice(cut + 1), turn).slice(-40);
     const at = yield* now;
-    const grants = old?.grants ? [...old.grants] : grant(undefined, i.allow, messages, at);
+    const recent =
+      i.allow && previous && !old ? (yield* io.origin(p.threadId, true)).messages : messages;
+    const grants = old?.grants ? [...old.grants] : grant(undefined, i.allow, recent.slice(-40), at);
     if (!Array.isArray(grants)) return yield* grants;
     const source = sources.at(-1);
     const lead = p.role === "lead";
@@ -582,20 +590,35 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const current = yield* io.origin(p.threadId);
     const origin =
       i.allow || i.answer?.quote || i.tell ? yield* io.origin(p.threadId, true) : current;
-    const sources = [...(c.meta?.sources ?? []), ...origin.messages];
+    const sources = Model.sources(c.meta?.sources, origin.messages);
     const grants = grant(c, i.allow, sources, yield* now);
     if (!Array.isArray(grants)) return yield* grants;
     const requiresApproval = i.answer && c.ask && ["merge", "ship", "approve"].includes(c.ask.gate);
     const source = i.answer?.quote
       ? requiresApproval
-        ? approvalSource(sources, i.answer.quote)
+        ? approvalSource(
+            sources,
+            i.answer.quote,
+            c.ask?.askedAt,
+            c.ask?.gate === "merge" || c.ask?.gate === "ship"
+              ? c.meta?.revokedAt?.[c.ask.gate]
+              : undefined,
+          )
         : verified(sources, i.answer.quote)
       : i.tell
-        ? verified(sources, i.tell)
+        ? verified(current.messages, i.tell)
         : undefined;
     if (Model.isError(source)) return yield* source;
     if (i.answer?.quote && !source)
       return yield* error("forbidden", "The quoted answer is missing.");
+    const messages = Model.sources(
+      current.messages,
+      sources.filter(
+        (m) =>
+          m.messageId === source?.messageId ||
+          grants.some((g) => g.source?.messageId === m.messageId),
+      ),
+    );
     const by = source || grants.length ? "user" : "agent";
     if (i.answer && (!c.ask || c.ask.id !== i.answer.askId))
       return yield* error("conflict", "问题已失效。");
@@ -603,6 +626,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const draft = c.stage === "idea" || c.stage === "draft";
     const patch =
       draft ||
+      (i.answer && c.ask?.gate === "merge") ||
       Object.keys(i).some(
         (k) =>
           !["card", "expectedRevision", "clientRequestId", "answer", "tell", "send"].includes(k),
@@ -632,11 +656,11 @@ export function make(store: Store, actions: Actions, io: Ports) {
               ...Struct.omit(i, ["expectedRevision"]),
               id: c.id,
               clientRequestId: "update:" + key,
-              ...(i.steps || i.size ? { expectedRevision: c.revision } : {}),
+              ...(i.steps || i.size || grants.length ? { expectedRevision: c.revision } : {}),
             },
           },
           (s, at) => {
-            if (i.steps && s.stage === "done") s = Model.rework(s);
+            if (i.steps && s.stage === "done") s = Model.rework(s, at);
             let next = i.steps
               ? Model.replan(
                   s,
@@ -654,7 +678,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
                 : s;
             if (Model.isError(next)) return next;
             for (const gate of i.revoke ?? []) {
-              next = Model.setAsk(next, { gate }, true, true);
+              next = Model.setAsk(next, { gate }, true, at, true);
               if (Model.isError(next)) return next;
             }
             const changed = apply(
@@ -710,8 +734,8 @@ export function make(store: Store, actions: Actions, io: Ports) {
                       }
                     : {}),
                   ...(p.runId && p.role === "lead" ? { lastRun: p.runId } : {}),
-                  ...(draft
-                    ? { sources: Model.sources(changed.meta?.sources, current.messages) }
+                  ...(draft || i.answer || grants.length
+                    ? { sources: Model.sources(changed.meta?.sources, messages) }
                     : {}),
                   ...(schedule ? { scheduledAsk: question } : {}),
                 },
@@ -748,7 +772,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
               cardId: updated.id,
               by: source ? "user" : "agent",
               requestId: key,
-              input: { ...i.answer, optionId: i.answer.option, source },
+              input: { ...i.answer, optionId: i.answer.option, source, messages, grants },
             })),
             askId: null,
           },
@@ -757,13 +781,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     }
     if (i.tell) {
       const result = yield* Effect.result(
-        actions.forward(
-          updated,
-          "forward:" + key,
-          i.tell,
-          source,
-          current.messages.flatMap((m) => m.attachments),
-        ),
+        actions.forward(updated, "forward:" + key, i.tell, { source, messages }),
       );
       yield* actions.show(
         p.threadId,
@@ -818,6 +836,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
               kind: i.show,
               cards: refs,
               ...(i.tell ? { tell: i.tell } : {}),
+              messageIds: (yield* io.origin(p.threadId)).messages.map((m) => m.messageId),
               question: i.tell?.slice(0, 300) ?? i.query ?? "?",
               allowNew: true,
               picked: null,

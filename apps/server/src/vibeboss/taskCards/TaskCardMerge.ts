@@ -174,13 +174,14 @@ function syncState(c: Model.State, fresh: readonly TaskCardPullRequest[], at: st
         text: "#" + moved.number + " 有新提交，重新验收后再合。",
       };
   }
-  const synced: Model.State = {
+  let synced: Model.State = {
     ...(resolved ? Struct.omit(c, ["reason"]) : c),
     pullRequests,
     ...(done ? { steps: c.steps.map(tick) } : {}),
     ...(resolved || (stale && c.ask?.gate === "merge") ? { ask: null } : {}),
     meta,
   };
+  if (done) synced = Model.consume(synced, at, ["merge"]);
   const next = Model.currentStep(synced.steps);
   const completed = Model.completeIfReady(
     done && !next && synced.steps.length && synced.stage === "active"
@@ -587,7 +588,7 @@ export function make(store: Store, io: Ports) {
             applying: id,
             input: { id: c.id, clientRequestId: "apply:" + id },
           },
-          (s) =>
+          (s, at) =>
             Model.setAsk(
               {
                 ...s,
@@ -597,6 +598,7 @@ export function make(store: Store, io: Ports) {
               },
               { gate: "merge" },
               true,
+              at,
               true,
             ),
         ),

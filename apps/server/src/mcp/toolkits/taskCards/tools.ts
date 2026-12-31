@@ -42,6 +42,7 @@ export const toolkit = Toolkit.make(
   Tool.make("task_card_read", {
     ...common,
     parameters: TaskCardReadInput,
-    description: "Find tasks, plans, progress or ideas. Show cards, confirmMany or choose in chat.",
+    description:
+      "Find tasks, plans, progress or ideas. Show cards, confirmMany or choose in chat. For choose, put the message to forward in tell. Omit tell to only report the choice to the Super Agent.",
   }).annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients),
 );

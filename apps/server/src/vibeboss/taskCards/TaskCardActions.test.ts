@@ -1,6 +1,11 @@
+import * as Model from "./TaskCardModel.ts";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { TaskCardError, type TaskCardRecord } from "@t3tools/contracts/vibebossTaskCards";
+import {
+  TaskCardError,
+  TaskCardRecord,
+  TaskCardUpdateInput,
+} from "@t3tools/contracts/vibebossTaskCards";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { guard } from "../../mcp/toolkits/taskCards/access.ts";
@@ -387,7 +392,8 @@ it.effect("routes a choice, withdraws a delivered sentence and moves it to anoth
       picked: null,
     });
     yield* act("choose", "choose", "a");
-    expect(sent[0]).toMatchObject({ text: "#1 Super Agent：Details", threadId: lead });
+    expect(sent[0]).toMatchObject({ threadId: superId });
+    expect(sent[0]?.text).toContain("#1");
     yield* actions.show(superId, "t", {
       kind: "forward",
       card: actions.recordCard(a),
@@ -493,7 +499,14 @@ it.effect("delivers a new-task choice in Chinese with the original sentence", ()
           threadId: superId,
           recordId: "r",
           revision: 1,
-          body: { kind: "choose", cards: [], picked: null, allowNew: true, question: "订票" },
+          body: {
+            kind: "choose",
+            cards: [],
+            picked: null,
+            allowNew: true,
+            question: "订票",
+            tell: "订票",
+          },
         }),
     });
     yield* actions.record({
@@ -593,6 +606,7 @@ const active = { ...seed, stage: "active", id: "a", leadThreadId: lead } as cons
 const msg = (text: string, id = "u") => ({
   ...user,
   messageId: MessageId.make(id),
+  createdAt: "1970-01-01T00:00:01.000Z",
   text,
   attachments: [],
 });
@@ -816,11 +830,20 @@ it.effect(
           requestId: kind + card.id,
           input: { recordId, threadId: superId, action: { kind, card: ops.recordCard(card) } },
         });
-      yield* api.read(me, { tell: text, show: "choose" });
+      yield* api.read(me, { tell: "转达：" + text, show: "choose" });
       expect(timeline[0]?.body).toMatchObject({ cards: expect.any(Array) });
       if (timeline[0]?.body.kind === "choose") expect(timeline[0].body.cards).toHaveLength(2);
+      io.origin = (_, ids) =>
+        Effect.succeed({
+          messages:
+            Array.isArray(ids) && ids.includes(source.messageId)
+              ? [source]
+              : [msg("不用选", "other")],
+        });
       yield* act(timeline[0]!.recordId, "choose");
+      io.origin = () => Effect.succeed({ messages: [source] });
       expect(sent[0]?.text).toContain(text);
+      expect(sent[0]?.attachments).toEqual(source.attachments);
       let cancels = 0;
       io.cancelMerge = () =>
         Effect.sync(() => {
@@ -1077,5 +1100,258 @@ it.effect("reconciles persisted workers and lead with actual runtime on restart"
     const c = yield* store.get("a");
     expect(c.lead?.running).toBe(false);
     expect(c.roles.map((r) => r.state)).toEqual(["done", "stopped", "running"]);
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "only accepts new approvals after a change of mind, including pinned steps and replans",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, io } = yield* fixture;
+      yield* store.create(active);
+      const plan = {
+        card: 1,
+        size: "small" as const,
+        steps: [{ title: "合并", gate: "merge" as const }],
+      };
+      yield* api.update(owner, { ...plan, expectedRevision: 1 });
+      const old = { ...msg("做完就合并"), createdAt: "1970-01-01T00:00:00.000Z" };
+      const recent = [old];
+      io.origin = () => Effect.succeed({ messages: recent });
+      const allow = (quote: string) =>
+        api.update(owner, { card: 1, allow: [{ gate: "merge", quote, standing: true }] });
+      yield* allow(old.text);
+      yield* TestClock.adjust("2 seconds");
+      yield* api.update(me, { card: 1, revoke: ["merge"] });
+      expect((yield* Effect.flip(allow(old.text))).detail).toContain("用户后来改过主意");
+      recent.push({ ...msg("合吧", "new"), createdAt: "1970-01-01T00:00:03.000Z" });
+      yield* allow("合吧");
+      yield* TestClock.adjust("2 seconds");
+      const pinned = yield* store.change({ kind: "setAsk", input: { id: "a" } }, (s, at) =>
+        Model.setAsk(s, { stepId: "s1" }, true, at),
+      );
+      expect(pinned.gates.find((g) => g.gate === "merge")).toMatchObject({
+        pinned: true,
+        ask: true,
+      });
+      yield* api.update(owner, { ...plan, expectedRevision: pinned.revision });
+      expect((yield* store.get("a")).steps.at(-1)?.ask).toBe(true);
+      yield* Effect.flip(allow("合吧"));
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect("refuses an older answer or a previous button as new authorization", () =>
+  Effect.gen(function* () {
+    const { api, store, io, ops } = yield* fixture;
+    yield* store.create(active);
+    yield* TestClock.adjust("2 seconds");
+    io.origin = () => Effect.succeed({ messages: [msg("发吧")] });
+    yield* api.update(owner, { card: 1, ask: { gate: "ship", question: "发吗" } });
+    const askId = (yield* store.get("a")).ask!.id;
+    expect(
+      (yield* Effect.flip(
+        api.update(me, { card: 1, answer: { askId, text: "发吧", quote: "发吧", option: "ship" } }),
+      )).detail,
+    ).toContain("用户后来改过主意");
+    yield* ops.card({
+      kind: "answer",
+      cardId: "a",
+      requestId: "yes",
+      input: { askId, optionId: "ship" },
+    });
+    yield* Effect.flip(
+      api.update(owner, { card: 1, allow: [{ gate: "ship", quote: "可以发版", standing: true }] }),
+    );
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("retains a concurrent explicit grant with a non-accepting answer", () =>
+  Effect.gen(function* () {
+    const { api, store, io } = yield* fixture;
+    yield* store.create(active);
+    io.origin = () => Effect.succeed({ messages: [msg("方案同意，细节再调")] });
+    yield* api.update(owner, {
+      card: 1,
+      ask: { gate: "plan", question: "通过吗", options: ["没问题", "还有细节"], agree: "没问题" },
+    });
+    const askId = (yield* store.get("a")).ask!.id;
+    yield* api.update(me, {
+      card: 1,
+      allow: [{ gate: "plan", quote: "方案同意", standing: true }],
+      answer: { askId, text: "细节再调", quote: "细节再调", option: "o1" },
+    });
+    expect((yield* store.get("a")).grants).toMatchObject([{ gate: "plan", quote: "方案同意" }]);
+  }).pipe(Effect.provide(db)),
+);
+
+const picture = { ...msg("", "pic"), attachments: [{ id: "file" }] } as unknown as Model.Source;
+it.effect("uses one turn for two cards, limiting the first card to 40 messages", () =>
+  Effect.gen(function* () {
+    const { api, store, io, sent } = yield* fixture;
+    yield* TestClock.adjust("2 seconds");
+    const current = [{ ...picture, text: "两件事做完就合并" }];
+    const history = [
+      ...Array.from({ length: 50 }, (_, i) => msg(String(i), "old" + i)),
+      ...current,
+    ];
+    io.origin = (_, recent, since) =>
+      Effect.succeed({
+        messages: recent
+          ? history.filter((m) => !since || Date.parse(m.createdAt!) > Date.parse(since))
+          : current,
+      });
+    for (const title of ["文档", "图片"]) {
+      const result = yield* api.open(me, {
+        kind: "doc",
+        title,
+        project: "Test",
+        description: title,
+        size: "small",
+        allow: [{ gate: "merge", quote: current[0]!.text, standing: true }],
+        notSameAs: [],
+      });
+      const c = yield* store.get(result.cards[0]!.id);
+      expect(c.meta?.sources).toHaveLength(title === "文档" ? 40 : 1);
+      expect(c.grants[0]?.source?.messageId).toBe(picture.messageId);
+      expect(sent.at(-1)?.attachments).toEqual(picture.attachments);
+    }
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect.each([true, false])("adopts the latest draft through a single route, user=%s", (byUser) =>
+  Effect.gen(function* () {
+    const { api, store, io, ops, sent } = yield* fixture;
+    yield* store.create({ ...active, followed: true });
+    const draft = { versionId: "v1", label: "第 1 稿", draftNumber: 1, threadId: lead };
+    io.origin = () => Effect.succeed({ messages: [picture, msg("要第一稿")] });
+    io.versions = () => Effect.succeed([draft]);
+    io.adopt = (input, context) =>
+      ops
+        .adopt({
+          taskCardId: "a",
+          threadId: lead,
+          adoption: { requestId: input.requestId, versionId: input.versionId, slot: 1 },
+          message: "采用第 1 稿",
+          ...context,
+        })
+        .pipe(Effect.mapError((e) => Actions.error("failed", e.message)));
+    yield* api.update(owner, {
+      card: 1,
+      ask: { gate: "pick", question: "哪一稿", options: ["一", "二"] },
+    });
+    const q = (yield* store.get("a")).ask!;
+    expect(q.options).toEqual([]);
+    io.versions = () => Effect.succeed([{ ...draft, versionId: "v2" }]);
+    yield* api.update(me, {
+      card: 1,
+      answer: {
+        askId: q.id,
+        versionId: "v1",
+        text: "采用第一稿",
+        ...(byUser ? { quote: "要第一稿" } : {}),
+      },
+    });
+    const c = yield* store.get("a");
+    expect(c.picks.at(-1)?.versionId).toBe("v2");
+    expect(sent.at(-1)?.attachments).toEqual(picture.attachments);
+    expect(c.grants).toHaveLength(byUser ? 1 : 0);
+    expect(!!(yield* store.lastButtonReply)).toBe(byUser);
+    if (byUser) expect(c.grants[0]?.quote).toBe("要第一稿");
+    else expect(sent.at(-1)?.text).toContain("Super Agent 代答");
+  }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "withdraws paraphrases by ID including separate pictures, older grants and pending merges",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, io, ops, timeline, sent } = yield* fixture;
+      yield* store.create(active);
+      const grant = msg("直接合并", "allow");
+      io.origin = (_, recent) =>
+        Effect.succeed({ messages: [...(recent ? [grant] : []), picture, msg("请看图")] });
+      io.readRecord = (_, id) => Effect.succeed(timeline.findLast((r) => r.recordId === id)!);
+      yield* api.update(me, {
+        card: 1,
+        tell: "帮我处理一下",
+        clientRequestId: "t",
+        allow: [{ gate: "merge", quote: grant.text, standing: true }],
+      });
+      expect(sent[0]?.user).not.toBe(true);
+      expect(sent[0]?.attachments).toEqual(picture.attachments);
+      const before = yield* store.change({ kind: "queued", input: { id: "a" } }, (s, at) => ({
+        ...s,
+        qa: {
+          at,
+          planVersion: s.planVersion,
+          verdict: "passed",
+          heads: [],
+          selfChecked: false,
+          unverified: [],
+        },
+        meta: {
+          ...s.meta,
+          pendingMerges: [
+            {
+              number: 1,
+              projectId,
+              host: "github.com",
+              repository: "org/test",
+              expectedHeadSha: "a",
+              pins: [{ number: 1, headSha: "a", baseBranch: "main" }],
+              planVersion: s.planVersion,
+            },
+          ],
+        },
+      }));
+      expect(before.meta?.pendingMerges).toHaveLength(1);
+      yield* ops.record({
+        kind: "record",
+        cardId: null,
+        requestId: "withdraw",
+        input: { threadId: superId, recordId: "t", action: { kind: "withdraw" } },
+      });
+      const after = yield* store.get("a");
+      expect(after.grants).toEqual([]);
+      expect(after.meta?.sources).toEqual([]);
+      expect(after.meta?.pendingMerges).toBeUndefined();
+    }).pipe(Effect.provide(db)),
+);
+const decodeUpdate = Schema.decodeUnknownSync(TaskCardUpdateInput);
+const decodeRecord = Schema.decodeUnknownSync(TaskCardRecord);
+it("preserves explicit rework and delayed choice message IDs on the wire", () => {
+  const update = { card: 1, tell: "重做", rework: true };
+  expect(decodeUpdate(update)).toEqual(update);
+  const choice = {
+    threadId: superId,
+    revision: 1,
+    recordId: "choice",
+    body: {
+      kind: "choose",
+      cards: [],
+      question: "哪张",
+      picked: null,
+      allowNew: true,
+      messageIds: [picture.messageId],
+    },
+  };
+  expect(decodeRecord(choice)).toEqual(choice);
+});
+it.effect("cannot reuse a consumed once-only approval for a later step", () =>
+  Effect.gen(function* () {
+    const { api, store, io } = yield* fixture;
+    yield* store.create(active);
+    io.origin = () => Effect.succeed({ messages: [msg("只通过这次方案")] });
+    yield* TestClock.adjust("2 seconds");
+    const allow = [{ gate: "plan" as const, quote: "只通过这次方案", standing: false }];
+    yield* api.update(owner, {
+      card: 1,
+      size: "large",
+      expectedRevision: 1,
+      steps: [{ title: "方案", gate: "plan" }, { title: "开发" }],
+      allow,
+    });
+    yield* api.update(owner, { card: 1, finish: [{ step: "s1" }] });
+    expect((yield* store.get("a")).grants).toEqual([]);
+    yield* Effect.flip(api.update(owner, { card: 1, allow }));
   }).pipe(Effect.provide(db)),
 );

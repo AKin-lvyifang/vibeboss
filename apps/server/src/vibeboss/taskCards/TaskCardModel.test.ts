@@ -367,13 +367,13 @@ it("refuses changing the gate or step that is waiting for an answer", () => {
     ...planned(),
     ask: { id: "a", gate: "merge" as const, question: null, options: [], askedAt: at },
   };
-  expect(Model.setAsk(c, { gate: "merge" }, false)).toBeInstanceOf(TaskCardError);
-  expect(Model.setAsk(c, { stepId: "s2" }, false)).toBeInstanceOf(TaskCardError);
+  expect(Model.setAsk(c, { gate: "merge" }, false, at)).toBeInstanceOf(TaskCardError);
+  expect(Model.setAsk(c, { stepId: "s2" }, false, at)).toBeInstanceOf(TaskCardError);
 });
 
 it("requires a fresh decision after pinning a gate or its step and checks only requested heads", () => {
   for (const target of [{ gate: "merge" } as const, { stepId: "s2" }]) {
-    expect(Model.mergeBlock(valid(Model.setAsk(planned(), target, true)), heads)).toBe(
+    expect(Model.mergeBlock(valid(Model.setAsk(planned(), target, true, at)), heads)).toBe(
       "authorization",
     );
   }

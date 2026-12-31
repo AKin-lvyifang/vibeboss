@@ -38,6 +38,7 @@ type Derived =
   | "grants"
   | "undoableUntil";
 export type Source = typeof TaskCardUserMessageRef.Type & {
+  createdAt?: string;
   text: string;
   attachments: OrchestrationV2ConversationMessage["attachments"];
 };
@@ -53,6 +54,7 @@ export type Meta = {
   merge?: import("./TaskCardMerge.ts").Intent;
   pendingMerges?: readonly import("./TaskCardMerge.ts").Intent[];
   sources?: readonly Source[];
+  revokedAt?: Partial<Record<TaskCardGate, string>>;
   scheduledAsk?: NonNullable<State["ask"]>;
   openedFrom?: { threadId: ThreadId; messageId?: Source["messageId"] };
   dispatches?: number;
@@ -264,7 +266,25 @@ function granted(card: State, gate: TaskCardGate, heads: Heads) {
         covers(g.heads ?? [], heads)),
   );
 }
-export function rework(s: State): State {
+export function consume(s: State, at: string, gates: readonly TaskCardGate[]): State {
+  const used = s.grants.filter((g) => g.scope === "once" && gates.includes(g.gate));
+  return used.length
+    ? expire(
+        { ...s, grants: s.grants.filter((g) => !used.includes(g)) },
+        at,
+        used.map((g) => g.gate),
+      )
+    : s;
+}
+function expire(s: State, at: string, gates: readonly TaskCardGate[]): State {
+  const revokedAt = { ...s.meta?.revokedAt };
+  for (const gate of gates) revokedAt[gate] = at;
+  const meta = { ...s.meta, revokedAt };
+  if (gates.includes("merge")) delete meta.pendingMerges;
+  return { ...s, meta };
+}
+export function rework(s: State, at: string): State {
+  s = expire(s, at, TASK_CARD_GATES);
   return {
     ...Struct.omit(s, ["undo", "reason"]),
     stage: "active",
@@ -280,10 +300,21 @@ export function rework(s: State): State {
     meta: Struct.omit(s.meta ?? {}, ["merge", "scheduledAsk", "landed", "reportAsked", "wake"]),
   };
 }
+export const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
+export function verified(sources: readonly Source[], quote: string) {
+  const key = clean(quote);
+  return key
+    ? (sources.findLast((s) => clean(s.text) === key) ??
+        (Array.from(key).length >= 2
+          ? sources.findLast((s) => clean(s.text).includes(key))
+          : undefined))
+    : undefined;
+}
 export function sources(old: readonly Source[] | undefined, add: readonly Source[]) {
   return [...new Map([...(old ?? []), ...add].map((s) => [s.messageId, s])).values()];
 }
-export function holdShip(s: State): State {
+export function holdShip(s: State, at: string): State {
+  s = expire(s, at, ["ship"]);
   return {
     ...s,
     ask: null,
@@ -624,6 +655,7 @@ export function setAsk(
   card: State,
   target: { stepId: string } | { gate: TaskCardGate },
   ask: boolean,
+  at: string,
   revoke = false,
 ): State | TaskCardError {
   const step =
@@ -647,19 +679,16 @@ export function setAsk(
     };
   };
   const gates = card.gates.map((g) => {
-    if (!("gate" in target) || g.gate !== target.gate) return g;
+    if (g.gate !== gate || ("stepId" in target && (!step || !pending(step)))) return g;
     found = true;
     return { ...g, ask, pinned: true };
   });
   const steps = card.steps.map(pin);
   return found || revoke
     ? {
-        ...card,
+        ...(gate && ask ? expire(card, at, [gate]) : card),
         gates,
         steps,
-        ...(gate === "merge" && ask && card.meta
-          ? { meta: Struct.omit(card.meta, ["pendingMerges"]) }
-          : {}),
         grants: ask ? card.grants.filter((g) => g.gate !== gate) : card.grants,
       }
     : invalid("这一步已结束或不存在。");

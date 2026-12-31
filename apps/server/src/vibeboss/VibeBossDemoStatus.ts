@@ -166,7 +166,10 @@ export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")
   adoptTaskCard?: Feedback.AdoptTaskCard,
 ) {
   const demo = Option.getOrUndefined(yield* Effect.serviceOption(Demo)) ?? (yield* build);
-  return { ...demo, adopt: (input: VibeBossDemoAdoptInput) => demo.adopt(input, adoptTaskCard) };
+  return {
+    ...demo,
+    adopt: (input: VibeBossDemoAdoptInput, onAdopt = adoptTaskCard) => demo.adopt(input, onAdopt),
+  };
 });
 
 export const make = makeWithAdoption();
