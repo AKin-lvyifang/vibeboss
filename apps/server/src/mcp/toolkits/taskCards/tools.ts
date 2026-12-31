@@ -31,7 +31,7 @@ export const toolkit = Toolkit.make(
     ...common,
     parameters: TaskCardOpenInput,
     description:
-      "Create a task card. Super Agent: dispatch to project, or save idea / confirmFirst. Lead: track this thread. Check similar cards before retrying with notSameAs.",
+      "Create a task card. Super Agent: dispatch to project, or save idea / confirmFirst. Lead: track this thread. similar: true means no card was made: check those cards, then retry with notSameAs if this is another task.",
   }).annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients),
   Tool.make("task_card_update", {
     ...common,

@@ -630,7 +630,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     );
     const by = source || grants.length ? "user" : "agent";
     if (i.answer && (!c.ask || c.ask.id !== i.answer.askId))
-      return yield* error("conflict", "问题已失效。");
+      return yield* error("conflict", "这个问题已经有回答，或换成新的了。接着做，不用再记一次。");
     if (requiresApproval && !source) return yield* denied();
     const draft = c.stage === "idea" || c.stage === "draft";
     const patch =
@@ -767,7 +767,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (updated.waiting?.reason === "time") yield* actions.scheduleAsk(updated);
     if (i.answer) {
       if (!updated.ask || updated.ask.id !== i.answer.askId)
-        return yield* error("conflict", "The question has expired");
+        return yield* error("conflict", "这个问题已经有回答，或换成新的了。接着做，不用再记一次。");
 
       const answered = yield* actions.card({
         kind: "answer",
