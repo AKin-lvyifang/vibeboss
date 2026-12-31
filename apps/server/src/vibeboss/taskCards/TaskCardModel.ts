@@ -239,13 +239,12 @@ export function completeIfReady(c: State, at: string): State {
     ]),
   };
 }
-function sameHeads(a: Heads, b: Heads) {
+function covers(a: Heads, b: Heads) {
   const keys = (list: Heads) =>
     new Set(list.map((h) => [h.host, h.repository, h.number, h.headSha].join("\n")));
   const expected = keys(a);
   return (
-    a.length > 0 &&
-    a.length === b.length &&
+    b.length > 0 &&
     expected.size === a.length &&
     keys(b).size === b.length &&
     [...keys(b)].every((key) => expected.has(key))
@@ -257,7 +256,7 @@ function granted(card: State, gate: TaskCardGate, heads: Heads) {
       g.gate === gate &&
       (g.scope === "standing" ||
         (gate !== "merge" && gate !== "ship" && !heads.length && !g.heads?.length) ||
-        sameHeads(g.heads ?? [], heads)),
+        covers(g.heads ?? [], heads)),
   );
 }
 export function currentHeads(card: State): Heads {
@@ -273,7 +272,7 @@ export function needsAnswer(
 ) {
   if (gate === "merge" && card.provisional) {
     return !card.grants.some(
-      (g) => g.gate === gate && g.scope === "once" && sameHeads(g.heads ?? [], heads),
+      (g) => g.gate === gate && g.scope === "once" && covers(g.heads ?? [], heads),
     );
   }
   if (granted(card, gate, heads) || (gate === "conflict" && granted(card, "merge", heads)))
@@ -572,11 +571,13 @@ export function setAsk(
   card: State,
   target: { stepId: string } | { gate: TaskCardGate },
   ask: boolean,
+  revoke = false,
 ): State | TaskCardError {
   const step =
     "stepId" in target ? allSteps(card.steps).find((s) => s.id === target.stepId) : undefined;
   const gate = "gate" in target ? target.gate : step?.gate;
   if (
+    !revoke &&
     card.ask &&
     (card.ask.gate === gate || (step?.id === currentStep(card.steps)?.id && step !== undefined))
   )
@@ -598,7 +599,14 @@ export function setAsk(
     return { ...g, ask, pinned: true };
   });
   const steps = card.steps.map(pin);
-  return found ? { ...card, gates, steps } : invalid("这一步已结束或不存在。");
+  return found || revoke
+    ? {
+        ...card,
+        gates,
+        steps,
+        grants: ask ? card.grants.filter((g) => g.gate !== gate) : card.grants,
+      }
+    : invalid("这一步已结束或不存在。");
 }
 
 export function mergeBlock(card: State | "asking" | "ambiguous" | null, heads: Heads | null) {
@@ -616,7 +624,7 @@ export function mergeBlock(card: State | "asking" | "ambiguous" | null, heads: H
   const qa = card.qa;
   if (!qa || qa.verdict !== "passed" || (qa.selfChecked && card.size !== "small")) return "qa";
   if (qa.planVersion !== card.planVersion) return "qa_plan";
-  if (!sameHeads(qa.heads, heads)) return "qa_heads";
+  if (!covers(qa.heads, heads)) return "qa_heads";
   return needsAnswer(card, "merge", merge, heads) ? "authorization" : null;
 }
 

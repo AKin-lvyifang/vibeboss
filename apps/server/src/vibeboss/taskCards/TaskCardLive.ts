@@ -357,7 +357,9 @@ const make = Effect.gen(function* () {
           number: link.number,
           projectId: t.projectId,
         },
-        link.snapshot?.state === "merged",
+        link.snapshot?.state === "closed" ? "closed" : link.snapshot?.state === "merged",
+        undefined,
+        link.source,
       );
     }
   });
@@ -503,7 +505,9 @@ const make = Effect.gen(function* () {
             number: link.number,
             projectId: t.projectId,
           },
-          link.snapshot?.state === "merged",
+          link.snapshot?.state === "closed" ? "closed" : link.snapshot?.state === "merged",
+          undefined,
+          link.source,
         );
       return;
     }

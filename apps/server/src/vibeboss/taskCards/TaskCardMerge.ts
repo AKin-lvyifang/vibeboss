@@ -1,5 +1,8 @@
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadPullRequestKey } from "@t3tools/contracts/threadPullRequest";
+import type {
+  ThreadPullRequestKey,
+  ThreadPullRequestLinkSource,
+} from "@t3tools/contracts/threadPullRequest";
 import type {
   PullRequestActionInput,
   PullRequestDetail,
@@ -44,6 +47,7 @@ export type Inspection = Pick<
 type Scope = { numbers: readonly number[]; stackNumber?: number };
 export type Request = Ref &
   Partial<Scope> & {
+    card?: number | string;
     expectedHeadSha: string;
     auto?: boolean;
     mergeMethod?: PullRequestMergeMethod;
@@ -142,22 +146,30 @@ function syncState(c: Model.State, fresh: readonly TaskCardPullRequest[], at: st
     ticked = true;
     return { ...s, state: "done", doneAt: at };
   }
+  const intent = c.meta?.merge;
+  const affects = (p: TaskCardPullRequest) =>
+    !intent ||
+    (intent.host === p.host &&
+      intent.repository === p.repository &&
+      intent.pins.some((h) => h.number === p.number));
+  const resolved =
+    c.ask?.cause?.kind === "mergeFailed" && changes.some((p) => !open(p) && affects(p));
   const stale = changes.some((p) => {
+    if (!affects(p)) return false;
     const prev = c.pullRequests.find((o) => same(o, p));
     return (
       prev &&
       (prev.headSha !== p.headSha ||
         prev.baseBranch !== p.baseBranch ||
         !open(p) ||
-        p.state === "conflict" ||
-        p.state === "checksFailed")
+        (!intent?.submitted && (p.state === "conflict" || p.state === "checksFailed")))
     );
   });
   const synced: Model.State = {
-    ...c,
+    ...(resolved ? Struct.omit(c, ["reason"]) : c),
     pullRequests,
     ...(done ? { steps: c.steps.map(tick) } : {}),
-    ...(stale && c.ask?.gate === "merge" ? { ask: null } : {}),
+    ...(resolved || (stale && c.ask?.gate === "merge") ? { ask: null } : {}),
     ...(stale && c.meta ? { meta: Struct.omit(c.meta, ["merge"]) } : {}),
   };
   const next = Model.currentStep(synced.steps);
@@ -204,14 +216,23 @@ export function make(store: Store, io: Ports) {
   const ownership = Effect.fn("TaskCardMerge.owner")(function* (
     threadId: ThreadId,
     r: ThreadPullRequestKey,
+    card?: string | number,
   ) {
     const cards = yield* store.list(threadId);
     const linked = cards.filter((c) => c.pullRequests.some((p) => same(p, r)));
+    if (card !== undefined) {
+      const selected = cards.find((c) => c.id === card || c.number === card);
+      if (!selected || linked.some((c) => c.id !== selected.id))
+        return yield* error("needs_answer", "请确认 PR 所属的任务卡。");
+      return selected;
+    }
     if (linked.length === 1) return linked[0];
     const live = cards.filter((c) => c.stage === "active" || c.stage === "waiting");
-    if (live.length === 1) return live[0];
+    if (!linked.length && live.length === 1) return live[0];
     if (live.length > 1 || linked.length > 1)
       return yield* error("needs_answer", "无法确定 PR 属于哪张任务卡。");
+    if (cards.length)
+      return yield* error("needs_answer", "先把原卡改回进行中（state: running），或新开一张。");
     if ((yield* store.thread(threadId)).choice === "asking")
       return yield* error("needs_answer", "请先确认是否建卡。");
   });
@@ -220,10 +241,45 @@ export function make(store: Store, io: Ports) {
     prs: readonly TaskCardPullRequest[],
   ) {
     if (prs.every((p) => c.pullRequests.some((old) => Equal.equals(old, p)))) return c;
-    const updated = yield* store.change({ kind: "prSync", input: { id: c.id } }, (s, at) =>
-      syncState(s, prs, at),
-    );
+    const intent = c.meta?.merge;
+    const moved =
+      intent?.submitted &&
+      intent.auto &&
+      prs.some(
+        (p) =>
+          open(p) &&
+          p.host === intent.host &&
+          p.repository === intent.repository &&
+          intent.pins.some((h) => h.number === p.number && h.headSha !== p.headSha),
+      );
+    let warning = false;
+    if (moved && intent) {
+      const ref = refOf(intent, intent.projectId);
+      const result = yield* Effect.result(
+        Effect.gen(function* () {
+          const latest = yield* io.inspect(ref);
+          if (latest.state === "open" && (latest.autoMergeEnabled || latest.mergeQueue)) {
+            yield* io.run({ ...ref, action: "disable-auto-merge" });
+            prs = prs.map((p) =>
+              same(p, ref) && p.state === "merging" ? { ...p, state: "open" } : p,
+            );
+          }
+        }),
+      );
+      warning = result._tag === "Failure";
+    }
+    const updated = yield* store.change({ kind: "prSync", input: { id: c.id } }, (s, at) => {
+      const next = syncState(s, prs, at);
+      return warning
+        ? {
+            ...next,
+            unread: true,
+            reason: "提交已变化，未能关闭平台自动合并，请立即到 PR 页面检查。",
+          }
+        : next;
+    });
     if (
+      warning ||
       (updated.stage === "done" && c.stage !== "done") ||
       updated.ask ||
       prs.some((p) => p.state === "conflict" || p.state === "checksFailed")
@@ -235,20 +291,43 @@ export function make(store: Store, io: Ports) {
   const sync = Effect.fn("TaskCardMerge.sync")(function* (
     threadId: ThreadId,
     ref: Ref,
-    merged = false,
+    merged: boolean | "closed" = false,
+    card?: number | string,
+    source: ThreadPullRequestLinkSource = "created",
   ) {
-    const c = yield* ownership(threadId, ref);
+    const c = yield* ownership(threadId, ref, card).pipe(
+      Effect.catchIf(
+        (e) => card === undefined && e.code === "needs_answer",
+        (e) => Effect.logWarning(e.detail).pipe(Effect.as(undefined)),
+      ),
+    );
     if (!c) return;
     const old = c.pullRequests.find((p) => same(p, ref));
-    if (merged && old) return yield* write(c, [{ ...old, state: "merged" }]);
-    return yield* write(c, [yield* inspect(ref)]);
+    if (!old && (merged || (source !== "created" && source !== "stack"))) return;
+    if (merged && old)
+      return yield* write(c, [{ ...old, state: merged === "closed" ? "closed" : "merged" }]);
+    const fresh = yield* inspect(ref);
+    if (!old && !open(fresh)) return;
+    return yield* write(c, [fresh]);
   });
   const cancelMerge = Effect.fn("TaskCardMerge.cancel")(function* (c: Model.State) {
     if (!c.projectId) return;
     for (const p of c.pullRequests.filter(open)) {
       const ref = refOf(p, c.projectId);
-      const latest = yield* io.inspect(ref);
-      if (latest.state === "open" && (latest.autoMergeEnabled || latest.mergeQueue))
+      const latest = yield* Effect.result(io.inspect(ref));
+      if (latest._tag === "Failure") {
+        if (
+          p.state === "merging" ||
+          p.state === "checksFailed" ||
+          (c.meta?.merge?.submitted && same(p, c.meta.merge))
+        )
+          return yield* latest.failure;
+        continue;
+      }
+      if (
+        latest.success.state === "open" &&
+        (latest.success.autoMergeEnabled || latest.success.mergeQueue)
+      )
         yield* io.run({ ...ref, action: "disable-auto-merge" });
     }
   });
@@ -277,7 +356,7 @@ export function make(store: Store, io: Ports) {
     }
     if (numbers.length > 1 && initial.leadThreadId) {
       for (const number of numbers) {
-        const other = yield* ownership(initial.leadThreadId, { ...ref, number });
+        const other = yield* ownership(initial.leadThreadId, { ...ref, number }, r.card);
         if (other && other.id !== initial.id)
           return yield* error("needs_answer", "整叠包含其他任务卡的 PR，请分别验收和确认。");
       }
@@ -297,7 +376,14 @@ export function make(store: Store, io: Ports) {
       )
     )
       return yield* error("needs_answer", "请先处理冲突、检查失败或草稿。");
-    if (top.state === "merging") return c;
+    if (top.state === "merging") {
+      if (
+        !matches(top.headSha, r.expectedHeadSha) ||
+        c.pullRequests.find((p) => same(p, ref))?.state !== "merging"
+      )
+        return yield* error("conflict", "提交已变化，请重新验收并确认。");
+      return c;
+    }
     const pins = views.map((p) => ({
       number: p.number,
       headSha: p.headSha ?? "",
@@ -345,8 +431,7 @@ export function make(store: Store, io: Ports) {
       return yield* error("needs_answer", "已停下等用户确认合并。请勿改用命令行。");
     }
     const submission = approval?.id ?? "auto:" + c.id + ":" + c.revision;
-    if (c.meta?.merge?.submitted)
-      return yield* error("unreachable", "已向平台提交，等待同步确认。");
+
     const queued = yield* store.change(
       {
         kind: "merging",
@@ -364,6 +449,7 @@ export function make(store: Store, io: Ports) {
     );
     const leaves = c.steps.flatMap((s) => s.children ?? [s]);
     const more =
+      c.pullRequests.some((p) => open(p) && !views.some((v) => same(p, v))) ||
       leaves.some((s) => s.state !== "done" && s.state !== "cut" && s.gate !== "merge") ||
       (c.leadThreadId &&
         (yield* store.list(c.leadThreadId)).some((x) => x.id !== c.id && x.stage === "active"));
@@ -417,10 +503,14 @@ export function make(store: Store, io: Ports) {
     return yield* result.failure;
   });
   const before = Effect.fn("TaskCardMerge.before")(function* (threadId: ThreadId, r: Request) {
-    const c = yield* ownership(threadId, r);
+    const c = yield* ownership(threadId, r, r.card);
     if (!c) return false;
-    yield* lock.withLock(c.id, check(c, r));
-    return true;
+    if (c.stage !== "active")
+      return yield* error("needs_answer", "请先用 state: running 打开任务卡。");
+    const result = yield* lock.withLock(c.id, check(c, r));
+    return result.pullRequests.find((p) => same(p, r))?.state === "merged"
+      ? ("merged" as const)
+      : ("open" as const);
   });
   const pr = Effect.fn("TaskCardMerge.pr")(function* (c: Model.State, op: Operation) {
     const input = op.input as PrInput;
@@ -446,6 +536,15 @@ export function make(store: Store, io: Ports) {
         return yield* error("forbidden", "合并需要本人确认。");
       const expectedHeadSha = input.expectedHeadSha ?? intent?.expectedHeadSha;
       if (!expectedHeadSha) return yield* error("conflict", "请刷新卡片后确认提交。");
+      if (
+        open(target) &&
+        (c.stage === "done" || (c.stage === "waiting" && c.waiting?.reason === "hold"))
+      ) {
+        c = yield* store.change(
+          { kind: "resume", by: "user", input: { id: c.id, expectedRevision: c.revision } },
+          (s) => ({ ...s, stage: "active", finishedAt: null, waiting: null }),
+        );
+      }
       const use = intent && same(intent, ref) ? intent : undefined;
       const merged = yield* lock.withLock(
         c.id,

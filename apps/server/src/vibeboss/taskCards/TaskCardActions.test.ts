@@ -548,3 +548,35 @@ it.effect("adoption answers one matching question and retry does not send twice"
     expect(sent).toHaveLength(1);
   }).pipe(Effect.provide(db)),
 );
+
+const owner = { ...me, role: "lead" as const, threadId: lead };
+it.effect("pins revoked permissions even during a question", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create({ ...seed, stage: "active", id: "a", size: "small", leadThreadId: lead });
+    yield* api.update(owner, {
+      card: 1,
+      size: "small",
+      expectedRevision: 1,
+      steps: [{ title: "merge", gate: "merge" }],
+      ask: { gate: "plan", question: "ok?" },
+    });
+    yield* api.update(me, { card: 1, revoke: ["merge"] });
+    const c = yield* store.get("a");
+    expect(c.ask?.gate).toBe("plan");
+    expect(c.steps[0]).toMatchObject({ ask: true, askPinned: true });
+    expect(c.gates.find((g) => g.gate === "merge")).toMatchObject({ ask: true, pinned: true });
+  }).pipe(Effect.provide(db)),
+);
+it.effect("requires a real merge request and supplies check choices", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create({ ...seed, stage: "active", id: "a", leadThreadId: lead });
+    yield* api.update(owner, { card: 1, ask: { gate: "check", question: "ok?" } });
+    expect((yield* store.get("a")).ask?.options.map((o) => o.id)).toEqual(["accept", "rework"]);
+    expect(
+      (yield* Effect.flip(api.update(owner, { card: 1, ask: { gate: "merge", question: "ok?" } })))
+        .detail,
+    ).toContain("pull_request_merge");
+  }).pipe(Effect.provide(db)),
+);

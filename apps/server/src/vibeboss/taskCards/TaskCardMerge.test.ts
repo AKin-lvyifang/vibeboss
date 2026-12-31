@@ -389,3 +389,144 @@ it.effect("closes reported work when the last PR closes", () =>
     expect(f.notifications).toEqual(["done"]);
   }).pipe(Effect.provide(db)),
 );
+
+const click = (f: Effect.Success<typeof make>, id = "a", requestId = "click") =>
+  Effect.gen(function* () {
+    const c = yield* f.store.get(id);
+    return yield* f.api.pr(c, {
+      kind: "pullRequest",
+      cardId: id,
+      requestId,
+      by: "user",
+      input: {
+        action: "merge",
+        pullRequest: c.pullRequests[0],
+        expectedHeadSha: c.pullRequests[0]?.headSha,
+      },
+    });
+  });
+it.effect("separates two cards, ignores unrelated links, and rejects an ambiguous merge", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    yield* f.store.create({ ...f.seed, id: "b" });
+    const second = { ...ref, number: 4 };
+    yield* f.api.sync(threadId, second, false, 2);
+    yield* f.api.sync(threadId, { ...ref, number: 5 });
+    yield* Effect.flip(f.api.before(threadId, { ...f.request, number: 5 }));
+    yield* Effect.flip(f.api.before(threadId, { ...f.request, card: 2 }));
+    yield* f.store.change({ kind: "qa", input: { id: "b" } }, (s, at) => ({
+      ...s,
+      qa: {
+        at,
+        heads: Model.currentHeads(s),
+        verdict: "passed",
+        selfChecked: true,
+        unverified: [],
+        planVersion: s.planVersion,
+      },
+    }));
+    for (const [id, card, number, expectedHeadSha] of [
+      ["a", 1, 2, "a"],
+      ["b", 2, 4, "b"],
+    ] as const) {
+      const c = yield* f.store.get(id);
+      expect(c.qa?.heads.map((h) => h.number)).toEqual([number]);
+      expect(
+        (yield* Effect.flip(
+          f.api.before(threadId, { ...f.request, number, card, expectedHeadSha }),
+        )).code,
+      ).toBe("needs_answer");
+      yield* click(f, id, "click" + id);
+    }
+    expect(f.actions.map((a) => a.number)).toEqual([2, 4]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("only imports open created and stacked PRs", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    let calls = 0;
+    const read = f.ports.inspect;
+    f.ports.inspect = (r) => {
+      calls++;
+      return read(r);
+    };
+    yield* f.api.sync(threadId, { ...ref, number: 3 }, true);
+    yield* f.api.sync(threadId, { ...ref, number: 4 }, "closed");
+    yield* f.api.sync(threadId, { ...ref, number: 5 }, false, undefined, "manual");
+    yield* f.api.sync(threadId, { ...ref, number: 6 }, false, undefined, "agent");
+    expect(calls).toBe(0);
+    expect((yield* f.store.get("a")).pullRequests).toHaveLength(1);
+  }).pipe(Effect.provide(db)),
+);
+it.effect.each(["done", "waiting"] as const)("only a user can restart a merge from %s", (stage) =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    yield* f.store.change({ kind: "stop", input: { id: "a" } }, (s) => ({
+      ...s,
+      stage,
+      ...(stage === "waiting" ? { waiting: { reason: "hold" as const, autoStart: false } } : {}),
+    }));
+    if (stage === "done") yield* Effect.flip(f.api.before(threadId, { ...f.request, number: 5 }));
+    expect((yield* Effect.flip(f.api.before(threadId, f.request))).detail).toContain(
+      "state: running",
+    );
+    yield* click(f);
+    expect(f.actions).toHaveLength(1);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("cancels our queued submission on a new head after failed checks", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    yield* Effect.flip(f.api.before(threadId, f.request));
+    yield* f.confirm();
+    f.change({ queued: true, failure: true });
+    yield* f.api.sync(threadId, ref);
+    expect((yield* f.store.get("a")).meta?.merge?.submitted).toBeTruthy();
+    f.change({ queued: true, sha: "new" });
+    yield* f.api.sync(threadId, ref);
+    expect(f.actions.map((a) => a.action)).toEqual(["merge", "disable-auto-merge"]);
+    expect((yield* f.store.get("a")).meta?.merge).toBeUndefined();
+  }).pipe(Effect.provide(db)),
+);
+it.effect("accepts a new submission after eviction and reports actual host state", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    yield* click(f);
+    yield* click(f, "a", "again");
+    expect(f.actions).toHaveLength(2);
+    f.change({ state: "merged" });
+    expect(yield* f.api.before(threadId, f.request)).toBe("merged");
+  }).pipe(Effect.provide(db)),
+);
+it.effect("clears failure and reason when the user lands a PR elsewhere", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    f.ports.run = () => error("unreachable", "timeout");
+    yield* Effect.flip(click(f));
+    yield* f.api.sync(threadId, ref, true);
+    const c = yield* f.store.get("a");
+    expect(c.ask).toBeNull();
+    expect(c.reason).toBeFalsy();
+  }).pipe(Effect.provide(db)),
+);
+it.effect("permits offline changes only when no merge may be pending", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    f.ports.inspect = () => error("unreachable", "offline");
+    const c = yield* f.store.get("a");
+    yield* f.api.cancelMerge(c);
+    yield* Effect.flip(
+      f.api.cancelMerge({
+        ...c,
+        pullRequests: c.pullRequests.map((p) => ({ ...p, state: "merging" })),
+      }),
+    );
+  }).pipe(Effect.provide(db)),
+);

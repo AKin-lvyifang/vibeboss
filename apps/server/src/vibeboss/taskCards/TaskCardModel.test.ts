@@ -370,3 +370,21 @@ it("refuses changing the gate or step that is waiting for an answer", () => {
   expect(Model.setAsk(c, { gate: "merge" }, false)).toBeInstanceOf(TaskCardError);
   expect(Model.setAsk(c, { stepId: "s2" }, false)).toBeInstanceOf(TaskCardError);
 });
+
+it("requires a fresh decision after pinning a gate or its step and checks only requested heads", () => {
+  for (const target of [{ gate: "merge" } as const, { stepId: "s2" }]) {
+    expect(Model.mergeBlock(valid(Model.setAsk(planned(), target, true)), heads)).toBe(
+      "authorization",
+    );
+  }
+});
+it("covers individual PRs in a larger QA and permission set", () => {
+  const both = [...heads, { ...heads[0]!, number: 2 }];
+  const c = {
+    ...planned(),
+    qa: { ...qa, heads: both },
+    grants: [{ ...grant, scope: "once" as const, heads: both }],
+  };
+  expect(Model.mergeBlock(c, heads)).toBeNull();
+  expect(Model.mergeBlock(c, [])).toBe("unknown_heads");
+});

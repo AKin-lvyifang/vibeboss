@@ -162,17 +162,25 @@ function apply(
   )
     return Model.invalid("Finish every remaining step first.");
   let ask = c.ask;
+  if (i.ask?.gate === "merge")
+    return Model.invalid("请用 pull_request_merge 提交要合并的 PR 和提交号。");
   if (i.ask)
     ask = {
       id: key,
       gate: i.ask.gate ?? "question",
       question: i.ask.question,
       askedAt: at,
-      options: (i.ask.options ?? []).map((label, n) => ({
-        id: "o" + n,
-        label,
-        role: label === i.ask?.recommended ? "primary" : "secondary",
-      })),
+      options:
+        i.ask.gate === "check" && !i.ask.options?.length
+          ? [
+              { id: "accept", role: "primary" },
+              { id: "rework", role: "secondary" },
+            ]
+          : (i.ask.options ?? []).map((label, n) => ({
+              id: "o" + n,
+              label,
+              role: label === i.ask?.recommended ? "primary" : "secondary",
+            })),
       ...(i.ask.detail ? { detail: i.ask.detail } : {}),
       ...(i.ask.recommended
         ? { recommended: "o" + i.ask.options?.indexOf(i.ask.recommended) }
@@ -585,7 +593,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
         },
       },
       (s, at) => {
-        const next = i.steps
+        let next = i.steps
           ? Model.replan(
               s,
               {
@@ -601,14 +609,16 @@ export function make(store: Store, actions: Actions, io: Ports) {
             ? Model.resize(s, i.size, settings)
             : s;
         if (Model.isError(next)) return next;
+        for (const gate of i.revoke ?? []) {
+          next = Model.setAsk(next, { gate }, true, true);
+          if (Model.isError(next)) return next;
+        }
         const changed = apply(
           {
             ...next,
             grants: [
-              ...next.grants.filter(
-                (g) => !i.revoke?.includes(g.gate) && !grants.some((n) => n.gate === g.gate),
-              ),
-              ...grants,
+              ...next.grants.filter((g) => !grants.some((n) => n.gate === g.gate)),
+              ...grants.filter((g) => !i.revoke?.includes(g.gate)),
             ],
           },
           i,
