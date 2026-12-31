@@ -109,6 +109,7 @@
     "./provider-update-all": "./src/providerUpdateAll.ts",
     "./vibeboss-task-cards": "./src/vibebossTaskCards.ts",
     "./vibeboss-task-card-text": "./src/vibebossTaskCardText.ts",
+    "./vibeboss-super-agent": "./src/vibebossSuperAgent.ts",
     "./vibeboss-google-text-generator": "./src/vibebossGoogleTextGenerator.ts",
     "./text-generators": "./src/textGenerators.ts",
     "./usage-sources": "./src/usageSources.ts",
