@@ -1,10 +1,12 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServiceInstalled, ServiceListing } from "@t3tools/contracts/vibebossServicePlugins";
-import { T, useGT, Var } from "gt-react";
-import { CircleCheckIcon, TriangleAlertIcon } from "lucide-react";
+import { T, useGT, useLocale, Var } from "gt-react";
+import { ChevronDownIcon, CircleCheckIcon, TriangleAlertIcon } from "lucide-react";
 import { use, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useClientSettings } from "../../../hooks/useSettings";
 import { useStableCallback } from "../../../hooks/useStableCallback";
 import { useEnvironmentLabel } from "../../../state/environments";
+import { formatShortTimestamp } from "../../../timestampFormat";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Spinner } from "../../ui/spinner";
@@ -22,7 +24,6 @@ import type { ServiceSignIn } from "./useServiceSignIn";
 import css from "./Community.module.css";
 
 const POLL_MS = 1500;
-const PREVIEW = 6;
 
 function Problem({ children }: { children: ReactNode }) {
   return children ? (
@@ -105,6 +106,8 @@ export function ServiceSignInProgress({ flow }: { flow: ServiceSignIn }) {
   const gt = useGT();
   const [manual, setManual] = useState(false);
   const { attempt, code, local, openPage, cancel } = flow;
+  const locale = useLocale();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const check = useStableCallback(flow.check);
   const attemptId = attempt?.opened?.attemptId;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the environment finishes the sign-in in another window, so ask until it settles or this closes
@@ -131,11 +134,9 @@ export function ServiceSignInProgress({ flow }: { flow: ServiceSignIn }) {
         <State
           tone="busy"
           title={gt`Waiting for you to sign in to ${{ provider }}…`}
-          body={gt`Approve the app on GitHub to finish signing in.`}
-        >
-          <Button size="sm" variant="ghost" onClick={cancel}>{gt`Cancel`}</Button>
-        </State>
-        <SourceControlSignInCode prompt={code} />
+          body={gt`Code expires at ${{ time: formatShortTimestamp(new Date(code.expiresAt).toISOString(), timestampFormat, locale) }}`}
+        />
+        <SourceControlSignInCode prompt={code} cancel={cancel} />
       </>
     );
   if (!url)
@@ -419,33 +420,25 @@ function OperationGroup({
   level: string;
   names: readonly string[];
 }) {
-  const gt = useGT();
   const [open, setOpen] = useState(false);
-  const count = names.length;
-  const more = count > PREVIEW;
   return (
     <section>
-      <header>
-        <h4>
-          {title}
-          <small>{count.toLocaleString("en-US")}</small>
-        </h4>
-        <span>{level}</span>
-      </header>
-      <ul data-open={open} tabIndex={open && more ? 0 : undefined} aria-label={title}>
-        {(open ? names : names.slice(0, PREVIEW)).map((name) => (
-          <li key={name}>{name}</li>
-        ))}
-      </ul>
-      {more ? (
-        <button
-          type="button"
-          className={css.jump}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? gt`Collapse` : gt`Show all ${{ count: count.toLocaleString("en-US") }}`}
+      <h4>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span>
+            {title}
+            <small>{names.length.toLocaleString("en-US")}</small>
+          </span>
+          <span>{level}</span>
+          <ChevronDownIcon />
         </button>
+      </h4>
+      {open ? (
+        <ul tabIndex={0} aria-label={title}>
+          {names.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
       ) : null}
     </section>
   );

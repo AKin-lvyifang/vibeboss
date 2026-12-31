@@ -17,15 +17,16 @@ export function ServiceIcon({
   const { icon } = plugin;
   if (icon && failed !== icon)
     return (
-      <img
-        alt=""
-        src={icon}
-        loading="lazy"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        className={cn("shrink-0 object-contain", className)}
-        onError={() => setFailed(icon)}
-      />
+      <span className={cn(css.icon, className)}>
+        <img
+          alt=""
+          src={icon}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(icon)}
+        />
+      </span>
     );
   return (
     <span aria-hidden className={cn(css.letter, className)}>
