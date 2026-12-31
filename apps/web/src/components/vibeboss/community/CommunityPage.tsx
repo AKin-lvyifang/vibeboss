@@ -18,6 +18,7 @@ import { useCommunity } from "./useCommunity";
 import { useCommunityPlugins } from "./useCommunityPlugins";
 import { PluginCatalog } from "./PluginCatalog";
 import { InstalledPluginDetails, PluginDialog, PluginConfirmation } from "./PluginDialog";
+import { ServiceConfirmation, ServiceDialog } from "./ServiceDialog";
 import { FeedbackContext, useFeedback } from "./feedback";
 import css from "./Community.module.css";
 
@@ -47,6 +48,13 @@ function Community({ environmentId }: { environmentId: EnvironmentId }) {
     pluginTab && search.plugin && !plugins.loading && !selectedPlugin
       ? plugins.installed(search.plugin)
       : undefined;
+  const localService =
+    pluginTab && search.plugin ? plugins.services.installed(search.plugin)?.plugin : undefined;
+  const selectedService =
+    pluginTab && search.plugin
+      ? (plugins.serviceItems.find((p) => p.id === search.plugin) ?? localService)
+      : undefined;
+  const pluginCount = plugins.items.length + plugins.serviceItems.length;
   const tabs = (
     <div className={css.segment} role="group" aria-label={gt`Community categories`}>
       <button
@@ -59,11 +67,11 @@ function Community({ environmentId }: { environmentId: EnvironmentId }) {
         {gt`Skills`}
         {data ? <small>{data.index.skills.length}</small> : null}
       </button>
-      {plugins.supported && (plugins.items.length || pluginTab) ? (
+      {plugins.supported && (pluginCount || pluginTab) ? (
         <button type="button" aria-pressed={pluginTab} onClick={() => plugins.show()}>
           <PuzzleIcon size={14} />
           {gt`Plugins`}
-          {plugins.items.length ? <small>{plugins.items.length}</small> : null}
+          {pluginCount ? <small>{pluginCount}</small> : null}
         </button>
       ) : null}
     </div>
@@ -179,7 +187,7 @@ function Community({ environmentId }: { environmentId: EnvironmentId }) {
                 }
               />
             </div>
-            {!pluginTab && !data?.index.skills.length && plugins.items.length ? tabs : null}
+            {!pluginTab && !data?.index.skills.length && pluginCount ? tabs : null}
             {pluginTab ? (
               <PluginCatalog store={plugins} rank={rank} onRank={showRank}>
                 {tabs}
@@ -221,6 +229,16 @@ function Community({ environmentId }: { environmentId: EnvironmentId }) {
         {pluginTab ? (
           plugins.preview || plugins.removing ? (
             <PluginConfirmation store={plugins} />
+          ) : plugins.services.preview || plugins.services.removing || plugins.services.leaving ? (
+            <ServiceConfirmation store={plugins.services} />
+          ) : selectedService ? (
+            <ServiceDialog
+              key={selectedService.id}
+              plugin={selectedService}
+              store={plugins.services}
+              environmentId={environmentId}
+              offline={plugins.offline}
+            />
           ) : selectedPlugin ? (
             <PluginDialog key={selectedPlugin.id} plugin={selectedPlugin} store={plugins} />
           ) : localPlugin ? (

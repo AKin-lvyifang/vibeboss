@@ -2,7 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { CapabilitiesPage } from "../components/vibeboss/CapabilitiesPage";
+import { CapabilitiesPage, type PageSection } from "../components/vibeboss/CapabilitiesPage";
 import { VibeBossPageInSettings } from "../components/vibeboss/VibeBossShared";
 import { usePrimaryEnvironmentId } from "../state/environments";
 
@@ -27,12 +27,12 @@ export const Route = createFileRoute("/_chat/settings/capabilities")({
   validateSearch: (
     raw: Record<string, unknown>,
   ): {
-    tab?: "plugins" | "skills" | "mcpServers";
+    tab?: PageSection;
     environmentId?: EnvironmentId;
   } => ({
-    ...(raw.tab === "plugins" || raw.tab === "skills" || raw.tab === "mcpServers"
-      ? { tab: raw.tab }
-      : {}),
+    ...(raw.tab === "plugins" || raw.tab === "skills" ? { tab: raw.tab } : {}),
+    // Links from before MCP servers moved into plugins.
+    ...(raw.tab === "mcpServers" ? { tab: "plugins" as const } : {}),
     ...(isEnvironmentId(raw.environmentId) ? { environmentId: raw.environmentId } : {}),
   }),
   component: SettingsCapabilitiesRoute,

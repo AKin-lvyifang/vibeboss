@@ -133,7 +133,7 @@ export function CatalogControls({
           ))}
         </div>
       </div>
-      <div className={css.categories}>
+      <div className={css.categories} data-slide={!!plugins}>
         {[{ id: "", label: gt`All` }, ...categories].map(({ id, label }) => (
           <button type="button" key={id} aria-pressed={group === id} onClick={() => setGroup(id)}>
             {label}
@@ -196,6 +196,35 @@ export function Pager({
   );
 }
 
+export function Picker<Value extends string>({
+  label,
+  value,
+  options,
+  icon,
+  onChange,
+}: {
+  label: string;
+  value: Value;
+  options: Partial<Record<Value, string>>;
+  icon?: ReactNode;
+  onChange: (value: Value) => void;
+}) {
+  return (
+    <label className={css.sort}>
+      {icon}
+      {options[value]}
+      <ChevronDownIcon size={14} />
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Value)}>
+        {Object.entries(options).map(([key, name]) => (
+          <option value={key} key={key}>
+            {name as string}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function SortPicker({
   sort,
   setSort,
@@ -208,27 +237,20 @@ export function SortPicker({
   ratings: boolean;
 }) {
   const gt = useGT();
-  const options = {
+  const options: Partial<Record<Sort, string>> = {
     default: gt`Default order`,
-    total: gt`Most downloads`,
+    ...(downloads ? { total: gt`Most downloads` } : {}),
     updated: gt`Recently updated`,
-    score: gt`Highest rated`,
+    ...(ratings ? { score: gt`Highest rated` } : {}),
   };
   return (
-    <label className={css.sort}>
-      <ArrowDownWideNarrowIcon size={14} />
-      {options[sort]}
-      <ChevronDownIcon size={14} />
-      <select aria-label={gt`Sort`} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-        {Object.entries(options)
-          .filter(([k]) => (k !== "total" || downloads) && (k !== "score" || ratings))
-          .map(([k, v]) => (
-            <option value={k} key={k}>
-              {v}
-            </option>
-          ))}
-      </select>
-    </label>
+    <Picker
+      label={gt`Sort`}
+      value={sort}
+      options={options}
+      icon={<ArrowDownWideNarrowIcon size={14} />}
+      onChange={setSort}
+    />
   );
 }
 

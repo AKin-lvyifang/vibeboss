@@ -50,6 +50,7 @@ import { findRevealRef } from "./markdownFindContext";
 import { workGroupImageGallery } from "./markdownImageGallery";
 import { McpSignInAction } from "./McpSignInAction";
 import { useMcpServerIcon } from "./McpServerIconsContext";
+import { ServiceSignInNotice } from "../vibeboss/ServiceSignInCard";
 import { McpSignInCard } from "./McpSignInCard";
 import * as DateTime from "effect/DateTime";
 import {
@@ -359,6 +360,13 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
   const item = props.workEntry.projectedItem?.item;
   const childThreadId =
     item?.type === "notification" ? notificationChildThreadId(item.source) : undefined;
+  if (item?.type === "system_notice" && item.mcpSignIn && item.providerThreadId !== null) {
+    return (
+      <ServiceSignInNotice threadId={item.threadId} server={item.mcpSignIn.server}>
+        <WorkEntryLogRow {...props} />
+      </ServiceSignInNotice>
+    );
+  }
   if (item?.type !== "notification" || childThreadId === undefined) {
     return <WorkEntryLogRow {...props} />;
   }

@@ -128,7 +128,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
-  "/settings/capabilities": msg("Skills, MCP & plugins"),
+  "/settings/capabilities": msg("Skills & plugins"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -1605,7 +1605,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "capabilities",
-    title: msg("Skills, MCP & plugins"),
+    title: msg("Skills & plugins"),
     to: "/settings/capabilities",
   },
   {
