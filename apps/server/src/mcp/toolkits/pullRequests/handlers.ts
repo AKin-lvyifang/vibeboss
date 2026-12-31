@@ -1530,6 +1530,14 @@ const make = Effect.gen(function* () {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
         const cwd = yield* pullRequestCwd(thread, project);
+        if (cards && input.card !== undefined) {
+          const caller = yield* cards
+            .caller(thread.id)
+            .pipe(Effect.mapError((e) => new PullRequestForgeError({ detail: e.detail })));
+          yield* cards.tools
+            .resolve(caller, { card: input.card })
+            .pipe(Effect.mapError((e) => new PullRequestForgeError({ detail: e.detail })));
+        }
         const create = (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]
@@ -1621,6 +1629,10 @@ const make = Effect.gen(function* () {
           });
         }
         const target = yield* resolveTarget({ url: created.url }, project);
+        if (cards && input.card !== undefined)
+          yield* cards.merge
+            .sync(thread.id, { ...identityOf(target), projectId: project.id }, false, input.card)
+            .pipe(Effect.mapError((e) => new PullRequestForgeError({ detail: e.detail })));
         yield* linkToThread(thread, target);
         // Best effort: the PR is open either way, and a plain chain still merges layer by layer.
         // A PR just opened into the default branch has nothing below it to stack on.
@@ -1834,6 +1846,7 @@ const make = Effect.gen(function* () {
             });
           const handled = yield* cards.merge
             .before(thread.id, {
+              ...(input.card !== undefined ? { card: input.card } : {}),
               projectId: ref.projectId,
               host: target.host,
               repository: target.repository,
@@ -1852,8 +1865,8 @@ const make = Effect.gen(function* () {
           if (handled)
             return {
               ...identityOf(target),
-              state: "open" as const,
-              next: "已提交，请等平台同步合并状态。",
+              state: handled,
+              next: handled === "merged" ? "已合并。" : "已提交，请等平台同步合并状态。",
             };
         }
         const summary = yield* pullRequests

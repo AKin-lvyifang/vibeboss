@@ -22,6 +22,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { ServerConfig } from "../../config.ts";
 import { mergeMarker } from "../AgentCliGuard.ts";
 import * as PubSub from "effect/PubSub";
@@ -77,7 +78,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService;
   const providers = yield* ProviderRegistry;
   const settings = yield* ServerSettingsService;
-  const demo = yield* Demo.make;
+  const path = yield* Path.Path;
   const rules = Rules.readConfig();
   const resources = yield* Effect.context<Effect.Services<typeof rules>>();
   const host = agent.state.pipe(
@@ -110,16 +111,29 @@ const make = Effect.gen(function* () {
       ...(t.activeRunId ? { runId: t.activeRunId } : {}),
     };
   });
-  const origin = Effect.fn("TaskCardLive.origin")(function* (threadId: ThreadId, recent = false) {
+  const origin = Effect.fn("TaskCardLive.origin")(function* (
+    threadId: ThreadId,
+    recent = false,
+    since?: string,
+  ) {
     const t = yield* shell(threadId);
     const runId = t.activeRunId ?? t.latestRunId;
     const records = yield* threads.getThreadRecords(threadId, ["messages"], {
       messageRoles: ["user"],
-      ...(runId && !recent ? { messageRunIds: [runId] } : { recentMessageLimit: 40 }),
+      ...(runId && !recent
+        ? { messageRunIds: [runId] }
+        : since === undefined
+          ? { recentMessageLimit: 40 }
+          : {}),
     });
     const messages: Model.Source[] = records.messages.flatMap((m) => {
+      if (since && DateTime.toEpochMillis(m.createdAt) < Date.parse(since)) return [];
       const text = ownerText(m);
-      return text
+      return text ||
+        (m.role === "user" &&
+          m.createdBy === "user" &&
+          ["web", "mobile"].includes(m.creationSource) &&
+          m.attachments.length)
         ? [
             {
               environmentId,
@@ -239,7 +253,7 @@ const make = Effect.gen(function* () {
       mode: "auto",
       createdBy: m.user ? "user" : "agent",
       // Only a client click on Continue releases a queue held by Stop.
-      creationSource: m.user && m.releaseQueue ? "web" : "server",
+      creationSource: m.user ? (m.releaseQueue ? "web" : "server") : "mcp",
     });
   }, Effect.mapError(undelivered));
   const item = Effect.fn("TaskCardLive.item")(function* (threadId: ThreadId, id: string) {
@@ -357,12 +371,25 @@ const make = Effect.gen(function* () {
           number: link.number,
           projectId: t.projectId,
         },
-        link.snapshot?.state === "merged",
+        link.snapshot?.state === "closed" ? "closed" : link.snapshot?.state === "merged",
+        undefined,
+        link.source,
       );
     }
   });
   const files = yield* Files.make(store, environmentId);
   const io: Actions.Ports = {
+    adopt: (input) => demo.adopt(input).pipe(Effect.asVoid, Effect.mapError(failed)),
+    checkFile: Effect.fn("TaskCardLive.checkFile")(function* (threadId: ThreadId, file: string) {
+      const t = yield* shell(threadId);
+      const project = yield* projects.getById(t.projectId);
+      if (Option.isNone(project)) return yield* Model.invalid("找不到主控项目。");
+      const root = yield* fs.realPath(t.worktreePath ?? project.value.workspaceRoot);
+      const child = yield* fs.realPath(path.resolve(root, file));
+      const rel = path.relative(root, child);
+      if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel))
+        return yield* Model.invalid("方案文件须在主控工作目录内。");
+    }, Effect.mapError(failed)),
     recoverFile: files.deliver,
     pr: (c, op) => merge.pr(c, op),
     cancelMerge: (c) => merge.cancelMerge(c),
@@ -374,6 +401,24 @@ const make = Effect.gen(function* () {
     record,
     stop,
     running: (threadId) => shell(threadId).pipe(Effect.map((t) => t.activeRunId ?? null)),
+    activity: Effect.fn("TaskCardLive.activity")(function* (
+      threadId: ThreadId,
+      ids: readonly string[],
+    ) {
+      const t = yield* threads.getThreadShell(threadId);
+      const subagents =
+        t && ids.length
+          ? (yield* threads.getThreadRecords(threadId, ["subagents"], {
+              subagentIds: ids.map((id) => NodeId.make(id)),
+            })).subagents
+          : [];
+      return {
+        running: !!t?.activeRunId && !t.archivedAt && !t.deletedAt,
+        workers: new Map(
+          subagents.map((task) => [task.id, Progress.workerState(task.status)] as const),
+        ),
+      };
+    }, Effect.mapError(failed)),
     superThread: host,
     projects: projects.listShells().pipe(Effect.mapError(failed)),
     versions: (threadId, cardId) =>
@@ -388,6 +433,7 @@ const make = Effect.gen(function* () {
       ),
   };
   const executor = yield* Actions.make(store, io);
+  const demo = yield* Demo.makeWithAdoption(executor.adopt);
   const merge = Merge.make(store, {
     inspect: (ref) =>
       prs
@@ -503,7 +549,9 @@ const make = Effect.gen(function* () {
             number: link.number,
             projectId: t.projectId,
           },
-          link.snapshot?.state === "merged",
+          link.snapshot?.state === "closed" ? "closed" : link.snapshot?.state === "merged",
+          undefined,
+          link.source,
         );
       return;
     }
@@ -517,52 +565,19 @@ const make = Effect.gen(function* () {
       );
       const c = cards.length === 1 ? cards[0] : cards.find((s) => s.meta?.lastRun === item.runId);
       if (!c || c.ask) return;
-      const question = item.type === "user_input_request" ? item.questions[0] : undefined;
-      if (item.type === "user_input_request" && item.questions.length !== 1) return;
-      const changed = yield* store.change(
-        { kind: "nativeQuestion", input: { id: c.id } },
-        (s, at) => ({
-          ...s,
-          meta: {
-            ...s.meta,
-            runtime: {
-              threadId: event.threadId,
-              requestId: item.requestId,
-              ...(question ? { questionId: question.id } : {}),
-            },
-          },
-          ask: {
-            id: item.requestId,
-            askedAt: at,
-            gate: question ? "question" : "approve",
-            question: question?.question.slice(0, 300) ?? null,
-            ...(item.type === "approval_request" && item.prompt
-              ? { code: item.prompt.slice(0, 6000) }
-              : {}),
-            options: question
-              ? question.options.slice(0, 12).map((o, n) => ({
-                  id: "o" + n,
-                  label: o.label.slice(0, 40),
-                  role: "secondary" as const,
-                }))
-              : [
-                  { id: "approve", role: "primary" },
-                  { id: "reject", role: "secondary" },
-                ],
-          },
-          unread: true,
-        }),
-      );
-      yield* executor.notify(changed);
+      yield* executor.nativeQuestion(c, event.threadId, item);
       return;
     }
     if (event.type === "runtime-request.updated" && event.payload.status !== "pending") {
       for (const c of yield* store.list(event.threadId)) {
         if (c.ask?.id === event.payload.id)
-          yield* store.change({ kind: "answered", input: { id: c.id } }, (s) => ({
-            ...s,
-            ask: null,
-          }));
+          yield* store.change({ kind: "answered", input: { id: c.id } }, (s) =>
+            s.ask?.gate === "approve" &&
+            event.payload.decision === "decline" &&
+            Model.currentStep(s.steps)?.gate === "ship"
+              ? Model.holdShip(s)
+              : { ...s, ask: null },
+          );
       }
     }
     yield* progress.observe(event);

@@ -57,6 +57,10 @@ const conflict = () =>
 const missing = () => new TaskCardError({ code: "not_found", detail: "找不到任务卡。" });
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 const toSummary = (s: Model.State) => Model.summary(Model.toCard(s));
+// File, PR and worker refreshes can advance the revision during the undo window.
+const matchesRevision = (card: Model.State, kind: string, revision: number) =>
+  card.revision === revision ||
+  (kind === "undo" && card.undo && card.undo.previous.revision + 1 === revision);
 const visible = (s: Model.State) => !s.removed;
 
 export const make = Effect.gen(function* () {
@@ -156,8 +160,21 @@ export const make = Effect.gen(function* () {
     const card = Model.create({ ...seed, number: row?.n ?? 1, at: yield* now }, yield* settings);
     yield* sql`INSERT INTO vibeboss_task_cards(id,number,project_id,lead_thread_id,stage,settled_at,updated_at,revision,body)
       VALUES(${card.id},${card.number},${card.projectId},${card.leadThreadId},${card.stage},NULL,${card.updatedAt},1,${json(card)})`;
+    const pending = card.leadThreadId
+      ? ((yield* awaiting(card.leadThreadId))?.assignments ?? [])
+      : [];
     if (card.leadThreadId) yield* bindLead(card);
     yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${card.createdAt},'create','done',${json({ by })})`;
+    if (pending.length) {
+      const remote: Record<string, EnvironmentId> = {};
+      for (const a of pending)
+        if (a.role.taskId && a.environmentId) remote[a.role.taskId] = a.environmentId;
+      return yield* write(
+        card,
+        { ...card, roles: pending.map((a) => a.role), meta: { ...card.meta, remote } },
+        card.createdAt,
+      );
+    }
     return card;
   });
   const create = (seed: Seed, requestId?: string, by: Actor = "server") =>
@@ -192,7 +209,7 @@ export const make = Effect.gen(function* () {
     transaction(
       Effect.gen(function* () {
         const pref = yield* awaiting(id);
-        if (pref?.choice !== "asking") return;
+        if (pref?.choice !== "asking" && pref?.choice !== "declined") return;
         const assignments = pref.assignments ?? [];
         if (!assignments.some((x) => x.role.taskId === assignment.role.taskId))
           yield* putPref("thread:" + id, { ...pref, assignments: [...assignments, assignment] });
@@ -223,21 +240,12 @@ export const make = Effect.gen(function* () {
         if (current.cardIds.length || (choice === "asking" && current.choice === "declined"))
           return current;
         if (typeof choice === "string")
-          yield* putPref("thread:" + threadId, { ...current, choice });
-        else {
-          const pending = (yield* awaiting(threadId))?.assignments ?? [];
-          const c = yield* insert({ ...choice, leadThreadId: threadId }, "user");
-          if (pending.length) {
-            const remote: Record<string, EnvironmentId> = {};
-            for (const a of pending)
-              if (a.role.taskId && a.environmentId) remote[a.role.taskId] = a.environmentId;
-            yield* write(
-              c,
-              { ...c, roles: pending.map((a) => a.role), meta: { ...c.meta, remote } },
-              c.createdAt,
-            );
-          }
-        }
+          yield* putPref("thread:" + threadId, {
+            ...(yield* awaiting(threadId)),
+            ...current,
+            choice,
+          });
+        else yield* insert({ ...choice, leadThreadId: threadId }, "user");
         return yield* thread(threadId);
       }),
     ).pipe(Effect.tap((result) => notify({ threadId, ids: result.cardIds })));
@@ -269,7 +277,7 @@ export const make = Effect.gen(function* () {
             ],
             qa: null,
             ask: null,
-            grants: next.grants.filter((g) => g.scope === "standing"),
+            grants: next.grants.filter((g) => g.scope === "standing" || !old.grants.includes(g)),
           }
         : {}),
       id: old.id,
@@ -352,7 +360,10 @@ export const make = Effect.gen(function* () {
         const receipt = requestId ? yield* previous(requestId, fingerprint) : undefined;
         if (receipt) return { card: parse(receipt.result!) as Model.State };
         const current = yield* read(input.id, kind === "restoreIdea");
-        if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision)
+        if (
+          input.expectedRevision !== undefined &&
+          !matchesRevision(current, kind, input.expectedRevision)
+        )
           return yield* conflict();
         if (kind === "markRead" && !current.unread) return { card: current };
         const at = yield* now;
@@ -431,10 +442,11 @@ export const make = Effect.gen(function* () {
         const at = yield* now;
         if (op.cardId && expectedRevision !== undefined) {
           const current = yield* read(op.cardId);
-          if (current.revision !== expectedRevision) return yield* conflict();
+          if (!matchesRevision(current, op.kind, expectedRevision)) return yield* conflict();
           const error = validate?.(current);
           if (error) return yield* error;
-          if (!unavailable) yield* write(current, current, at);
+          // Rework checks the conversation first and commits the edit and message together.
+          if (!unavailable && op.kind !== "rework") yield* write(current, current, at);
         }
         const status = unavailable ? "failed" : "pending";
         yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,request_id,fingerprint,state,result,body)
@@ -496,6 +508,17 @@ export const make = Effect.gen(function* () {
       Effect.mapError(failure),
     );
 
+  const forwarded = Effect.fn("TaskCardStore.forwarded")(function* (id: string) {
+    const [row] =
+      yield* sql<Body>`SELECT body FROM vibeboss_task_card_log WHERE kind='forward' AND request_id=${"apply:forward:" + id}`;
+    return row
+      ? (
+          parse(row.body) as {
+            input: { source?: Model.Source; attachments?: Model.Source["attachments"] };
+          }
+        ).input
+      : undefined;
+  }, Effect.mapError(failure));
   const receipt = (id: string) =>
     sql<{
       result: string;
@@ -582,9 +605,15 @@ export const make = Effect.gen(function* () {
     );
   return {
     create,
+    forwarded,
     receipt,
     get: read,
     list,
+    byNumber: (number: number) =>
+      sql<Body>`SELECT body FROM vibeboss_task_cards WHERE number=${number}`.pipe(
+        Effect.map((rows) => (rows[0] ? state(rows[0]) : undefined)),
+        Effect.mapError(failure),
+      ),
     owner,
     queue,
     take,

@@ -193,7 +193,11 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.mapError(unavailable))) as Record<string, unknown>;
     const { environmentId: _target, ...args } = encoded;
     // Round summaries are local to the team panel. Older peers reject unknown arguments.
-    if (toolName === "t3_thread_send") delete args.brief;
+    if (toolName === "t3_thread_send") {
+      delete args.brief;
+      delete args.card;
+      delete args.step;
+    }
     yield* assertWithinLinkAccess(environmentId, args.runtimeMode);
     // A pending upload lives here, so it cannot go with the call.
     if (Array.isArray(args.attachments) && args.attachments.length > 0) {

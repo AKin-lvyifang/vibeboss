@@ -984,3 +984,83 @@ it.effect(
       ]);
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
+
+import * as Cards from "./taskCards/TaskCardStore.ts";
+import * as CardActions from "./taskCards/TaskCardActions.ts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+it.effect("routes a task card pick through panel adoption and stops the other designer once", () =>
+  Effect.gen(function* () {
+    const { panel, child, reserve, fs, path } = yield* design;
+    const store = yield* Cards.make;
+    const c = yield* store.create({
+      id: "pick",
+      projectId: ProjectId.make("p"),
+      leadThreadId: panel.threadId,
+      projectTitle: "Test",
+      stage: "active",
+      origin: "lead",
+      kind: "feature",
+      size: "medium",
+      title: "Design",
+      description: "Design",
+    });
+    for (const id of ["one", "two"]) {
+      const task = yield* reserve(id);
+      const entry = path.join(child, outputFile(task.task_id));
+      yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
+      yield* fs.writeFileString(entry, "<title>" + id + "</title>");
+      yield* submit(panel, task, child);
+    }
+    const versions = yield* Library.versionsForCard(panel, c.id);
+    const versionId = versions.find((v) => v.draftNumber === 2)!.versionId;
+    yield* store.change({ kind: "pick", input: { id: c.id } }, (s, at) => ({
+      ...s,
+      roles: ["one", "two"].map((taskId) => ({ name: "designer", taskId, state: "running" })),
+      ask: {
+        gate: "pick",
+        id: "ask",
+        question: "哪一稿",
+        options: [],
+        askedAt: at,
+        demoVersions: versions,
+      },
+    }));
+    const sent: string[] = [],
+      stopped: string[] = [];
+    const io: CardActions.Ports = {
+      environmentId: EnvironmentId.make("test"),
+      projects: Effect.succeed([]),
+      superThread: Effect.succeed(null),
+      origin: () => Effect.succeed({ messages: [] }),
+      prepare: () => Effect.die("unexpected"),
+      record: () => Effect.void,
+      send: (m) =>
+        Effect.sync(() => {
+          sent.push(m.text);
+        }),
+      stop: (_, ids) =>
+        Effect.sync(() => {
+          stopped.push(...ids);
+        }),
+    };
+    const actions = yield* CardActions.make(store, io);
+    io.adopt = (input) =>
+      Feedback.record(panel, input, () => Effect.die("duplicate"), actions.adopt).pipe(
+        Effect.asVoid,
+        Effect.mapError((e) => CardActions.error("failed", e.message)),
+      );
+    const op = {
+      kind: "answer",
+      cardId: c.id,
+      requestId: "choose-second",
+      input: { askId: "ask", versionId },
+    };
+    yield* actions.card(op);
+    yield* actions.card(op);
+    expect((yield* Library.load(panel)).adoptions).toMatchObject([{ versionId }]);
+    expect(stopped).toEqual(["one"]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("第 2 稿");
+    expect((yield* store.get(c.id)).picks).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);

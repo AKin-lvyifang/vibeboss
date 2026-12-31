@@ -52,10 +52,12 @@ export type Meta = {
   wake?: { kind: "merge" | "retry"; text: string; eventId: string };
   merge?: import("./TaskCardMerge.ts").Intent;
   sources?: readonly Source[];
+  scheduledAsk?: NonNullable<State["ask"]>;
+  openedFrom?: { threadId: ThreadId; messageId?: Source["messageId"] };
   dispatches?: number;
   lastRun?: RunId;
   remote?: Record<string, EnvironmentId>;
-  runtime?: { requestId: string; questionId?: string; threadId: ThreadId };
+  runtime?: { requestId: string; questionId?: string; threadId: ThreadId; multiple?: boolean };
   taskFile?: { root: string; path: string; archive?: string; version?: string };
 };
 export type State = Omit<TaskCard, Derived> & {
@@ -239,13 +241,12 @@ export function completeIfReady(c: State, at: string): State {
     ]),
   };
 }
-function sameHeads(a: Heads, b: Heads) {
+function covers(a: Heads, b: Heads) {
   const keys = (list: Heads) =>
     new Set(list.map((h) => [h.host, h.repository, h.number, h.headSha].join("\n")));
   const expected = keys(a);
   return (
-    a.length > 0 &&
-    a.length === b.length &&
+    b.length > 0 &&
     expected.size === a.length &&
     keys(b).size === b.length &&
     [...keys(b)].every((key) => expected.has(key))
@@ -256,9 +257,39 @@ function granted(card: State, gate: TaskCardGate, heads: Heads) {
     (g) =>
       g.gate === gate &&
       (g.scope === "standing" ||
-        (gate !== "merge" && gate !== "ship" && !heads.length && !g.heads?.length) ||
-        sameHeads(g.heads ?? [], heads)),
+        (gate !== "merge" && gate !== "conflict" && gate !== "ship") ||
+        (gate === "ship" &&
+          card.pullRequests.every((p) => p.state === "closed" || p.state === "merged")) ||
+        covers(g.heads ?? [], heads)),
   );
+}
+export function rework(s: State): State {
+  return {
+    ...Struct.omit(s, ["undo", "reason"]),
+    stage: "active",
+    settledAt: null,
+    finishedAt: null,
+    reworking: true,
+    ask: null,
+    waiting: null,
+    qa: null,
+    report: null,
+    reworkCount: s.reworkCount + 1,
+    grants: s.grants.filter((g) => g.scope === "standing"),
+    meta: Struct.omit(s.meta ?? {}, ["merge", "scheduledAsk", "landed", "reportAsked", "wake"]),
+  };
+}
+export function sources(old: readonly Source[] | undefined, add: readonly Source[]) {
+  return [...new Map([...(old ?? []), ...add].map((s) => [s.messageId, s])).values()];
+}
+export function holdShip(s: State): State {
+  return {
+    ...s,
+    ask: null,
+    stage: "waiting",
+    grants: s.grants.filter((g) => g.gate !== "ship"),
+    waiting: { reason: "hold", gate: "ship", autoStart: false },
+  };
 }
 export function currentHeads(card: State): Heads {
   const prs = card.pullRequests.filter((pr) => pr.state !== "closed" && pr.state !== "merged");
@@ -273,7 +304,7 @@ export function needsAnswer(
 ) {
   if (gate === "merge" && card.provisional) {
     return !card.grants.some(
-      (g) => g.gate === gate && g.scope === "once" && sameHeads(g.heads ?? [], heads),
+      (g) => g.gate === gate && g.scope === "once" && covers(g.heads ?? [], heads),
     );
   }
   if (granted(card, gate, heads) || (gate === "conflict" && granted(card, "merge", heads)))
@@ -572,11 +603,13 @@ export function setAsk(
   card: State,
   target: { stepId: string } | { gate: TaskCardGate },
   ask: boolean,
+  revoke = false,
 ): State | TaskCardError {
   const step =
     "stepId" in target ? allSteps(card.steps).find((s) => s.id === target.stepId) : undefined;
   const gate = "gate" in target ? target.gate : step?.gate;
   if (
+    !revoke &&
     card.ask &&
     (card.ask.gate === gate || (step?.id === currentStep(card.steps)?.id && step !== undefined))
   )
@@ -598,7 +631,14 @@ export function setAsk(
     return { ...g, ask, pinned: true };
   });
   const steps = card.steps.map(pin);
-  return found ? { ...card, gates, steps } : invalid("这一步已结束或不存在。");
+  return found || revoke
+    ? {
+        ...card,
+        gates,
+        steps,
+        grants: ask ? card.grants.filter((g) => g.gate !== gate) : card.grants,
+      }
+    : invalid("这一步已结束或不存在。");
 }
 
 export function mergeBlock(card: State | "asking" | "ambiguous" | null, heads: Heads | null) {
@@ -616,7 +656,7 @@ export function mergeBlock(card: State | "asking" | "ambiguous" | null, heads: H
   const qa = card.qa;
   if (!qa || qa.verdict !== "passed" || (qa.selfChecked && card.size !== "small")) return "qa";
   if (qa.planVersion !== card.planVersion) return "qa_plan";
-  if (!sameHeads(qa.heads, heads)) return "qa_heads";
+  if (!covers(qa.heads, heads)) return "qa_heads";
   return needsAnswer(card, "merge", merge, heads) ? "authorization" : null;
 }
 
@@ -705,6 +745,13 @@ export function undo(card: State, at: string): State | TaskCardError {
   if (!card.undo || card.undo.until <= at) return invalid("已超过可撤回时间。");
   return {
     ...card.undo.previous,
+    lead: card.lead,
+    leadThreadId: card.leadThreadId,
+    roles: card.roles,
+    pullRequests: card.pullRequests,
+    ...(card.meta?.taskFile
+      ? { meta: { ...card.undo.previous.meta, taskFile: card.meta.taskFile } }
+      : {}),
     revision: card.revision,
     updatedAt: at,
     unread: card.unread,

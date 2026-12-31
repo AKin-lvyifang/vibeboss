@@ -375,7 +375,7 @@ it.effect("closes reported work without state done and sends one notification", 
       finishedAt: expect.any(String),
       unread: true,
     });
-    expect(f.sent.map((m) => m.text)).toEqual(["#1 done"]);
+    expect(f.sent.map((m) => m.text)).toEqual(["任务有变化：#1 已完成"]);
   }).pipe(Effect.provide(db)),
 );
 it.effect("waits for the last running assignment and accepts a report without QA", () =>
@@ -392,7 +392,7 @@ it.effect("waits for the last running assignment and accepts a report without QA
     yield* f.task("last", "completed");
     yield* f.task("last", "completed");
     expect((yield* f.read).stage).toBe("done");
-    expect(f.sent.map((m) => m.text)).toEqual(["#1 done"]);
+    expect(f.sent.map((m) => m.text)).toEqual(["任务有变化：#1 已完成"]);
   }).pipe(Effect.provide(db)),
 );
 it.effect(

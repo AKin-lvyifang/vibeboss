@@ -174,6 +174,10 @@ export const TaskCardAsk = Schema.Struct({
   gate: Schema.Literals([...TASK_CARD_GATES, "question", "approve", "error"]),
   /** An agent's own wording. Null when the server asks; clients then word it from gate and cause. */
   question: Schema.NullOr(Line),
+  /** Workspace-relative file for the proposed plan. */
+  file: Schema.optionalKey(Text),
+  /** Option id that grants the requested approval. */
+  agree: Schema.optionalKey(short(64)),
   detail: Schema.optionalKey(Text),
   /** What went wrong, for the server's own "error" questions and after a solved conflict. */
   cause: Schema.optionalKey(
@@ -219,6 +223,7 @@ export const TaskCardWaiting = Schema.Struct({
   reason: Schema.Literals(["user", "paused", "hold", "time", "quota", "blocked", "queued"]),
   note: Schema.optionalKey(Line),
   until: Schema.optionalKey(IsoDateTime),
+  gate: Schema.optionalKey(Schema.Literals(["merge", "ship"])),
   /** The user agreed to do it and only the start was put off. */
   autoStart: Schema.Boolean,
 });
@@ -565,6 +570,7 @@ export const TaskCardRecord = Schema.Struct({
     Schema.Struct({
       kind: Schema.Literal("choose"),
       question: Line,
+      tell: Schema.optionalKey(Text),
       cards: Schema.Array(RecordCard),
       allowNew: Schema.Boolean,
       picked: Schema.NullOr(Schema.Union([TaskCardId, Schema.Literal("new")])),
@@ -913,12 +919,22 @@ export const TaskCardUpdateInput = Schema.Struct({
       detail: Schema.optionalKey(Text),
       options: Schema.optionalKey(Schema.Array(short(40)).check(Schema.isMaxLength(8))),
       recommended: Schema.optionalKey(short(40)),
+      /** Exact label of the option that means approval. */
+      agree: Schema.optionalKey(short(40)),
+      file: Schema.optionalKey(Text),
+      at: Schema.optionalKey(IsoDateTime),
       gate: Schema.optionalKey(TaskCardStepGate),
     }),
   ),
   /** Without a quote it counts as the Super Agent's own answer, which cannot merge or ship. */
   answer: Schema.optionalKey(
-    Schema.Struct({ askId: Id, text: Line, quote: Schema.optionalKey(Text) }),
+    Schema.Struct({
+      askId: Id,
+      text: Line,
+      quote: Schema.optionalKey(Text),
+      option: Schema.optionalKey(short(64)),
+      versionId: Schema.optionalKey(Id),
+    }),
   ),
   /** A sentence from the user for the card's lead. */
   tell: Schema.optionalKey(Text),

@@ -331,6 +331,14 @@ it.effect("adds card reminders on cancellation and a completed child's follow-up
       expectedRevision: c.revision,
     });
     yield* api.attach(owner, { step: "s1" }, { taskId: "a", threadId: child });
+    yield* store.create({ ...seed, id: "other", leadThreadId: lead, stage: "active" });
+    expect(
+      yield* run("t3_thread_send", { threadId: ThreadId.make("unbound") }, { taskId: "sent" }),
+    ).toMatchObject({ taskId: "sent", taskCardReminder: expect.stringContaining("未登记") });
+    yield* store.change({ kind: "drop", input: { id: "other" } }, (s) => ({
+      ...s,
+      stage: "dropped",
+    }));
     expect(yield* run("task_cancel", { taskId: "a" }, cancel)).toMatchObject({
       taskCardReminder: expect.stringMatching(/#1.*第1步.*改卡/u),
     });
@@ -379,7 +387,7 @@ it.effect("routes a choice, withdraws a delivered sentence and moves it to anoth
       picked: null,
     });
     yield* act("choose", "choose", "a");
-    expect(sent[0]).toMatchObject({ text: "Details", threadId: lead });
+    expect(sent[0]).toMatchObject({ text: "#1 Super Agent：Details", threadId: lead });
     yield* actions.show(superId, "t", {
       kind: "forward",
       card: actions.recordCard(a),
@@ -387,12 +395,12 @@ it.effect("routes a choice, withdraws a delivered sentence and moves it to anoth
       state: "sent",
     });
     yield* act("t", "move", "b");
-    expect(sent.at(-2)?.text).toContain("作废");
-    expect(sent.at(-1)?.threadId).toBe(b.leadThreadId);
+    expect(sent.at(-1)?.text).toContain("作废");
+    expect(sent.at(-2)?.threadId).toBe(b.leadThreadId);
     yield* act("t", "withdraw");
     expect(timeline.at(-1)?.body).toMatchObject({ state: "withdrawn" });
     yield* act("t", "resend");
-    expect(sent.at(-1)?.text).toBe("Do it");
+    expect(sent.at(-1)?.text).toContain("Do it");
   }).pipe(Effect.provide(db)),
 );
 
@@ -522,7 +530,7 @@ it.effect(
       yield* host.notify(done);
       yield* host.notify(done);
       expect(sent).toHaveLength(1);
-      expect(sent[0]?.text).toBe("#1 done");
+      expect(sent[0]?.text).toBe("任务有变化：#1 已完成");
     }).pipe(Effect.provide(db)),
 );
 it.effect("adoption answers one matching question and retry does not send twice", () =>
@@ -546,5 +554,448 @@ it.effect("adoption answers one matching question and retry does not send twice"
       { versionId: "v1", question: "Choose a design" },
     ]);
     expect(sent).toHaveLength(1);
+  }).pipe(Effect.provide(db)),
+);
+
+const owner = { ...me, role: "lead" as const, threadId: lead };
+it.effect("pins revoked permissions even during a question", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create({ ...seed, stage: "active", id: "a", size: "small", leadThreadId: lead });
+    yield* api.update(owner, {
+      card: 1,
+      size: "small",
+      expectedRevision: 1,
+      steps: [{ title: "merge", gate: "merge" }],
+      ask: { gate: "plan", question: "ok?" },
+    });
+    yield* api.update(me, { card: 1, revoke: ["merge"] });
+    const c = yield* store.get("a");
+    expect(c.ask?.gate).toBe("plan");
+    expect(c.steps[0]).toMatchObject({ ask: true, askPinned: true });
+    expect(c.gates.find((g) => g.gate === "merge")).toMatchObject({ ask: true, pinned: true });
+  }).pipe(Effect.provide(db)),
+);
+it.effect("requires a real merge request and supplies check choices", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create({ ...seed, stage: "active", id: "a", leadThreadId: lead });
+    yield* api.update(owner, { card: 1, ask: { gate: "check", question: "ok?" } });
+    expect((yield* store.get("a")).ask?.options.map((o) => o.id)).toEqual(["accept", "rework"]);
+    expect(
+      (yield* Effect.flip(api.update(owner, { card: 1, ask: { gate: "merge", question: "ok?" } })))
+        .detail,
+    ).toContain("pull_request_merge");
+  }).pipe(Effect.provide(db)),
+);
+
+const active = { ...seed, stage: "active", id: "a", leadThreadId: lead } as const;
+const msg = (text: string, id = "u") => ({
+  ...user,
+  messageId: MessageId.make(id),
+  text,
+  attachments: [],
+});
+it.effect("only the chosen plan approval permits finishing, while text remains quotable", () =>
+  Effect.gen(function* () {
+    const { api, store, ops } = yield* fixture;
+    yield* store.create({ ...active, size: "large" });
+    const ask = {
+      gate: "plan" as const,
+      question: "方案可行吗",
+      file: "plan.md",
+      options: ["通过", "不行，重做"],
+      agree: "通过",
+    };
+    yield* api.update(owner, {
+      card: 1,
+      size: "medium",
+      steps: [{ title: "方案", gate: "plan" }],
+      expectedRevision: 1,
+      ask,
+    });
+    for (const optionId of ["o1", "o0"]) {
+      const c = yield* store.get("a");
+      expect(c.ask?.file).toBe("plan.md");
+      yield* ops.card({
+        kind: "answer",
+        cardId: "a",
+        requestId: optionId,
+        input: { askId: c.ask?.id, optionId },
+      });
+      const finish = api.update(owner, { card: 1, finish: [{ step: "s1" }] });
+      if (optionId === "o1") {
+        yield* Effect.flip(finish);
+        expect((yield* store.get("a")).meta?.sources?.at(-1)?.text).toBe("不行，重做");
+        yield* api.update(owner, { card: 1, ask });
+      } else yield* finish;
+    }
+    expect((yield* store.get("a")).steps[0]?.state).toBe("done");
+    yield* Effect.flip(api.update(owner, { card: 1, ask: { ...ask, file: "../outside.md" } }));
+  }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "accepts a whole one-character quote, never a one-character substring, and forwards approval decisions",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, io, sent } = yield* fixture;
+      yield* store.create(active);
+      yield* store.change({ kind: "ask", input: { id: "a" } }, (s, at) => ({
+        ...s,
+        ask: {
+          id: "q",
+          gate: "approve",
+          question: null,
+          askedAt: at,
+          options: [{ id: "approve", role: "primary" }],
+        },
+        meta: { runtime: { requestId: "q", threadId: lead } },
+      }));
+      const answer = { askId: "q", text: "批准", quote: "好" };
+      io.origin = () => Effect.succeed({ messages: [msg("好吧")] });
+      yield* Effect.flip(api.update(me, { card: 1, answer: { ...answer, option: "approve" } }));
+      io.origin = () => Effect.succeed({ messages: [msg("好")] });
+      yield* Effect.flip(api.update(me, { card: 1, answer }));
+      yield* Effect.flip(
+        api.update(me, { card: 1, answer: { askId: "q", text: "批准", option: "approve" } }),
+      );
+      yield* api.update(me, { card: 1, answer: { ...answer, option: "approve" } });
+      expect(sent).toMatchObject([{ decision: "approve", user: true }]);
+    }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "uses updated drafts, prior messages and screenshots exactly once and gates large dispatches",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, io, sent } = yield* fixture;
+      const pic = {
+        ...msg("", "pic"),
+        attachments: [{ id: "pic" }],
+      } as unknown as import("./TaskCardModel.ts").Source;
+      const recent = [msg("先说第一句", "first"), pic, msg("考虑一下", "second")];
+      io.origin = (_, all) => Effect.succeed({ messages: all ? recent : recent.slice(-1) });
+      yield* api.open(me, {
+        kind: "doc",
+        size: "large",
+        title: "计划",
+        description: "初版",
+        project: "Test",
+      });
+      yield* Effect.flip(api.update(me, { card: 1, send: true }));
+      expect(sent).toHaveLength(0);
+      recent.push(msg("改完就派", "last"));
+      yield* api.update(me, {
+        card: 1,
+        description: "改好的",
+        allow: [{ gate: "dispatch", quote: "改完就派", standing: false }],
+        send: true,
+      });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.text).toMatch(/改好的[\s\S]*先说第一句[\s\S]*考虑一下[\s\S]*改完就派/u);
+      expect(sent[0]?.attachments).toHaveLength(1);
+      expect((yield* store.list(lead))[0]?.meta?.sources).toHaveLength(4);
+      recent.push(msg("另外一件事", "next"));
+      yield* api.open(me, {
+        kind: "doc",
+        size: "small",
+        title: "第二件",
+        description: "新",
+        project: "Test",
+        notSameAs: [],
+      });
+      expect(sent.at(-1)?.text).not.toContain("先说第一句");
+      expect(sent.at(-1)?.attachments).toEqual([]);
+      io.origin = () => Effect.succeed({ messages: [pic] });
+      yield* api.update(me, { card: 1, tell: "用户发了图" });
+      expect(sent.at(-1)).toMatchObject({
+        text: expect.stringMatching(/#1.*Super Agent/u),
+        attachments: pic.attachments,
+      });
+      expect(sent.at(-1)?.user).not.toBe(true);
+    }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "preserves full choices and moves verified forwards before revoking their original authorization",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, io, sent, timeline, ops } = yield* fixture;
+      const text = "请继续".repeat(150) + "直接合并";
+      const source = {
+        ...msg(text),
+        attachments: [{ id: "image" }],
+      } as unknown as import("./TaskCardModel.ts").Source;
+      io.origin = () => Effect.succeed({ messages: [source] });
+      io.readRecord = (_, id) => Effect.succeed(timeline.findLast((r) => r.recordId === id)!);
+      const first = yield* store.create(active);
+      const second = yield* store.create({ ...active, id: "b", leadThreadId: ThreadId.make("b") });
+      const draft = yield* store.create({ ...seed, id: "draft" });
+      const act = (recordId: string, kind: string, card = first) =>
+        ops.record({
+          kind: "record",
+          cardId: null,
+          requestId: kind + card.id,
+          input: { recordId, threadId: superId, action: { kind, card: ops.recordCard(card) } },
+        });
+      yield* api.read(me, { tell: text, show: "choose" });
+      expect(timeline[0]?.body).toMatchObject({ cards: expect.any(Array) });
+      if (timeline[0]?.body.kind === "choose") expect(timeline[0].body.cards).toHaveLength(2);
+      yield* act(timeline[0]!.recordId, "choose");
+      expect(sent[0]?.text).toContain(text);
+      let cancels = 0;
+      io.cancelMerge = () =>
+        Effect.sync(() => {
+          cancels++;
+        });
+      yield* api.update(me, {
+        card: 1,
+        tell: text,
+        clientRequestId: "t",
+        allow: [{ gate: "merge", quote: "直接合并", standing: true }],
+      });
+      expect((yield* store.get("a")).grants).toHaveLength(1);
+      yield* Effect.flip(act("t", "move", draft));
+      expect(sent).toHaveLength(2);
+      yield* act("t", "move", second);
+      expect(sent[2]).toMatchObject({
+        threadId: second.leadThreadId,
+        user: true,
+        attachments: source.attachments,
+      });
+      expect(sent[3]?.text).toContain("作废");
+      expect(cancels).toBe(1);
+      expect((yield* store.get("a")).grants).toEqual([]);
+      expect((yield* store.get("a")).meta?.sources).toEqual([]);
+      yield* act("t", "resend", second);
+      expect(sent.at(-1)).toMatchObject({ user: true, attachments: source.attachments });
+    }).pipe(Effect.provide(db)),
+);
+it.effect("attaches work from a declined prompt, including follow-ups to a finished step", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    const child = ThreadId.make("child");
+    yield* store.choose(lead, "asking");
+    yield* api.attach(owner, {}, { taskId: "one", threadId: child });
+    yield* store.choose(lead, "declined");
+    yield* api.attach(owner, {}, { taskId: "two", threadId: child });
+    yield* api.open(owner, { kind: "doc", size: "small", title: "继续", description: "继续" });
+    const c = (yield* store.list(lead))[0]!;
+    expect(c.roles.map((r) => r.taskId)).toEqual(["one", "two"]);
+    yield* api.update(owner, {
+      expectedRevision: c.revision,
+      steps: [{ title: "改" }, { title: "验" }],
+      size: "small",
+    });
+    yield* api.attach(owner, { step: "s1" }, { taskId: "work", threadId: child });
+    yield* api.update(owner, { finish: [{ step: "s1" }] });
+    expect((yield* api.resolve(owner, {}, child)).step).toBeUndefined();
+    expect((yield* api.resolve(owner, { step: "s1" }, child)).step).toBeUndefined();
+    yield* Effect.flip(api.resolve(owner, { step: "s1" }, ThreadId.make("other")));
+  }).pipe(Effect.provide(db)),
+);
+it.effect("holds shipping until resume and consumes that permission without open PRs", () =>
+  Effect.gen(function* () {
+    const { api, store, ops, sent } = yield* fixture;
+    yield* store.create(active);
+    yield* api.update(owner, {
+      size: "large",
+      expectedRevision: 1,
+      steps: [{ title: "上线", gate: "ship" }],
+      ask: { gate: "ship", question: "上线吗" },
+    });
+    const c = yield* store.get("a");
+    expect(c.ask?.options.map((o) => o.id)).toEqual(["ship", "hold"]);
+    yield* ops.card({
+      kind: "answer",
+      cardId: "a",
+      requestId: "hold",
+      input: { askId: c.ask?.id, optionId: "hold" },
+    });
+    expect((yield* store.get("a")).waiting?.gate).toBe("ship");
+    yield* ops.card({ kind: "start", cardId: "a", requestId: "resume", input: {} });
+    expect(sent.at(-1)?.text).toBe("#1 可以上线了，接着做");
+    yield* api.update(owner, { card: 1, finish: [{ step: "s1" }] });
+    expect((yield* store.get("a")).grants).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("asks only at the appointed time or on resume and allows undo of an unsent idea", () =>
+  Effect.gen(function* () {
+    const { api, store, ops, sent } = yield* fixture;
+    yield* store.create(active);
+    const ask = { question: "请确认", at: "1970-01-01T00:02:00.000Z" };
+    yield* api.update(owner, { ask, reason: "周五上午" });
+    expect(yield* store.get("a")).toMatchObject({
+      stage: "waiting",
+      ask: null,
+      waiting: { reason: "time", until: ask.at },
+    });
+    yield* TestClock.adjust("5 minutes");
+    expect((yield* store.get("a")).ask?.question).toBe("请确认");
+    yield* api.update(owner, { ask: { ...ask, at: "1970-01-01T00:12:00.000Z" } });
+    yield* ops.card({ kind: "resume", cardId: "a", requestId: "resume", input: {} });
+    expect((yield* store.get("a")).ask?.question).toBe("请确认");
+    expect(sent).toHaveLength(0);
+    yield* store.create({ ...seed, id: "idea", stage: "idea" });
+    for (const kind of ["later", "recall", "undo"])
+      yield* ops.card({ kind, cardId: "idea", requestId: kind, input: {} });
+    expect((yield* store.get("idea")).stage).toBe("waiting");
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("switches provider, accepts QA and reopens a finished card on a new plan", () =>
+  Effect.gen(function* () {
+    const { api, io, store } = yield* fixture;
+    yield* store.create({ ...seed, id: "a" });
+    const dispatch = io.prepare;
+    io.prepare = (s, id, provider) =>
+      provider === "codex"
+        ? dispatch(s, id)
+        : Effect.succeed({ quota: "Other", alternatives: [{ id: "codex", label: "Codex" }] });
+    yield* Effect.flip(api.update(me, { card: 1, send: true }));
+    io.origin = () => Effect.succeed({ messages: [msg("换 Codex")] });
+    yield* api.update(me, {
+      card: 1,
+      answer: {
+        askId: (yield* store.get("a")).ask!.id,
+        text: "换 Codex",
+        quote: "换 Codex",
+        option: "codex",
+      },
+    });
+    expect((yield* store.get("a")).leadThreadId).toBe(lead);
+    yield* api.update(owner, { card: 1, qa: { verdict: "needsUser" } });
+    io.origin = () => Effect.succeed({ messages: [msg("验收通过", "qa")] });
+    yield* api.update(me, {
+      card: 1,
+      answer: {
+        askId: (yield* store.get("a")).ask!.id,
+        text: "验收通过",
+        quote: "验收通过",
+        option: "accept",
+      },
+    });
+    expect((yield* store.get("a")).qa?.verdict).toBe("passed");
+    const c = yield* store.change({ kind: "finish", input: { id: "a" } }, (s) => ({
+      ...s,
+      stage: "done",
+    }));
+    yield* api.update(owner, {
+      card: 1,
+      steps: [{ title: "返工" }],
+      size: "small",
+      expectedRevision: c.revision,
+    });
+    expect(yield* store.get("a")).toMatchObject({
+      stage: "active",
+      qa: null,
+      grants: [],
+      reworking: true,
+      reworkCount: 1,
+    });
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("notifies for grouped questions without permitting a proxy answer", () =>
+  Effect.gen(function* () {
+    const { io, store, ops, sent } = yield* fixture;
+    io.superThread = Effect.succeed(superId);
+    const c = yield* store.create(active);
+    yield* ops.nativeQuestion(c, lead, {
+      type: "user_input_request",
+      questions: [{ id: "one" }, { id: "two" }],
+      requestId: "multi",
+    } as unknown as Parameters<typeof ops.nativeQuestion>[2]);
+    expect((yield* store.get("a")).ask).toMatchObject({
+      options: [],
+      question: "主控有 2 个问题，请到会话里回答",
+    });
+    expect(sent[0]?.threadId).toBe(superId);
+    yield* Effect.flip(
+      ops.card({
+        kind: "answer",
+        cardId: "a",
+        requestId: "ans",
+        input: { askId: "multi", text: "好" },
+      }),
+    );
+    expect(sent).toHaveLength(1);
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("refuses rework before changing a card when its conversation is archived", () =>
+  Effect.gen(function* () {
+    const { io, store, ops } = yield* fixture;
+    const before = yield* store.create({ ...active, stage: "done" });
+    io.running = () => Effect.fail(Actions.error("undelivered", "archived"));
+    yield* Effect.flip(
+      ops.card({ kind: "rework", requestId: "again", cardId: "a", input: { text: "修改" } }),
+    );
+    expect(yield* store.get("a")).toEqual(before);
+    expect((yield* store.recover()).deliveries).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("keeps the stopped workers and the latest lead on undo", () =>
+  Effect.gen(function* () {
+    const { api, store, ops } = yield* fixture;
+    yield* store.create(active);
+    yield* api.attach(owner, {}, { taskId: "one" });
+    yield* ops.card({ kind: "later", requestId: "stop", cardId: "a", input: {} });
+    yield* store.change({ kind: "role", input: { id: "a" } }, (s) => ({
+      ...s,
+      lead: { running: false },
+    }));
+    yield* ops.card({ kind: "undo", requestId: "undo", cardId: "a", input: {} });
+    expect(yield* store.get("a")).toMatchObject({
+      roles: [{ state: "stopped" }],
+      lead: { running: false },
+    });
+  }).pipe(Effect.provide(db)),
+);
+it.effect("resumes only a paused or blocked task and clears stale status lines on progress", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create(active);
+    yield* api.update(owner, {
+      size: "small",
+      expectedRevision: 1,
+      steps: [{ title: "开发" }, { title: "验收" }],
+      progress: { state: "waiting", note: "旧备注" },
+    });
+    const result = yield* api.update(owner, { start: ["s1"] });
+    expect(result.cards[0]).toMatchObject({ status: "running", statusLine: "开发" });
+    yield* api.update(owner, { state: "waiting", reason: "缺反馈" });
+    yield* api.attach(owner, {}, { taskId: "unfinished" });
+    expect((yield* store.get("a")).stage).toBe("active");
+    yield* store.change({ kind: "hold", input: { id: "a" } }, (s) => ({
+      ...s,
+      stage: "waiting",
+      waiting: { reason: "hold", gate: "merge", autoStart: false, note: "先不合" },
+    }));
+    yield* api.update(owner, { qa: { verdict: "passed" } });
+    expect((yield* store.get("a")).waiting).toMatchObject({
+      reason: "hold",
+      gate: "merge",
+      note: "先不合",
+    });
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("reconciles persisted workers and lead with actual runtime on restart", () =>
+  Effect.gen(function* () {
+    const { api, io, store, ops } = yield* fixture;
+    yield* store.create(active);
+    for (const taskId of ["one", "two", "three"]) yield* api.attach(owner, {}, { taskId });
+    io.activity = () =>
+      Effect.succeed({
+        running: false,
+        workers: new Map([
+          ["one", "done"],
+          ["two", "stopped"],
+          ["three", "running"],
+        ] as const),
+      });
+    yield* ops.recover(yield* store.recover());
+    const c = yield* store.get("a");
+    expect(c.lead?.running).toBe(false);
+    expect(c.roles.map((r) => r.state)).toEqual(["done", "stopped", "running"]);
   }).pipe(Effect.provide(db)),
 );
