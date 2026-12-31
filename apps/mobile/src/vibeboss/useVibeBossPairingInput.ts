@@ -44,7 +44,8 @@ export function useVibeBossPairingInput(
     code: {
       value: fields.code,
       onChangeText(code: string) {
-        setFields(({ host }) => ({ host, code }));
+        const pairing = parsePairingUrl(code);
+        setFields(({ host }) => (pairing.code ? pairing : { host, code }));
         onEdit();
       },
     },

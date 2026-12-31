@@ -114,21 +114,21 @@ describe("DocumentText", () => {
       const documents = yield* DocumentText.DocumentText;
       const path = NodePath.join(config.attachmentsDir, `symbols-${font}.docx`);
       NodeFS.writeFileSync(path, docxFixture(`<w:p><w:r>${content}</w:r></w:p>`));
-      NodeFS.writeFileSync(path + "-v38.txt", "Stale extract");
+      NodeFS.writeFileSync(path + "-v39.txt", "Stale extract");
       const sidecar = yield* documents.ensure(path);
-      expect(sidecar).toBe(path + "-v39.txt");
+      expect(sidecar).toBe(path + "-v40.txt");
       expect(NodeFS.readFileSync(sidecar!, "utf8")).toBe(expected);
     }).pipe(Effect.provide(layer)),
   );
 
   it.effect.each([
-    { font: "Symbol", source: "direct", raw: "\uf061\uf0b1", expected: "## Slide 1\nα±" },
-    { font: "Symbol", source: "inherited", raw: "\uf061\uf0b1", expected: "## Slide 1\nα±" },
+    { font: "Symbol", source: "direct", raw: "\uf061\uf0b1", expected: "## Slide 1\n\nα±" },
+    { font: "Symbol", source: "inherited", raw: "\uf061\uf0b1", expected: "## Slide 1\n\nα±" },
     {
       font: "Wingdings",
       source: "direct",
       raw: "\uf0fc\uf0e0",
-      expected: "## Slide 1\n\uf0fc\uf0e0",
+      expected: "## Slide 1\n\n✓→",
     },
     { font: "Arial", source: "direct", raw: "\uf061!", expected: "## Slide 1\n\uf061!" },
     { font: "Arial", source: "direct", raw: "α±", expected: "## Slide 1\n\nα±" },
@@ -164,9 +164,9 @@ describe("DocumentText", () => {
             "</a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
         });
         NodeFS.writeFileSync(path, Buffer.concat([...local, ...central, end]));
-        NodeFS.writeFileSync(path + "-v31.txt", "Stale extract");
+        NodeFS.writeFileSync(path + "-v32.txt", "Stale extract");
         const sidecar = yield* documents.ensure(path);
-        expect(sidecar).toBe(path + "-v32.txt");
+        expect(sidecar).toBe(path + "-v33.txt");
         expect(NodeFS.readFileSync(sidecar!, "utf8")).toBe(expected);
       }).pipe(Effect.provide(layer)),
   );

@@ -1,42 +1,50 @@
-import { useAtomValue } from "@effect/atom-react";
-import {
-  managedUpdatesDenial,
-  managedUpdatesMessage,
-} from "@t3tools/client-runtime/contract-labels";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { SYSTEM_LANGUAGE, nativeLanguageName } from "@t3tools/client-runtime/locales";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { useAtomValue } from "@effect/atom-react";
+import { BoringSidebarRow } from "./BoringSidebarSettings";
+import { NotificationSettings } from "./NotificationSettings";
+import { TelemetrySettings } from "./TelemetrySettings";
+import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
+import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import {
+  DEFAULT_RESIZE_IMAGE_ATTACHMENTS,
+  useResizeImageAttachments,
+} from "../../hooks/useResizeImageAttachments";
+import { PRIVACY_POLICY_URL } from "../../legalLinks";
+import { CheckIcon } from "lucide-react";
+import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   AgentFeedbackMode,
-  DEFAULT_UNIFIED_SETTINGS,
   IDLE_COMPACTION_MODES,
+  globalIdleCompaction,
+  DEFAULT_UNIFIED_SETTINGS,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
-  ScreenReaderAnnouncements,
   SidebarProjectSortOrder,
+  ScreenReaderAnnouncements,
   ToolCallVisibility,
-  globalIdleCompaction,
-  type DiffLayout,
   type IdleCompactionMode,
-  type QuitConfirmationMode,
-  type ResponseStreamingMode,
   type SidebarProjectGroupingMode,
+  type DiffLayout,
+  type ResponseStreamingMode,
+  type QuitConfirmationMode,
 } from "@t3tools/contracts/settings";
+import {
+  managedUpdatesDenial,
+  managedUpdatesMessage,
+} from "@t3tools/client-runtime/contract-labels";
 import { desktopDownloadPage, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolvePastedPath } from "@t3tools/shared/path";
-import { Link, useNavigate } from "@tanstack/react-router";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import { T, msg, part, plural, useGT, useMessages, type Msg } from "gt-react";
-import { CheckIcon } from "lucide-react";
-import { useRef, useState } from "react";
-import { environmentIdsKey } from "~/state/environmentAtomList";
-import { environmentSessionStatesAtom } from "~/state/session";
-import { VIBEBOSS_HIDDEN_SETTING_ROWS, VIBEBOSS_T3_TELEMETRY } from "~/vibeboss";
 import { HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import { AboutVersionTitle } from "./AboutVersionTitle";
+import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import {
   canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
@@ -45,69 +53,58 @@ import {
   manualUpdateGuidance,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
 import { isElectron } from "../../env";
-import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
-import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
-import {
-  DEFAULT_RESIZE_IMAGE_ATTACHMENTS,
-  useResizeImageAttachments,
-} from "../../hooks/useResizeImageAttachments";
+import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
 import {
   readAppearanceModePreference,
   readThemeHalves,
   readThemePreference,
   useTheme,
 } from "../../hooks/useTheme";
-import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
-import { SUPPORTED_LOCALES } from "../../i18n/locales";
-import { VibeBossCommunityRows } from "./VibeBossCommunityRows";
-import { PRIVACY_POLICY_URL } from "../../legalLinks";
-import { isMacPlatform } from "../../lib/utils";
-import { ensureLocalApi, readLocalApi } from "../../localApi";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
+import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
+import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
+import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
+import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
+import { useDesktopUpdateState, useRunningAppVersion } from "../../state/desktopUpdate";
+import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
   getTextGenerationModelOptionsByInstance,
   resolveAppModelSelectionState,
   selectsPlanAgent,
 } from "../../modelSelection";
-import { useDesktopUpdateState, useRunningAppVersion } from "../../state/desktopUpdate";
-import {
-  useEnvironmentProvidersIgnoringCheckedAt,
-  useEnvironments,
-} from "../../state/environments";
-import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
-import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { useTextGenerationTargets } from "../../textGenerators";
-import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
-import { canUpdateServer } from "../ServerUpdateAction";
-import { ProviderModelPicker } from "../chat/ProviderModelPicker";
-import { TraitsPicker } from "../chat/TraitsPicker";
+import { ensureLocalApi, readLocalApi } from "../../localApi";
+import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
 import {
-  RESET_THREAD_DETAILS_ITEMS,
   isDefaultThreadDetailsOrder,
   isDefaultThreadDetailsVisibility,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
+  RESET_THREAD_DETAILS_ITEMS,
 } from "../chat/threadDetailsItems";
-import { confirmAndInstallLocalUpdate } from "../sidebar/SidebarUpdatePill";
-import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
-import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
-import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
-import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
+import { isMacPlatform } from "../../lib/utils";
+import {
+  useEnvironmentProvidersIgnoringCheckedAt,
+  useEnvironments,
+} from "../../state/environments";
+import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { ScopedSwitch } from "./ScopedSwitch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { AboutVersionTitle } from "./AboutVersionTitle";
-import { AdvancedSettings } from "./AdvancedSettings";
-import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
-import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
-import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
-import { NotificationSettings } from "./NotificationSettings";
-import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
-import { ScopedSwitch } from "./ScopedSwitch";
 import {
   autoSettleDaysField,
   cancelAutoSettleDaysField,
@@ -123,16 +120,6 @@ import {
   rememberEnabledProjectGroupingMode,
   syncAutoSettleDaysField,
 } from "./SettingsPanels.logic";
-import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
-import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
-import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
-import { StorageCleanupSections } from "./StorageSettings";
-import { TelemetrySettings } from "./TelemetrySettings";
-import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
-import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
-import { VibeBossContextUsageSetting } from "./VibeBossContextUsageSetting";
-import { VibeBossOnboardingSettingsSection } from "./VibeBossOnboardingSettings";
-import { VibeBossWebPushSettings } from "./VibeBossWebPushSettings";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
@@ -141,12 +128,26 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
-import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
-import {
-  useScopedSettings,
-  useScopedSettingsMixed,
-  useUpdateScopedSettings,
-} from "./useScopedSettings";
+import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
+import { SUPPORTED_LOCALES } from "../../i18n/locales";
+import { VibeBossCommunityRows } from "./VibeBossCommunityRows";
+import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
+import { AdvancedSettings } from "./AdvancedSettings";
+import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
+import { StorageCleanupSections } from "./StorageSettings";
+import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
+import { environmentIdsKey } from "~/state/environmentAtomList";
+import { environmentSessionStatesAtom } from "~/state/session";
+import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
+import { canUpdateServer } from "../ServerUpdateAction";
+import { confirmAndInstallLocalUpdate } from "../sidebar/SidebarUpdatePill";
+import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
+import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
+import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS, VIBEBOSS_T3_TELEMETRY } from "~/vibeboss";
+import { VibeBossContextUsageSetting } from "./VibeBossContextUsageSetting";
+import { VibeBossOnboardingSettingsSection } from "./VibeBossOnboardingSettings";
+import { VibeBossWebPushSettings } from "./VibeBossWebPushSettings";
 
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
@@ -550,6 +551,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.boringSidebarEnabled !== DEFAULT_UNIFIED_SETTINGS.boringSidebarEnabled
+      ? [gt`Boring sidebar (group by project)`]
+      : []),
+    ...(settings.boringSidebarMultilineRows !== DEFAULT_UNIFIED_SETTINGS.boringSidebarMultilineRows
+      ? [gt`Two-line folder rows`]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
       : []),
@@ -770,6 +777,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      boringSidebarEnabled: DEFAULT_UNIFIED_SETTINGS.boringSidebarEnabled,
+      boringSidebarMultilineRows: DEFAULT_UNIFIED_SETTINGS.boringSidebarMultilineRows,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -1044,7 +1053,7 @@ export function GeneralSettingsPanel() {
             description={
               <T>
                 Fold working and monitoring threads into a Working section. They return to the top
-                of the inbox when they need you. The boring sidebar in Labs has no Working section.
+                of the inbox when they need you. The boring sidebar has no Working section.
               </T>
             }
             resetAction={
@@ -1072,6 +1081,7 @@ export function GeneralSettingsPanel() {
             }
           />
         ) : null}
+        <BoringSidebarRow />
       </SettingsSection>
 
       <SettingsSection {...subsection("confirmations")}>

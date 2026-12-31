@@ -69,6 +69,7 @@ const webCopyFiles = [
   "apps/web/src/components/settings/RenameEnvironmentDialog.tsx",
   "apps/web/src/components/chat/McpSignInCard.tsx",
   "apps/web/src/components/chat/McpSignInAction.tsx",
+  "apps/web/src/components/settings/KeybindingsSettings.tsx",
   "apps/web/src/components/settings/LabsSettingsPanel.tsx",
   "apps/web/src/components/settings/McpServerDialog.tsx",
   "apps/web/src/components/settings/ToolsSettingsPanel.tsx",
@@ -327,6 +328,7 @@ const remoteAccessCopy = (source: string) =>
   "apps/web/src/components/wrapped/stage.tsx",
   "apps/web/src/connection/platform.ts",
   "apps/server/src/cloud/ConnectReachability.ts",
+  "apps/server/src/cloud/ConnectRenewal.ts",
   "apps/server/src/preview/passkeys.raw.js",
   "packages/client-runtime/src/connection/registry.ts",
   "packages/client-runtime/src/relay/discovery.ts",
@@ -336,6 +338,8 @@ const remoteAccessCopy = (source: string) =>
   "packages/client-runtime/src/connection/diagnosis.ts",
   "packages/client-runtime/src/errors/network.ts",
   "packages/client-runtime/src/environmentAccess.ts",
+  "packages/client-runtime/src/linkForm.ts",
+  "packages/client-runtime/src/pullRequestRoutingOptions.ts",
   "packages/client-runtime/src/state/wrapped.ts",
 ].forEach((path) => apply(path, remoteAccessCopy));
 for (const name of readdirSync("apps/web/src/i18n/translations")) {

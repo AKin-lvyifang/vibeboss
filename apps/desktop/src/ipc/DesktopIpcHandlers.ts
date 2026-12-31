@@ -1,7 +1,6 @@
 import { copyFile, removeStaleCopies } from "./methods/copyFile.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
-
 import { receiveProviderAuthCallback, cancelProviderAuthCallback } from "./methods/providerAuth.ts";
 import {
   appleSpeechAvailable,
@@ -10,12 +9,8 @@ import {
 } from "./methods/appleSpeech.ts";
 import * as DesktopIpc from "./DesktopIpc.ts";
 import { installNotificationBadge } from "./methods/notificationBadge.ts";
-import { installVibeBossHud } from "../vibeboss/VibeBossHud.ts";
-import { installVibeBossWhatsNew } from "../vibeboss/VibeBossWhatsNew.ts";
-import { community } from "./methods/vibebossCommunity.ts";
-import { mobileAccess } from "./methods/vibebossMobileAccess.ts";
-import { getVibeBossNotices } from "./methods/vibebossNotices.ts";
-import { getVibeBossAppIcon, setVibeBossAppIcon } from "./methods/vibebossAppIcon.ts";
+import * as ThreadNotificationsIpc from "./methods/threadNotifications.ts";
+import * as DesktopThreadNotifications from "../app/DesktopThreadNotifications.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
 import { getConnectionCatalog, setConnectionCatalog } from "./methods/connectionCatalog.ts";
 import {
@@ -108,12 +103,22 @@ import {
   uninstallCliCommand,
   addCliCommandToPath,
 } from "./methods/cliCommand.ts";
+import { installVibeBossHud } from "../vibeboss/VibeBossHud.ts";
+import { installVibeBossWhatsNew } from "../vibeboss/VibeBossWhatsNew.ts";
+import { community } from "./methods/vibebossCommunity.ts";
+import { mobileAccess } from "./methods/vibebossMobileAccess.ts";
+import { getVibeBossNotices } from "./methods/vibebossNotices.ts";
+import { getVibeBossAppIcon, setVibeBossAppIcon } from "./methods/vibebossAppIcon.ts";
 
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
   yield* installVibeBossHud();
   yield* installVibeBossWhatsNew();
+  yield* (yield* DesktopThreadNotifications.DesktopThreadNotifications).register;
+  yield* ipc.handle(ThreadNotificationsIpc.show);
+  yield* ipc.handle(ThreadNotificationsIpc.close);
+  yield* ipc.handle(ThreadNotificationsIpc.setReady);
   yield* PreviewIpc.installPreviewEventForwarding();
 
   yield* ipc.handle(AppActivationIpc.setReady);

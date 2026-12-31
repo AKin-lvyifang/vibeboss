@@ -287,6 +287,7 @@ function normalizeThreadRequest(frame: unknown, ignoredConfigKeys: ReadonlySet<s
         key !== "mcp_servers" &&
         !key.startsWith("mcp_servers.") &&
         key !== "shell_environment_policy.set.T3CODE_THREAD_ID" &&
+        key !== "shell_environment_policy.set.T3CODE_LISTENER_OWNER" &&
         // VibeBoss: the guarded shell PATH is per machine too.
         key !== "shell_environment_policy.set.PATH",
     ),

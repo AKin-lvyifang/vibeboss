@@ -2,13 +2,14 @@ import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import { requireSettingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
 import type { SourceControlProviderInfo } from "@t3tools/contracts/sourceControl";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
-import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
   parseGitRemoteHost,
   readSourceControlHostSettings,
 } from "@t3tools/source-control-core/shared/definition";
+import { decodeGitRemotePathSeparators } from "@t3tools/shared/git";
+import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -23,7 +24,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-
 import { definition, settings as settingsSchema } from "../shared/definition.ts";
 import {
   parseHttpClonePath,
@@ -163,7 +163,9 @@ function sshEndpoint(
 ): { hostname: string; port: string | null; path: string } | null {
   const hostname = parseGitRemoteHost(remoteUrl)?.hostname;
   if (hostname === undefined) return null;
-  const url = /^ssh:\/\//iu.test(remoteUrl) ? URL.parse(remoteUrl) : null;
+  const url = /^ssh:\/\//iu.test(remoteUrl)
+    ? URL.parse(decodeGitRemotePathSeparators(remoteUrl))
+    : null;
   return url === null
     ? { hostname, port: null, path: remoteUrl.slice(remoteUrl.indexOf(":") + 1) }
     : { hostname, port: url.port || null, path: url.pathname };

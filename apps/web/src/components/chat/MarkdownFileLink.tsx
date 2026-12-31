@@ -1,4 +1,8 @@
+import type { appLinkIcon } from "@t3tools/client-runtime/app-links";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { useNativeFileDrag } from "../../useNativeFileDrag";
+import { useFileMetadata } from "../../hooks/useFileMetadata";
+import { useAssetUrlState } from "../../assets/assetUrls";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import {
   isAtomCommandInterrupted,
@@ -8,44 +12,41 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
-import {
-  DEFAULT_BROWSER_FILE_LINK_TARGET,
-  type BrowserLinkTarget,
-} from "@t3tools/contracts/settings";
-import { useGT, useMessages } from "gt-react";
-import { FolderIcon } from "lucide-react";
 import { memo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { useAssetUrlState } from "../../assets/assetUrls";
-import { resolveFileLinkTarget } from "../../browser/browserLinkTarget";
+import { useGT, useMessages } from "gt-react";
+import { AppWindowIcon } from "lucide-react";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
-import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
-import { useFileMetadata } from "../../hooks/useFileMetadata";
-import { cn } from "../../lib/utils";
 import { readLocalApi } from "../../localApi";
+import { cn } from "../../lib/utils";
 import { shouldOpenMarkdownFileLinkInEditor } from "../../markdown-links";
 import type { markdownFileCopyPaths } from "../../markdownFileHostPath";
 import { documentChipKindForFileName } from "../../pierre-icons";
-import { focusedClipboard } from "../../threadPopoutStore";
-import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { ContextChip } from "../ContextChip";
-import { SharedTooltipTrigger, useSharedTooltip, withSharedTooltip } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { SharedTooltipTrigger, useSharedTooltip, withSharedTooltip } from "../ui/shared-tooltip";
 import { MarkdownLinkContext } from "./ChatMarkdownMedia";
 import { FileTagChipContent } from "./FileTagChip";
-import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import {
   hasMarkdownFilePrimaryAction,
   markdownFileCopyMenuItems,
   shouldUseMarkdownFileBrowserPrimaryAction,
 } from "./MarkdownFileLink.logic";
+import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import { WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
+import { focusedClipboard } from "../../threadPopoutStore";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import {
+  DEFAULT_BROWSER_FILE_LINK_TARGET,
+  type BrowserLinkTarget,
+} from "@t3tools/contracts/settings";
+import { resolveFileLinkTarget } from "../../browser/browserLinkTarget";
 
 interface MarkdownFileLinkProps {
   environmentId: EnvironmentId | null;
   href: string;
   targetPath: string;
   iconPath: string;
-  isAppBundle?: boolean;
+  appIcon: ReturnType<typeof appLinkIcon>;
   workspaceRelativePath: string | null;
   panelPath: string | null;
   label: string;
@@ -83,7 +84,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   href,
   targetPath,
   iconPath,
-  isAppBundle = false,
+  appIcon,
   workspaceRelativePath,
   panelPath,
   label,
@@ -446,6 +447,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     contentKey: `${iconPath}\u0000${targetPath}`,
     variant: "path",
   });
+  const icon = appIcon ? (
+    <AppLinkIcon environmentId={appIcon === "generic" ? null : environmentId} path={iconPath} />
+  ) : undefined;
   const chip = hasPrimaryAction ? (
     <ContextChip
       {...nativeDrag}
@@ -461,9 +465,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       onKeyDown={openContextMenuFromKeyboard}
     >
       <FileTagChipContent
-        icon={
-          isAppBundle ? <AppBundleIcon environmentId={environmentId} path={iconPath} /> : undefined
-        }
+        icon={icon}
         path={iconPath}
         environmentId={environmentId}
         label={label}
@@ -486,9 +488,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       onKeyDown={openContextMenuFromKeyboard}
     >
       <FileTagChipContent
-        icon={
-          isAppBundle ? <AppBundleIcon environmentId={environmentId} path={iconPath} /> : undefined
-        }
+        icon={icon}
         path={iconPath}
         environmentId={environmentId}
         label={label}
@@ -512,6 +512,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         onContextMenu={handleContextMenu}
         onKeyDown={openContextMenuFromKeyboard}
       >
+        {icon}
         <MarkdownLinkContext value>{children}</MarkdownLinkContext>
       </a>
     );
@@ -542,7 +543,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.copyMarkdown === next.copyMarkdown &&
     previous.theme === next.theme &&
     previous.threadRef === next.threadRef &&
-    previous.isAppBundle === next.isAppBundle &&
+    previous.appIcon === next.appIcon &&
     previous.onOpen === next.onOpen &&
     previous.onOpenInPanel === next.onOpenInPanel &&
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&
@@ -562,7 +563,7 @@ function areMarkdownFileLinkPropsEqual(
   );
 }
 
-function AppBundleIcon(props: { environmentId: EnvironmentId | null; path: string }) {
+function AppLinkIcon(props: { environmentId: EnvironmentId | null; path: string }) {
   const asset = useAssetUrlState(props.environmentId, {
     _tag: "native-app-icon",
     app: { _tag: "app-path", path: props.path },
@@ -575,9 +576,9 @@ function AppBundleIcon(props: { environmentId: EnvironmentId | null; path: strin
     <span
       data-app-bundle-icon=""
       aria-hidden="true"
-      className="relative me-[0.2em] inline-block size-[1em] align-[calc((1cap-1em)/2)]"
+      className="pointer-events-none relative me-[0.2em] inline-block size-[1em] align-[calc((1cap-1em)/2)]"
     >
-      <FolderIcon className={cn("size-full text-icon-muted", loaded && "invisible")} />
+      <AppWindowIcon className={cn("size-full text-icon-muted", loaded && "invisible")} />
       {url !== null && (
         <img
           src={url}
