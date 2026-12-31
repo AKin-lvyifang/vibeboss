@@ -14,6 +14,7 @@ import {
   demoArrangement,
   demoDecision,
   demoIndexForKey,
+  demoLabelFor,
   demoPins,
   demoPositionsOf,
   demoSelection,
@@ -239,7 +240,6 @@ it("decides what the bottom bar offers", () => {
   expect(demoDecision(base)).toEqual({
     kind: "choose",
     question: null,
-    label: null,
     ship: false,
     change: false,
   });
@@ -253,13 +253,12 @@ it("decides what the bottom bar offers", () => {
     { threadId: ThreadId.make("t"), versionId: A, label: "A 版" },
     { threadId: ThreadId.make("t"), versionId: B, label: "B 版" },
   ];
-  expect(
-    demoDecision({
-      ...base,
-      versionId: B,
-      card: { status: "confirm", ask: ask({ demoVersions: versions }) },
-    }),
-  ).toMatchObject({ question: "技能页采用哪一稿？", label: "B 版" });
+  const card = { status: "confirm", ask: ask({ demoVersions: versions }) } as const;
+  expect(demoDecision({ ...base, versionId: B, card })).toMatchObject({
+    question: "技能页采用哪一稿？",
+  });
+  expect(demoLabelFor(card, B)).toBe("B 版");
+  expect(demoLabelFor(card, C)).toBeNull();
   expect(
     demoDecision({ ...base, card: { status: "check", ask: ask({ gate: "ship" }) } }),
   ).toMatchObject({ kind: "choose", ship: true });

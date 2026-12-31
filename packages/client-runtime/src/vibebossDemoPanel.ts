@@ -252,8 +252,6 @@ export type DemoDecision =
       readonly kind: "choose";
       /** What the lead asks, when it is waiting for exactly this answer. */
       readonly question: string | null;
-      /** The lead's name for the draft, such as "Version B". */
-      readonly label: string | null;
       readonly ship: boolean;
       /** Another draft was adopted before. */
       readonly change: boolean;
@@ -277,11 +275,16 @@ export function demoDecision({
   return {
     kind: "choose",
     question: ask?.question ?? null,
-    label: ask?.demoVersions?.find((entry) => entry.versionId === versionId)?.label ?? null,
     ship,
     change: adoption !== null,
   };
 }
+
+/** The lead's own name for a draft it asks about, such as "Version B". */
+export const demoLabelFor = (
+  card: Pick<TaskCardSummary, "ask"> | null | undefined,
+  versionId: string,
+) => card?.ask?.demoVersions?.find((entry) => entry.versionId === versionId)?.label ?? null;
 
 /** Whether a newer version of the same draft exists. */
 export const isOldDemoVersion = (
