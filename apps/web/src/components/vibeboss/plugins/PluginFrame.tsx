@@ -14,7 +14,7 @@ import {
   injectMcpAppThemeBootstrap,
 } from "@t3tools/shared/mcpApp";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { use, useEffect, useRef, useState, type RefObject } from "react";
+import { use, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { APP_VERSION } from "~/branding";
 import { isElectron } from "~/env";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
@@ -24,8 +24,9 @@ import { randomUUID } from "~/lib/utils";
 import { useEnvironmentConnected } from "~/state/environments";
 import { vibeBossEnvironment } from "~/state/vibeboss";
 import { attachMcpAppDocumentLink } from "../../chat/mcpAppDocumentLink";
+import { Alert, AlertAction, AlertTitle } from "../../ui/alert";
 import { Button } from "../../ui/button";
-import { pluginDownloads, withDownloadGesture } from "./pluginDownloads";
+import { pluginDownloads, withPluginInteraction } from "./pluginDownloads";
 import { createPluginMounts } from "./pluginMounts";
 import { loadPluginPanel } from "./pluginPanelAsset";
 import { Spinner } from "../../ui/spinner";
@@ -55,9 +56,7 @@ interface FrameProps {
 }
 
 export function PluginFrame(props: FrameProps) {
-  const connected = useEnvironmentConnected(props.environmentId);
   const { id, surface, projectId, threadId, itemId } = props.input;
-  if (!connected) return <LoadingFrame />;
   return (
     <ConnectedPluginFrame
       key={JSON.stringify([props.environmentId, id, surface, projectId, threadId, itemId])}
@@ -76,22 +75,27 @@ function LoadingFrame() {
 
 function ConnectedPluginFrame(props: FrameProps) {
   const { environmentId, revision, input } = props;
+  const connected = useEnvironmentConnected(environmentId);
   const registry = use(RegistryContext);
   const gt = useGT();
   const [mounts] = useState(createPluginMounts);
   const [view, setView] = useState<PluginView | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [status, setStatus] = useState<"waiting" | "ready" | "failed">("waiting");
+  if (!connected && status !== "waiting") setStatus("waiting");
+  const failed = status === "failed";
   const { id, surface, projectId, threadId, itemId } = input;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the page on exit, not during a storage refresh.
-  useEffect(() => {
-    if (failed) return;
-    return mounts.clear;
-  }, [mounts, failed]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel waiting calls when this document leaves.
+  useLayoutEffect(() => mounts.clear, [mounts]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hold the sandbox until a fresh mount is ready.
+  useLayoutEffect(() => {
+    if (!connected) mounts.suspend();
+  }, [connected, mounts]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each storage revision opens a replacement server mount.
   useEffect(() => {
-    if (failed) return;
+    if (!connected || failed) return;
     let disposed = false;
     let opening: string | undefined;
     const release = (mounted: string) =>
@@ -117,7 +121,7 @@ function ConnectedPluginFrame(props: FrameProps) {
       { reportFailure: false },
     ).then(async (result) => {
       if (result._tag !== "Success") {
-        if (!disposed) setFailed(true);
+        if (!disposed) setStatus("failed");
         return;
       }
       const { mountId } = result.value;
@@ -131,11 +135,12 @@ function ConnectedPluginFrame(props: FrameProps) {
       opening = undefined;
       if (!html) {
         release(mountId);
-        setFailed(true);
+        setStatus("failed");
         return;
       }
-      mounts.activate(mountId, () => release(mountId));
+      mounts.activate(mountId, value.plugin.digest, () => release(mountId));
       setView({ ...value, html });
+      setStatus("ready");
     });
     return () => {
       disposed = true;
@@ -145,6 +150,7 @@ function ConnectedPluginFrame(props: FrameProps) {
     mounts,
     registry,
     environmentId,
+    connected,
     failed,
     id,
     surface,
@@ -155,46 +161,71 @@ function ConnectedPluginFrame(props: FrameProps) {
     revision,
   ]);
 
-  if (failed)
+  if (failed && !view)
     return (
       <div className="flex items-center justify-center gap-2 p-4 text-muted-foreground text-sm">
         {gt`Couldn't load the plugin.`}
         <Button
           variant="outline"
           size="sm"
-          onClick={() => {
-            setFailed(false);
-            setView(null);
-          }}
+          onClick={() => setStatus("waiting")}
         >{gt`Retry`}</Button>
       </div>
     );
   if (!view) return <LoadingFrame />;
+  const paused = !connected || status !== "ready";
   return (
-    <PluginDocument
-      key={view.plugin.digest}
-      {...props}
-      view={view}
-      mounts={mounts}
-      onFailure={() => setFailed(true)}
-    />
+    <div className="flex size-full min-h-0 min-w-0 flex-1 flex-col outline-none" tabIndex={-1}>
+      <PluginDocument
+        key={view.plugin.digest}
+        {...props}
+        view={view}
+        mounts={mounts}
+        paused={paused}
+        onFailure={() => {
+          mounts.clear();
+          setView(null);
+          setStatus("failed");
+        }}
+      />
+      {paused && (
+        <div className="order-first flex shrink-0 justify-center p-2">
+          <Alert variant="warning" size="compact" className="max-w-full" role="status">
+            <AlertTitle>
+              {failed && connected
+                ? gt`Couldn't reconnect to the plugin.`
+                : gt`Disconnected. Saving will resume when you reconnect.`}
+            </AlertTitle>
+            {failed && connected && (
+              <AlertAction>
+                <Button variant="outline" size="sm" onClick={() => setStatus("waiting")}>
+                  {gt`Retry`}
+                </Button>
+              </AlertAction>
+            )}
+          </Alert>
+        </div>
+      )}
+    </div>
   );
 }
 
 function PluginDocument(
   props: FrameProps & {
     view: PluginView;
+    paused: boolean;
     mounts: ReturnType<typeof createPluginMounts>;
     onFailure: () => void;
   },
 ) {
-  const { view, environmentId, fullscreen, chart, onHeight, onFailure } = props;
+  const { view, environmentId, fullscreen, chart, onHeight, onFailure, paused } = props;
   const registry = use(RegistryContext);
   const theme = useHtmlRenderTheme();
   const locale = useLocale();
   const [proof] = useState(randomUUID);
   const messages = useMessages();
   const hostRef = useRef<McpAppHost | null>(null);
+  const setPaused = useRef<((value: boolean) => void) | null>(null);
   const updateResult = useRef<((view: PluginView) => void) | null>(null);
   const read = useStableCallback(() => ({
     view,
@@ -206,9 +237,12 @@ function PluginDocument(
     onHeight,
     onFailure,
   }));
-  const html = withDownloadGesture(
-    injectMcpAppDocumentBootstrap(injectMcpAppThemeBootstrap(view.html), proof),
-    proof,
+  // A new plugin digest mounts a new document. A replacement connection must not reload it.
+  const [html] = useState(() =>
+    withPluginInteraction(
+      injectMcpAppDocumentBootstrap(injectMcpAppThemeBootstrap(view.html), proof),
+      proof,
+    ),
   );
   const attach = useStableCallback((frame: HTMLIFrameElement) => {
     let pending: ((blob: Blob | null) => void) | undefined;
@@ -260,7 +294,7 @@ function PluginDocument(
         };
       },
       callTool: async ({ name, arguments: args }) => {
-        const lease = props.mounts.acquire();
+        const lease = await props.mounts.acquire(view.plugin.digest);
         if (!lease) throw new McpAppHostRefusal({ message: "stopped" });
         const result = await runAtomCommand(
           registry,
@@ -290,6 +324,31 @@ function PluginDocument(
       downloadFile: save.downloadFile,
     });
     hostRef.current = host;
+    let restoreFocus = false;
+    let inactive = false;
+    setPaused.current = (value) => {
+      if (inactive === value) return;
+      inactive = value;
+      // Inert alone still delivers keystrokes to a focused cross-origin frame in Chromium.
+      if (value) {
+        restoreFocus = document.activeElement === frame;
+        if (restoreFocus) frame.parentElement?.focus({ preventScroll: true });
+      }
+      frame.inert = value;
+      const refocus =
+        !value &&
+        restoreFocus &&
+        (document.activeElement === document.body ||
+          document.activeElement === frame.parentElement);
+      if (refocus) frame.contentWindow?.focus();
+      link.post({
+        jsonrpc: "2.0",
+        method: value
+          ? "ui/notifications/vibeboss-disconnected"
+          : "ui/notifications/vibeboss-reconnected",
+        params: { restoreFocus: refocus },
+      });
+    };
     const stop = observeResize(frame, () => host.updateHostContext());
     const initial = read().view;
     host.setToolCall({
@@ -298,7 +357,7 @@ function PluginDocument(
     });
     // setToolCall is a one-shot provider call. A storage change refreshes the result in place.
     updateResult.current = (next) => {
-      if (next.mountId !== initial.mountId && next.result)
+      if (!props.input.itemId && next.mountId !== initial.mountId && next.result)
         link.post({
           jsonrpc: "2.0",
           method: "ui/notifications/tool-result",
@@ -324,11 +383,14 @@ function PluginDocument(
       if (snapshot) snapshot.current = null;
       stop();
       hostRef.current = null;
+      setPaused.current = null;
       updateResult.current = null;
       host.dispose();
       link.dispose();
     };
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- block input before paint and notify the same live sandbox.
+  useLayoutEffect(() => setPaused.current?.(paused), [paused]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notify the running document without resetting its filters or chart.
   useEffect(() => {
     hostRef.current?.updateHostContext();

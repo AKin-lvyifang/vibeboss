@@ -4,13 +4,21 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { MAX_DOWNLOAD_BYTES, saveBlob } from "../../chat/mcpAppDownloads";
 import { toastManager } from "../../ui/toast";
 
-// The sandbox has an opaque origin. Observe button clicks before the plugin runs, using the document's private proof.
-export function withDownloadGesture(html: string, proof: string) {
+// The sandbox has an opaque origin. Only the document can restore the focused
+// field and observe trusted clicks before the plugin runs.
+export function withPluginInteraction(html: string, proof: string) {
   return html.replace(
     "</script>",
     `</script><script>(function(){
     const post = parent.postMessage.bind(parent), closest=Element.prototype.closest;
     document.currentScript.remove();
+    let focused;
+    window.addEventListener("focusin", event=>{focused=event.target}, true);
+    window.addEventListener("message", event=>{
+      if(event.source===parent && event.data?.method==="ui/notifications/vibeboss-reconnected"
+        && event.data.params?.restoreFocus && focused?.isConnected && document.activeElement===document.body)
+        focused.focus?.({preventScroll:true});
+    }, true);
     window.addEventListener("click", event=>{
       if(event.isTrusted && closest.call(event.target,'button,[role="button"],input[type="button"],input[type="submit"]'))
         post(${JSON.stringify(proof)}, "*");
