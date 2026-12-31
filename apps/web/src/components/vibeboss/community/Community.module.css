@@ -1466,6 +1466,10 @@
     justify-content: start;
   }
   .standing .metric .rating {
-    margin-right: 2px;
+    margin-right: 0;
+  }
+  .standing .metric .downloads {
+    order: -1;
+    margin-right: 6px;
   }
 }
