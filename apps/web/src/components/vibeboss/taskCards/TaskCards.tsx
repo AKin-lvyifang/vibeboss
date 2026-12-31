@@ -31,6 +31,9 @@ export interface TaskCardSource extends Omit<
 > {
   readonly entries: ReadonlyArray<TaskCardEntry>;
   readonly questions: ReadonlyArray<TaskCardQuestion>;
+  /** loading and failed are for when no computer has reported anything. */
+  readonly status: "ready" | "loading" | "failed";
+  readonly retry: () => void;
   readonly machines: TaskListPageProps["machines"];
   /** Full cards by key. A card keeps its last one while a newer one loads. */
   readonly details: ReadonlyMap<string, TaskCard>;
@@ -221,6 +224,8 @@ export function SuperWorkstation(props: {
       }}
       machines={source.machines}
       details={source.details}
+      status={source.status}
+      onRetry={source.retry}
       onSettleAll={(entries) => void settleAll(entries)}
       answeringQuestion={source.questions.find(({ id }) => busy.has(id))?.id ?? null}
       onAnswerQuestion={(questionId, optionId) => {
@@ -232,11 +237,24 @@ export function SuperWorkstation(props: {
   );
 }
 
-/** What was just done, over the bottom of the main column `within`, above any sheet on a phone. */
-export function TaskCardNoticeBar() {
+/**
+ * What was just done, at the bottom of the column it is put in, above any sheet on a phone. From
+ * outside that column, `over` finds an element in the middle of it.
+ */
+export function TaskCardNoticeBar({ over }: { readonly over?: string }) {
   const notice = useTaskCardStore((state) => state.notice);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const rect = notice === null ? null : anchor?.parentElement?.getBoundingClientRect();
+  const columnRect = () => {
+    const column =
+      over === undefined
+        ? null
+        : anchor?.ownerDocument.querySelector(over)?.getBoundingClientRect();
+    // A panel over the whole window leaves nothing of the column.
+    return column != null && column.width > 0
+      ? column
+      : anchor?.parentElement?.getBoundingClientRect();
+  };
+  const rect = notice === null ? null : columnRect();
   return (
     <>
       <span ref={setAnchor} hidden />

@@ -21,7 +21,12 @@ import css from "./taskCards.module.css";
 import { useTaskCardHost } from "./taskCardHost";
 
 /** The buttons under a question. Lists, conversations and the details all draw these. */
-export function TaskAnswers({ entry }: { readonly entry: TaskCardEntry }) {
+export function TaskAnswers(props: {
+  readonly entry: TaskCardEntry;
+  /** Leaves out the ways into the details, where they are drawn in there. */
+  readonly inDetails?: boolean;
+}) {
+  const { entry, inDetails = false } = props;
   const host = useTaskCardHost();
   const m = useMessages();
   const { card } = entry;
@@ -58,7 +63,13 @@ export function TaskAnswers({ entry }: { readonly entry: TaskCardEntry }) {
     }
   };
   const busy = host.isBusy(entry);
-  return prompt.buttons.map((button) => (
+  const buttons = prompt.buttons.filter(
+    ({ action }) =>
+      !inDetails ||
+      action.kind !== "view" ||
+      (action.target !== "report" && action.target !== "details"),
+  );
+  return buttons.map((button) => (
     <Button
       key={button.id}
       size={button.tone === "view" ? "card-text" : "card"}

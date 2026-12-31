@@ -234,7 +234,7 @@ function Details(props: {
             </Button>
           )}
           {status === "draft" && <TaskDispatchButton entry={entry} />}
-          {asks && <TaskAnswers entry={entry} />}
+          {asks && <TaskAnswers entry={entry} inDetails />}
           {status === "waiting" && <TaskWaitingButton entry={entry} size="card" />}
           {reworkable && (
             <Button

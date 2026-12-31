@@ -29,6 +29,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { Spinner } from "~/components/ui/spinner";
 
 import { TASK_KIND_ICONS, TaskChevron } from "./parts";
 import css from "./taskCards.module.css";
@@ -58,6 +59,9 @@ export interface TaskListPageProps {
   /** Computers whose tasks are listed, this one first. */
   readonly machines: ReadonlyArray<TaskCardMachine & { readonly environmentId: EnvironmentId }>;
   readonly details: ReadonlyMap<string, TaskCard>;
+  /** loading and failed are for when there is no list to show yet. */
+  readonly status: "ready" | "loading" | "failed";
+  readonly onRetry: () => void;
   readonly onSettleAll: (entries: ReadonlyArray<TaskCardEntry>) => void;
   readonly answeringQuestion: string | null;
   readonly onAnswerQuestion: (questionId: string, optionId: string) => void;
@@ -290,6 +294,34 @@ function ListNotice(props: TaskListPageProps) {
     );
   }
   if (board.items.length > 0) return null;
+  if (props.status !== "ready") {
+    return (
+      <div className={css.notice} data-motion="notice:status">
+        {props.status === "loading" ? (
+          <>
+            <Spinner size="sm" tone="muted" />
+            <span>
+              <T>Loading tasks</T>
+            </span>
+          </>
+        ) : (
+          <>
+            <span>
+              <T>Tasks could not be loaded</T>
+            </span>
+            <button
+              type="button"
+              className={css.textAction}
+              data-tone="info"
+              onClick={props.onRetry}
+            >
+              <T>Try again</T>
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <div className={css.notice} data-motion="notice:empty">
       {segment !== "all" ? (
