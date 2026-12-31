@@ -297,6 +297,9 @@ export const taskIdeaPriority = (card: TaskCardSummary): TaskCardPriority =>
   card.idea?.priority ?? "medium";
 export const taskIdeaMentionedAt = (card: TaskCardSummary) =>
   card.idea?.mentionedAt ?? card.createdAt;
+/** It was sent out once and came back before anything was done. */
+export const taskIdeaTakenBack = ({ status, startedAt }: TaskCardSummary) =>
+  status === "idea" && startedAt !== null;
 const ideaProject = ({ projectId, projectTitle }: TaskCardSummary) =>
   projectId === null ? "" : projectTitle;
 
