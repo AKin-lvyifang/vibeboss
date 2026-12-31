@@ -296,7 +296,7 @@ export function ProfileJournal({
   };
 
   const closeEditor = (key: string, index: number) => {
-    const { [key]: _closed, ...others } = drafts;
+    const others = Object.fromEntries(Object.entries(drafts).filter(([id]) => id !== key));
     flushSync(() => {
       setDrafts(others);
       setEdit(null);
