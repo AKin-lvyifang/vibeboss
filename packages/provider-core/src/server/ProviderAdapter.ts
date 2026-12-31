@@ -924,6 +924,8 @@ export type ProviderAdapterSubagentOutcome = {
 };
 
 export interface ProviderAdapterSessionRuntime {
+  /** Session setup succeeded only after dropping the MCP servers. */
+  readonly toolsMissing?: () => boolean;
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
   readonly providerSessionId: ProviderSessionId;

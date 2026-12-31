@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
   AgentScope,
@@ -205,6 +206,7 @@ export interface AcpSessionActivationOptions {
 export class AcpSessionRuntime extends Context.Service<
   AcpSessionRuntime,
   {
+    readonly toolsMissing?: () => boolean;
     readonly handleRequestPermission: EffectAcpClient.AcpClient["Service"]["handleRequestPermission"];
     readonly handleElicitation: EffectAcpClient.AcpClient["Service"]["handleElicitation"];
     readonly handleMcpConnect: EffectAcpClient.AcpClient["Service"]["handleMcpConnect"];
@@ -353,6 +355,13 @@ interface AcpActivePrompt {
 const awaitPromptQueued = (prompt: AcpActivePrompt) =>
   Effect.raceFirst(Deferred.await(prompt.queued), Fiber.await(prompt.fiber).pipe(Effect.asVoid));
 
+export function superAgentSpawn(spawn: AcpSpawnInput, threadId: string | undefined): AcpSpawnInput {
+  if (!threadId || !isSuperAgent({ threadId }) || spawn.args.includes("--no-memory")) return spawn;
+  const binary = /(?:^|[\\/])cxb(?:\.(?:js|cjs|exe|cmd))?$/iu;
+  return binary.test(spawn.command) || binary.test(spawn.args[0] ?? "")
+    ? { ...spawn, args: [...spawn.args, "--no-memory"] }
+    : spawn;
+}
 /** Starts the agent for the current scope, inside the host's agent scope. */
 export const spawnAcpAgent = Effect.fn("AcpSessionRuntime.spawnAcpAgent")(function* (
   spawn: AcpSpawnInput,
@@ -365,6 +374,7 @@ export const spawnAcpAgent = Effect.fn("AcpSessionRuntime.spawnAcpAgent")(functi
   EffectAcpErrors.AcpError,
   ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
 > {
+  spawn = superAgentSpawn(spawn, threadId);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const processScope = yield* Scope.Scope;
   const spawnCommand =
@@ -1077,6 +1087,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     };
   };
 
+  let toolsMissing = false;
   const withMcpFallback = Effect.fn("AcpSessionRuntime.withMcpFallback")(function* <A>(
     initializeResult: EffectAcpSchema.InitializeResponse,
     activationOptions: AcpSessionActivationOptions | undefined,
@@ -1090,6 +1101,11 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       mcpServers: sessionMcpServers(initializeResult, activationOptions),
     };
     return yield* request(fields).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          toolsMissing = false;
+        }),
+      ),
       Effect.catchIf(
         (error) => fields.mcpServers.length > 0 && /mcp/i.test(error.message),
         (error) =>
@@ -1100,6 +1116,11 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
             }).message,
           }).pipe(
             Effect.andThen(request({ ...fields, mcpServers: [] })),
+            Effect.tap(() =>
+              Effect.sync(() => {
+                toolsMissing = true;
+              }),
+            ),
             Effect.mapError(() => error),
           ),
       ),
@@ -1411,6 +1432,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   });
 
   return {
+    toolsMissing: () => toolsMissing,
     handleRequestPermission: acp.handleRequestPermission,
     handleElicitation: acp.handleElicitation,
     handleMcpConnect: acp.handleMcpConnect,
