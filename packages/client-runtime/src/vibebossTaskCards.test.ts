@@ -46,6 +46,7 @@ const summary = (id: string, over: Partial<TaskCardSummary> = {}): TaskCardSumma
   status: "running",
   statusLine: null,
   working: [],
+  stepMarks: [],
   reworkCount: 0,
   ask: null,
   waiting: null,
@@ -432,10 +433,9 @@ describe("pull request and waiting actions", () => {
 });
 
 describe("steps", () => {
-  it("lights the step it is on, orange when it waits for the user", () => {
-    const card = summary("a", { stepsDone: 1, stepsTotal: 3 });
-    expect(taskCardPips(card)).toEqual(["done", "now", "todo"]);
-    expect(taskCardPips({ ...card, status: "confirm" })).toEqual(["done", "waiting", "todo"]);
+  it("shows a mark for each step until the card is finished", () => {
+    const card = summary("a", { stepMarks: ["done", "asking", "todo"] });
+    expect(taskCardPips(card)).toEqual(["done", "asking", "todo"]);
     expect(taskCardPips({ ...card, status: "done" })).toEqual([]);
   });
 

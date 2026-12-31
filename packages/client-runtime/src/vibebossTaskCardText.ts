@@ -162,6 +162,8 @@ export interface TaskCardTextOptions {
 
 function runningText(card: TaskCardSummary, resolve: M): string {
   const [first, ...others] = card.working;
+  const nameOf = (member: TaskCardSummary["working"][number]) =>
+    member.lead === true ? resolve(msg("Project lead")) : member.name;
   const own =
     card.activity === "resolving"
       ? card.pullRequest?.conflictFiles === undefined
@@ -187,12 +189,12 @@ function runningText(card: TaskCardSummary, resolve: M): string {
   }
   if (others.length > 0) {
     const count = card.working.length;
-    const names = list([...new Set(card.working.map((member) => member.name))], resolve);
+    const names = list([...new Set(card.working.map(nameOf))], resolve);
     return resolve(
       msg`${plural({ count }, { other: part`${{ count }} members at work: ${{ names }}` })}`,
     );
   }
-  const name = first.name;
+  const name = nameOf(first);
   const says = (what: string) => resolve(msg`${{ name }}: ${{ what }}`);
   if (own !== null) return says(own);
   if (card.activity === "reworking" && card.reworkCount > 0) {

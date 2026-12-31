@@ -29,6 +29,7 @@ const card = (over: Partial<TaskCardSummary> = {}): TaskCardSummary => ({
   status: "running",
   statusLine: null,
   working: [],
+  stepMarks: [],
   reworkCount: 0,
   ask: null,
   waiting: null,
@@ -99,9 +100,14 @@ describe("the one line that says how a card goes", () => {
     expect(taskCardStatusText(card({ working: [{ name: "QA" }] }))).toBe("QA is at work");
     expect(
       taskCardStatusText(
-        card({ working: [{ name: "lead" }, { name: "gpt" }, { name: "gpt" }, { name: "front" }] }),
+        card({
+          working: [{ name: "", lead: true }, { name: "gpt" }, { name: "gpt" }, { name: "front" }],
+        }),
       ),
-    ).toBe("4 members at work: lead, gpt, front");
+    ).toBe("4 members at work: Project lead, gpt, front");
+    expect(
+      taskCardStatusText(card({ working: [{ name: "", lead: true, doing: "write the plan" }] })),
+    ).toBe("Project lead: write the plan");
   });
 
   it("says which special step is under way", () => {

@@ -445,20 +445,10 @@ export function taskCardWaitingAction(card: TaskCardSummary): TaskCardWaitingAct
   return card.waiting?.reason === "time" ? "askNow" : "start";
 }
 
-export type TaskCardPip = "done" | "now" | "waiting" | "todo";
-/** One per step; the step it is on is blue, or orange while it waits for the user. */
-export function taskCardPips(card: TaskCardSummary): Array<TaskCardPip> {
-  if (isTaskCardFinished(card)) return [];
-  return Array.from({ length: card.stepsTotal }, (_, index) =>
-    index < card.stepsDone
-      ? "done"
-      : index > card.stepsDone
-        ? "todo"
-        : taskCardNeedsUser(card)
-          ? "waiting"
-          : "now",
-  );
-}
+export type TaskCardPip = TaskCardSummary["stepMarks"][number];
+/** One per step. A finished card shows none. */
+export const taskCardPips = (card: TaskCardSummary): ReadonlyArray<TaskCardPip> =>
+  isTaskCardFinished(card) ? [] : card.stepMarks;
 
 export type TaskCardStepMark = "none" | "now" | "waiting" | "done" | "failed" | "cut";
 export interface TaskCardStepRow {
