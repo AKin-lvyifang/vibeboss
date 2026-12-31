@@ -3,10 +3,13 @@ import { expect, it } from "@effect/vitest";
 import { CommandId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   demoVersionPagePath,
+  demoVersionThumbnailPath,
   VibeBossDemoSnapshot,
   VibeBossDemoArrangeInput,
   sameDemoSnapshot,
 } from "@t3tools/contracts/vibebossDemo";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { captureHtmlScreenshot } from "../htmlRender/headlessChrome.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Deferred from "effect/Deferred";
@@ -23,6 +26,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { VibeBossError } from "@t3tools/contracts/vibeboss";
 import * as Feedback from "./DemoFeedback.ts";
+import * as Thumbnails from "./DemoThumbnails.ts";
 import * as DemoDelegation from "./DemoDelegation.ts";
 import { outputFile } from "./DemoFiles.ts";
 import * as Library from "./DemoLibrary.ts";
@@ -719,5 +723,83 @@ it.effect("only records an adoption after the task card accepted it, without a s
         }),
     );
     expect(accepted.adoptions).toMatchObject([{ versionId, taskCardId: "card" }]);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "submits before capture finishes, serializes jobs, backfills a legacy version and remembers failures",
+  () =>
+    Effect.gen(function* () {
+      const { panel, task, fs, child, path } = yield* submittedDraft;
+      const [old] = yield* Library.versions(panel);
+      const { thumbnail: _status, ...legacy } = old!;
+      yield* Library.updateMeta(panel, legacy);
+      const release = yield* Deferred.make<void>();
+      const started = yield* Queue.unbounded<number>();
+      const snapshots = yield* Queue.unbounded<VibeBossDemoSnapshot>();
+      const capture = Effect.fn(function* (input: Thumbnails.CaptureInput) {
+        yield* Queue.offer(started, input.width);
+        yield* Deferred.await(release);
+        if (input.width === 390) return yield* Effect.fail("failed");
+        return new Uint8Array([1, 2, 3]);
+      });
+      yield* Thumbnails.startQueue(panel.db, capture);
+      yield* Effect.forkScoped(
+        DemoStatus.subscribe(panel).pipe(Stream.runForEach((s) => Queue.offer(snapshots, s))),
+      );
+      yield* Queue.take(snapshots);
+      expect(yield* Queue.take(started)).toBe(1280);
+      const result = yield* Slots.submit(
+        panel,
+        { id: task.child_id, child: true, cwd: child, reservation: task },
+        { mobile: true },
+        () => Effect.die("unexpected"),
+      );
+      expect(yield* Queue.size(started)).toBe(0);
+      expect((yield* Queue.take(snapshots)).slots[0]?.thumbnail).toBe("pending");
+      yield* Deferred.succeed(release, undefined);
+      expect(yield* Queue.take(started)).toBe(390);
+      const failed = yield* Stream.fromQueue(snapshots).pipe(
+        Stream.filter((s) => s.slots[0]?.thumbnail === "failed"),
+        Stream.runHead,
+      );
+      expect(failed).toMatchObject({
+        value: { versionCount: 2, libraryRevision: 2, metadataRevision: 2 },
+      });
+      const file = (id: string) =>
+        path.join(panel.root, demoVersionThumbnailPath(panel.threadId, id));
+      expect(Array.from(yield* fs.readFile(file(old!.id)))).toEqual([1, 2, 3]);
+      expect(yield* fs.exists(file(result.versionId))).toBe(false);
+      expect((yield* Library.readMeta(panel, old!.id)).thumbnail).toBe("ready");
+      yield* Library.snapshot(panel, yield* Library.load(panel));
+      yield* TestClock.adjust("15 seconds");
+      expect(yield* Queue.size(started)).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.live("captures an 800px demo viewport with relative resources in a single browser", (ctx) =>
+  Effect.gen(function* () {
+    const executable = (yield* HostProcess.Environment).T3CODE_TEST_HEADLESS_SHELL;
+    if (!executable) return ctx.skip("Set T3CODE_TEST_HEADLESS_SHELL to run this test.");
+    const { panel, lead, fs, path } = yield* design;
+    const draft = yield* Slots.open(panel, lead, {});
+    yield* fs.writeFileString(
+      draft.page,
+      '<title>Demo</title><body style="height:3000px"><script src="asset.js"></script></body>',
+    );
+    yield* fs.writeFileString(
+      path.join(path.dirname(draft.page), "asset.js"),
+      'console.log("demo-local-asset");',
+    );
+    const done = yield* Slots.submit(panel, lead, { draftId: draft.draftId }, () =>
+      Effect.die("unexpected"),
+    );
+    const input = yield* Thumbnails.captureInput(panel, done.versionId, false);
+    expect(yield* input.thumbnail.resource("%2e%2e/meta.json")).toBeUndefined();
+    expect(yield* input.thumbnail.resource("%xx.js")).toBeUndefined();
+    const shot = yield* captureHtmlScreenshot({ ...input, executable, noSandbox: false });
+    expect(shot.consoleMessages.some((m) => m.text.includes("demo-local-asset"))).toBe(true);
+    const bytes = Buffer.from(shot.png, "base64");
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1280, 800]);
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );

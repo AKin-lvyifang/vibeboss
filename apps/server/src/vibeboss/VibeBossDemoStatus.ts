@@ -120,6 +120,7 @@ export const makeWithAdoption = Effect.fn("VibeBossDemoStatus.makeWithAdoption")
             const versions = (yield* Library.versions(panel)).map(
               ({ order: _order, taskId: _taskId, migratedFrom: _source, ...version }) => version,
             );
+            for (const version of versions) Library.requestThumbnail(panel, version);
             versions.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
             return { libraryRevision, versions };
           }),

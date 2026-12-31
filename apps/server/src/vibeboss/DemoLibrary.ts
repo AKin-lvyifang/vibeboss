@@ -38,6 +38,16 @@ import type { Panel } from "./DemoSlots.ts";
 
 export const locked = KeyedLock.makeUnsafe<string>().withLock;
 
+// Only running server workers accept jobs. A database belongs to one server lifetime.
+export const thumbnailWorkers = new WeakMap<
+  Panel["db"],
+  (panel: Panel, id: string, mobile: boolean) => void
+>();
+export const requestThumbnail = (panel: Panel, version: VibeBossDemoVersion) => {
+  if (!version.thumbnail || version.thumbnail === "pending")
+    thumbnailWorkers.get(panel.db)?.(panel, version.id, version.mobile ?? false);
+};
+
 const statusSubscribers = new Map<string, Set<Queue.Queue<void>>>();
 const publishStatus = (folder: string) =>
   Effect.sync(() => {
@@ -380,6 +390,7 @@ export const snapshot = Effect.fn("DemoLibrary.snapshot")(function* (p: Panel, s
     const id = ids[slot - 1];
     if (id) {
       const v = yield* readMeta(p, id);
+      requestThumbnail(p, v);
       statuses.push({
         slot,
         versionId: id,
@@ -528,5 +539,6 @@ export const submit = Effect.fn("DemoLibrary.submit")(function* (
     drafts: draft.legacySlot ? state.drafts.filter((d) => d.id !== draft.id) : state.drafts,
     progress: state.progress.filter((step) => step.draftId !== draft.id && step.slot !== slot),
   });
+  requestThumbnail(p, version);
   return { versionId: version.id, seq: version.seq, slot };
 });

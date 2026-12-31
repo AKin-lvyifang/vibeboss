@@ -221,6 +221,16 @@ const Measured = Schema.Struct({ result: Schema.Struct({ value: Schema.Finite })
 // Effect's spawner names the signal that ended a child only in its error message.
 const EXIT_SIGNAL = /signal: '(SIG[A-Z0-9]+)'/;
 
+interface Thumbnail {
+  readonly resource: (relativeUrl: string) => Effect.Effect<
+    | {
+        contentType: string;
+        bytes: Uint8Array;
+      }
+    | undefined
+  >;
+}
+
 interface PageEvents {
   readonly mainFrameId: string;
   body: Uint8Array | undefined;
@@ -234,6 +244,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
   readonly profileDirectory: string;
+  readonly thumbnail?: Thumbnail | undefined;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const platform = yield* HostProcess.Platform;
@@ -375,6 +386,31 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       const url = paused.request.url.split("#", 1)[0]!;
       if (url === PAGE_URL && body !== undefined) {
         return yield* fulfillPage(sessionId, paused.requestId, body);
+      }
+      // Automatic thumbnails use only the archived files, without a file: URL or a listening server.
+      if (input.thumbnail) {
+        const asset =
+          url.startsWith(PAGE_ORIGIN + "/") &&
+          paused.frameId === page.mainFrameId &&
+          paused.resourceType !== "Document"
+            ? yield* input.thumbnail.resource(url.slice(PAGE_ORIGIN.length + 1).split("?", 1)[0]!)
+            : undefined;
+        return yield* asset
+          ? post(
+              "Fetch.fulfillRequest",
+              {
+                requestId: paused.requestId,
+                responseCode: 200,
+                responseHeaders: [{ name: "Content-Type", value: asset.contentType }],
+                body: Buffer.from(asset.bytes).toString("base64"),
+              },
+              sessionId,
+            )
+          : post(
+              "Fetch.failRequest",
+              { requestId: paused.requestId, errorReason: "AccessDenied" },
+              sessionId,
+            );
       }
       // Subframes may show other sites covered by Local Network Access; the main frame stays on VibeBoss's page.
       const otherSiteFrame =
@@ -542,10 +578,9 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     yield* send(
       "Fetch.enable",
       {
-        patterns: [
-          { urlPattern: `${PAGE_ORIGIN}/*` },
-          { urlPattern: "*", resourceType: "Document" },
-        ],
+        patterns: input.thumbnail
+          ? [{ urlPattern: "*" }]
+          : [{ urlPattern: `${PAGE_ORIGIN}/*` }, { urlPattern: "*", resourceType: "Document" }],
       },
       Ignored,
       sessionId,
@@ -679,6 +714,7 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
     readonly width: number;
     readonly urlFragment: string;
     readonly appearance: ThemeAppearance;
+    readonly thumbnail?: Thumbnail;
   }) {
     const path = yield* Path.Path;
     const directory = yield* scratchDirectory;
@@ -686,10 +722,14 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       executable: input.executable,
       noSandbox: input.noSandbox,
       profileDirectory: path.join(directory, "profile"),
+      thumbnail: input.thumbnail,
     });
     const page = yield* browser.openPage(input.width, input.appearance);
     const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
-    const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
+    if (input.thumbnail) yield* Effect.sleep("1 second");
+    const capturedHeight = input.thumbnail
+      ? VIEWPORT_HEIGHT
+      : Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
     const png = yield* page.screenshot(capturedHeight);
     return {
       png,
