@@ -1,6 +1,7 @@
 import { policyFields } from "./reviewed.ts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
+import { ForwardCompatibleOptional, NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import type { Catalog } from "@t3tools/shared/VibeBossCommunityCatalog";
 import {
   compareVersion,
@@ -22,6 +23,7 @@ const repository = Schema.decodeUnknownSync(
     private: Schema.Boolean,
     topics: Schema.Array(Schema.String),
     default_branch: Schema.String,
+    stargazers_count: ForwardCompatibleOptional(NonNegativeInt),
   }),
 );
 const searchPage = Schema.decodeUnknownSync(
@@ -46,6 +48,8 @@ const verifiedList = Schema.decodeUnknownSync(
       Schema.Struct({
         id: Schema.String,
         label: Schema.String,
+        via: ForwardCompatibleOptional(Schema.String),
+        source: ForwardCompatibleOptional(Schema.String),
         folder: Schema.optionalKey(Schema.String),
         name: Schema.optionalKey(MarketText),
         author: Schema.optionalKey(MarketDescription.fields.author),
@@ -95,6 +99,7 @@ export async function discover({ get, previous, daily, now, catalog }: Read) {
   const kind = previous.kind,
     topic = "vibeboss-" + kind;
   const updates: Update[] = [];
+  const stars = daily && kind === "skill" ? new Map<string, number | null>() : undefined;
   const prior = previous.results.filter((r) => versionPattern.test(r.version));
   const found = new Set([
     ...prior.map((r) => r.repoId),
@@ -115,6 +120,7 @@ export async function discover({ get, previous, daily, now, catalog }: Read) {
   }
   for (const id of found) {
     const previousResult = known(id);
+    if (previousResult) stars?.set(previousResult.repo.toLowerCase(), null);
     const base = previousResult
       ? {
           kind,
@@ -154,6 +160,7 @@ export async function discover({ get, previous, daily, now, catalog }: Read) {
         if (base) updates.push({ revision: base, remove: true });
         continue;
       }
+      stars?.set(repo.full_name.toLowerCase(), repo.stargazers_count ?? null);
       const revs = [];
       for (let page = 1; page <= 100; page++) {
         const rows = versionPage(
@@ -202,10 +209,28 @@ export async function discover({ get, previous, daily, now, catalog }: Read) {
     memo.set(key, value);
     return value;
   };
-  if (daily && kind === "skill") {
+  if (stars) {
     for (const skill of original.skills) {
+      if (skill.label !== "verified") continue;
+      if (skill.via === "lark-cli") {
+        const name = /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/?$/iu
+          .exec(skill.source ?? "")?.[1]
+          ?.toLowerCase();
+        if (!name) continue;
+        stars.set(name, null);
+        try {
+          const repo = repository(await once("repos/" + name));
+          if (!repo.private && repo.full_name.toLowerCase() === name)
+            stars.set(name, repo.stargazers_count ?? null);
+        } catch {
+          // Lark is installed via its CLI. A star lookup never schedules a package update.
+        }
+        continue;
+      }
       const source = skill.from;
-      if (skill.label !== "verified" || !source || !skill.folder) continue;
+      if (!source || !skill.folder) continue;
+      const name = source.repo.toLowerCase();
+      stars.set(name, null);
       const category = original.groups.find((g) => g.skills.includes(skill.id))?.id;
       if (!category) throw new Error("Missing verified category");
       const old = previous.items.find((i) => i.entry.id === skill.id);
@@ -253,6 +278,7 @@ export async function discover({ get, previous, daily, now, catalog }: Read) {
         }
         rev.repoId = repo.id;
         rev.ownerId = repo.owner.id;
+        stars.set(name, repo.stargazers_count ?? null);
         const [last] = commits(
           await once(
             "repos/" +
@@ -277,6 +303,7 @@ export async function discover({ get, previous, daily, now, catalog }: Read) {
     }
   }
   return {
+    ...(stars ? { stars: Object.fromEntries(stars) } : {}),
     updates,
     complete,
     categories: original.groups.map((g) => g.id),
