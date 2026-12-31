@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
 import {
   DEFAULT_TASK_CARD_SETTINGS,
@@ -24,6 +24,7 @@ type Input = { id: string; clientRequestId?: string; expectedRevision?: number }
 export type Delivery = { id: string; target: string; body: unknown; notBefore?: string };
 export type Actor = "user" | "agent" | "server";
 type Change<I extends Input> = {
+  applying?: string;
   by?: Actor;
   verifiedQuote?: string;
   replanned?: boolean;
@@ -167,6 +168,45 @@ export const make = Effect.gen(function* () {
         notify({ ids: [card.id], ...(card.leadThreadId ? { threadId: card.leadThreadId } : {}) }),
       ),
     );
+  type DeferredRole = {
+    role: Model.State["roles"][number];
+    environmentId?: EnvironmentId | undefined;
+  };
+  const awaiting = Effect.fn("TaskCardStore.awaiting")(function* (threadId: ThreadId) {
+    const [row] =
+      yield* sql<Body>`SELECT body FROM vibeboss_task_card_prefs WHERE scope=${"thread:" + threadId}`;
+    return row
+      ? (parse(row.body) as TaskCardThreadState & { assignments?: DeferredRole[] })
+      : undefined;
+  });
+  const defer = (id: ThreadId, assignment: DeferredRole) =>
+    transaction(
+      Effect.gen(function* () {
+        const pref = yield* awaiting(id);
+        if (pref?.choice !== "asking") return;
+        const assignments = pref.assignments ?? [];
+        if (!assignments.some((x) => x.role.taskId === assignment.role.taskId))
+          yield* putPref("thread:" + id, { ...pref, assignments: [...assignments, assignment] });
+      }),
+    );
+  const endDeferred = (
+    threadId: ThreadId,
+    taskId: string,
+    status: Model.State["roles"][number]["state"],
+  ) =>
+    transaction(
+      Effect.gen(function* () {
+        const pref = yield* awaiting(threadId);
+        const matching = pref?.assignments?.find((a) => a.role.taskId === taskId);
+        if (matching && pref?.assignments)
+          yield* putPref("thread:" + threadId, {
+            ...pref,
+            assignments: pref.assignments.map((a) =>
+              a === matching ? { ...a, role: { ...a.role, state: status } } : a,
+            ),
+          });
+      }),
+    );
   const choose = (threadId: ThreadId, choice: "asking" | "declined" | Seed) =>
     transaction(
       Effect.gen(function* () {
@@ -175,7 +215,20 @@ export const make = Effect.gen(function* () {
           return current;
         if (typeof choice === "string")
           yield* putPref("thread:" + threadId, { ...current, choice });
-        else yield* insert({ ...choice, leadThreadId: threadId }, "user");
+        else {
+          const pending = (yield* awaiting(threadId))?.assignments ?? [];
+          const c = yield* insert({ ...choice, leadThreadId: threadId }, "user");
+          if (pending.length) {
+            const remote: Record<string, EnvironmentId> = {};
+            for (const a of pending)
+              if (a.role.taskId && a.environmentId) remote[a.role.taskId] = a.environmentId;
+            yield* write(
+              c,
+              { ...c, roles: pending.map((a) => a.role), meta: { ...c.meta, remote } },
+              c.createdAt,
+            );
+          }
+        }
         return yield* thread(threadId);
       }),
     ).pipe(Effect.tap((result) => notify({ threadId, ids: result.cardIds })));
@@ -184,7 +237,7 @@ export const make = Effect.gen(function* () {
     old: Model.State,
     incoming: Model.State,
     at: string,
-    change?: { verifiedQuote?: string; replanned?: boolean; by?: Actor },
+    change?: { applying?: string; verifiedQuote?: string; replanned?: boolean; by?: Actor },
   ) {
     const next = Model.normalize(incoming);
     const draftChanged =
@@ -250,7 +303,7 @@ export const make = Effect.gen(function* () {
         SELECT json_extract(body,'$.deliveryId') FROM vibeboss_task_card_log WHERE card_id=${card.id}
         AND kind IN ('answer','merge','pullRequest') AND state='pending')`;
       yield* sql`UPDATE vibeboss_task_card_log SET state='failed',result=${json({ code: "conflict", detail: "方案已改，这次确认作废。" })}
-        WHERE card_id=${old.id} AND kind IN ('answer','merge','pullRequest') AND state='pending'`;
+        WHERE card_id=${old.id} AND kind IN ('answer','merge','pullRequest') AND state='pending' AND request_id<>${change?.applying ?? ""}`;
     }
     return card;
   });
@@ -304,7 +357,12 @@ export const make = Effect.gen(function* () {
             WHERE card_id=${current.id} AND state='pending' AND json_extract(body,'$.deliveryId')=${current.undo.deliveryId}`;
         }
         const keepUndo =
-          kind === "follow" || kind === "markRead" || kind === "role" || kind === "delivery";
+          kind === "follow" ||
+          kind === "markRead" ||
+          kind === "role" ||
+          kind === "delivery" ||
+          kind === "file" ||
+          kind === "prSync";
         const next =
           !keepUndo && result.undo === current.undo ? Struct.omit(result, ["undo"]) : result;
         const card = yield* write(current, next, at, cmd);
@@ -473,7 +531,9 @@ export const make = Effect.gen(function* () {
       return {
         kind: "snapshot",
         cards: active.map(state).map(toSummary),
-        threads: prefs.map((r) => parse(r.body) as TaskCardThreadState),
+        threads: prefs.map((r) =>
+          Struct.pick(parse(r.body) as TaskCardThreadState, ["threadId", "choice", "cardIds"]),
+        ),
         settledBefore: last?.at
           ? DateTime.formatIso(DateTime.addDuration(DateTime.makeUnsafe(last.at), "1 millis"))
           : null,
@@ -522,6 +582,8 @@ export const make = Effect.gen(function* () {
     cancel,
     thread,
     choose,
+    defer,
+    endDeferred,
     settings,
     saveSettings,
     change,

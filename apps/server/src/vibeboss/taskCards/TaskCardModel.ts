@@ -42,12 +42,13 @@ export type Source = typeof TaskCardUserMessageRef.Type & {
   attachments: OrchestrationV2ConversationMessage["attachments"];
 };
 export type Meta = {
+  merge?: import("./TaskCardMerge.ts").Intent;
   sources?: readonly Source[];
   dispatches?: number;
   lastRun?: RunId;
   remote?: Record<string, EnvironmentId>;
   runtime?: { requestId: string; questionId?: string; threadId: ThreadId };
-  taskFile?: string;
+  taskFile?: { root: string; path: string };
 };
 export type State = Omit<TaskCard, Derived> & {
   stage: "idea" | "draft" | "active" | "waiting" | "done" | "dropped";
@@ -637,6 +638,7 @@ export function move(card: State, to: Move, at: string, reason?: string): State 
         {
           ...next,
           stage: "dropped",
+          reworking: false,
           waiting: null,
           ask: null,
           grants: card.grants.filter((g) => g.scope === "standing"),

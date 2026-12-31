@@ -347,7 +347,7 @@ import {
   type ClaudeBypassAvailability,
 } from "./ClaudeModeAvailability.ts";
 import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
-import { claudeAgentCliGuard } from "../../vibeboss/AgentCliGuard.ts";
+import { cardCliGuard, claudeAgentCliGuard, mergeMarker } from "../../vibeboss/AgentCliGuard.ts";
 import * as VibeBossClaudeEgress from "../../vibeboss/ClaudeEgress.ts";
 import { VIBEBOSS_CLAUDE_IN_CHROME_AUTO } from "../../vibeboss/ClaudeInChrome.ts";
 import { availableGuides } from "../../vibeboss/SkillMarketGuides.ts";
@@ -3194,6 +3194,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
   readonly onCompact?: HookCallback;
+  readonly cardGuard?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3379,7 +3380,7 @@ export function makeClaudeQueryOptions(input: {
     },
     hooks: {
       // VibeBoss: other agents are reached through delegate_task, never their CLIs.
-      PreToolUse: [{ matcher: "Bash", hooks: [claudeAgentCliGuard] }],
+      PreToolUse: [{ matcher: "Bash", hooks: [input.cardGuard ?? claudeAgentCliGuard] }],
       ...(deviceInstructions || browserInstructions
         ? {
             SubagentStart: [
@@ -7335,6 +7336,7 @@ function claudeProposedPlan(input: unknown): string | null {
 }
 
 export interface ClaudeAdapterOptions {
+  readonly cardStateDir?: string;
   readonly instanceId: ProviderInstanceId;
   readonly settings: ClaudeSettings;
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
@@ -17687,7 +17689,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               },
             };
           };
+          const cardDir = adapterOptions.cardStateDir;
           const queryOptions = makeClaudeQueryOptions({
+            ...(cardDir
+              ? {
+                  cardGuard: cardCliGuard(() =>
+                    runPromise(fileSystem.exists(mergeMarker(cardDir, turnInput.threadId))),
+                  ),
+                }
+              : {}),
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
@@ -20781,6 +20791,7 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       settings: { ...config, enabled, binaryPath },
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
+      cardStateDir: serverConfig.stateDir,
       fileSystem,
       path,
       random,

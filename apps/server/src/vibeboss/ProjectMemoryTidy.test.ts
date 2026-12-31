@@ -75,15 +75,28 @@ it.effect("tidies once, archives finished work, and can be undone", () =>
       ProjectMemory.writeFile(root, { path: "decisions.md", content: "# 决策\n- a\n" }, by),
     );
 
-    const ask: ProjectMemoryTidy.Ask = () =>
-      Effect.succeed(
+    yield* run(
+      ProjectMemory.writeFile(
+        root,
+        {
+          path: "tasks/异机.md",
+          content: "# 异机\n进度：进行中｜已经完成\n<!-- vibeboss-task-card peer #23 -->\n",
+        },
+        by,
+      ),
+    );
+    const ask: ProjectMemoryTidy.Ask = (prompt) => {
+      assert.notInclude(prompt, "异机");
+      return Effect.succeed(
         JSON.stringify({
           current: "# 现状\n\n## 正在做\n- HUD 设计已定稿\n\n## 下一步\n- 等其他改动一起发版\n",
           expired: "- 知识库已合入发版分支",
-          done: ["知识库", ...kept],
+          done: ["知识库", "异机", ...kept],
         }),
       );
+    };
     const summary = yield* run(ProjectMemoryTidy.tidy(root, ask, "手动整理"));
+    assert.isTrue(yield* fs.exists(path.join(folder, "tasks", "异机.md")));
     assert.strictEqual(summary, "整理：现状、归档任务“知识库”");
     assert.notInclude(yield* fs.readFileString(path.join(folder, "current.md")), "知识库");
     assert.include(
