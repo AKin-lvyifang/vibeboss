@@ -6,6 +6,7 @@ import "./super-agent-settings.gt";
 import "@fontsource-variable/inter";
 import "../src/index.css";
 
+import { RegistryContext } from "@effect/atom-react";
 import { patchTaskCardSettings } from "@t3tools/client-runtime/vibeboss-super-agent";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -21,18 +22,25 @@ import {
   createRootRoute,
   createRouter,
   RouterProvider,
+  useLocation,
 } from "@tanstack/react-router";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { GTProvider, setLocale, useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { SettingsGroup } from "../src/components/settings/SettingsGroup";
+import { SettingsSidebarNav } from "../src/components/settings/SettingsSidebarNav";
+import { SidebarVibeBossNav } from "../src/components/sidebar/SidebarChrome";
 import { SharedTooltipProvider } from "../src/components/ui/shared-tooltip";
+import { Sidebar, SidebarProvider, SidebarTrigger } from "../src/components/ui/sidebar";
 import { toastManager, ToastProvider } from "../src/components/ui/toast";
 import { RolesSection } from "../src/components/vibeboss/RolesSection";
+import { superAgentWaitingCountAtom } from "../src/components/vibeboss/superAgent/superAgentState";
 import { HostOfflineBar } from "../src/components/vibeboss/superAgent/HostOfflineBar";
 import { AutoStartRowView } from "../src/components/vibeboss/superAgent/settings/AutoStartRow";
-import { GlobalMemoryRowView } from "../src/components/vibeboss/superAgent/settings/GlobalMemoryRow";
+import { GlobalMemoryRow } from "../src/components/vibeboss/superAgent/settings/GlobalMemoryRow";
 import {
   type HostSettingsRow,
   HostSettingsView,
@@ -43,8 +51,10 @@ import { TaskCardSettingsView } from "../src/components/vibeboss/superAgent/sett
 import type { SuperAgentConfig } from "../src/components/vibeboss/superAgent/settings/useSuperAgentConfig";
 import { WaitingCount } from "../src/components/vibeboss/superAgent/SuperAgentWaitingCount";
 import { TaskWaitingMark } from "../src/components/vibeboss/superAgent/TaskWaitingMark";
+import { VibeBossRail } from "../src/components/vibeboss/VibeBossRail";
 import { WorkspacePageContainer } from "../src/components/WorkspacePageContainer";
 import { refreshTheme } from "../src/hooks/useTheme";
+import { appAtomRegistry } from "../src/rpc/atomRegistry";
 
 const query = new URLSearchParams(location.search);
 const state = query.get("state") ?? "";
@@ -311,7 +321,6 @@ function SuperAgentPage() {
   return (
     <SuperAgentSettingsView
       config={useConfig()}
-      memoryCount={5}
       onOpen={(page) => void toastManager.add({ type: "info", title: page })}
     />
   );
@@ -322,8 +331,55 @@ function AutoStartPage() {
 function MemoryPage() {
   return (
     <SettingsGroup>
-      <GlobalMemoryRowView count={5} onOpen={() => {}} />
+      <GlobalMemoryRow />
     </SettingsGroup>
+  );
+}
+
+/** The real rail, settings list and phone drawer, with a set number of tasks waiting. */
+const SHELLS: Readonly<Record<string, readonly [path: string, waiting: number]>> = {
+  "1a": ["/super-agent", 4],
+  "1b": ["/super-agent", 0],
+  "1c": ["/today", 4],
+  "1d": ["/super-agent", 12],
+  "3a": ["/settings/general", 4],
+  "3b": ["/settings/super-agent", 4],
+  "21b": ["/super-agent", 4],
+};
+/** The app's registry with a set number in place of the count that needs a server. */
+const registryWith = (waiting: number): AtomRegistry.AtomRegistry => {
+  const fixed = Atom.make(waiting);
+  const swap = <A,>(atom: Atom.Atom<A>) =>
+    atom === (superAgentWaitingCountAtom as unknown) ? (fixed as unknown as Atom.Atom<A>) : atom;
+  return Object.assign(Object.create(appAtomRegistry) as AtomRegistry.AtomRegistry, {
+    get: <A,>(atom: Atom.Atom<A>) => appAtomRegistry.get(swap(atom)),
+    mount: <A,>(atom: Atom.Atom<A>) => appAtomRegistry.mount(swap(atom)),
+    subscribe: <A,>(atom: Atom.Atom<A>, listener: (value: A) => void, options?: object) =>
+      appAtomRegistry.subscribe(swap(atom), listener, options),
+  });
+};
+const shellRegistry = registryWith(SHELLS[state]?.[1] ?? 0);
+function ShellPage() {
+  const { pathname, hash } = useLocation();
+  return (
+    <RegistryContext.Provider value={shellRegistry}>
+      <SidebarProvider defaultOpen>
+        <VibeBossRail />
+        <Sidebar side="left" collapsible="offcanvas" data-app-sidebar="">
+          {pathname.startsWith("/settings") ? (
+            <SettingsSidebarNav pathname={pathname} />
+          ) : (
+            <div className="p-2">
+              <SidebarVibeBossNav />
+            </div>
+          )}
+        </Sidebar>
+        <main className="p-5 text-sm">
+          <SidebarTrigger className="md:hidden" />
+          <output>{`${pathname}${hash ? `#${hash}` : ""}`}</output>
+        </main>
+      </SidebarProvider>
+    </RegistryContext.Provider>
   );
 }
 
@@ -342,6 +398,7 @@ const PAGES: Readonly<Record<string, readonly [title: string, page: () => ReactN
   "15": ["分工 & 规则", RolesPage],
 };
 const STATES = [
+  "1a 1b 1c 1d 3a 3b 21b",
   "2a 5a 5b 5c 6a 6b 6c 7a 7b 7c 8a 8b 8c 8d 9a 9b 10a 10b 10c 11a 11b 12a 12b 13a 14a 14b 14c",
   "15a 15b 5a-没权限 5a-版本太旧 5a-主机离线 5a-保存中 5a-没保存上 5a-没用过 5a-正在读 7a-没权限",
   "7a-保存中 7a-没保存上 10a-没权限 10a-切换中 10a-没换成 10a-没用过 10a-只有一台 12a-没有别的",
@@ -364,7 +421,7 @@ const pick = async (trigger: string, option: string) => {
     ?.click();
   await rest(350);
 };
-const PROJECT = "这些步骤用在哪个项目";
+const PROJECT = "适用的项目";
 const toEnd = () => document.querySelector("[data-body]")?.scrollTo(0, 9999);
 
 /** What to do on the page to reach a state that is not there on opening. */
@@ -425,6 +482,17 @@ function DevPage() {
       </ul>
     );
   }
+  if (state in SHELLS) {
+    return (
+      <GTProvider>
+        <ToastProvider>
+          <SharedTooltipProvider>
+            <ShellPage />
+          </SharedTooltipProvider>
+        </ToastProvider>
+      </GTProvider>
+    );
+  }
   return (
     <GTProvider>
       <ToastProvider>
@@ -462,7 +530,7 @@ function DevPage() {
 // Toasts ask the router which thread is open.
 const router = createRouter({
   routeTree: createRootRoute({ component: DevPage }),
-  history: createMemoryHistory(),
+  history: createMemoryHistory({ initialEntries: [SHELLS[state]?.[0] ?? "/"] }),
 });
 
 localStorage.setItem("t3code:theme", query.get("theme") === "dark" ? "dark" : "light");
