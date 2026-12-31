@@ -92,6 +92,8 @@ import {
   VibeBossDemoVersionsResult,
   VibeBossDemoArrangeInput,
   VibeBossDemoArrangeResult,
+  VibeBossDemoAnnotateInput,
+  VibeBossDemoAdoptInput,
 } from "./vibebossDemo.ts";
 import { VibeBossBailianUsageInput, VibeBossBailianUsageSnapshot } from "./vibebossBailianUsage.ts";
 import { VibeBossPlanUsageInput, VibeBossPlanUsageSnapshot } from "./vibebossPlanUsage.ts";
@@ -749,6 +751,8 @@ export const WS_METHODS = {
   vibebossDemoSubscribe: "vibeboss.demo.subscribe",
   vibebossDemoVersions: "vibeboss.demo.versions",
   vibebossDemoArrange: "vibeboss.demo.arrange",
+  vibebossDemoAnnotate: "vibeboss.demo.annotate",
+  vibebossDemoAdopt: "vibeboss.demo.adopt",
   vibebossBailianUsageGet: "vibeboss.bailianUsage.get",
   vibebossPlanUsageGet: "vibeboss.planUsage.get",
   vibebossKnowledgeGetState: "vibeboss.knowledge.getState",
@@ -2540,6 +2544,18 @@ const WsVibeBossDemoVersionsRpc = Rpc.make(WS_METHODS.vibebossDemoVersions, {
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossDemoAdoptRpc = Rpc.make(WS_METHODS.vibebossDemoAdopt, {
+  payload: VibeBossDemoAdoptInput,
+  success: VibeBossDemoSnapshot,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossDemoAnnotateRpc = Rpc.make(WS_METHODS.vibebossDemoAnnotate, {
+  payload: VibeBossDemoAnnotateInput,
+  success: VibeBossDemoSnapshot,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossDemoArrangeRpc = Rpc.make(WS_METHODS.vibebossDemoArrange, {
   payload: VibeBossDemoArrangeInput,
   success: VibeBossDemoArrangeResult,
@@ -3926,6 +3942,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossRulesOverwriteFileRpc,
   WsVibeBossDemoVersionsRpc,
   WsVibeBossDemoArrangeRpc,
+  WsVibeBossDemoAnnotateRpc,
+  WsVibeBossDemoAdoptRpc,
   WsVibeBossDemoSubscribeRpc,
   WsVibeBossBailianUsageGetRpc,
   WsVibeBossPlanUsageGetRpc,
