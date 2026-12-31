@@ -98,6 +98,8 @@ export interface ResolvedPeerLink {
 /** What a link's session is called in the peer's Connections, before this environment's label. */
 export const LINK_CLIENT_NAME_PREFIX = "VibeBoss · ";
 
+type ConnectionChange = { id: EnvironmentId; online: boolean };
+
 /**
  * Links from this environment to others. Linking signs this environment in to
  * the peer's `/mcp` as an outside agent with a pairing code from the peer, the
@@ -107,8 +109,9 @@ export const LINK_CLIENT_NAME_PREFIX = "VibeBoss · ";
 export class PeerLinks extends Context.Service<
   PeerLinks,
   {
+    /** Emits transitions observed by existing probes. Subscribing never starts a probe. */
+    readonly connectionChanges?: Stream.Stream<ConnectionChange>;
     /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
-    readonly connectionChanges?: Stream.Stream<EnvironmentId>;
     readonly disabled?: string | undefined;
     readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
     /**
@@ -301,10 +304,15 @@ const linkLimitsHold = (peer: { readonly capabilities: ExecutionEnvironmentCapab
   peer.capabilities.mcpModeLimitHeader === true && peer.capabilities.linkFence === true;
 
 const make = Effect.gen(function* () {
-  const changes = yield* PubSub.unbounded<EnvironmentId>();
+  const changes = yield* PubSub.unbounded<ConnectionChange>();
   const silent = new Set<EnvironmentId>();
   const reached = (id: EnvironmentId) =>
-    silent.delete(id) ? PubSub.publish(changes, id) : Effect.void;
+    silent.delete(id) ? PubSub.publish(changes, { id, online: true }) : Effect.void;
+  const lost = (id: EnvironmentId) => {
+    if (silent.has(id)) return Effect.void;
+    silent.add(id);
+    return PubSub.publish(changes, { id, online: false });
+  };
   const sql = yield* SqlClient.SqlClient;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const random = yield* SecureRandom.SecureRandom;
@@ -742,7 +750,7 @@ const make = Effect.gen(function* () {
         );
       }
     }
-    yield* PubSub.publish(changes, linked.environmentId);
+    yield* PubSub.publish(changes, { id: linked.environmentId, online: true });
     return { link: linked, alreadyLinked: false };
   });
 
@@ -775,7 +783,7 @@ const make = Effect.gen(function* () {
       ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
     if (Option.isNone(answered)) {
-      silent.add(link.environmentId);
+      yield* lost(link.environmentId);
       return { ...link, status: "unreachable" };
     }
     yield* reached(link.environmentId);
@@ -874,7 +882,7 @@ const make = Effect.gen(function* () {
         }
       }
       silent.delete(environmentId);
-      yield* PubSub.publish(changes, environmentId);
+      yield* PubSub.publish(changes, { id: environmentId, online: false });
       return { removed: deleted.length > 0, endedThere };
     },
   );
@@ -950,7 +958,7 @@ const make = Effect.gen(function* () {
       }
     }
     if (Option.isNone(answered)) {
-      silent.add(link.environmentId);
+      yield* lost(link.environmentId);
       return yield* LinkedPeerSilent.at(link);
     }
     yield* reached(link.environmentId);

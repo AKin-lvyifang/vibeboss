@@ -53,6 +53,13 @@ export const Replica = Schema.Struct({
   snapshot: Schema.NullOr(Snapshot),
 });
 export type Replica = typeof Replica.Type;
+function wins(candidate: SuperAgentHost, current: SuperAgentHost | null) {
+  return (
+    !current ||
+    candidate.epoch > current.epoch ||
+    (candidate.epoch === current.epoch && candidate.environmentId < current.environmentId)
+  );
+}
 const decode = Schema.decodeEffect(Schema.fromJsonString(Replica));
 
 export const messages = Effect.fn("SuperAgent.messages")(function* (host: Local, limit: number) {
@@ -149,16 +156,25 @@ export const make = Effect.fn("SuperAgent.replica")(function* (host: Local) {
         VALUES(${from},${seq},${json(incoming)},${linkedAt ?? null}) ON CONFLICT(peer) DO UPDATE SET
         received=excluded.received,replica=excluded.replica,linked_at=excluded.linked_at
         WHERE received<excluded.received RETURNING peer`;
-      if (!rows.length || !snapshot) return;
+      if (!rows.length) return;
       const state = yield* host.agent.state;
-      if (!state.host)
+      if (state.handover?.phase === "preparing") return;
+      if (snapshot && wins(snapshot.host, state.host)) {
+        yield* sql`UPDATE vibeboss_super_agent_peer SET pending=NULL WHERE peer=${from}`;
         yield* host.agent.update((s) => ({
-          ...s,
+          ...Struct.omit(s, ["handover"]),
           host: snapshot.host,
           firstOpenedAt: snapshot.firstOpenedAt,
+          threadId: null,
+          projectId: null,
+          hostUncertain: false,
         }));
+      } else if (state.hostUncertain && (!snapshot || snapshot.host.epoch <= state.host!.epoch)) {
+        yield* host.agent.update((s) => ({ ...s, hostUncertain: false }));
+      }
     },
     sql.withTransaction,
+    host.admission,
     Effect.mapError(Profile.failed),
   );
   return { send, accept, copy, snapshot };

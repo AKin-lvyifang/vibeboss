@@ -51,6 +51,8 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Runtime from "./Runtime.ts";
 import { dispatchCommand } from "../../orchestration-v2/ThreadMessageIntake.ts";
 import { userFacingDispatchErrorMessage } from "../../orchestration-v2/UserFacingErrors.ts";
+import * as PubSub from "effect/PubSub";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as DateTime from "effect/DateTime";
 import { EventId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 const instanceId = ProviderInstanceId.make("codex");
@@ -434,7 +436,14 @@ it.live(
       expect((yield* b.state).handover?.phase).toBe("preparing");
       b.net.online = true;
       const recovered = yield* b.restart;
-      yield* recovered.peer.refresh;
+      const changes = yield* PubSub.subscribe(recovered.cards.store.changes);
+      if (!(yield* recovered.state).threadId)
+        yield* Stream.fromSubscription(changes).pipe(
+          Stream.mapEffect(() => recovered.state),
+          Stream.filter((s) => s.threadId === threadId),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        );
       expect(yield* recovered.state).toMatchObject({
         threadId,
         host: { environmentId: b.id, epoch: 2 },
@@ -443,5 +452,189 @@ it.live(
       expect(
         (yield* recovered.host.projections.getThreadRecords(threadId, ["messages"])).messages,
       ).toHaveLength(2);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+const work = (node: Machine, title: string) =>
+  node.cards.store.create({
+    id: "draft-" + node.id,
+    projectId: null,
+    projectTitle: "",
+    title,
+    description: "Check",
+    origin: "superAgent",
+    stage: "draft",
+    kind: "doc",
+    size: "small",
+  });
+it.live(
+  "2, 3 and 4: requires explicit takeover, resumes with 20 texts and both card lists, then retires the returning host",
+  () =>
+    Effect.gen(function* () {
+      const { a, b, original } = yield* linked;
+      yield* history(a, 28);
+      yield* work(a, "January task");
+      yield* work(b, "February task");
+      yield* b.peer.exchange(a.id);
+      yield* a.stop;
+      expect(yield* Effect.flip(b.claim(request(1)))).toMatchObject({ code: "unavailable" });
+      expect((yield* b.state).threadId).toBeNull();
+      const states = yield* Effect.all([b.claim(request(1, true)), b.claim(request(1, true))], {
+        concurrency: 2,
+      });
+      for (const s of states)
+        expect(s).toMatchObject({
+          host: { environmentId: b.id, epoch: 2 },
+          hostUncertain: true,
+          threadId,
+          firstOpenedAt: original.firstOpenedAt,
+        });
+      const records = yield* b.host.projections.getThreadRecords(threadId, ["turnItems"], {
+        turnItemTypes: ["task_card"],
+      });
+      expect(records.turnItems).toMatchObject([
+        { runId: null, record: { body: { kind: "hostMoved", from: "A", to: "B" } } },
+      ]);
+      const delivery = yield* firstNote(b);
+      expect(delivery?.note).toContain("January task");
+      expect(delivery?.note).toContain("February task");
+      expect(delivery?.note).toContain("message 8\n");
+      expect(delivery?.note).toContain("message 27");
+      expect(delivery?.note).not.toContain("message 7\n");
+      const back = yield* a.restart;
+      yield* back.peer.refresh;
+      expect(yield* back.state).toMatchObject({
+        host: { environmentId: b.id, epoch: 2 },
+        threadId: null,
+        projectId: null,
+      });
+      expect(yield* Effect.flip(back.host.profile.get)).toMatchObject({ code: "not_host" });
+      expect(yield* Effect.flip(back.host.intake(message("old")))).toMatchObject({
+        code: "not_host",
+      });
+      expect((yield* b.state).hostUncertain).toBe(false);
+      expect((yield* b.host.profile.get).knownDays).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live(
+  "7: equal offline claims converge by id once the link is reachable, without a file-sync subscription",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      const left = yield* a.open(),
+        right = yield* b.open();
+      const leftCopy = yield* a.peer.send(b.id, true),
+        rightCopy = yield* b.peer.send(a.id, true);
+      yield* pair(a, b);
+      yield* pair(b, a);
+      a.net.online = false;
+      b.net.online = false;
+      // Restore the last two independent declarations from before the partition.
+      for (const [local, other, remote, copy] of [
+        [a, b, right, rightCopy],
+        [b, a, left, leftCopy],
+      ] as const) {
+        const link = yield* local.links.get(other.id);
+        if (link._tag === "None") throw new Error("Missing link");
+        yield* local.peer.accept(copy, DateTime.formatIso(link.value.linkedAt));
+        yield* local.cards.agent.update((s) => ({
+          ...s,
+          host: remote.host,
+          threadId: null,
+          projectId: null,
+        }));
+        expect((yield* local.claim(request(1, true))).host?.epoch).toBe(2);
+      }
+      a.net.online = true;
+      b.net.online = true;
+      const settled = yield* Stream.fromSubscription(
+        yield* PubSub.subscribe(b.cards.store.changes),
+      ).pipe(
+        Stream.mapEffect(() => b.state),
+        Stream.filter((s) => s.host?.environmentId === a.id && s.threadId === null),
+        Stream.runHead,
+        Effect.timeout("5 seconds"),
+        Effect.forkScoped,
+      );
+      yield* a.links.list;
+      yield* Fiber.join(settled);
+      expect(yield* a.state).toMatchObject({ host: { environmentId: a.id, epoch: 2 }, threadId });
+      expect(yield* b.state).toMatchObject({
+        host: { environmentId: a.id, epoch: 2 },
+        threadId: null,
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live("rejects offline takeovers without a matching two-way link and a current replica", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    yield* a.open();
+    yield* pair(b, a);
+    yield* b.peer.exchange(a.id);
+    b.net.online = false;
+    expect((yield* Effect.flip(b.claim(request(1, true)))).detail).toContain("双向");
+    b.net.online = true;
+    yield* pair(a, b);
+    yield* b.peer.exchange(a.id);
+    yield* a.stop;
+    yield* Context.get(
+      b.ctx,
+      SqlClient.SqlClient,
+    )`UPDATE vibeboss_super_agent_peer SET replica=NULL`;
+    b.net.online = false;
+    expect((yield* Effect.flip(b.claim(request(1, true)))).detail).toContain("副本");
+    yield* b.links.unlink(a.id);
+    expect((yield* Effect.flip(b.claim(request(1, true)))).detail).toContain("关联");
+    expect((yield* b.state).threadId).toBeNull();
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.live("arbitrates simultaneous first opens before exposing a second host", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A"),
+      b = yield* machine("B");
+    yield* pair(a, b);
+    yield* pair(b, a);
+    const attempts = yield* Effect.all(
+      [a.open().pipe(Effect.result), b.open().pipe(Effect.result)],
+      { concurrency: 2 },
+    );
+    expect(attempts.filter((result) => result._tag === "Success")).toHaveLength(1);
+    expect((yield* a.state).host).toEqual((yield* b.state).host);
+    expect([(yield* a.state).threadId, (yield* b.state).threadId].filter(Boolean)).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "pauses automatic starts when the linked host cannot be checked and catches up on the next reachability event",
+  () =>
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const changes = yield* PubSub.subscribe(a.cards.store.changes);
+      const wait = (uncertain: boolean) =>
+        Stream.fromSubscription(changes).pipe(
+          Stream.mapEffect(() => a.state),
+          Stream.filter((s) => s.hostUncertain === uncertain),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        );
+      const lost = yield* a.links.connectionChanges!.pipe(
+        Stream.filter((event) => event.id === b.id && !event.online),
+        Stream.runHead,
+        Effect.timeout("5 seconds"),
+        Effect.forkScoped,
+      );
+      a.net.online = false;
+      b.net.online = false;
+      yield* a.links.list;
+      yield* Fiber.join(lost);
+      yield* wait(true);
+      expect((yield* a.state).host?.environmentId).toBe(a.id);
+      yield* a.host.intake(message("manual"));
+      a.net.online = true;
+      b.net.online = true;
+      yield* a.links.list;
+      yield* wait(false);
+      expect((yield* a.state).host?.epoch).toBe(1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

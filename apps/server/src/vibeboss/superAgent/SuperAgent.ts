@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { SuperAgentDriver } from "@t3tools/contracts/vibebossSuperAgent";
+import type { SuperAgentDriver, SuperAgentHost } from "@t3tools/contracts/vibebossSuperAgent";
 import * as DateTime from "effect/DateTime";
 import * as Semaphore from "effect/Semaphore";
 import * as Identity from "./Identity.ts";
@@ -117,6 +117,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
       takeover: boolean;
     }) => Effect.Effect<SuperAgentState, SuperAgentError>;
     refresh: Effect.Effect<void>;
+    elect: (candidate: SuperAgentHost) => Effect.Effect<SuperAgentHost, SuperAgentError>;
     cards: Effect.Effect<
       readonly { label: string; cards: readonly import("./Replica.ts").Card[] }[]
     >;
@@ -152,20 +153,31 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
           return config;
         const claimedAt = DateTime.formatIso(yield* DateTime.now);
         const label = config.host?.label ?? (yield* host.label);
-        return yield* update((current) => ({
-          ...current,
-          firstOpenedAt: current.firstOpenedAt ?? current.host?.claimedAt ?? claimedAt,
-          host: current.host ?? {
-            environmentId: host.environmentId,
-            label,
-            claimedAt,
-            epoch: 1,
-          },
-          projectId: Identity.projectId,
-          threadId: Identity.threadId,
-          drivers,
-          modelSelection: selection,
-        }));
+        const candidate = { environmentId: host.environmentId, label, claimedAt, epoch: 1 };
+        const elected = config.host ?? (remote ? yield* remote.elect(candidate) : candidate);
+        if (elected.environmentId !== host.environmentId) {
+          yield* update((current) => ({
+            ...current,
+            host: current.host ?? elected,
+            firstOpenedAt: current.firstOpenedAt ?? elected.claimedAt,
+          }));
+          return yield* notHost();
+        }
+        const result = yield* update((current) =>
+          current.host && current.host.environmentId !== host.environmentId
+            ? current
+            : {
+                ...current,
+                firstOpenedAt: current.firstOpenedAt ?? elected.claimedAt,
+                host: current.host ?? elected,
+                projectId: Identity.projectId,
+                threadId: Identity.threadId,
+                drivers,
+                modelSelection: selection,
+              },
+        );
+        if (result.host?.environmentId !== host.environmentId) return yield* notHost();
+        return result;
       }),
     );
   const handlers = {
@@ -218,6 +230,20 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
     update,
     handlers,
     open,
+    // A competing local open and an incoming first claim use the same lock.
+    reserve: (candidate: SuperAgentHost) =>
+      serial(
+        Effect.gen(function* () {
+          const current = yield* state;
+          if (current.host) return current.host;
+          const next = yield* update((s) => ({
+            ...s,
+            host: s.host ?? candidate,
+            firstOpenedAt: s.firstOpenedAt ?? candidate.claimedAt,
+          }));
+          return next.host!;
+        }),
+      ),
     attach: (r: Remote) => {
       remote = r;
     },

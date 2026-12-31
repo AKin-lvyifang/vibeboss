@@ -1125,7 +1125,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer.pipe(Layer.provide(SuperPeerHttp.layer)),
+    Ws.layer.pipe(Layer.provide(Layer.merge(SuperPeerHttp.layer, RuntimeLayer.layerEventSink))),
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ).pipe(Layer.provide(VibeBossSync.layer)),
