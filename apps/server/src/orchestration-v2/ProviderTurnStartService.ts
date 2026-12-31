@@ -3625,11 +3625,15 @@ export const layer: Layer.Layer<
         );
       };
       const ruleDelivery =
-        !slashCommand && Option.isSome(providerRegistry)
-          ? yield* RuleDelivery.forInstance(
-              run.providerInstanceId,
-              yield* providerRegistry.value.getProviders,
-              serverSettings,
+        Option.isSome(providerRegistry) &&
+        (!slashCommand || session.driver === CLAUDE_PROVIDER || session.driver === "codex")
+          ? yield* withMemoryServices(
+              RuleDelivery.forInstance(
+                run.providerInstanceId,
+                yield* providerRegistry.value.getProviders,
+                serverSettings,
+                projection.thread,
+              ),
             )
           : undefined;
       const carriesPendingContext =
@@ -3980,11 +3984,13 @@ export const layer: Layer.Layer<
             attemptId: attempt.id,
             runId: run.id,
           };
+          const claudeContinuation =
+            session.driver === CLAUDE_PROVIDER && isClaudeProviderContinuationTurn(turnInput);
           const rules =
-            prompt && ruleDelivery
+            prompt && !claudeContinuation && ruleDelivery?.inline
               ? yield* withMemoryServices(
                   RuleDelivery.prepare(
-                    ruleDelivery,
+                    ruleDelivery.inline,
                     {
                       threadId,
                       instanceId: run.providerInstanceId,
@@ -4004,9 +4010,7 @@ export const layer: Layer.Layer<
           const ruleNote = rules?.note ?? "";
           // A Claude background notification continues inside the SDK without sending message.text.
           const projectMemory =
-            prompt &&
-            projectRoot !== undefined &&
-            !(session.driver === CLAUDE_PROVIDER && isClaudeProviderContinuationTurn(turnInput))
+            prompt && projectRoot !== undefined && !claudeContinuation
               ? yield* withMemoryServices(
                   VibeBossProjectMemory.promptNote({
                     root: projectRoot,
@@ -4177,8 +4181,11 @@ export const layer: Layer.Layer<
               ),
             );
           });
-          const compactionContext =
-            session.driver === CLAUDE_PROVIDER
+          const adapterContext = {
+            ...(!claudeContinuation && ruleDelivery?.nativeLead
+              ? { leadRules: ruleDelivery.nativeLead }
+              : {}),
+            ...(session.driver === CLAUDE_PROVIDER
               ? {
                   prepareCompactionContext: VibeBossProjectMemoryCompaction.prepare({
                     root: memoryRoot,
@@ -4191,12 +4198,13 @@ export const layer: Layer.Layer<
                     withMemoryServices,
                   }),
                 }
-              : {};
+              : {}),
+          };
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({
                   ...resumeInput,
-                  ...compactionContext,
+                  ...adapterContext,
                   messageId: resumeMessage.messageId,
                 }) ??
                 Effect.fail(
@@ -4207,7 +4215,7 @@ export const layer: Layer.Layer<
                 ))
               : start({
                   ...(prompted ? contextInput : startInput),
-                  ...compactionContext,
+                  ...adapterContext,
                   message: {
                     ...turnInput.message,
                     text,

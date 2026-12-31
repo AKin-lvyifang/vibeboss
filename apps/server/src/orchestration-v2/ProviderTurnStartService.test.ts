@@ -48,6 +48,8 @@ import { expect, vi } from "vite-plus/test";
 import { setSelection } from "../vibeboss/KnowledgeSelection.ts";
 import { isReceipt, readTurnContext } from "../vibeboss/TasteContext.ts";
 import * as ProjectMemory from "../vibeboss/ProjectMemory.ts";
+import { LeadRulesBySession } from "../vibeboss/VibeBoss.ts";
+import { IsSuperAgent } from "../vibeboss/superAgent/Identity.ts";
 import * as TasteLinks from "../vibeboss/TasteLinks.ts";
 import { packPicks } from "../vibeboss/TastePicks.ts";
 import { backfillQuestions } from "../vibeboss/TasteQuestions.ts";
@@ -447,12 +449,14 @@ function makeLocalCommandHarness(input: {
       thread: {
         ...projection.thread,
         runtimeMode: input.sideChat.threadRuntimeMode ?? "full-access",
-        lineage: {
-          parentThreadId,
-          relationshipToParent: "fork",
-          rootThreadId: parentThreadId,
-          sideChat: true,
-        },
+        lineage: input.withRules
+          ? projection.thread.lineage
+          : {
+              parentThreadId,
+              relationshipToParent: "fork",
+              rootThreadId: parentThreadId,
+              sideChat: true,
+            },
       },
       runs:
         input.sideChat.contextRun === "current"
@@ -2403,11 +2407,18 @@ const projectTurns = Effect.gen(function* () {
     turnNumber: number,
     compacted: boolean | "failed" | "interrupted" = false,
     mode: "prompt" | "refused" | "slash" | "resume" | "member" | "provider" = "prompt",
-    withRules = false,
+    withRules: boolean | "claudeAgent" | "codex" | "antigravity" = false,
   ) {
     const h = makeLocalCommandHarness({
       text: mode === "slash" ? "/preview 继续" : "继续",
-      ...(withRules ? { withRules, nativeGoals: false } : { claude: true }),
+      ...(withRules
+        ? {
+            withRules: true,
+            claude: withRules === "claudeAgent",
+            ...(withRules === "codex" ? {} : { nativeGoals: false }),
+            ...(withRules === "antigravity" ? { goalDriver: withRules } : {}),
+          }
+        : { claude: true }),
       manualContinuation: mode === "resume",
       turnNumber,
       fileSystem,
@@ -2483,6 +2494,125 @@ const projectTurns = Effect.gen(function* () {
   });
   return { write, turn, root, fileSystem, stateDir };
 });
+
+const leadTurns = Effect.gen(function* () {
+  const { turn, fileSystem, stateDir } = yield* projectTurns;
+  yield* fileSystem.makeDirectory(stateDir + "/vibeboss");
+  const save = (leadRules = "Leader only", providerInstanceId = "codex-personal") =>
+    fileSystem.writeFileString(
+      stateDir + "/vibeboss/config.json",
+      JSON.stringify({
+        version: 2,
+        leadRules,
+        sharedRules: "Personal fact",
+        commonRules: "Show the total",
+        perAgent: { opencode: "OpenCode only" },
+        lead: { providerInstanceId, note: "" },
+        members: [],
+      }),
+    );
+  yield* save();
+  return { turn, save };
+});
+
+effectIt.effect.each(["member", "super", "other"] as const)(
+  "keeps personal and common rules but withholds lead rules from %s sessions",
+  (role) =>
+    Effect.gen(function* () {
+      const { turn, save } = yield* leadTurns;
+      if (role === "other") yield* save("Leader only", "other-instance");
+      const { text } = yield* turn(1, false, role === "member" ? "member" : "prompt", true).pipe(
+        Effect.provideService(IsSuperAgent, ({ projectId }) =>
+          Effect.succeed(role === "super" && projectId === "project-native-account-command"),
+        ),
+      );
+      expect(text).toContain("Personal fact\n\nShow the total\n\nOpenCode only");
+      expect(text).toContain("被派活时");
+      expect(text).not.toContain("Leader only");
+      expect(text).not.toContain("personal_memory_update");
+    }).pipe(
+      Effect.provideService(LeadRulesBySession, true),
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer),
+    ),
+);
+
+effectIt.effect(
+  "retries changed lead instructions until sent and only resends changed sections",
+  () =>
+    Effect.gen(function* () {
+      const { turn, save } = yield* leadTurns;
+      const first = yield* turn(1, false, "prompt", true);
+      expect(first.text.match(/Leader only/g)).toHaveLength(1);
+      expect(first.text.match(/personal_memory_update/g)).toHaveLength(1);
+      expect((yield* turn(2, false, "prompt", true)).text).not.toContain("<global_rules>");
+      yield* save("Revised lead");
+      expect((yield* turn(3, false, "refused", true)).text).toContain("Revised lead");
+      const retry = yield* turn(4, false, "prompt", true);
+      expect(retry.text).toContain("Revised lead");
+      expect(retry.text).not.toContain("Personal fact");
+      expect((yield* turn(5, false, "prompt", true)).text).not.toContain("<global_rules>");
+      const compacted = yield* turn(6, true, "prompt", true);
+      expect(compacted.text).toContain("Revised lead");
+      expect(compacted.text).toContain("Show the total");
+      yield* compacted.drop();
+      expect((yield* turn(7, true, "prompt", true)).text).toContain("Revised lead");
+    }).pipe(
+      Effect.provideService(LeadRulesBySession, true),
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer),
+    ),
+);
+
+effectIt.effect("sends only lead rules by message to Antigravity, including after compaction", () =>
+  Effect.gen(function* () {
+    const { turn } = yield* leadTurns;
+    const first = yield* turn(1, false, "prompt", "antigravity");
+    expect(first.text).toContain("Leader only");
+    expect(first.text).not.toContain("Personal fact");
+    expect((yield* turn(2, false, "prompt", "antigravity")).text).not.toContain("Leader only");
+    expect((yield* turn(3, true, "prompt", "antigravity")).text).toContain("Leader only");
+  }).pipe(
+    Effect.provideService(LeadRulesBySession, true),
+    Effect.scoped,
+    Effect.provide(NodeFileSystem.layer),
+  ),
+);
+
+effectIt.effect.each(["claudeAgent", "codex"] as const)(
+  "supplies lead rules to the %s adapter on each turn without repeating them in the message",
+  (driver) =>
+    Effect.gen(function* () {
+      const { turn, save } = yield* leadTurns;
+      const send = Effect.fnUntraced(function* (
+        n: number,
+        mode: "prompt" | "member" | "provider" = "prompt",
+      ) {
+        const { text, harness } = yield* turn(n, n > 2, mode, driver);
+        expect(text).not.toContain("Leader only");
+        expect(text).not.toContain("<global_rules>");
+        return harness.startTurn.mock.calls[0]![0].leadRules;
+      });
+      expect(yield* send(1).pipe(Effect.provideService(LeadRulesBySession, false))).toBeUndefined();
+      expect(yield* send(2)).toContain("Leader only");
+      expect(yield* send(3)).toContain("Leader only");
+      yield* save("Revised lead");
+      if (driver === "claudeAgent") expect(yield* send(4, "provider")).toBeUndefined();
+      expect(yield* send(5)).toContain("Revised lead");
+      expect(yield* send(6, "member")).toBeUndefined();
+      expect(
+        yield* send(7).pipe(
+          Effect.provideService(IsSuperAgent, ({ threadId }) =>
+            Effect.succeed(threadId === "thread-native-account-command"),
+          ),
+        ),
+      ).toBeUndefined();
+    }).pipe(
+      Effect.provideService(LeadRulesBySession, true),
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer),
+    ),
+);
 
 effectIt.effect(
   "delivers global rules once per session and after compaction even without project memory",

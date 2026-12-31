@@ -681,6 +681,8 @@ export interface ProviderAdapterEnsureThreadInput {
 }
 
 export interface ProviderAdapterTurnInput {
+  /** VibeBoss lead instructions for providers with native, session-scoped context. */
+  readonly leadRules?: string;
   /** A native hook can carry context before the matching compaction item has an id. */
   readonly prepareCompactionContext?: (nativeThreadId: string) => Effect.Effect<{
     readonly text: string;

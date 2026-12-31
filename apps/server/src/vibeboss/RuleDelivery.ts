@@ -1,5 +1,9 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Keep native identifiers out of file names.
 import * as NodeCrypto from "node:crypto";
+import {
+  isDelegatedAppThread,
+  type OrchestrationV2AppThread,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { RuleTarget } from "@t3tools/contracts/vibeboss";
 import * as Effect from "effect/Effect";
@@ -12,6 +16,7 @@ import type { NoteTarget } from "./ProjectMemory.ts";
 import * as Targets from "./RuleTargets.ts";
 import { atomic } from "./RulesVersions.ts";
 import * as Rules from "./VibeBoss.ts";
+import { IsSuperAgent } from "./superAgent/Identity.ts";
 
 const receipt = Schema.fromJsonString(
   Schema.Struct({
@@ -19,6 +24,8 @@ const receipt = Schema.fromJsonString(
     compactionId: Schema.NullOr(Schema.String),
     resetRunId: Schema.NullOr(Schema.String),
     attemptId: Schema.String,
+    commonHash: Schema.optional(Schema.String),
+    leadHash: Schema.optional(Schema.String),
   }),
 );
 const decode = Schema.decodeUnknownOption(receipt);
@@ -52,50 +59,105 @@ export const drop = Effect.fn("RuleDelivery.drop")(function* (
     yield* (yield* FileSystem.FileSystem).remove(file, { force: true }).pipe(Effect.ignore);
 });
 
+type RuleThread = Pick<OrchestrationV2AppThread, "id" | "projectId" | "lineage" | "delegatedFrom">;
+type InlineRules =
+  | { providers: readonly ServerProvider[]; target: RuleTarget }
+  | { common: string; lead: string };
+type Delivery = { inline?: InlineRules; nativeLead?: string };
+
+const isLeadSession = Effect.fn("RuleDelivery.isLeadSession")(function* (
+  instanceId: string,
+  leadInstanceId: string,
+  thread: RuleThread,
+) {
+  return (
+    instanceId === leadInstanceId &&
+    thread.lineage.parentThreadId === null &&
+    !isDelegatedAppThread(thread) &&
+    !(yield* (yield* IsSuperAgent)({ threadId: thread.id, projectId: thread.projectId }))
+  );
+});
+
 export const forInstance = Effect.fn("RuleDelivery.forInstance")(
   function* (
     instanceId: string,
     providers: readonly ServerProvider[],
     settings: Settings.ServerSettingsService["Service"],
+    thread: RuleThread,
   ) {
     const current = yield* settings.getSettings;
-    const target = Targets.resolve(providers, "", current).find(
-      (t) => t.delivery === "firstMessage" && t.providerInstanceIds.includes(instanceId),
+    const target = Targets.resolve(providers, "", current).find((t) =>
+      t.providerInstanceIds.includes(instanceId),
     );
-    return target ? { providers, target } : undefined;
+    if (!target) return;
+    if (!(yield* Rules.LeadRulesBySession)) {
+      return target.delivery === "firstMessage" ? { inline: { providers, target } } : undefined;
+    }
+    const config = yield* Rules.readConfig();
+    const lead = (yield* isLeadSession(instanceId, config.lead.providerInstanceId, thread))
+      ? Rules.renderLeadRules(config, providers)
+      : "";
+    if (target.id === "claude" || target.id === "codex") {
+      return lead ? { nativeLead: lead } : undefined;
+    }
+    const common =
+      target.delivery === "firstMessage"
+        ? Rules.renderRuleBody(config, target.id, false, providers)
+        : "";
+    return common || lead ? { inline: { common, lead } } : undefined;
   },
+  Effect.map((delivery): Delivery | undefined => delivery),
   Effect.orElseSucceed(() => undefined),
 );
 
+const fingerprint = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
+
 export const prepare = Effect.fn("RuleDelivery.prepare")(
   function* (
-    input: { providers: readonly ServerProvider[]; target: RuleTarget },
+    input: InlineRules,
     destination: Destination,
     session: NoteTarget,
     recovered: boolean,
   ) {
     const file = yield* fileFor(destination);
     const previous = yield* read(file);
-    if (
+    const sameSession =
       !recovered &&
       previous &&
       (previous.nativeThreadId === null || previous.nativeThreadId === session.nativeThreadId) &&
       previous.resetRunId === session.resetRunId &&
-      previous.compactionId === session.compactionId
-    ) {
+      previous.compactionId === session.compactionId;
+    const hashes =
+      "common" in input
+        ? { commonHash: fingerprint(input.common), leadHash: fingerprint(input.lead) }
+        : undefined;
+    const commonSent = sameSession && previous.commonHash === hashes?.commonHash;
+    const leadSent = sameSession && previous.leadHash === hashes?.leadHash;
+    if (commonSent && leadSent) {
       if (previous.nativeThreadId === null && session.nativeThreadId !== null)
         yield* atomic(file, encode({ ...previous, nativeThreadId: session.nativeThreadId }));
       return undefined;
     }
-    const config = yield* Rules.readConfig();
-    const isLead = input.target.providerInstanceIds.includes(config.lead.providerInstanceId);
-    const body = Rules.renderRuleBody(config, input.target.id, isLead, input.providers);
+    let body: string;
+    if ("common" in input) {
+      body = [commonSent ? "" : input.common, leadSent ? "" : input.lead]
+        .filter(Boolean)
+        .join("\n\n");
+      if (!body) return;
+    } else {
+      const config = yield* Rules.readConfig();
+      const isLead = input.target.providerInstanceIds.includes(config.lead.providerInstanceId);
+      body = Rules.renderRuleBody(config, input.target.id, isLead, input.providers);
+    }
     const env = yield* Effect.context<
       FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
     >();
     return {
       note: `<global_rules>\n${body}\n</global_rules>`,
-      accepted: atomic(file, encode(session)).pipe(Effect.provide(env), Effect.ignore),
+      accepted: atomic(file, encode({ ...session, ...hashes })).pipe(
+        Effect.provide(env),
+        Effect.ignore,
+      ),
       dropped: drop(destination, [session.attemptId]).pipe(Effect.provide(env)),
     };
   },

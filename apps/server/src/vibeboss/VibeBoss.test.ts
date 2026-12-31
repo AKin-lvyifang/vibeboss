@@ -6,6 +6,7 @@ import * as Guide from "./RulesGuide.ts";
 import * as RuleFileStartup from "./RuleFileStartup.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { VibeBossConfig } from "@t3tools/contracts/vibeboss";
@@ -840,6 +841,63 @@ it.effect(
           ),
         );
       }),
+    ),
+);
+
+it.effect(
+  "only the exact lead instance gets the Hermes message, never another account or fork",
+  () =>
+    withTeam(
+      Effect.gen(function* () {
+        const agents = [provider("primary", "acpRegistry"), provider("secondary", "acpRegistry")];
+        const settings = yield* Settings.ServerSettingsService;
+        yield* Rules.saveConfig(
+          {
+            ...config,
+            sharedRules: "Personal fact",
+            lead: { ...config.lead, providerInstanceId: "primary" },
+          },
+          agents,
+        );
+        const thread = {
+          id: ThreadId.make("main"),
+          projectId: ProjectId.make("project"),
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: ThreadId.make("main"),
+          },
+        };
+        const lead = yield* Delivery.forInstance("primary", agents, settings, thread);
+        if (!lead?.inline || !("lead" in lead.inline))
+          return assert.fail("Missing Hermes lead rules");
+        assert.include(lead.inline.lead, "@worker");
+        assert.equal(lead.inline.common, "");
+        assert.isUndefined(yield* Delivery.forInstance("secondary", agents, settings, thread));
+        assert.isUndefined(
+          yield* Delivery.forInstance("primary", agents, settings, {
+            ...thread,
+            id: ThreadId.make("fork"),
+            lineage: { ...thread.lineage, parentThreadId: thread.id, relationshipToParent: "fork" },
+          }),
+        );
+      }).pipe(
+        Effect.provideService(Rules.LeadRulesBySession, true),
+        Effect.provide(
+          Settings.layerTest({
+            providerInstances: Object.fromEntries(
+              ["primary", "secondary"].map((id) => [
+                id,
+                {
+                  driver: ProviderDriverKind.make("acpRegistry"),
+                  enabled: true,
+                  config: { agentId: "hermes-agent" },
+                },
+              ]),
+            ),
+          }),
+        ),
+      ),
     ),
 );
 
