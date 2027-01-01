@@ -133,6 +133,7 @@ const card = (
     // An idea put off has not started yet.
     ...(over.status === "waiting" && over.idea ? { leadThreadId: null, startedAt: null } : {}),
     report: over.report ? { ...over.report, openQuestions: openQuestions(over) } : null,
+    ...(over.report ? { hasReport: true } : {}),
   } as unknown as TaskCard,
 });
 

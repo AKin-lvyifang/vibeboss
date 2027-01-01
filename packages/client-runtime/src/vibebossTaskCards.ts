@@ -477,12 +477,14 @@ export function taskCardPrompt(card: TaskCardSummary): TaskCardPrompt | null {
     };
   }
   const options = askOptions(ask);
-  const buttons = taskCardOptionButtons(options, ask);
+  const buttons = taskCardOptionButtons(options, ask).filter(
+    ({ action }) => action.kind !== "view" || action.target !== "report" || card.hasReport,
+  );
   return {
     gate: ask.gate,
     ask,
     buttons:
-      ask.gate === "check" && !buttons.some((button) => button.tone === "view")
+      ask.gate === "check" && card.hasReport && !buttons.some((button) => button.tone === "view")
         ? [
             {
               id: "viewReport",

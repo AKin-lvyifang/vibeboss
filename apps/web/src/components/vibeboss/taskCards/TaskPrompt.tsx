@@ -27,8 +27,10 @@ export function TaskAnswers(props: {
   readonly inDetails?: boolean;
   /** Leaves out every way to look at something, beside the thing itself. */
   readonly answersOnly?: boolean;
+  /** In the panel a way to look at something is 2px wider than in a conversation. */
+  readonly inPanel?: boolean;
 }) {
-  const { entry, inDetails = false, answersOnly = false } = props;
+  const { entry, inDetails = false, answersOnly = false, inPanel = false } = props;
   const host = useTaskCardHost();
   const m = useMessages();
   const { card } = entry;
@@ -73,7 +75,7 @@ export function TaskAnswers(props: {
   return buttons.map((button) => (
     <Button
       key={button.id}
-      size={button.tone === "view" ? "card-text" : "card"}
+      size={button.tone !== "view" ? "card" : inPanel ? "card-view" : "card-text"}
       variant={
         button.tone === "view" ? "ghost-muted" : button.tone === "primary" ? "default" : "outline"
       }
@@ -176,7 +178,7 @@ export function TaskPrompt(props: {
         </code>
       )}
       <div className={css.answers}>
-        <TaskAnswers entry={entry} />
+        <TaskAnswers entry={entry} inPanel />
       </div>
     </>
   );

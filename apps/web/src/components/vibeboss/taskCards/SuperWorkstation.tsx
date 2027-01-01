@@ -68,6 +68,7 @@ export function SuperWorkstationView(
         <Tab
           selected={tab === "stats"}
           label={<T>Statistics</T>}
+          count={0}
           onSelect={() => onTabChange("stats")}
         />
       </div>

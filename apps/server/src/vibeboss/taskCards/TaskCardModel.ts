@@ -607,6 +607,7 @@ export function toCard(input: State): TaskCard {
       primaryPr(card.pullRequests),
     pullRequestCount: card.pullRequests.length,
     grants: grants.map(({ gate, scope, quote, at }) => ({ gate, scope, quote, at })),
+    ...(card.report ? { hasReport: true as const } : {}),
     ...(undo ? { undoableUntil: undo.until } : {}),
   };
 }

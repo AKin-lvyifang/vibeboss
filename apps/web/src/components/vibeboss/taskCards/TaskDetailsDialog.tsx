@@ -273,7 +273,7 @@ export function TaskDetailsDialog(props: {
   return (
     <Dialog open={entry !== null} onOpenChange={(open) => !open && props.onClose()}>
       <DialogPopup
-        className="max-h-[min(760px,100%)] max-w-150 overflow-hidden max-sm:max-h-[92dvh]"
+        className="max-h-[min(760px,100%)] max-w-150 overflow-hidden sm:self-center max-sm:max-h-[92dvh]"
         // The first button is a pull request, which would open its preview.
         initialFocus={() => headRef.current?.parentElement ?? true}
       >

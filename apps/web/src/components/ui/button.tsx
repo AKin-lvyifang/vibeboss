@@ -23,6 +23,8 @@ const buttonVariants = cva(
         card: "h-7 gap-1.5 px-[9px] text-[13px] leading-none in-data-touch-controls:max-md:h-8.5 in-data-touch-controls:max-md:px-3.5 sm:text-[13px]",
         "card-text":
           "h-7 gap-1 px-[7px] text-[13px] in-data-touch-controls:max-md:h-8.5 sm:text-[13px]",
+        "card-view":
+          "h-7 gap-1 px-2 text-[13px] in-data-touch-controls:max-md:h-8.5 sm:text-[13px]",
         "card-row":
           "h-6.5 px-2.5 text-[12.5px] leading-none in-data-touch-controls:max-md:h-7.5 sm:text-[12.5px]",
         "card-foot":

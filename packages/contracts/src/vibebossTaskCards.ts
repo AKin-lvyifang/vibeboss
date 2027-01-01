@@ -291,6 +291,8 @@ export const TaskCardSummary = Schema.Struct({
   autoStarted: Schema.optionalKey(Schema.Boolean),
   reworkCount: NonNegativeInt,
   ask: Schema.NullOr(TaskCardAsk),
+  /** The details have a report to open. */
+  hasReport: Schema.optionalKey(Schema.Literal(true)),
   waiting: Schema.NullOr(TaskCardWaiting),
   /** Counts up whenever the steps are drawn up again, or the description of a draft changes. */
   planVersion: PositiveInt,

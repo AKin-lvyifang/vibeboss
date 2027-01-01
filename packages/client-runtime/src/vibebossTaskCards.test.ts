@@ -389,9 +389,15 @@ describe("the question and its buttons", () => {
     ]);
   });
 
-  it("adds the report to a check", () => {
+  it("adds the report to a check once there is one", () => {
     const card = summary("a", { status: "check", ask: ask({ gate: "check" }) });
     expect(taskCardPrompt(card)?.buttons.map((button) => button.action)).toEqual([
+      { kind: "rework" },
+      { kind: "option", optionId: "accept" },
+    ]);
+    expect(
+      taskCardPrompt({ ...card, hasReport: true })?.buttons.map((button) => button.action),
+    ).toEqual([
       { kind: "view", target: "report" },
       { kind: "rework" },
       { kind: "option", optionId: "accept" },
