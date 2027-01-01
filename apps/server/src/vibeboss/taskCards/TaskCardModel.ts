@@ -337,6 +337,33 @@ export function rework(s: State, at: string, activeRequest = false): State {
   };
 }
 export const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
+// Compare normalized text but retain the original clause for correction.
+export function incompleteQuote(source: Source, key: string) {
+  const text = clean(source.text);
+  const first = text.indexOf(key);
+  const boundaries = new Set([0]);
+  let offset = 0,
+    original = "";
+  for (const part of source.text.split(/(?<=[，。、！？；：,.!?;:…\r\n\u2028\u2029])/u)) {
+    const start = offset;
+    offset += clean(part).length;
+    if (start < first + key.length && offset > first) original += part;
+    boundaries.add(offset);
+  }
+  for (const start of boundaries) {
+    if (boundaries.has(start + key.length) && text.startsWith(key, start)) return;
+  }
+  return original.trim();
+}
+
+export function tellSource(messages: readonly Source[], quote: string) {
+  const key = clean(quote);
+  const source = key ? messages.findLast((s) => clean(s.text).includes(key)) : undefined;
+  // A paraphrase stays attributed to the agent. A truncated quote must not be sent.
+  if (source && incompleteQuote(source, key) !== undefined)
+    return new TaskCardError({ code: "forbidden", detail: "转达要用完整的一句。" });
+  return source;
+}
 export function verified(sources: readonly Source[], quote: string) {
   const key = clean(quote);
   return key

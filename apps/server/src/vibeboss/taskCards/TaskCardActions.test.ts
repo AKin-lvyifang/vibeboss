@@ -9,6 +9,8 @@ import {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { guard } from "../../mcp/toolkits/taskCards/access.ts";
+import { toolkit } from "../../mcp/toolkits/taskCards/tools.ts";
+import * as Tool from "effect/ai/Tool";
 import type { Runtime } from "./TaskCardRuntime.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -680,7 +682,7 @@ it.effect.each(["merge", "ship", "approve"] as const)(
       }
     }).pipe(Effect.provide(db)),
 );
-it.effect("keeps ordinary replies and forwards quotable by substring", () =>
+it.effect("permits short ordinary answers but never attributes a fragment to the user", () =>
   Effect.gen(function* () {
     const { api, store, io, sent } = yield* fixture;
     yield* store.create(active);
@@ -691,8 +693,10 @@ it.effect("keeps ordinary replies and forwards quotable by substring", () =>
       card: 1,
       answer: { askId, text: "蓝色", quote: "蓝色", option: "o0" },
     });
-    yield* api.update(me, { card: 1, tell: "改成蓝色" });
-    expect(sent).toMatchObject([{ user: true }, { user: true }]);
+    expect((yield* Effect.flip(api.update(me, { card: 1, tell: "改成蓝色" }))).detail).toContain(
+      "转达要用完整的一句",
+    );
+    expect(sent).toMatchObject([{ user: true }]);
   }).pipe(Effect.provide(db)),
 );
 it.effect("only the chosen plan approval permits finishing, while text remains quotable", () =>
@@ -1467,3 +1471,70 @@ it.effect(
       ).toContain("allow");
     }).pipe(Effect.provide(db)),
 );
+
+it.effect("rejects a negation cut out of a forward, including after choosing a card", () =>
+  Effect.gen(function* () {
+    const { api, store, io, ops, timeline, sent } = yield* fixture;
+    const c = yield* store.create(active);
+    io.origin = () => Effect.succeed({ messages: [msg("不要合并")] });
+    const rejected = yield* Effect.flip(api.update(me, { card: 1, tell: "合并", rework: true }));
+    expect(rejected.detail).toContain("转达要用完整的一句");
+    expect(yield* store.get("a")).toEqual(c);
+    expect(timeline).toEqual([]);
+    io.readRecord = () =>
+      Effect.succeed({
+        threadId: superId,
+        recordId: "old",
+        revision: 1,
+        body: {
+          kind: "choose",
+          cards: [ops.recordCard(c)],
+          picked: null,
+          allowNew: true,
+          question: "哪一张",
+          tell: "合并",
+          messageIds: [user.messageId],
+        },
+      });
+    const retry = yield* Effect.flip(
+      ops.record({
+        kind: "record",
+        cardId: null,
+        requestId: "choose",
+        input: {
+          threadId: superId,
+          recordId: "old",
+          action: { kind: "choose", card: ops.recordCard(c) },
+        },
+      }),
+    );
+    expect(retry.detail).toContain("转达要用完整的一句");
+    expect(sent).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("forwards a complete clause or consecutive clauses with user attribution", () =>
+  Effect.gen(function* () {
+    const { api, store, io, sent } = yield* fixture;
+    yield* store.create(active);
+    const original = msg("灵动岛加个阴影，页脚先别动。");
+    io.origin = () => Effect.succeed({ messages: [original] });
+    for (const tell of ["灵动岛加个阴影", "灵动岛加个阴影，页脚先别动"]) {
+      yield* api.update(me, { card: 1, tell });
+      expect(sent.at(-1)).toMatchObject({ user: true, text: "#1 " + tell });
+      expect(Tools.peerSources([original], { card: 1, tell })).toEqual([original]);
+    }
+  }).pipe(Effect.provide(db)),
+);
+it("rejects partial user forwards before sending them to a linked computer", () => {
+  expect(Tools.peerSources([msg("不要合并")], { card: 1, tell: "合并" })).toMatchObject({
+    code: "forbidden",
+    detail: expect.stringContaining("转达要用完整的一句"),
+  });
+});
+it("shows one-time and standing approval examples to the model on both grant tools", () => {
+  for (const tool of [toolkit.tools.task_card_open, toolkit.tools.task_card_update]) {
+    const description = Tool.getDescription(tool);
+    expect(description).toMatch(/allow\.standing.*true.*做完就合并.*以后都直接发/u);
+    expect(description).toMatch(/false.*可以合并/u);
+  }
+});

@@ -63,22 +63,34 @@ function approvalSource(
     )
   )
     return error("forbidden", "用户后来改过主意，请重新问。");
-  // Compare as before, but preserve the original clause boundaries and wording for retries.
-  const text = clean(source.text);
-  const first = text.indexOf(key);
-  const boundaries = new Set([0]);
-  let offset = 0,
-    original = "";
-  for (const part of source.text.split(/(?<=[，。、！？；：,.!?;:…\r\n\u2028\u2029])/u)) {
-    const start = offset;
-    offset += clean(part).length;
-    if (start < first + key.length && offset > first) original += part;
-    boundaries.add(offset);
+  const fragment = Model.incompleteQuote(source, key);
+  return fragment === undefined
+    ? source
+    : error("forbidden", "请完整引用用户原话后重试。原句为「" + fragment + "」");
+}
+// Use the same quotation rules at both ends. The caller cannot supply message provenance.
+export function peerSources(
+  messages: readonly Model.Source[],
+  i: TaskCardOpenInput | TaskCardUpdateInput,
+) {
+  const selected = new Set<Model.Source>();
+  for (const grant of i.allow ?? []) {
+    const source = approvalSource(messages, grant.quote);
+    if (Model.isError(source)) return source;
+    selected.add(source);
   }
-  for (const start of boundaries) {
-    if (boundaries.has(start + key.length) && text.startsWith(key, start)) return source;
+  if ("answer" in i && i.answer?.quote) {
+    const source = verified(messages, i.answer.quote);
+    if (!source) return error("forbidden", "请引用用户本人在本次对话中的原话。");
+    selected.add(source);
   }
-  return error("forbidden", "请完整引用用户原话后重试。原句为「" + original.trim() + "」");
+  if ("tell" in i && i.tell) {
+    const source = Model.tellSource(messages, i.tell);
+    if (!source || Model.isError(source))
+      return source ?? error("forbidden", "转达要用完整的一句。");
+    selected.add(source);
+  }
+  return [...selected];
 }
 function rank(cards: readonly Model.State[], query?: string) {
   if (!query) return cards;
@@ -652,7 +664,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
           )
         : verified(sources, i.answer.quote)
       : i.tell
-        ? verified(current.messages, i.tell)
+        ? Model.tellSource(current.messages, i.tell)
         : undefined;
     if (Model.isError(source)) return yield* source;
     if (i.answer?.quote && !source)

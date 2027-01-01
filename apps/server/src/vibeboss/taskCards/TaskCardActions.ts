@@ -886,9 +886,11 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       const messages = body.messageIds?.length
         ? (yield* io.origin(threadId, body.messageIds)).messages
         : [];
+      const source = body.tell ? Model.tellSource(messages, body.tell) : undefined;
+      if (Model.isError(source)) return yield* source;
       if (action.card && body.tell) {
         yield* forward(yield* store.get(pick), "choice:" + op.requestId, body.tell, {
-          source: Model.verified(messages, body.tell),
+          source,
           messages,
         });
       } else
