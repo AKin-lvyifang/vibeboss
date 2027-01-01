@@ -190,6 +190,34 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+describe("ClientSettings chat appearance", () => {
+  it("keeps an explicit default spacing distinct from following the theme", () => {
+    const defaults = decodeClientSettings({});
+    expect(defaults.chatTypography).toEqual({ fontFamily: "", fontSize: null, lineSpacing: null });
+    expect(defaults.chatWallpaper).toEqual({ id: null, intensity: 15 });
+    const decoded = decodeClientSettings({
+      chatTypography: { fontSize: 20, lineSpacing: "default" },
+      chatWallpaper: { id: "local", intensity: 24 },
+    });
+    expect(decoded.chatTypography).toEqual({
+      fontFamily: "",
+      fontSize: 20,
+      lineSpacing: "default",
+    });
+    expect(decoded.chatWallpaper).toEqual({ id: "local", intensity: 24 });
+    expect(decodeClientSettings(encodeClientSettings(decoded))).toEqual(decoded);
+  });
+
+  it.each([
+    { chatTypography: { fontSize: 25 } },
+    { chatTypography: { lineSpacing: "large" } },
+    { chatWallpaper: { intensity: 95 } },
+    { chatWallpaper: { id: "x".repeat(65) } },
+  ])("rejects an invalid override %o", (override) => {
+    expect(() => decodeClientSettings(override)).toThrow();
+  });
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],

@@ -4,7 +4,7 @@ import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
 
 import type { MessageResolver } from "../i18n/messages";
 import { useCustomThemes } from "../hooks/useCustomThemes";
-import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
+import { useVibeBossThemeLibrary } from "../vibebossThemes/useVibeBossThemeLibrary";
 import { useTheme } from "../hooks/useTheme";
 import { getThemeDefinition } from "../themePalette";
 import {
@@ -41,7 +41,7 @@ export function notifyThemeSaveFailure(m: MessageResolver): void {
 // sources as arguments would leave it hook-free, and the compiler would cache nothing.
 function useThemeCards() {
   const customThemes = useCustomThemes();
-  const environmentThemes = useEnvironmentThemeDefinitions();
+  const environmentThemes = useVibeBossThemeLibrary();
   const seen = new Set<string>();
   return [
     ...STANDARD_THEME_CARDS.map((card) => ({ ...card, id: null })),

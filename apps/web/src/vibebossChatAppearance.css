@@ -1,0 +1,227 @@
+/* The selectors also paint the small, non-interactive example in Appearance.
+   No override is emitted for controls left on "Theme". */
+html[data-vb-background] {
+  --vb-chat-tint: color-mix(in srgb, var(--primary) var(--vb-chat-intensity), transparent);
+}
+
+html[data-vb-background="glow"] {
+  --vb-chat-pattern:
+    radial-gradient(ellipse at 2% 5%, var(--vb-chat-tint), transparent 60%),
+    radial-gradient(ellipse at 100% 100%, var(--vb-chat-tint), transparent 56%);
+  --vb-chat-pattern-size: 100% 100%;
+}
+
+html[data-vb-background="dots"] {
+  --vb-chat-pattern: radial-gradient(circle, var(--vb-chat-tint) 1px, transparent 1.3px);
+  --vb-chat-pattern-size: 18px 18px;
+}
+
+html[data-vb-background="grid"] {
+  --vb-chat-pattern:
+    linear-gradient(var(--vb-chat-tint) 1px, transparent 1px),
+    linear-gradient(90deg, var(--vb-chat-tint) 1px, transparent 1px);
+  --vb-chat-pattern-size: 24px 24px;
+}
+
+html[data-vb-wallpaper="ready"] {
+  --vb-chat-veil: color-mix(in srgb, transparent var(--vb-photo-intensity), var(--background));
+  --vb-chat-pattern:
+    linear-gradient(var(--vb-chat-veil), var(--vb-chat-veil)), var(--vb-chat-image);
+  --vb-chat-pattern-size: cover;
+}
+
+html:is([data-vb-background], [data-vb-wallpaper="ready"])
+  :is([data-workspace-area="conversation"], [data-vb-chat-preview]) {
+  background-color: var(--background);
+  background-image: var(--vb-chat-pattern);
+  background-repeat: repeat;
+  background-size: var(--vb-chat-pattern-size);
+  background-position: center;
+}
+
+/* Artwork is part of the preset background. A missing photo falls back to the
+   complete preset, including the illustration in the gutter. */
+html:is([data-vb-background], [data-vb-wallpaper="ready"])
+  [data-workspace-area="conversation"]::before {
+  content: none;
+}
+
+html:not([data-vb-wallpaper="missing"]) [data-vb-wallpaper-warning] {
+  display: none;
+}
+
+html[data-vb-border] [data-user-message-bubble]:has(.chat-markdown),
+html[data-vb-border] [data-slot="composer-host"],
+html[data-vb-border] [data-chat-composer-main-surface] {
+  box-shadow: none;
+}
+
+html[data-vb-border] [data-user-message-bubble]:has(.chat-markdown) {
+  outline: var(--vb-chat-stroke) var(--primary);
+  outline-offset: -2px;
+}
+
+html[data-vb-border] :is([data-slot="composer-host"], [data-chat-composer-main-surface])::after {
+  border: var(--vb-chat-stroke) color-mix(in srgb, var(--primary) 75%, var(--border));
+  box-shadow: none;
+}
+
+html[data-vb-border] [data-slot="composer-host"]:focus-within::after {
+  border-color: var(--primary);
+}
+
+/* An attached question shares the host's frame. Keep the inner rule a divider. */
+html[data-vb-border] [data-slot="composer-host"]:has([data-pending-user-input-toggle])::after {
+  border: var(--vb-chat-stroke) var(--vb-question-edge, var(--primary));
+}
+
+html[data-vb-border="none"] [data-slot="composer-host"]:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+html[data-vb-radius]
+  :is(
+    [data-user-message-bubble]:has(.chat-markdown),
+    [data-slot="composer-host"],
+    [data-chat-composer-main-surface]
+  ),
+html[data-vb-radius] :is([data-slot="composer-shell"], [data-slot="composer-host"])::before,
+html[data-vb-radius] :is([data-slot="composer-host"], [data-chat-composer-main-surface])::after {
+  border-radius: var(--vb-chat-radius);
+}
+
+html[data-vb-font] [data-message-role] .chat-markdown {
+  font-family: var(--vb-chat-font);
+}
+
+html[data-vb-size] [data-message-role] .chat-markdown {
+  font-size: var(--vb-chat-size);
+}
+
+html[data-vb-spacing="compact"] [data-message-role] .chat-markdown {
+  line-height: 1.4;
+}
+
+html[data-vb-spacing="relaxed"] [data-message-role] .chat-markdown {
+  line-height: 1.95;
+}
+
+html[data-vb-bubble] [data-user-message-bubble]:has(.chat-markdown) {
+  background-color: color-mix(in srgb, var(--vb-bubble-tint) 22%, var(--background));
+  color: var(--foreground);
+  --message-foreground: var(--foreground);
+}
+
+html[data-vb-weight] [data-message-role] .chat-markdown :is(strong, b) {
+  font-weight: var(--vb-weight);
+}
+
+html.dark {
+  --vb-marker-opacity: 26%;
+}
+
+html[data-vb-bold] [data-message-role] .chat-markdown :is(strong, b) {
+  background: var(--vb-bold-fill);
+  text-decoration: var(--vb-bold-line);
+  text-underline-offset: 0.2em;
+  box-decoration-break: clone;
+}
+
+html[data-vb-italic] [data-message-role] .chat-markdown :is(em, i) {
+  background: var(--vb-italic-fill);
+  text-decoration: var(--vb-italic-line);
+  text-underline-offset: 0.2em;
+  box-decoration-break: clone;
+}
+
+html[data-vb-underline] [data-message-role] .chat-markdown :is(u, a) {
+  background: var(--vb-underline-fill);
+  text-decoration: var(--vb-underline-line);
+  text-underline-offset: 0.2em;
+  box-decoration-break: clone;
+}
+
+/* The floating editor sits above the usual toast layer, covering previews on narrow screens. */
+html[data-theme-id="__preview"] [data-slot="toast-viewport"] {
+  z-index: 111;
+}
+
+html[data-vb-notification="soft"]
+  :is([data-slot="toast"], [data-slot="toast-popup"], [data-slot="tooltip-popup"]) {
+  border-radius: 16px;
+  background-image: none;
+  box-shadow: 0 7px 22px #0002;
+}
+
+html[data-vb-notification="outline"]
+  :is([data-slot="toast"], [data-slot="toast-popup"], [data-slot="tooltip-popup"]) {
+  border-radius: 5px;
+  background-image: none;
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+html[data-vb-notification="sticker"]
+  :is([data-slot="toast"], [data-slot="toast-popup"], [data-slot="tooltip-popup"]) {
+  border-radius: 10px 6px 12px 6px;
+  background-image: none;
+  box-shadow:
+    inset 0 0 0 1.5px currentColor,
+    3px 3px 0 var(--primary);
+}
+
+/* Never animate recycled message rows. Keep independent transforms for the
+   existing drag, popover positioning and toast stack logic. */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-vb-motion="subtle"] {
+    --vb-feedback: 130ms ease-out;
+    --vb-press: 0.975;
+  }
+  html[data-vb-motion="spring"] {
+    --vb-feedback: 300ms cubic-bezier(0.2, 1.7, 0.4, 1);
+    --vb-press: 0.91;
+  }
+  html:is([data-vb-motion="spring"], [data-vb-motion="subtle"])
+    :is([data-slot="button"], [data-slot="sidebar-menu-button"]):not(:disabled) {
+    transition:
+      scale var(--vb-feedback),
+      background-color 140ms,
+      color 140ms,
+      box-shadow 140ms;
+  }
+  html:is([data-vb-motion="spring"], [data-vb-motion="subtle"])
+    :is([data-slot="button"], [data-slot="sidebar-menu-button"]):not(:disabled):active {
+    scale: var(--vb-press);
+    rotate: none;
+  }
+  html:is([data-vb-motion="spring"], [data-vb-motion="subtle"])
+    :is([data-slot="toast"], [data-slot="toast-popup"], [data-slot="tooltip-popup"]) {
+    animation: vb-arrive var(--vb-feedback);
+  }
+}
+@keyframes vb-arrive {
+  from {
+    opacity: 0;
+    scale: 0.93;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+html[data-vb-motion="none"]
+  :is(
+    [data-slot="button"],
+    [data-slot="sidebar-menu-button"],
+    [data-slot="toast"],
+    [data-slot="toast-popup"],
+    [data-slot="tooltip-popup"],
+    [data-slot="composer-banner"]:has([data-pending-user-input-toggle])
+      [role="group"]
+      button[aria-pressed]:not(:disabled)
+  ) {
+  animation: none;
+  transition-duration: 0s;
+  scale: none;
+  rotate: none;
+}

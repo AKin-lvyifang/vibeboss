@@ -402,6 +402,7 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
       })),
     })),
     labels: {
+      customize: resolve(msg("Customize")),
       todos: resolve(msg`To-dos`),
       todoDone: resolve(msg({ context: "button, marks a to-do done" })`Done`),
       todoDoneAll: resolve(msg`Complete all`),

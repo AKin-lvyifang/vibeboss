@@ -1,0 +1,329 @@
+/* Blackened steel, abraded hazard paint and oxide around the seams. */
+:root {
+  --vb-question-edge: var(--worn-seam);
+  --vb-question-divider: 3px double var(--worn-seam);
+  --vb-question-heading: linear-gradient(100deg, var(--worn-dust), transparent);
+  --vb-question-selected: var(--worn-stripes) left / 5px 100% no-repeat, var(--sidebar-row-active);
+  --vb-question-pressed: inset 0 0 0 1.5px var(--worn-rust);
+  --vb-question-corner: 3px;
+  --worn-metal: #282724;
+  --worn-seam: #594133;
+  --worn-rust: #ab3b0d;
+  --worn-lit: #ff9a29;
+  --worn-dust: #c450202d;
+  --worn-grime: #46271957;
+  --worn-cut: #5b2b1d59;
+  --worn-chip: #fcf2d6c9;
+  --worn-bolt: radial-gradient(
+    circle,
+    #29251f 0 1px,
+    #b6a384 1.5px 3px,
+    #433026 3.5px 4px,
+    transparent 4.5px
+  );
+  --worn-stripes: repeating-linear-gradient(-53deg, #211e1c 0 10px, #f8a324 10px 20px);
+  --worn-scars: linear-gradient(
+    131deg,
+    transparent 29%,
+    var(--worn-cut) 29.5% 31%,
+    var(--worn-chip) 31% 32%,
+    transparent 32.5% 36%,
+    var(--worn-cut) 36.5% 37.5%,
+    transparent 38% 44%,
+    var(--worn-cut) 44.5% 47%,
+    var(--worn-chip) 47.5% 48%,
+    transparent 49%
+  );
+  --worn-scrapes: repeating-linear-gradient(
+    161deg,
+    transparent 0 7px,
+    var(--worn-chip) 7px 8px,
+    transparent 9px 14px,
+    var(--worn-cut) 14px 15px,
+    transparent 15px 25px
+  );
+  --worn-fleck: radial-gradient(ellipse at 30% 60%, var(--worn-cut) 0 7%, transparent 10%);
+  --brand-band: var(--sidebar);
+  --brand-band-soft: var(--sidebar-row-active);
+  --radius: 0.3rem;
+}
+:root.dark {
+  --worn-seam: #ad8a66;
+  --worn-rust: #e26526;
+  --worn-dust: #ed6d2830;
+  --worn-grime: #0504049c;
+  --worn-cut: #eb95488a;
+  --worn-chip: #f9f0c959;
+}
+
+[data-vibeboss-rail] {
+  background:
+    var(--worn-scrapes) top / 100% 58px no-repeat,
+    var(--worn-stripes) right / 5px 100% no-repeat,
+    linear-gradient(115deg, #4a3524, #292623 28% 78%, #68301a);
+  color: #ffe5b9;
+}
+[data-vibeboss-rail] :is(button, a, [data-slot="sidebar-menu-button"]) {
+  color: #ffe5b9;
+  border-radius: 2px;
+}
+[data-vibeboss-rail]
+  :is(button, a, [data-slot="sidebar-menu-button"]):is(:hover, [data-active="true"]) {
+  color: #25180c;
+  background-color: var(--worn-lit);
+  box-shadow:
+    inset 0 0 0 1px #ffcf7e,
+    2px 2px #100f0e;
+}
+
+[data-slot="sidebar-inner"],
+[data-vibeboss-split-column] {
+  background-image:
+    var(--worn-scars), var(--worn-scars), var(--worn-scrapes), var(--worn-stripes),
+    var(--worn-bolt), var(--worn-bolt),
+    radial-gradient(ellipse at 2% 0, var(--worn-grime), transparent 69%),
+    radial-gradient(ellipse at 98% 100%, var(--worn-grime), transparent 67%),
+    linear-gradient(90deg, var(--worn-dust), transparent 15% 91%, var(--worn-dust));
+  background-size:
+    105px 65px,
+    132px 82px,
+    100% 18px,
+    100% 10px,
+    15px 15px,
+    15px 15px,
+    100% 185px,
+    100% 160px,
+    100% 100%;
+  background-position:
+    left -14px top,
+    right -34px bottom 5px,
+    center bottom,
+    center bottom,
+    left bottom 10px,
+    right 6px bottom 10px,
+    left top,
+    right bottom,
+    center;
+  box-shadow:
+    inset -3px 0 var(--worn-metal),
+    inset -5px 0 var(--worn-rust);
+}
+
+[data-sidebar-row][aria-current]:not([aria-current="false"]) {
+  border-radius: 2px;
+  background:
+    var(--worn-scars) right -18px top / 67px 28px no-repeat,
+    var(--worn-stripes) left / 7px 100% no-repeat,
+    var(--sidebar-row-active);
+  box-shadow:
+    inset 0 0 0 2px var(--worn-rust),
+    1px 2px var(--worn-metal);
+}
+
+[data-chat-header] {
+  background:
+    var(--worn-scrapes) left bottom / 100% 7px no-repeat,
+    var(--worn-stripes) left bottom / 100% 6px no-repeat,
+    linear-gradient(175deg, var(--worn-dust), transparent 55%),
+    var(--card);
+  box-shadow: inset 0 -1px var(--worn-metal);
+}
+[data-chat-header] [data-slot="workspace-breadcrumb-text"],
+[data-settings-page-scroll] h2,
+.chat-markdown :is(h1, h2, h3) {
+  font-family: "Avenir Next Condensed", "Arial Narrow", var(--font-sans);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+[data-workspace-area="conversation"],
+[data-vb-chat-preview] {
+  background-color: var(--background);
+  background-image:
+    var(--worn-scars), var(--worn-scars), var(--worn-scars), var(--worn-fleck), var(--worn-fleck),
+    var(--worn-scrapes), var(--worn-scrapes),
+    radial-gradient(ellipse at 100% 0, var(--worn-grime), transparent 69%),
+    radial-gradient(ellipse at 0 94%, var(--worn-grime), transparent 68%),
+    linear-gradient(90deg, var(--worn-dust), transparent 14% 84%, var(--worn-dust)),
+    repeating-linear-gradient(
+      104deg,
+      transparent 0 5px,
+      color-mix(in srgb, var(--foreground) 3%, transparent) 5px 6px
+    );
+  background-position:
+    right -55px top -36px,
+    left -86px bottom 6%,
+    left -42px top -22px,
+    right 26px top 5%,
+    left 16px bottom 13%,
+    left center,
+    right center,
+    right top,
+    left bottom,
+    center,
+    center;
+  background-size:
+    265px 204px,
+    240px 232px,
+    135px 119px,
+    53px 40px,
+    39px 48px,
+    11px 100%,
+    10px 100%,
+    36% 45%,
+    34% 50%,
+    100% 100%,
+    auto;
+  background-repeat: no-repeat;
+  box-shadow:
+    inset 0 0 0 2px var(--worn-seam),
+    inset 0 0 20px var(--worn-grime);
+}
+
+[data-user-message-bubble],
+[data-slot="composer-host"],
+[data-thread-details-card],
+[data-slot="toast"],
+[data-slot="tooltip-popup"] {
+  border-radius: 3px 6px 3px 2px;
+  background-image:
+    var(--worn-scars), var(--worn-bolt), var(--worn-bolt),
+    linear-gradient(100deg, transparent 73%, var(--worn-dust));
+  background-size:
+    66px 26px,
+    12px 12px,
+    12px 12px,
+    100% 100%;
+  background-position:
+    right -12px top,
+    left top,
+    right bottom,
+    center;
+  background-repeat: no-repeat;
+  box-shadow:
+    inset 0 0 0 2px var(--worn-seam),
+    inset 0 0 0 4px var(--worn-dust),
+    2px 3px 0 var(--worn-metal),
+    4px 5px 0 var(--worn-rust);
+}
+
+[data-slot="composer-host"] {
+  background-color: var(--card);
+  background-image:
+    var(--worn-scrapes), var(--worn-stripes), var(--worn-scars), var(--worn-bolt), var(--worn-bolt),
+    var(--worn-bolt), var(--worn-bolt),
+    linear-gradient(100deg, var(--worn-dust), transparent 19% 84%, var(--worn-dust));
+  background-size:
+    32% 8px,
+    32% 7px,
+    86px 39px,
+    14px 14px,
+    14px 14px,
+    14px 14px,
+    14px 14px,
+    100% 100%;
+  background-position:
+    right 23px top,
+    right 23px top 1px,
+    right -24px top,
+    left top,
+    right top,
+    left bottom,
+    right bottom,
+    center;
+  box-shadow:
+    inset 0 0 0 2px var(--worn-seam),
+    inset 0 0 0 5px var(--worn-dust),
+    0 4px 0 var(--worn-metal),
+    0 7px 0 var(--worn-rust);
+}
+
+[data-slot="composer-host"]:focus-within {
+  box-shadow:
+    inset 0 0 0 2px var(--worn-rust),
+    inset 0 0 0 4px var(--worn-dust),
+    0 4px 0 var(--worn-metal),
+    0 7px 0 var(--worn-lit);
+}
+
+.chat-markdown-codeblock,
+[data-slot="dialog-popup"],
+[data-slot="menu-popup"],
+[data-slot="popover-popup"] {
+  border-radius: 3px;
+  border-color: var(--worn-seam);
+  box-shadow:
+    3px 3px 0 var(--worn-metal),
+    5px 5px 0 var(--worn-rust);
+}
+[data-slot="input"],
+[data-slot="button"],
+[data-slot="select-trigger"] {
+  border-radius: 2px;
+}
+[data-slot="scroll-area-thumb"] {
+  border-radius: 2px;
+  background-color: var(--worn-seam);
+}
+@media (max-width: 700px) {
+  [data-workspace-area="conversation"] {
+    background-size:
+      76px 55px,
+      102px 62px,
+      67px 49px,
+      0 0,
+      0 0,
+      3px 100%,
+      3px 100%,
+      26% 25%,
+      25% 35%,
+      100% 100%,
+      auto;
+    box-shadow: inset 0 0 0 1px var(--worn-seam);
+  }
+}
+
+/* The badge sits in the gutter. Fade to a watermark where a line of type might cross it. */
+[data-workspace-area="conversation"]::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  background: var(--theme-background-image, var(--vb-art-salvage, none)) no-repeat right 12px bottom
+    23%;
+  background-size: clamp(
+      142px,
+      calc((100% - var(--chat-content-max-width, 46rem)) / 2 - 20px),
+      346px
+    )
+    auto;
+  mask-image: linear-gradient(
+    to left,
+    #000 calc((100% - var(--chat-content-max-width, 46rem)) / 2 - 28px),
+    #0001 calc((100% - var(--chat-content-max-width, 46rem)) / 2)
+  );
+}
+
+[data-slot="sidebar-inner"],
+[data-vibeboss-split-column] {
+  background-repeat: no-repeat;
+}
+
+@media (max-width: 700px), (forced-colors: active) {
+  [data-workspace-area="conversation"]::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is([data-slot="button"], [data-slot="sidebar-menu-button"]):not(:disabled) {
+    transition:
+      background-color 140ms,
+      color 140ms,
+      box-shadow 140ms,
+      scale 120ms;
+  }
+  :is([data-slot="button"], [data-slot="sidebar-menu-button"]):not(:disabled):active {
+    scale: 0.95;
+  }
+}

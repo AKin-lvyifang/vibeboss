@@ -128,6 +128,13 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
+import { changeChatWallpaper } from "../../vibebossChatPreferences";
+import {
+  DEFAULT_HUD_STYLE,
+  useHudStyle,
+  useHudCorners,
+  useHudMotion,
+} from "../../vibebossAppearance";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { VibeBossCommunityRows } from "./VibeBossCommunityRows";
@@ -470,6 +477,9 @@ function AboutVersionSection() {
 }
 
 export function useSettingsRestore(onRestored?: () => void) {
+  const [hudStyle, setHudStyle] = useHudStyle();
+  const [hudCorners, setHudCorners] = useHudCorners();
+  const [hudMotion, setHudMotion] = useHudMotion();
   const messages = useMessages();
   const gt = useGT();
   const [hiddenNavigationEntries, setHiddenNavigationEntries] = useHiddenNavigationEntries();
@@ -491,8 +501,21 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection ?? null,
   );
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
+  const isHudStyleDirty =
+    hudStyle !== DEFAULT_HUD_STYLE || hudCorners !== "auto" || hudMotion !== "theme";
+  const isWallpaperDirty = !Equal.equals(
+    settings.chatWallpaper,
+    DEFAULT_UNIFIED_SETTINGS.chatWallpaper,
+  );
+  const isMessageFontDirty = !Equal.equals(
+    settings.chatTypography,
+    DEFAULT_UNIFIED_SETTINGS.chatTypography,
+  );
 
   const changedSettingLabels = [
+    ...(isWallpaperDirty ? [gt`Background photo`] : []),
+    ...(isMessageFontDirty ? [gt`Message font`] : []),
+    ...(isHudStyleDirty ? [gt`Strip style`] : []),
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
     ...(theme !== "system" ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
@@ -738,6 +761,20 @@ export function useSettingsRestore(onRestored?: () => void) {
       rollbackThemeState();
       notifyThemeRestoreFailure();
       return;
+    }
+    if (isWallpaperDirty || isMessageFontDirty) {
+      try {
+        await changeChatWallpaper("reset");
+      } catch {
+        rollbackThemeState();
+        notifyThemeRestoreFailure();
+        return;
+      }
+    }
+    if (isHudStyleDirty) {
+      setHudStyle(DEFAULT_HUD_STYLE);
+      setHudCorners("auto");
+      setHudMotion("theme");
     }
     updateSettings({
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,

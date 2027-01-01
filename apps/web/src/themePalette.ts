@@ -34,6 +34,7 @@ import {
   isThemeCss,
   isThemeId,
   isThemeLabel,
+  parseThemeChat,
   parseThemeCollection,
   parseThemeFile as parseSharedThemeFile,
   parseThemeSyntax,
@@ -71,6 +72,8 @@ import {
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
+import { setThemeChatStyle } from "./vibebossChatAppearance";
+import { VIBEBOSS_STYLE_THEMES } from "./vibebossThemes";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
 export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
@@ -218,6 +221,7 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
   if (value.variants !== undefined && variants === null) return null;
   const collection = parseThemeCollection(value.collection);
   const syntax = parseThemeSyntax(value.syntax);
+  const chat = parseThemeChat(value.chat);
 
   return {
     id: value.id,
@@ -226,6 +230,7 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
     colors,
     ...(variants ? { variants } : {}),
     ...(syntax ? { syntax } : {}),
+    ...(chat ? { chat } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(isThemeCss(value.css) && value.css.length > 0 ? { css: value.css } : {}),
@@ -333,6 +338,7 @@ function environmentThemeDefinition(theme: EnvironmentTheme): ThemeDefinition {
       ? { managed: true }
       : {}),
     ...(theme.css ? { css: theme.css } : {}),
+    ...(theme.chat ? { chat: theme.chat } : {}),
   };
 }
 
@@ -550,6 +556,7 @@ export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | nu
     BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId) ??
     getCustomThemes().find((definition) => definition.id === themeId) ??
     getEnvironmentThemes().find((definition) => definition.id === themeId) ??
+    VIBEBOSS_STYLE_THEMES.find((definition) => definition.id === themeId) ??
     null
   );
 }
@@ -803,6 +810,7 @@ export function serializeThemeFile(theme: ThemeDefinition): string {
     ...(canonicalTheme.collection ? { collection: canonicalTheme.collection } : {}),
     ...(canonicalTheme.managed ? { managed: true } : {}),
     ...(canonicalTheme.css ? { css: canonicalTheme.css } : {}),
+    ...(canonicalTheme.chat ? { chat: canonicalTheme.chat } : {}),
     ...(canonicalTheme.syntax ? { syntax: canonicalTheme.syntax } : {}),
   };
   return `${JSON.stringify(file, null, 2)}\n`;
@@ -820,6 +828,7 @@ export function applyThemeColorPreview(
   appearance: ThemeAppearance,
   syntax: ThemeDefinition["syntax"],
   css?: string,
+  chat?: ThemeDefinition["chat"],
 ): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -832,6 +841,7 @@ export function applyThemeColorPreview(
   }
   applyContextChipVariables(root, colors);
   applyThemeCss(css);
+  setThemeChatStyle(chat);
   // A draft has no published wallpaper, so the stored theme's must not show under it.
   applyThemeBackground(undefined);
   setAppliedThemeSyntax(syntax);
@@ -848,6 +858,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   const palette = getThemeDefinition(theme);
   setAppliedThemeSyntax(palette?.syntax);
   applyThemeCss(palette?.css);
+  setThemeChatStyle(palette?.chat);
   applyThemeBackground(palette?.id);
 
   if (palette) {

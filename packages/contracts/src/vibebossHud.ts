@@ -67,12 +67,33 @@ export type VibeBossHudRow = typeof VibeBossHudRow.Type;
 export const VibeBossHudGroupKind = Schema.Literals(["attention", "error", "working", "done"]);
 export type VibeBossHudGroupKind = typeof VibeBossHudGroupKind.Type;
 
+export const VibeBossHudStyle = Schema.Literals(["classic", "sketchbook", "mecha", "salvage"]);
+export const VibeBossHudCorners = Schema.Literals(["auto", "square", "round"]);
+export const VibeBossHudMotion = Schema.Literals(["theme", "subtle", "spring", "none"]);
+
+// Never forward a theme stylesheet, image or arbitrary CSS into the separate HUD window.
+const HudColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/i));
+const HudPalette = Schema.Struct({
+  dark: Schema.Boolean,
+  canvas: HudColor,
+  surface: HudColor,
+  text: HudColor,
+  accent: HudColor,
+  accentForeground: HudColor,
+});
+
 export const VibeBossHudSnapshot = Schema.Struct({
   enabled: Schema.Boolean,
   doNotDisturb: Schema.Boolean,
   /** A small square PNG data URL already cropped by the renderer. */
   avatar: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200_000))),
   avatarShape: Schema.Literals(["square", "circle"]),
+  style: Schema.optional(VibeBossHudStyle),
+  corners: Schema.optional(VibeBossHudCorners),
+  motion: Schema.optional(VibeBossHudMotion),
+  palette: Schema.optional(HudPalette),
+  /** One request from Appearance settings. A display change may resend the same snapshot. */
+  previewId: Schema.optional(Schema.Int),
   /** The closed bar's status line, or `null` when there is no active status. */
   collapsed: Schema.NullOr(
     Schema.Struct({
@@ -121,6 +142,7 @@ export const VibeBossHudSnapshot = Schema.Struct({
     Schema.Struct({ environmentId: HudText, todoId: HudText, at: HudText }),
   ),
   labels: Schema.Struct({
+    customize: Schema.optional(HudText),
     todos: Schema.optional(HudText),
     todoDone: Schema.optional(HudText),
     todoDoneAll: Schema.optional(HudText),
@@ -155,6 +177,7 @@ const threadActionFields = {
 };
 const todoActionFields = { ...threadActionFields, environmentId: HudText, todoId: HudText };
 export const VibeBossHudAction = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("customize") }),
   Schema.Struct({
     ...threadActionFields,
     type: Schema.Literals(["approve", "decline", "answer", "open", "clear-done", "refresh-usage"]),

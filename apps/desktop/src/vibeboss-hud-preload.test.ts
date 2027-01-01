@@ -6,13 +6,14 @@ import { VIBEBOSS_HUD_WINDOW_CHANNEL } from "./ipc/channels.ts";
 
 const hud = vi.hoisted(() => ({
   listener: null as ((event: unknown, state: unknown) => void) | null,
+  send: vi.fn(),
 }));
 vi.mock("electron", () => ({
   ipcRenderer: {
     on: (channel: string, listener: (event: unknown, state: unknown) => void) => {
       if (channel === "desktop:vibeboss-hud-window") hud.listener = listener;
     },
-    send: () => {},
+    send: hud.send,
   },
 }));
 
@@ -147,4 +148,59 @@ it("gives up on a reminder that had no chance to peek for ten minutes", async ()
 
 it("uses the HUD window channel it was built for", () => {
   expect(VIBEBOSS_HUD_WINDOW_CHANNEL).toBe("desktop:vibeboss-hud-window");
+});
+
+it("changes the clipped strip, snaps without animation and preserves the transparent window", async () => {
+  await settle();
+  send({ ...snapshot([]), style: "mecha", corners: "square", motion: "none" });
+  const root = document.getElementById("hud")!;
+  const blob = root.querySelector<HTMLElement>(".blob")!;
+  expect(root.dataset.style).toBe("mecha");
+  expect(root.dataset.motion).toBe("none");
+  expect(blob.style.borderRadius).toContain("4px");
+  expect(blob.style.height).toBe("32px");
+  openPanel();
+  expect(blob.style.width).toBe("480px");
+  send({ ...snapshot([]), style: "sketchbook", corners: "round", motion: "none" });
+  expect(blob.style.borderRadius).toContain("26px");
+  expect(document.body.style.background).toBe("");
+  expect(root.style.background).toBe("");
+  await closePanel();
+  expect(root.querySelector(".leave")).toBeNull();
+  expect(blob.style.borderRadius).toContain("16px");
+  send(snapshot([]));
+  expect(root.dataset.style).toBe("classic");
+  const idle = snapshot([]);
+  const preview: VibeBossHudSnapshot = {
+    ...idle,
+    labels: { ...idle.labels, customize: "自定义" },
+    style: "sketchbook",
+    palette: {
+      dark: false,
+      canvas: "#fffdf4",
+      surface: "#fffef9",
+      text: "#283447",
+      accent: "#2459ae",
+      accentForeground: "#ffffff",
+    },
+    motion: "none",
+    previewId: 1,
+  };
+  send(preview);
+  expect(root.dataset.mode).toBe("light");
+  expect(root.style.getPropertyValue("--hud-canvas")).toBe("#fffdf4");
+  expect(blob.style.width).toBe("480px");
+  await vi.advanceTimersByTimeAsync(7000);
+  send(preview);
+  expect(root.querySelector(".panel")).toBeNull();
+  send({ ...preview, previewId: 2 });
+  root.querySelector<HTMLButtonElement>(".customize")!.click();
+  expect(hud.send).toHaveBeenLastCalledWith(VIBEBOSS_HUD_WINDOW_CHANNEL, {
+    kind: "action",
+    action: { type: "customize" },
+  });
+  expect(root.querySelector(".panel")).toBeNull();
+  send(idle);
+  expect(root.style.getPropertyValue("--hud-canvas")).toBe("");
+  await settle();
 });

@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { EnvironmentTheme } from "@t3tools/contracts/server";
+import { renameTheme } from "@t3tools/shared/themeFile";
+import * as Schema from "effect/Schema";
 
 import {
   getThemeColorsForMode,
@@ -8,6 +11,7 @@ import {
   invalidateCustomThemes,
   installCustomTheme,
   parseThemeFile,
+  publishedThemeDefinitions,
   removeCustomTheme,
   replaceCustomThemeCollection,
   resolveDesktopTheme,
@@ -23,6 +27,8 @@ import {
   themeIdFromName,
   withInstalledThemeId,
 } from "./themePalette";
+
+const decodeEnvironmentTheme = Schema.decodeUnknownSync(EnvironmentTheme);
 
 function asHex(value: string): string {
   const hex = themeColorToHex(value);
@@ -53,6 +59,36 @@ function contrastRatio(first: string, second: string): number {
 }
 
 describe("theme files", () => {
+  const sample = { version: 1, name: "Reading", appearance: "light", colors: { canvas: "#fff" } };
+  it("keeps chat styles through a rename, file round trip and environment publication", () => {
+    const chat = {
+      fontFamily: "Kaiti SC, 楷体",
+      fontSize: 18,
+      lineSpacing: "relaxed",
+      border: "dashed",
+    };
+    const theme = parseThemeFile({ ...sample, chat: { ...chat, wallpaperId: "private" } });
+    const renamed = renameTheme(theme, "Book");
+    const file = serializeThemeFile(renamed);
+    expect(file).not.toContain("private");
+    expect(parseThemeFile(JSON.parse(file)).chat).toMatchObject(chat);
+    const published = decodeEnvironmentTheme(JSON.parse(file));
+    expect(publishedThemeDefinitions([published])[0]?.chat).toEqual(theme.chat);
+  });
+
+  it.each([
+    { fontFamily: "url(https://invalid.example/font)" },
+    { fontFamily: "a\\28 b" },
+    { fontFamily: 'Book" Serif' },
+    { fontFamily: "A; color: red" },
+    { fontFamily: "x".repeat(201) },
+    { boldColor: "url(file)" },
+    { borderWidth: 3 },
+    { background: "image" },
+  ])("ignores an invalid chat style %o without losing the palette", (chat) => {
+    expect(parseThemeFile({ ...sample, chat })).toEqual(parseThemeFile(sample));
+  });
+
   it("gives canonically equivalent names the same id", () => {
     expect(themeIdFromName("Cafe\u0301 Noir")).toBe(themeIdFromName("Caf\u00e9 Noir"));
     expect(themeIdFromName("\u30c6\u3099\u30de")).toBe(themeIdFromName("\u30c7\u30de"));

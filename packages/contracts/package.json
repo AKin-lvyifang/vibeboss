@@ -93,6 +93,7 @@
     "./vibeboss": "./src/vibeboss.ts",
     "./vibebossAppIcon": "./src/vibebossAppIcon.ts",
     "./vibebossBailianUsage": "./src/vibebossBailianUsage.ts",
+    "./vibebossChatAppearance": "./src/vibebossChatAppearance.ts",
     "./vibebossClaudeEgress": "./src/vibebossClaudeEgress.ts",
     "./vibebossDemo": "./src/vibebossDemo.ts",
     "./vibebossHistory": "./src/vibebossHistory.ts",

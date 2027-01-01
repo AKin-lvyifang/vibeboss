@@ -1,4 +1,7 @@
 import { THEME_CSS_MAX_LENGTH } from "@t3tools/contracts/server";
+import { ThemeChatStyle } from "@t3tools/contracts/vibebossChatAppearance";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -34,6 +37,7 @@ export type ThemeFile = Readonly<{
   collection?: ThemeCollection;
   managed?: boolean;
   css?: string;
+  chat?: ThemeChatStyle;
   syntax?: ThemeDefinition["syntax"];
 }>;
 
@@ -55,6 +59,12 @@ export function isThemeLabel(value: unknown): value is string {
 
 export function isThemeCss(value: unknown): value is string {
   return typeof value === "string" && value.length <= THEME_CSS_MAX_LENGTH;
+}
+
+const decodeThemeChat = Schema.decodeUnknownOption(ThemeChatStyle);
+
+export function parseThemeChat(value: unknown): ThemeChatStyle | undefined {
+  return value === undefined ? undefined : Option.getOrUndefined(decodeThemeChat(value));
 }
 
 export function parseThemeCollection(value: unknown): ThemeCollection | undefined {
@@ -259,6 +269,7 @@ export function parseThemeFile(value: unknown, resolve: M = mSource): ThemeDefin
     }
   }
   const syntax = parseThemeSyntax(value.syntax);
+  const chat = parseThemeChat(value.chat);
 
   return {
     id,
@@ -267,6 +278,7 @@ export function parseThemeFile(value: unknown, resolve: M = mSource): ThemeDefin
     colors: { ...fallback, ...overrides },
     ...(Object.keys(variants).length > 0 ? { variants } : {}),
     ...(syntax ? { syntax } : {}),
+    ...(chat ? { chat } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(value.css ? { css: value.css } : {}),
@@ -288,6 +300,7 @@ export function renameTheme(
       ...(theme.variants ? { variants: theme.variants } : {}),
       ...(theme.managed ? { managed: true } : {}),
       ...(theme.css ? { css: theme.css } : {}),
+      ...(theme.chat ? { chat: theme.chat } : {}),
       ...(theme.syntax ? { syntax: theme.syntax } : {}),
     },
     resolve,

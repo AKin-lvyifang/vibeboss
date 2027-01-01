@@ -1,4 +1,6 @@
-// The HUD is always black so it reads as part of the notch in both light and dark mode.
+import { HUD_THEME_CSS } from "./hudTheme.ts";
+
+// Only the clipped surface is painted. The window outside it must stay transparent.
 const HUD_CSS = `
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default; }
@@ -8,6 +10,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .warn { color: var(--warn); } .ok { color: var(--ok); } .err { color: var(--err); } .dim, .agent { color: var(--muted); }
 
 .blob { position: absolute; top: 0; background: #000; overflow: hidden; }
+#hud[data-motion="none"] :is(.avatar.nod, .enter, .leave, .icon.spin svg) { animation: none; }
 .stage { position: absolute; top: 0; left: 0; width: 0; }
 .ear { position: absolute; top: 0; height: var(--bar); max-width: var(--ear-max); display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
 .ear > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -29,8 +32,13 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .leave { animation: depart 0.18s ease-in both; pointer-events: none; }
 @keyframes arrive { from { opacity: 0; } }
 @keyframes depart { to { opacity: 0; } }
-.tabs { padding: 6px 8px 0; }
-.seg { display: inline-flex; background: var(--line); border-radius: 14px; padding: 2px; }
+.tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; justify-content: space-between; padding: 6px 8px; position: sticky; top: -2px; background: #000; z-index: 1; }
+.customize { font-size: 12px; color: var(--pri); padding: 4px 7px; border-radius: var(--corner, 10px); }
+.customize:hover, .seg button:not(.on):hover { background: var(--hover); }
+button, .row:not(.static) { cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--pri); }
+.options { flex-wrap: wrap; max-width: calc(100% - 26px); }
+.seg { display: inline-flex; flex-wrap: wrap; background: var(--line); border-radius: 14px; padding: 2px; }
 .seg button { padding: 2px 14px; border-radius: 12px; color: var(--muted); }
 .seg button.on { background: rgb(255 255 255 / 18%); color: #fff; }
 .seg .count { margin-left: 5px; color: var(--warn); font-variant-numeric: tabular-nums; }
@@ -49,6 +57,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .spread { display: flex; justify-content: space-between; gap: 12px; }
 code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: rgb(255 255 255 / 14%); color: #fff; }
 .options { display: flex; gap: 6px; margin-left: 26px; }
+.options .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: block; }
 .pill { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--line); font-size: 12px; font-weight: 500; white-space: nowrap; flex: none; }
 .pill:hover { background: rgb(255 255 255 / 20%); }
 .pill.primary { background: #fff; color: #000; }
@@ -81,4 +90,4 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5
 
 export const HUD_HTML = `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
-<title>VibeBoss</title><style>${HUD_CSS}</style></head><body><div id="hud"></div></body></html>`;
+<title>VibeBoss</title><style>${HUD_CSS}${HUD_THEME_CSS}</style></head><body><div id="hud"></div></body></html>`;

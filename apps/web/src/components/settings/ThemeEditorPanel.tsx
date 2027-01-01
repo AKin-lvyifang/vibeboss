@@ -9,6 +9,8 @@ import {
   type ThemeEditorColorFamily,
 } from "@t3tools/client-runtime/theme-editor";
 import { foldSearchText } from "@t3tools/shared/path";
+import { parseThemeChat } from "@t3tools/shared/themeFile";
+import * as Equal from "effect/Equal";
 import {
   MousePointer2Icon,
   PaintbrushIcon,
@@ -48,6 +50,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { getThemeRoleLabel, ThemeColorField } from "./ThemeColorPicker";
 import { ThemeCssEditor } from "./ThemeCssEditor";
+import { VibeBossThemeChatFields } from "./VibeBossThemeChatFields";
 import {
   clearThemeInspectorHover,
   clearThemeInspectorHighlights,
@@ -163,6 +166,7 @@ export function ThemeEditorPanel({
   });
   const [shouldRegenerateGuidedColors, setShouldRegenerateGuidedColors] = useState(false);
   const [css, setCss] = useState("");
+  const [chat, setChat] = useState<ThemeDefinition["chat"]>();
   const [cssOpen, setCssOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -218,6 +222,7 @@ export function ThemeEditorPanel({
       setShouldRegenerateGuidedColors(sourceTheme !== null && sourceTheme.managed !== true);
       setColorsByAppearance(nextColors);
       setCss(sourceTheme?.css ?? "");
+      setChat(sourceTheme?.chat);
       setCssOpen(Boolean(sourceTheme?.css));
       setSelectedRole(null);
       setUsageCount(null);
@@ -240,6 +245,7 @@ export function ThemeEditorPanel({
   const takenAppearances = mergeTarget ? getThemeModes(mergeTarget) : [];
   // A merge keeps the target's CSS when this draft has none.
   const cssForSave = css.trim() ? css : (mergeTarget?.css ?? "");
+  const chatForSave = chat ?? mergeTarget?.chat;
   const editableAppearances = editingTheme ? getThemeModes(editingTheme) : null;
   // A duplicate of the standard theme has a seed name but no definition; it has both palettes.
   const sourceAppearances: ReadonlyArray<ThemeAppearance> = sourceTheme
@@ -294,8 +300,9 @@ export function ThemeEditorPanel({
       activeAppearance,
       previewSyntax,
       cssForSave,
+      chatForSave,
     );
-  }, [activeAppearance, colorsByAppearance, cssForSave, open, previewSyntax]);
+  }, [activeAppearance, colorsByAppearance, chatForSave, cssForSave, open, previewSyntax]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores the document theme when the editor closes or unmounts
   useEffect(() => {
@@ -606,6 +613,19 @@ export function ThemeEditorPanel({
       return;
     }
 
+    // Saving drops an invalid chat style as a whole, so stop before the other choices are lost.
+    if (chat && !parseThemeChat(chat)) {
+      setError(gt`This message font name can’t be saved in a theme. Choose another font.`);
+      return;
+    }
+
+    if (mergeTarget?.chat && chat && !Equal.equals(mergeTarget.chat, chat)) {
+      setError(
+        gt`“${{ label: mergeTarget.label }}” has a different chat appearance. Reset the draft’s chat appearance or pick another name.`,
+      );
+      return;
+    }
+
     if (mergeTarget?.css && css.trim() && mergeTarget.css !== css) {
       setError(
         gt`“${{ label: mergeTarget.label }}” has different custom CSS. Use the same CSS or pick another name.`,
@@ -659,6 +679,7 @@ export function ThemeEditorPanel({
               },
               ...(mergeTarget.managed === true && !isAdvanced ? { managed: true } : {}),
               ...(cssForSave ? { css: cssForSave } : {}),
+              ...(chatForSave ? { chat: chatForSave } : {}),
               syntax: {
                 ...mergeTarget.syntax,
                 ...Object.fromEntries(
@@ -688,6 +709,7 @@ export function ThemeEditorPanel({
                 : {}),
               ...(isAdvanced ? {} : { managed: true }),
               ...(cssForSave ? { css: cssForSave } : {}),
+              ...(chatForSave ? { chat: chatForSave } : {}),
               syntax: editingTheme.syntax,
             },
             messages,
@@ -716,6 +738,7 @@ export function ThemeEditorPanel({
               },
               ...(mergeTarget.managed === true && !isAdvanced ? { managed: true } : {}),
               ...(cssForSave ? { css: cssForSave } : {}),
+              ...(chatForSave ? { chat: chatForSave } : {}),
               syntax: { ...mergeTarget.syntax, ...seedSyntax },
             },
             messages,
@@ -736,6 +759,7 @@ export function ThemeEditorPanel({
                 : {}),
               ...(isAdvanced ? {} : { managed: true }),
               ...(cssForSave ? { css: cssForSave } : {}),
+              ...(chatForSave ? { chat: chatForSave } : {}),
               syntax: sourceTheme?.syntax,
             },
             messages,
@@ -1131,16 +1155,18 @@ export function ThemeEditorPanel({
         <>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto py-3 pl-3 pr-1.5">
             {renderNameField()}
-            {error ? (
-              <p aria-live="polite" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
             {renderAppearanceButtons()}
             <div className="space-y-3">
               {renderColorsHeader()}
               {renderColorFields()}
             </div>
+            <VibeBossThemeChatFields
+              style={chatForSave}
+              onChange={(next) => {
+                setError(null);
+                setChat(next);
+              }}
+            />
             <div className="space-y-2">
               <Button
                 aria-expanded={cssOpen}
@@ -1164,7 +1190,15 @@ export function ThemeEditorPanel({
               ) : null}
             </div>
           </div>
-          <div className="flex items-center justify-end gap-2 border-t border-border/70 px-3 py-2">
+          {error ? (
+            <p
+              role="alert"
+              className="max-h-24 shrink-0 overflow-y-auto border-l-2 border-destructive bg-destructive/10 px-3 py-2 text-sm text-foreground wrap-anywhere"
+            >
+              {error}
+            </p>
+          ) : null}
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/70 px-3 py-2">
             <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
               <T>Cancel</T>
             </Button>

@@ -83,6 +83,7 @@ import {
 } from "./speech.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
+import { ChatTypography, ChatWallpaper } from "./vibebossChatAppearance.ts";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
@@ -482,6 +483,8 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed("comfortable" as const))),
+  chatTypography: ChatTypography,
+  chatWallpaper: ChatWallpaper,
   htmlPreviewWidth: HtmlPreviewWidth.pipe(
     Schema.withDecodingDefault(Effect.succeed("chat" as const)),
   ),

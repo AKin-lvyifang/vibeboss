@@ -59,6 +59,7 @@ export function VibeBossAppearanceSection() {
 
   return (
     <>
+      {window.desktopBridge?.getClientPlatform() === "darwin" ? <VibeBossHudSection /> : null}
       <SettingsSection id="appearance-vibeboss" title={gt`Mascot`}>
         {canChangeAppIcon() ? <VibeBossAppIconRow /> : null}
         <SettingsRow
@@ -137,7 +138,6 @@ export function VibeBossAppearanceSection() {
           }
         />
       </SettingsSection>
-      {window.desktopBridge?.getClientPlatform() === "darwin" ? <VibeBossHudSection /> : null}
     </>
   );
 }

@@ -457,7 +457,20 @@ const SETTINGS_ROWS = [
     id: "theme",
     title: msg("Themes"),
     to: "/settings/appearance",
-    searchTerms: [msg("appearance colors palette custom import")],
+    searchTerms: [
+      msg("appearance colors palette custom import sketchbook mecha salvage"),
+      msg("Chat appearance"),
+      msg("Chat background"),
+      msg("dots grid glow"),
+      msg("Bubble and composer borders"),
+      msg("outline thickness dashed dotted corner radius"),
+      msg("Text emphasis"),
+      msg("bold italic underline link marker highlight color"),
+      msg("Button and notification motion"),
+      msg("animation bounce spring reduce effects"),
+      msg("Notification bubbles"),
+      msg("toast tooltip shape shadow"),
+    ],
     targetId: "appearance",
   },
   {
@@ -466,6 +479,24 @@ const SETTINGS_ROWS = [
     title: msg("Contrast"),
     to: "/settings/appearance",
     searchTerms: [msg("colors borders interface")],
+  },
+  {
+    id: "vibeboss-chat-background",
+    title: msg("Background photo"),
+    to: "/settings/appearance",
+    searchTerms: [msg("wallpaper photo opacity")],
+  },
+  {
+    id: "vibeboss-chat-font",
+    title: msg("Message font"),
+    to: "/settings/appearance",
+    searchTerms: [msg("chat text size typeface")],
+  },
+  {
+    id: "vibeboss-chat-spacing",
+    title: msg("Line spacing"),
+    to: "/settings/appearance",
+    searchTerms: [msg("chat reading line height density")],
   },
   {
     id: "vibeboss-app-icon",
@@ -502,6 +533,30 @@ const SETTINGS_ROWS = [
     searchTerms: [msg`hud notch screen sharing meeting privacy`],
     macOnly: true,
     desktopOnly: true,
+  },
+  {
+    id: "vibeboss-hud-style",
+    title: msg("Strip style"),
+    to: "/settings/appearance",
+    searchTerms: [msg("dynamic island notch theme rounded corners")],
+    desktopOnly: true,
+    macOnly: true,
+  },
+  {
+    id: "vibeboss-hud-corners",
+    title: msg("Strip corners"),
+    to: "/settings/appearance",
+    searchTerms: [msg("dynamic island notch theme rounded corners")],
+    desktopOnly: true,
+    macOnly: true,
+  },
+  {
+    id: "vibeboss-hud-motion",
+    title: msg("Strip motion"),
+    to: "/settings/appearance",
+    searchTerms: [msg("animation bounce spring reduce effects")],
+    desktopOnly: true,
+    macOnly: true,
   },
   {
     id: "vibeboss-hud-avatar",
@@ -2262,7 +2317,10 @@ const SETTINGS_SUBSECTIONS = {
     title: msg("Device sources"),
     rows: ["device-sources", "device-platform-support"],
   },
-  appearance: { title: msg("Colors & themes"), rows: ["color-scheme", "theme"] },
+  appearance: {
+    title: msg("Colors & themes"),
+    rows: ["color-scheme", "theme", "vibeboss-chat-background"],
+  },
   "appearance-interface": {
     title: msg("Interface"),
     rows: [
@@ -2284,6 +2342,8 @@ const SETTINGS_SUBSECTIONS = {
     title: msg("Typography"),
     rows: [
       "interface-font",
+      "vibeboss-chat-font",
+      "vibeboss-chat-spacing",
       "prompt-font",
       "code-font",
       "terminal-font",

@@ -13,6 +13,8 @@ import {
   type ThemeDefinition,
 } from "../../themePalette";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { VIBEBOSS_STYLE_THEMES } from "../../vibebossThemes";
+import { VibeBossThemeMotif } from "./VibeBossThemeMotif";
 
 const THEME_PREVIEW_ROLES = [
   "sidebar",
@@ -31,6 +33,7 @@ type ThemeCardPreview = {
 export type ThemeCardDefinition = {
   id: string;
   label: string;
+  motif?: string;
   previews: ReadonlyArray<ThemeCardPreview>;
 };
 export type ThemeMode = ThemeAppearance | "system";
@@ -75,9 +78,13 @@ export function previewColorsOf(
 }
 
 export function getThemeCardDefinition(theme: ThemeDefinition): ThemeCardDefinition {
+  const style = VIBEBOSS_STYLE_THEMES.find(
+    (preset) => preset.id === theme.id && preset.css === theme.css,
+  );
   return {
     id: theme.id,
     label: theme.label,
+    ...(style ? { motif: style.id } : {}),
     previews: getThemeModes(theme).map((mode) => {
       const colors = getThemeColorsForMode(theme, mode) ?? theme.colors;
       return {
@@ -123,10 +130,12 @@ export function ThemePreviewCircle({
   colors,
   mode,
   className,
+  motif,
 }: {
   colors: ThemeCardPreviewColors;
   mode: ThemeAppearance;
   className?: string;
+  motif?: string | undefined;
 }) {
   return (
     <span
@@ -137,25 +146,31 @@ export function ThemePreviewCircle({
       )}
       style={{ boxShadow: themePreviewEdgeShadow(mode) }}
     >
-      <span
-        className="absolute inset-0 rounded-full"
-        style={{
-          ...getThemePreviewStyle(colors, mode),
-          filter: `blur(${THEME_PREVIEW_RENDER_SPECS[mode].blurAt56Px}px)`,
-          transform: `scale(${THEME_PREVIEW_RENDER_SPECS[mode].scale})`,
-        }}
-      />
+      {motif ? (
+        <VibeBossThemeMotif id={motif} colors={colors} />
+      ) : (
+        <span
+          className="absolute inset-0 rounded-full"
+          style={{
+            ...getThemePreviewStyle(colors, mode),
+            filter: `blur(${THEME_PREVIEW_RENDER_SPECS[mode].blurAt56Px}px)`,
+            transform: `scale(${THEME_PREVIEW_RENDER_SPECS[mode].scale})`,
+          }}
+        />
+      )}
     </span>
   );
 }
 
 export function ThemePreviewCircles({
   label,
+  motif,
   activeModes,
   onSelectMode,
   previews,
 }: {
   label: string;
+  motif?: string | undefined;
   activeModes: ReadonlyArray<ThemeMode>;
   onSelectMode: (mode: ThemeMode) => void;
   previews: ThemeCardDefinition["previews"];
@@ -187,7 +202,7 @@ export function ThemePreviewCircles({
                 }}
                 type="button"
               >
-                <ThemePreviewCircle colors={preview.colors} mode={mode} />
+                <ThemePreviewCircle colors={preview.colors} mode={mode} motif={motif} />
                 {isPicked ? (
                   <>
                     <span

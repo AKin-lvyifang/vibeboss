@@ -1,0 +1,97 @@
+/* Ask User is an attached banner and editor inside one card. The outer host
+   owns the frame; leave unrelated approval and error banners alone. */
+[data-slot="composer-host"]:has([data-pending-user-input-toggle]) {
+  --chat-composer-drawer-inset: 5px;
+}
+[data-slot="composer-host"]:has([data-pending-user-input-toggle])::after {
+  display: block;
+  border: 2px solid var(--vb-question-edge);
+  pointer-events: none;
+  z-index: 20;
+}
+[data-composer-banner-surface="attached"]:has([data-pending-user-input-toggle])::before {
+  display: none;
+}
+[data-slot="composer-host"]:has([data-pending-user-input-toggle])
+  [data-chat-composer-main-surface] {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+[data-slot="composer-host"]:has([data-pending-user-input-toggle])
+  [data-chat-composer-main-surface]::after {
+  display: block;
+  inset: 0 12px auto;
+  border: 0;
+  border-top: var(--vb-question-divider);
+  border-radius: 0;
+  box-shadow: none;
+  pointer-events: none;
+}
+[data-pending-user-input-toggle] {
+  color: var(--primary);
+  padding-top: 9px;
+}
+[data-pending-user-input-toggle] [data-slot="composer-banner-content"] > span:first-child {
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  color: var(--primary);
+  background: var(--vb-question-heading);
+  padding-inline: 0.5em;
+  border-radius: var(--vb-question-corner);
+}
+[data-slot="composer-banner"]:has([data-pending-user-input-toggle]) .chat-markdown {
+  color: var(--foreground);
+  font-family: var(--vb-chat-font, var(--font-sans));
+  text-wrap: pretty;
+}
+[data-slot="composer-banner"]:has([data-pending-user-input-toggle])
+  [role="group"]
+  button[aria-pressed] {
+  color: var(--foreground);
+  border-radius: var(--vb-question-corner);
+  padding-inline-end: 6px;
+}
+[data-slot="composer-banner"]:has([data-pending-user-input-toggle])
+  [role="group"]
+  button[aria-pressed="false"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 44%, transparent);
+}
+[data-slot="composer-banner"]:has([data-pending-user-input-toggle])
+  [role="group"]
+  button[aria-pressed="true"] {
+  background: var(--vb-question-selected);
+  box-shadow: var(--vb-question-pressed);
+}
+[data-slot="composer-banner"]:has([data-pending-user-input-toggle])
+  [role="group"]
+  button[aria-pressed]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+[data-slot="composer-banner"]:has([data-pending-user-input-toggle])
+  [role="group"]
+  button[aria-pressed]
+  > span:first-child
+  > span[aria-hidden] {
+  border-color: var(--vb-question-edge);
+  box-shadow: 0 1px 0 var(--vb-question-edge);
+}
+[data-slot="composer-banner"]:has([data-pending-user-input-toggle]) [role="group"] kbd {
+  background-color: var(--card);
+  color: var(--primary);
+  border-radius: var(--vb-question-corner);
+  box-shadow:
+    inset 0 0 0 1px var(--vb-question-edge),
+    0 1px 0 var(--vb-question-edge);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="composer-banner"]:has([data-pending-user-input-toggle])
+    [role="group"]
+    button[aria-pressed]:not(:disabled) {
+    transition:
+      background-color 140ms,
+      box-shadow 140ms;
+  }
+}
