@@ -1,6 +1,6 @@
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { parseThemeImport } from "@t3tools/shared/vscodeThemeImport";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "./index.css";
@@ -9,7 +9,8 @@ import { render } from "../test/render";
 import { ComposerBanner } from "./components/chat/ComposerBanner";
 import { ComposerSurface, composerMainSurfaceClassName } from "./components/chat/ComposerSurface";
 import { SettingsScopeProvider } from "./components/settings/SettingsScopeContext";
-import { VibeBossChatAppearanceSection } from "./components/settings/VibeBossChatAppearanceSection";
+import { ThemeEditorPanel } from "./components/settings/ThemeEditorPanel";
+import { TypographySection } from "./components/settings/TypographySettings";
 import { VibeBossHudSection } from "./components/settings/VibeBossHudSection";
 import {
   __setClientSettingsForTests,
@@ -17,17 +18,32 @@ import {
   subscribeClientSettings,
 } from "./hooks/useSettings";
 import { ensureLocalApi } from "./localApi";
-import { applyThemePalette, installCustomTheme, removeCustomTheme } from "./themePalette";
+import {
+  applyThemePalette,
+  getThemeDefinition,
+  installCustomTheme,
+  removeCustomTheme,
+  serializeThemeFile,
+  T3_CHAT_THEME,
+} from "./themePalette";
 import { readHudAppearance } from "./vibebossAppearance";
-import { applyChatAppearance } from "./vibebossChatAppearance";
-import { exportChatTheme } from "./vibebossChatTheme";
-import { changeChatWallpaper } from "./vibebossChatPreferences";
+import {
+  DEFAULT_THEME_CHAT_STYLE,
+  getThemeChatMotion,
+  setChatPreferences,
+  setThemeChatStyle,
+} from "./vibebossChatAppearance";
+import {
+  changeChatWallpaper,
+  setChatWallpaperIntensity,
+  updateChatTypography,
+} from "./vibebossChatPreferences";
 import { readChatWallpaper } from "./vibebossChatWallpaper";
 
 function settings() {
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   const root = document.documentElement;
-  const apply = () => applyChatAppearance(root, getClientSettings().chatAppearance);
+  const apply = () => setChatPreferences(getClientSettings());
   const unsubscribe = subscribeClientSettings(apply);
   apply();
   return {
@@ -35,7 +51,7 @@ function settings() {
     [Symbol.dispose]() {
       unsubscribe();
       applyThemePalette("system");
-      applyChatAppearance(root, DEFAULT_CLIENT_SETTINGS.chatAppearance);
+      setChatPreferences(DEFAULT_CLIENT_SETTINGS);
       __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     },
   };
@@ -49,107 +65,132 @@ async function pick(label: string, value: string) {
   await page.elementLocator(list!).getByRole("option", { name: value, exact: true }).click();
 }
 
-function renderAppearance() {
+function renderEditor(seedName: string) {
   return render(
-    <SettingsScopeProvider deviceOnly search={{}} onChange={() => {}}>
-      <VibeBossChatAppearanceSection />
-    </SettingsScopeProvider>,
+    <ThemeEditorPanel
+      open
+      initialAppearance="light"
+      editingTheme={null}
+      seedTheme={getThemeDefinition("vb-sketchbook")}
+      seedName={seedName}
+      onSaved={() => true}
+      onOpenChange={() => {}}
+      restoreTheme={() => applyThemePalette(T3_CHAT_THEME.id, "light")}
+    />,
     { router: "/settings/appearance" },
   );
 }
 
-it("keeps reading overrides across theme changes and restores the active theme on reset", async () => {
+it("saves a duplicate through the editor, clears its styling on Rose and restores it on import", async () => {
   using _env = installFakeEnvironment([]);
-  using _prefs = settings();
-  await using screen = await renderAppearance();
-  applyThemePalette("vb-sketchbook", "light");
+  using prefs = settings();
+  await using screen = await renderEditor("Pocket book");
   const strong = screen.container.querySelector("strong")!;
+  const bubble = screen.container.querySelector("[data-user-message-bubble]")!;
   const code = screen.container.querySelector("code")!;
   const originalCodeFamily = getComputedStyle(code).fontFamily;
-  await screen.getByText("Text", { exact: true }).click();
-  await pick("Message font size", "19 px");
+  await pick("Border style", "Dashed");
+  await pick("Border width", "2 px");
+  await pick("Corner radius", "8 px");
+  await screen.getByRole("button", { name: "Background", exact: true }).click();
+  await pick("Chat background", "Grid");
+  await screen.getByRole("button", { name: "Effects", exact: true }).click();
+  await pick("Button and notification motion", "Off");
+  await pick("Notification bubbles", "Sticker");
+  await screen.getByRole("button", { name: "Text", exact: true }).click();
+  await pick("Message font size", "18 px");
   await pick("Line spacing", "Relaxed");
   await pick("Bold", "Wavy");
   await pick("Italics", "Highlighter");
   await pick("Underlines and links", "Dashed");
   expect(getComputedStyle(strong).textDecorationStyle).toBe("wavy");
-  expect(getComputedStyle(strong).fontSize).toBe("19px");
+  expect(getComputedStyle(strong).fontSize).toBe("18px");
   expect(getComputedStyle(code).fontFamily).toBe(originalCodeFamily);
   expect(getComputedStyle(screen.container.querySelector("em")!).backgroundImage).toContain(
     "linear-gradient",
   );
   expect(getComputedStyle(screen.container.querySelector("u")!).textDecorationStyle).toBe("dashed");
-  applyThemePalette("vb-mecha", "light");
-  expect(getComputedStyle(strong).textDecorationStyle).toBe("wavy");
-  await expect
-    .poll(async () => (await ensureLocalApi().persistence.getClientSettings())?.chatAppearance)
-    .toMatchObject({
-      fontSize: 19,
-      lineSpacing: "relaxed",
-      bold: "wavy",
-      italic: "marker",
-      underline: "dashed",
-    });
-  const file = exportChatTheme(getClientSettings().chatAppearance, "My new theme");
-  await screen.getByRole("button", { name: "Reset chat appearance" }).click();
-  await expect
-    .poll(() => getClientSettings().chatAppearance)
-    .toEqual(DEFAULT_CLIENT_SETTINGS.chatAppearance);
-  expect(getComputedStyle(strong).textDecorationLine).toBe("none");
-  expect(document.documentElement.dataset.themeId).toBe("vb-mecha");
-  const imported = installCustomTheme(parseThemeImport(file.contents));
+  expect(getComputedStyle(bubble).borderRadius).toBe("8px");
+  expect(getThemeChatMotion()).toBe("none");
+  await screen.getByRole("button", { name: "Create theme", exact: true }).click();
+  const saved = getThemeDefinition("pocket-book")!;
   try {
-    applyThemePalette(imported.id, "light");
-    expect(readHudAppearance().style).toBe("mecha");
-    const copy = exportChatTheme(getClientSettings().chatAppearance, "我的手绘主题");
-    expect(copy.filename).toBe("VibeBoss-我的手绘主题.json");
-    expect(parseThemeImport(copy.contents).css).toBe(imported.css);
-    expect(getComputedStyle(strong).fontSize).toBe("19px");
-    expect(getComputedStyle(strong).textDecorationStyle).toBe("wavy");
-    expect(getComputedStyle(screen.container.querySelector("u")!).textDecorationStyle).toBe(
-      "dashed",
-    );
-    applyChatAppearance(document.documentElement, {
-      ...DEFAULT_CLIENT_SETTINGS.chatAppearance,
-      bold: "plain",
-    });
-    expect(getComputedStyle(strong).textDecorationLine).toBe("none");
-  } finally {
-    removeCustomTheme(imported.id);
-  }
-});
-
-it("saves bubble, wallpaper and feedback choices on the same client", async () => {
-  using _env = installFakeEnvironment([]);
-  using _prefs = settings();
-  await using screen = await renderAppearance();
-  applyThemePalette("vb-sketchbook", "light");
-  await pick("Border style", "Dashed");
-  await pick("Border width", "2 px");
-  await pick("Corner radius", "8 px");
-  await screen.getByText("Background", { exact: true }).click();
-  await pick("Chat background", "Grid");
-  await screen.getByText("Effects", { exact: true }).click();
-  await pick("Motion", "Off");
-  await pick("Notification bubbles", "Sticker");
-  applyThemePalette("vb-mecha", "light");
-  expect(
-    getComputedStyle(screen.container.querySelector("[data-user-message-bubble]")!).borderRadius,
-  ).toBe("8px");
-  expect(
-    getComputedStyle(screen.container.querySelector('[data-slot="composer-host"]')!, "::after")
-      .borderTop,
-  ).toContain("2px dashed");
-  await expect
-    .poll(async () => (await ensureLocalApi().persistence.getClientSettings())?.chatAppearance)
-    .toMatchObject({
+    expect(saved.chat).toMatchObject({
       border: "dashed",
       borderWidth: 2,
       radius: 8,
       motion: "none",
       notification: "sticker",
       background: "grid",
+      fontSize: 18,
+      lineSpacing: "relaxed",
     });
+    const file = serializeThemeFile(saved);
+    removeCustomTheme(saved.id);
+    const imported = installCustomTheme(parseThemeImport(file));
+    expect(imported.chat).toEqual(saved.chat);
+    applyThemePalette(imported.id, "light");
+    expect(getComputedStyle(bubble).outlineStyle).toBe("dashed");
+    applyThemePalette(T3_CHAT_THEME.id, "light");
+    expect(getComputedStyle(bubble).outlineStyle).not.toBe("dashed");
+    expect(getThemeChatMotion()).toBe("theme");
+    expect(prefs.root.dataset.vbNotification).toBeUndefined();
+    applyThemePalette(saved.id, "light");
+    expect(getComputedStyle(bubble).outlineStyle).toBe("dashed");
+    expect(getComputedStyle(strong).fontSize).toBe("18px");
+    expect(getClientSettings().chatTypography).toEqual(DEFAULT_CLIENT_SETTINGS.chatTypography);
+  } finally {
+    removeCustomTheme(saved.id);
+  }
+});
+
+it("only overrides the chosen font fields and returns to the current theme on reset", async () => {
+  using _env = installFakeEnvironment([]);
+  using prefs = settings();
+  await using screen = await render(
+    <SettingsScopeProvider deviceOnly search={{}} onChange={() => {}}>
+      <TypographySection />
+      <div data-message-role="assistant">
+        <div className="chat-markdown">
+          Reading <code>git diff</code>
+        </div>
+      </div>
+    </SettingsScopeProvider>,
+    { router: "/settings/appearance" },
+  );
+  const first = {
+    ...DEFAULT_THEME_CHAT_STYLE,
+    fontSize: 18,
+    fontFamily: "Georgia",
+    lineSpacing: "relaxed",
+  } as const;
+  const second = {
+    ...DEFAULT_THEME_CHAT_STYLE,
+    fontSize: 15,
+    fontFamily: "Arial",
+    lineSpacing: "compact",
+  } as const;
+  const prose = screen.container.querySelector(".chat-markdown")!;
+  setThemeChatStyle(first);
+  expect(getComputedStyle(prose).fontSize).toBe("18px");
+  setThemeChatStyle(second);
+  expect(getComputedStyle(prose).fontSize).toBe("15px");
+  await pick("Message font size", "20 px");
+  await expect.poll(() => getComputedStyle(prose).fontSize).toBe("20px");
+  setThemeChatStyle(first);
+  expect(getComputedStyle(prose).fontSize).toBe("20px");
+  expect(getComputedStyle(prose).fontFamily).toContain("Georgia");
+  expect(prefs.root.dataset.vbSpacing).toBe("relaxed");
+  await pick("Line spacing", "Default");
+  await expect.poll(() => prefs.root.dataset.vbSpacing).toBeUndefined();
+  setThemeChatStyle(second);
+  expect(getComputedStyle(prose).fontFamily).toContain("Arial");
+  expect(prefs.root.dataset.vbSpacing).toBeUndefined();
+  await pick("Line spacing", "Follow theme");
+  await screen.getByRole("button", { name: "Reset message font" }).click();
+  await expect.poll(() => getComputedStyle(prose).fontSize).toBe("15px");
+  expect(prefs.root.dataset.vbSpacing).toBe("compact");
+  expect(getClientSettings().chatTypography).toEqual(DEFAULT_CLIENT_SETTINGS.chatTypography);
 });
 
 it("stores only a reference, rejects invalid replacements and releases the previous photo", async () => {
@@ -161,38 +202,59 @@ it("stores only a reference, rejects invalid replacements and releases the previ
     type: "image/png",
   });
   await changeChatWallpaper(file);
-  const first = getClientSettings().chatAppearance.wallpaperId!;
+  const first = getClientSettings().chatWallpaper.id!;
   await expect.poll(() => prefs.root.dataset.vbWallpaper).toBe("ready");
   const firstUrl = prefs.root.style.getPropertyValue("--vb-chat-image");
-  applyChatAppearance(prefs.root, DEFAULT_CLIENT_SETTINGS.chatAppearance);
-  expect(prefs.root.style.getPropertyValue("--vb-chat-image")).toBe("");
-  applyChatAppearance(prefs.root, getClientSettings().chatAppearance);
-  await expect.poll(() => prefs.root.dataset.vbWallpaper).toBe("ready");
-  expect(prefs.root.style.getPropertyValue("--vb-chat-image")).not.toBe(firstUrl);
-  expect(prefs.root.style.getPropertyValue("--vb-chat-image")).toContain("blob:");
+  applyThemePalette("vb-mecha", "light");
+  applyThemePalette("vb-sketchbook", "light");
+  expect(prefs.root.style.getPropertyValue("--vb-chat-image")).toBe(firstUrl);
+  expect(firstUrl).toContain("blob:");
   const saved = await ensureLocalApi().persistence.getClientSettings();
-  expect(saved?.chatAppearance.wallpaperId).toBe(first);
-  expect(JSON.stringify(saved?.chatAppearance)).not.toContain("photo.png");
-  const exported = exportChatTheme(
-    getClientSettings().chatAppearance,
-    "Private wallpaper",
-  ).contents;
+  expect(saved?.chatWallpaper.id).toBe(first);
+  expect(JSON.stringify(saved?.chatWallpaper)).not.toContain("photo.png");
+  const exported = serializeThemeFile(getThemeDefinition("vb-sketchbook")!);
   expect(exported).not.toContain(first);
   expect(exported).not.toContain("blob:");
   expect(exported).not.toContain("data:image/");
   await expect(
     changeChatWallpaper(new File(["broken"], "broken.png", { type: "image/png" })),
   ).rejects.toThrow();
-  expect(getClientSettings().chatAppearance.wallpaperId).toBe(first);
-  await changeChatWallpaper(file);
-  const second = getClientSettings().chatAppearance.wallpaperId!;
+  expect(getClientSettings().chatWallpaper.id).toBe(first);
+  const persistence = ensureLocalApi().persistence;
+  const persist = persistence.setClientSettings.bind(persistence);
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  using write = vi.spyOn(persistence, "setClientSettings").mockImplementationOnce(async (next) => {
+    started.resolve();
+    await resume.promise;
+    await persist(next);
+  });
+  const replacement = changeChatWallpaper(file);
+  await started.promise;
+  const intensity = setChatWallpaperIntensity(31);
+  const size = updateChatTypography({ fontSize: 20 });
+  const spacing = updateChatTypography({ lineSpacing: "compact" });
+  resume.resolve();
+  await Promise.all([replacement, intensity, size, spacing]);
+  expect(write).toHaveBeenCalled();
+  const second = getClientSettings().chatWallpaper.id!;
   expect(second).not.toBe(first);
+  expect(await persistence.getClientSettings()).toMatchObject({
+    chatWallpaper: { id: second, intensity: 31 },
+    chatTypography: { fontSize: 20, lineSpacing: "compact" },
+  });
   expect(await readChatWallpaper(first)).toBeNull();
   expect((await readChatWallpaper(second))?.type).toBe("image/webp");
   await changeChatWallpaper("remove");
   expect(await readChatWallpaper(second)).toBeNull();
   expect(prefs.root.style.getPropertyValue("--vb-chat-image")).toBe("");
-  expect(getClientSettings().chatAppearance.background).toBe("theme");
+  expect(getClientSettings().chatWallpaper.id).toBeNull();
+  await changeChatWallpaper(file);
+  const third = getClientSettings().chatWallpaper.id!;
+  await changeChatWallpaper("reset");
+  expect(await readChatWallpaper(third)).toBeNull();
+  expect(getClientSettings().chatWallpaper).toEqual(DEFAULT_CLIENT_SETTINGS.chatWallpaper);
+  expect(getClientSettings().chatTypography).toEqual(DEFAULT_CLIENT_SETTINGS.chatTypography);
 });
 
 it("keeps a single frame around an attached question and restores the art when a photo is missing", async () => {
@@ -223,8 +285,8 @@ it("keeps a single frame around an attached question and restores the art when a
   const editor = screen.container.querySelector("[data-chat-composer-main-surface]")!;
   for (const id of ["vb-sketchbook", "vb-mecha", "vb-salvage"]) {
     applyThemePalette(id, "light");
-    applyChatAppearance(prefs.root, {
-      ...DEFAULT_CLIENT_SETTINGS.chatAppearance,
+    setThemeChatStyle({
+      ...DEFAULT_THEME_CHAT_STYLE,
       background: "dots",
       border: "dotted",
       borderWidth: 2,
@@ -237,17 +299,17 @@ it("keeps a single frame around an attached question and restores the art when a
     expect(getComputedStyle(editor, "::after").borderTopStyle).not.toBe("none");
     expect(getComputedStyle(conversation, "::before").content).toBe("none");
   }
-  applyChatAppearance(prefs.root, {
-    ...DEFAULT_CLIENT_SETTINGS.chatAppearance,
-    background: "image",
-    wallpaperId: "unavailable",
+  applyThemePalette("vb-salvage", "light");
+  setChatPreferences({
+    chatTypography: DEFAULT_CLIENT_SETTINGS.chatTypography,
+    chatWallpaper: { id: "unavailable", intensity: 15 },
   });
   await expect.poll(() => prefs.root.dataset.vbWallpaper).toBe("missing");
   expect(getComputedStyle(conversation, "::before").content).not.toBe("none");
   expect(getComputedStyle(conversation, "::before").backgroundImage).toContain("salvage.svg");
 });
 
-it("follows the current theme until the user picks a strip style, then resets only that style", async () => {
+it("keeps classic black by default, opts into the theme and resets only the strip style", async () => {
   using _env = installFakeEnvironment([]);
   using _prefs = settings();
   await using screen = await render(
@@ -260,10 +322,15 @@ it("follows the current theme until the user picks a strip style, then resets on
   );
   const { innerWidth, innerHeight } = window;
   try {
-    applyThemePalette("vb-sketchbook", "light");
+    applyThemePalette(T3_CHAT_THEME.id, "light");
     const original = readHudAppearance();
-    expect(original.style).toBe("sketchbook");
-    expect(original.palette?.canvas).toBe("#fffdf4");
+    expect(original.style).toBe("classic");
+    expect(original.palette).toBeUndefined();
+    applyThemePalette("vb-sketchbook", "light");
+    expect(readHudAppearance().style).toBe("classic");
+    await pick("Strip style", "Follow theme");
+    expect(readHudAppearance().style).toBe("sketchbook");
+    expect(readHudAppearance().palette?.canvas).toBe("#fffdf4");
     await page.viewport(390, 844);
     await pick("Strip style", "Mecha");
     await pick("Strip corners", "Rounded");
@@ -298,19 +365,11 @@ it("follows the current theme until the user picks a strip style, then resets on
       }
     }
     await screen.getByRole("button", { name: "Reset strip style" }).click();
-    const palette = readHudAppearance().palette;
-    expect(palette?.canvas).toBe("#f4efe5");
-    expect(readHudAppearance()).toEqual({
-      ...original,
-      palette,
-      style: "salvage",
-      corners: "round",
-      motion: "none",
-    });
+    expect(readHudAppearance()).toEqual({ ...original, corners: "round", motion: "none" });
     await screen.getByRole("button", { name: "Reset Strip corners" }).click();
-    expect(readHudAppearance()).toEqual({ ...original, palette, style: "salvage", motion: "none" });
+    expect(readHudAppearance()).toEqual({ ...original, motion: "none" });
     await screen.getByRole("button", { name: "Reset Strip motion" }).click();
-    await expect.poll(readHudAppearance).toEqual({ ...original, palette, style: "salvage" });
+    await expect.poll(readHudAppearance).toEqual(original);
   } finally {
     await page.viewport(innerWidth, innerHeight);
   }

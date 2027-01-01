@@ -1,13 +1,35 @@
-import type { ClientSettings } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
+import { ThemeChatStyle } from "@t3tools/contracts/vibebossChatAppearance";
+import * as Schema from "effect/Schema";
 import { appearanceFontStack } from "./appearanceFonts";
 import { readChatWallpaper } from "./vibebossChatWallpaper";
 import "./vibebossChatAppearance.css";
 
-export type ChatAppearance = ClientSettings["chatAppearance"];
+export const DEFAULT_THEME_CHAT_STYLE = Schema.decodeSync(ThemeChatStyle)({});
+let themeStyle = DEFAULT_THEME_CHAT_STYLE;
+let typography = DEFAULT_CLIENT_SETTINGS.chatTypography;
+let wallpaper = DEFAULT_CLIENT_SETTINGS.chatWallpaper;
+
+export function setThemeChatStyle(next: ThemeChatStyle | undefined) {
+  themeStyle = next ?? DEFAULT_THEME_CHAT_STYLE;
+  paint();
+}
+
+export function setChatPreferences(
+  settings: Pick<ClientSettings, "chatTypography" | "chatWallpaper">,
+) {
+  typography = settings.chatTypography;
+  wallpaper = settings.chatWallpaper;
+  paint();
+}
+
+export function getThemeChatMotion() {
+  return themeStyle.motion;
+}
 
 function applyEmphasis(
   root: HTMLElement,
-  p: ChatAppearance,
+  p: ThemeChatStyle,
   part: "bold" | "italic" | "underline",
 ) {
   const mode = p[part];
@@ -57,15 +79,19 @@ async function applyWallpaper(root: HTMLElement, id: string | null) {
   root.dataset.vbWallpaper = "ready";
 }
 
-export function applyChatAppearance(root: HTMLElement, preferences: ChatAppearance) {
-  const { background, intensity, border, borderWidth, radius, fontFamily, fontSize, lineSpacing } =
-    preferences;
+function paint() {
+  const root = document.documentElement;
+  const { background, intensity, border, borderWidth, radius } = themeStyle;
+  const fontFamily = typography.fontFamily.trim() || themeStyle.fontFamily;
+  const fontSize = typography.fontSize ?? themeStyle.fontSize;
+  const lineSpacing = typography.lineSpacing ?? themeStyle.lineSpacing;
   const { dataset, style } = root;
 
   if (background === "theme") delete dataset.vbBackground;
   else dataset.vbBackground = background;
   style.setProperty("--vb-chat-intensity", background === "theme" ? "" : intensity + "%");
-  void applyWallpaper(root, background === "image" ? preferences.wallpaperId : null);
+  style.setProperty("--vb-photo-intensity", wallpaper.id ? wallpaper.intensity + "%" : "");
+  void applyWallpaper(root, wallpaper.id);
 
   if (border === "theme") delete dataset.vbBorder;
   else dataset.vbBorder = border;
@@ -82,15 +108,15 @@ export function applyChatAppearance(root: HTMLElement, preferences: ChatAppearan
   style.setProperty("--vb-chat-size", fontSize === null ? "" : fontSize + "px");
   if (lineSpacing === "default") delete dataset.vbSpacing;
   else dataset.vbSpacing = lineSpacing;
-  if (preferences.motion === "theme") delete dataset.vbMotion;
-  else dataset.vbMotion = preferences.motion;
-  if (preferences.notification === "theme") delete dataset.vbNotification;
-  else dataset.vbNotification = preferences.notification;
-  root.toggleAttribute("data-vb-bubble", preferences.bubbleColor !== null);
-  style.setProperty("--vb-bubble-tint", preferences.bubbleColor ?? "");
-  root.toggleAttribute("data-vb-weight", preferences.boldWeight !== null);
-  style.setProperty("--vb-weight", preferences.boldWeight?.toString() ?? "");
-  applyEmphasis(root, preferences, "bold");
-  applyEmphasis(root, preferences, "italic");
-  applyEmphasis(root, preferences, "underline");
+  if (themeStyle.motion === "theme") delete dataset.vbMotion;
+  else dataset.vbMotion = themeStyle.motion;
+  if (themeStyle.notification === "theme") delete dataset.vbNotification;
+  else dataset.vbNotification = themeStyle.notification;
+  root.toggleAttribute("data-vb-bubble", themeStyle.bubbleColor !== null);
+  style.setProperty("--vb-bubble-tint", themeStyle.bubbleColor ?? "");
+  root.toggleAttribute("data-vb-weight", themeStyle.boldWeight !== null);
+  style.setProperty("--vb-weight", themeStyle.boldWeight?.toString() ?? "");
+  applyEmphasis(root, themeStyle, "bold");
+  applyEmphasis(root, themeStyle, "italic");
+  applyEmphasis(root, themeStyle, "underline");
 }

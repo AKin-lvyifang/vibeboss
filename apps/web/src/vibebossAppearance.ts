@@ -100,6 +100,7 @@ const HUD_ENABLED_KEY = "vibeboss:hud-enabled";
 const HUD_DO_NOT_DISTURB_KEY = "vibeboss:hud-do-not-disturb";
 const HUD_AVATAR_SHAPE_KEY = "vibeboss:hud-avatar-shape";
 const HUD_AVATAR_CROP_KEY = "vibeboss:hud-avatar-crop";
+export const DEFAULT_HUD_STYLE = "classic" as const;
 const HUD_STYLE_KEY = "vibeboss:hud-style";
 const HUD_CORNERS_KEY = "vibeboss:hud-corners";
 const HUD_MOTION_KEY = "vibeboss:hud-motion";
@@ -177,7 +178,7 @@ export function useHudAvatarCrop() {
 }
 
 export function useHudStyle() {
-  return useLocalStorage(HUD_STYLE_KEY, "theme", HudStylePreference);
+  return useLocalStorage(HUD_STYLE_KEY, DEFAULT_HUD_STYLE, HudStylePreference);
 }
 
 export function useHudCorners() {
@@ -229,7 +230,7 @@ function stripTheme(preference: typeof HudStylePreference.Type) {
 
 export function readHudAppearance() {
   const splashImage = readLocalStorageValue(SPLASH_IMAGE_KEY, null, SplashImage);
-  const preference = readLocalStorageValue(HUD_STYLE_KEY, "theme", HudStylePreference);
+  const preference = readLocalStorageValue(HUD_STYLE_KEY, DEFAULT_HUD_STYLE, HudStylePreference);
   return {
     ...stripTheme(preference),
     corners: readLocalStorageValue(HUD_CORNERS_KEY, "auto", VibeBossHudCorners),

@@ -1,40 +1,43 @@
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import { getClientSettings, persistClientSettingsUpdate } from "./hooks/useSettings";
 import { removeChatWallpaper, storeChatWallpaper } from "./vibebossChatWallpaper";
 
-// Serialise the preference change with other client writes. Never delete the
-// existing photo until the settings that replace it have actually been saved.
+export function updateChatTypography(change: Partial<ClientSettings["chatTypography"]>) {
+  return persistClientSettingsUpdate((current) => ({
+    ...current,
+    chatTypography: { ...current.chatTypography, ...change },
+  }));
+}
+
+export function setChatWallpaperIntensity(intensity: number) {
+  return persistClientSettingsUpdate((current) => ({
+    ...current,
+    chatWallpaper: { ...current.chatWallpaper, intensity },
+  }));
+}
+
+// Persist before deleting the previous photo. If another selection won the race,
+// only discard the unused upload, never the active image.
 export async function changeChatWallpaper(change: File | "remove" | "reset") {
-  const prior = getClientSettings().chatAppearance;
+  const prior = getClientSettings().chatWallpaper.id;
   const nextId = typeof change === "string" ? null : await storeChatWallpaper(change);
-  let committed = false;
+  let unused = nextId;
   try {
+    let previous = prior;
     const saved = await persistClientSettingsUpdate((current) => {
-      const currentChat = current.chatAppearance;
-      if (
-        currentChat.wallpaperId !== prior.wallpaperId ||
-        (nextId && currentChat.background !== prior.background)
-      )
-        return current;
-      return {
-        ...current,
-        chatAppearance:
-          change === "reset"
-            ? DEFAULT_CLIENT_SETTINGS.chatAppearance
-            : {
-                ...currentChat,
-                wallpaperId: nextId,
-                background: nextId
-                  ? "image"
-                  : currentChat.background === "image"
-                    ? "theme"
-                    : currentChat.background,
-              },
-      };
+      if (change === "reset") {
+        previous = current.chatWallpaper.id;
+        return {
+          ...current,
+          chatTypography: DEFAULT_CLIENT_SETTINGS.chatTypography,
+          chatWallpaper: DEFAULT_CLIENT_SETTINGS.chatWallpaper,
+        };
+      }
+      if (current.chatWallpaper.id !== prior) return current;
+      return { ...current, chatWallpaper: { ...current.chatWallpaper, id: nextId } };
     });
-    committed = saved.chatAppearance.wallpaperId === nextId;
+    if (saved.chatWallpaper.id === nextId) unused = previous;
   } finally {
-    const unused = committed ? prior.wallpaperId : nextId;
     if (unused) await removeChatWallpaper(unused);
   }
 }

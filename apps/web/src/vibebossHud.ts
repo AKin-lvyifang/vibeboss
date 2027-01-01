@@ -23,7 +23,7 @@ import { resolveThreadLastVisitedAt } from "./components/Sidebar.logic";
 import { providerClients } from "./components/settings/providerDriverMeta";
 import { showsChange } from "./components/vibeboss/memoryProposal.logic";
 import { subscribeLocalStorageKey } from "./hooks/useLocalStorage";
-import { getClientSettings, subscribeClientSettings } from "./hooks/useSettings";
+import { getThemeChatMotion } from "./vibebossChatAppearance";
 import { subscribeRenderedAppearance } from "./hooks/useTheme";
 import { m } from "./i18n/messages";
 import { environmentPresentations } from "./state/presentation";
@@ -472,10 +472,7 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
       palette: appearance.palette,
       previewId: previewRequested && appearance.enabled ? previewId : undefined,
       corners: appearance.corners,
-      motion:
-        appearance.motion === "theme"
-          ? getClientSettings().chatAppearance.motion
-          : appearance.motion,
+      motion: appearance.motion === "theme" ? getThemeChatMotion() : appearance.motion,
     };
   };
 
@@ -653,11 +650,10 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   subscribeRenderedAppearance(() => {
     editor.disconnect();
     if (getThemePreviewAppearance()) {
-      editor.observe(document.documentElement, { attributeFilter: ["style"] });
+      editor.observe(document.documentElement, { attributeFilter: ["style", "data-vb-motion"] });
     }
     refreshAppearance();
   });
-  subscribeClientSettings(schedule);
   window.addEventListener(HUD_PREVIEW_EVENT, () => {
     previewId += 1;
     previewRequested = true;

@@ -23,14 +23,14 @@ html[data-vb-background="grid"] {
   --vb-chat-pattern-size: 24px 24px;
 }
 
-html[data-vb-background="image"][data-vb-wallpaper="ready"] {
-  --vb-chat-veil: color-mix(in srgb, transparent var(--vb-chat-intensity), var(--background));
+html[data-vb-wallpaper="ready"] {
+  --vb-chat-veil: color-mix(in srgb, transparent var(--vb-photo-intensity), var(--background));
   --vb-chat-pattern:
     linear-gradient(var(--vb-chat-veil), var(--vb-chat-veil)), var(--vb-chat-image);
   --vb-chat-pattern-size: cover;
 }
 
-html:is([data-vb-background]:not([data-vb-background="image"]), [data-vb-wallpaper="ready"])
+html:is([data-vb-background], [data-vb-wallpaper="ready"])
   :is([data-workspace-area="conversation"], [data-vb-chat-preview]) {
   background-color: var(--background);
   background-image: var(--vb-chat-pattern);
@@ -42,7 +42,7 @@ html:is([data-vb-background]:not([data-vb-background="image"]), [data-vb-wallpap
 /* Artwork is part of the preset background. A missing photo falls back to the
    complete preset, including the illustration in the gutter. */
 html:is([data-theme-id="vb-mecha"], [data-theme-id="vb-salvage"]):is(
-    [data-vb-background]:not([data-vb-background="image"]),
+    [data-vb-background],
     [data-vb-wallpaper="ready"]
   )
   [data-workspace-area="conversation"]::before {
@@ -143,6 +143,11 @@ html[data-vb-underline] [data-message-role] .chat-markdown :is(u, a) {
   text-decoration: var(--vb-underline-line);
   text-underline-offset: 0.2em;
   box-decoration-break: clone;
+}
+
+/* The floating editor sits above the usual toast layer, covering previews on narrow screens. */
+html[data-theme-id="__preview"] [data-slot="toast-viewport"] {
+  z-index: 111;
 }
 
 html[data-vb-notification="soft"]
