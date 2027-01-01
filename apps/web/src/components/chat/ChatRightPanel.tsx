@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { useThreadPreviewState } from "../../previewStateStore";
@@ -6,6 +7,9 @@ import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 
 const SUPER_WORKSTATION_DEFAULT_WIDTH = 480;
+/** Fits the question, the note and the button below a draft on one line. */
+const SUPER_AGENT_DEMO_DEFAULT_WIDTH = 576;
+const SUPER_AGENT_DEMO_WIDTH_STORAGE_KEY = "vibeboss:super-agent-demo-width";
 
 type ChatRightPanelProps = Omit<
   RightPanelTabsProps,
@@ -43,9 +47,11 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     layoutControls,
     ...tabs
   } = props;
+  const besideSuperAgent = tabs.activeSurfaceId === "demo" && isSuperAgent(threadRef);
   const inlineSize = usePreviewPanelInlineSize({
     container: workspaceLayoutElement,
-    widthStorageKey,
+    widthStorageKey: besideSuperAgent ? SUPER_AGENT_DEMO_WIDTH_STORAGE_KEY : widthStorageKey,
+    ...(besideSuperAgent && { tabDefaultWidth: SUPER_AGENT_DEMO_DEFAULT_WIDTH }),
     ...(tabs.activeSurfaceId === "super-workstation" && {
       defaultWidth: SUPER_WORKSTATION_DEFAULT_WIDTH,
     }),
