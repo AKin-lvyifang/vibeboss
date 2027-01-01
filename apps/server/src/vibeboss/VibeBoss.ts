@@ -355,9 +355,9 @@ function expandMentions(
   });
 }
 
-// Switch file generation and session delivery together after the live provider checks.
+// Session delivery keeps lead instructions out of global files and non-lead threads.
 export const LeadRulesBySession = Context.Reference<boolean>("vibeboss/LeadRulesBySession", {
-  defaultValue: () => false,
+  defaultValue: () => true,
 });
 
 export function renderRuleFile(

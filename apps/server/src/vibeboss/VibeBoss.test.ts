@@ -526,7 +526,8 @@ it.effect("keeps a fresh team pending until a real lead is installed and skips o
       assert.equal(team.leadInstanceId, "planning");
       const saved = yield* Team.applyOnboardingTeam(skip);
       assert.equal(saved.status, "success");
-      const lead = yield* fs.readFileString(paths.target("claude"));
+      assert.notInclude(yield* fs.readFileString(paths.target("claude")), "## 主控规则");
+      const lead = Rules.renderLeadRules(yield* Rules.readConfig(), providers);
       assert.include(lead, "@coding");
       assert.notInclude(lead, "@discovered");
       assert.notInclude(yield* fs.readFileString(paths.configPath), "discovered");
@@ -603,7 +604,8 @@ it.effect("reports failed files and retries only the saved selection after a par
       const partial = yield* Team.applyOnboardingTeam(retry);
       assert.equal(partial.status, "partial");
       assert.deepEqual(partial.pendingFiles, [paths.target("claude")]);
-      assert.include(yield* fs.readFileString(paths.target("codex")), "职责：设计");
+      assert.notInclude(yield* fs.readFileString(paths.target("codex")), "职责：设计");
+      assert.include(Rules.renderLeadRules(yield* Rules.readConfig(), providers), "职责：设计");
       yield* fs.remove(paths.target("claude"), { recursive: true });
       assert.equal((yield* Team.applyOnboardingTeam(retry)).status, "success");
       assert.equal((yield* Rules.readConfig()).members.length, 1);
@@ -685,30 +687,28 @@ it.effect(
         yield* Rules.saveConfig(
           { ...config, sharedRules: "Personal fact", commonRules: "Show the total" },
           agents,
-        );
+        ).pipe(Effect.provideService(Rules.LeadRulesBySession, false));
         const file = paths.target("claude");
         const other = paths.target("codex");
         const edited = (yield* fs.readFileString(other)) + "User edit";
         yield* fs.writeFileString(other, edited);
-        yield* start();
+        yield* start().pipe(Effect.provideService(Rules.LeadRulesBySession, false));
         assert.include(yield* fs.readFileString(file), "## 主控规则");
-        yield* Effect.gen(function* () {
-          yield* start();
-          const text = yield* fs.readFileString(file);
-          assert.include(text, "Personal fact\n\nShow the total");
-          assert.include(text, config.perAgent.claude!);
-          assert.include(text, "## 被派活时");
-          assert.notInclude(text, "## 主控规则");
-          assert.notInclude(text, "personal_memory_update");
-          assert.notInclude(text, "@worker");
-          assert.equal(yield* fs.readFileString(other), edited);
-          const state = yield* Rules.getState(agents);
-          assert.deepEqual(
-            state.files.map((entry) => entry.status),
-            ["synced", "external"],
-          );
-          assert.isEmpty((yield* Rules.syncRules(agents)).backups);
-        }).pipe(Effect.provideService(Rules.LeadRulesBySession, true));
+        yield* start();
+        const text = yield* fs.readFileString(file);
+        assert.include(text, "Personal fact\n\nShow the total");
+        assert.include(text, config.perAgent.claude!);
+        assert.include(text, "## 被派活时");
+        assert.notInclude(text, "## 主控规则");
+        assert.notInclude(text, "personal_memory_update");
+        assert.notInclude(text, "@worker");
+        assert.equal(yield* fs.readFileString(other), edited);
+        const state = yield* Rules.getState(agents);
+        assert.deepEqual(
+          state.files.map((entry) => entry.status),
+          ["synced", "external"],
+        );
+        assert.isEmpty((yield* Rules.syncRules(agents)).backups);
       }),
     ),
 );
