@@ -442,11 +442,9 @@ export function taskCardOptionButtons(
   return buttons.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
 }
 
-/** The plan a card asks about, from its lead's folder. The contract gets `file` from the server. */
-export const taskPlanFile = ({ ask }: TaskCardSummary): string | null => {
-  const plan: (TaskCardAsk & { readonly file?: string }) | null = ask;
-  return plan?.gate === "plan" ? (plan.file ?? null) : null;
-};
+/** The plan a card asks about, from its lead's folder. */
+export const taskPlanFile = ({ ask }: TaskCardSummary): string | null =>
+  ask?.gate === "plan" ? (ask.file ?? null) : null;
 
 /** Only a version ID adopts a Demo. A lead's free-form options have no link to the drafts. */
 function askOptions(ask: TaskCardAsk): ReadonlyArray<AskOption> {
@@ -522,10 +520,9 @@ export function taskCardPullRequestAction(
   }
 }
 
-/** The user put off going live, not a merge. The contract gets `gate` from the server's side. */
-export const isHeldShip = (
-  waiting: (TaskCardWaiting & { readonly gate?: "merge" | "ship" }) | null,
-): boolean => waiting?.reason === "hold" && waiting.gate === "ship";
+/** The user put off going live, not a merge. */
+export const isHeldShip = (waiting: TaskCardWaiting | null): boolean =>
+  waiting?.reason === "hold" && waiting.gate === "ship";
 const isHeldMerge = (card: TaskCardSummary) =>
   card.status === "waiting" &&
   card.waiting?.reason === "hold" &&

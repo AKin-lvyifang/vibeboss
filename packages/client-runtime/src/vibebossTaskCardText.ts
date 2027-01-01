@@ -3,7 +3,6 @@ import {
   type TaskCard,
   type TaskCardAnswer,
   type TaskCardAsk,
-  type TaskCardDemoVersion,
   type TaskCardError,
   type TaskCardGate,
   type TaskCardKind,
@@ -414,9 +413,7 @@ export function taskCardAnswerLabel(
   ask: Pick<TaskCardAsk, "gate" | "demoVersions" | "cause"> | null,
   resolve: M = mSource,
 ): string {
-  // The contract gets `draftNumber` from the server's side.
-  const version: (TaskCardDemoVersion & { readonly draftNumber?: number }) | undefined =
-    ask?.demoVersions?.find(({ versionId }) => versionId === id);
+  const version = ask?.demoVersions?.find(({ versionId }) => versionId === id);
   if (version !== undefined) {
     const draft = version.draftNumber;
     return draft === undefined
