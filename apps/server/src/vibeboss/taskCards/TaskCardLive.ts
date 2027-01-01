@@ -44,6 +44,7 @@ import { ProjectService } from "../../project/ProjectService.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { RemoteDelegation } from "../../peer/RemoteDelegation.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import * as SuperRuntime from "../superAgent/Runtime.ts";
 import { refreshUsageOnce } from "../superAgent/AutoStart.ts";
 import * as Demo from "../VibeBossDemoStatus.ts";
 import * as Rules from "../VibeBoss.ts";
@@ -72,6 +73,8 @@ function ownerText(
     .trim();
 }
 const make = Effect.gen(function* () {
+  const config = yield* ServerConfig;
+  const { stateDir } = config;
   const tasks = yield* Tasks.make().pipe(Effect.orDie);
   const { store, agent } = tasks;
   const environmentId = yield* (yield* ServerEnvironment).getEnvironmentId;
@@ -253,6 +256,9 @@ const make = Effect.gen(function* () {
       });
       return;
     }
+    const superAgent = isSuperAgent({ threadId: m.threadId })
+      ? SuperRuntime.get(stateDir)
+      : undefined;
     yield* threads.sendToThread({
       projectId: thread.projectId,
       commandId,
@@ -260,6 +266,7 @@ const make = Effect.gen(function* () {
       messageId: MessageId.make(m.id),
       text: m.text,
       attachments: m.attachments ?? [],
+      ...(superAgent ? { modelSelection: yield* superAgent.selection } : {}),
       ...Actions.messageDelivery(m, !!thread.pendingRuntimeRequest),
     });
   }, Effect.mapError(undelivered));
@@ -505,8 +512,6 @@ const make = Effect.gen(function* () {
   const tools = Tools.make(store, executor, io);
 
   const fs = yield* FileSystem.FileSystem;
-  const config = yield* ServerConfig;
-  const { stateDir } = config;
   const activity = Effect.fn("TaskCardLive.activity")(function* (id: ThreadId) {
     const t = yield* shell(id);
     const { runs, subagents } = yield* threads.getThreadRecords(id, ["runs", "subagents"], {

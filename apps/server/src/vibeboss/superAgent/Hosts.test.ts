@@ -1046,6 +1046,19 @@ it.live("H6: retains image-only turns and restores the preferred provider on ret
     expect((yield* a.claim(request(2))).modelSelection).toEqual(preferred);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+it.live("speaks with the model its settings show, not the one a page still had", () =>
+  Effect.gen(function* () {
+    const a = yield* machine("A");
+    yield* a.open();
+    const chosen = { instanceId, model: "chosen" };
+    yield* a.cards.agent.handlers[M.vibebossSuperAgentConfigure]({ modelSelection: chosen });
+    const stale = { instanceId, model: "stale" };
+    const sent = yield* a.host.intake({ ...message("next"), modelSelection: stale });
+    expect(sent.modelSelection).toEqual(chosen);
+    // Task notices skip the intake and ask for it themselves.
+    expect(yield* a.host.selection).toEqual(chosen);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 it.live("H5: a stranded asking record does not block a new explicit request", () =>
   Effect.gen(function* () {
     const { a, b } = yield* linked;

@@ -231,6 +231,7 @@ import {
   SuperAgentHostBar,
   type SuperAgentSender,
 } from "./vibeboss/superAgent/chat/SuperAgentHostBar";
+import { useSuperAgentModel } from "./vibeboss/superAgent/superAgentState";
 import { useSuperAgentSendStore } from "./vibeboss/superAgent/chat/superAgentSend";
 import { shallow } from "zustand/vanilla/shallow";
 import { useShallow } from "zustand/react/shallow";
@@ -654,6 +655,7 @@ export default function ChatView(props: ChatViewProps) {
   } = props;
   const embedded = parentPanel !== undefined;
   const superAgent = isSuperAgent({ threadId });
+  const superAgentModel = useSuperAgentModel(superAgent ? environmentId : null);
   const superAgentSenderRef = useRef<SuperAgentSender>(null);
   const superAgentFinding = useSuperAgentSendStore((state) => superAgent && state.finding);
   const view = useOwnerWindow();
@@ -1634,12 +1636,13 @@ export default function ChatView(props: ChatViewProps) {
   const selectedProviderByThreadId = composerModelSelectionApplies ? composerActiveProvider : null;
   // A handoff can start in the detail projection before the shell catches up.
   const composerThreadModelSelection =
-    serverProjection &&
+    superAgentModel ??
+    (serverProjection &&
     serverProjection.thread.modelSelection.instanceId !== activeThread?.modelSelection.instanceId &&
     serverLatestRun?.requestedAt &&
     serverLatestRun.requestedAt > (activeThread?.latestRun?.requestedAt ?? "")
       ? serverProjection.thread.modelSelection
-      : activeThread?.modelSelection;
+      : activeThread?.modelSelection);
   const threadProvider =
     composerThreadModelSelection?.instanceId ??
     activeProjectDefaultModelSelection?.instanceId ??

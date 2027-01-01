@@ -185,26 +185,28 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     }>`SELECT pending,json_extract(pending,'$.merge') AS merge FROM vibeboss_super_agent_peer WHERE pending IS NOT NULL AND json_extract(pending,'$.retired') IS NULL LIMIT 1`;
     return row;
   });
+  /** What its settings show, or a usable one while that agent is not. */
+  const selection = Effect.gen(function* () {
+    const chosen = (yield* agent.state).modelSelection;
+    const available = yield* choices;
+    const usable = available.drivers.some(
+      (d) => d.available && d.providerInstanceId === chosen?.instanceId,
+    );
+    const modelSelection = usable ? chosen : available.modelSelection;
+    return modelSelection ?? (yield* Profile.error("unavailable", "请先添加可用的智能体。"));
+  });
   const intake = Effect.fn("SuperAgent.intake")(function* (command: Command) {
     const config = yield* agent.state;
     if (config.handover?.phase === "preparing")
       return yield* Profile.error("conflict", HANDOVER_REFUSAL);
     if (config.host?.environmentId !== environmentId) return yield* Profile.notHost();
+    // A page sends the model of the thread, which is still the one before the settings changed.
     if (
       command.deliveryIntent !== "steer" &&
       command.dispatchMode.type !== "steer_active" &&
       config.modelSelection
-    ) {
-      const selected = command.modelSelection ?? config.modelSelection;
-      const available = yield* choices;
-      const modelSelection = available.drivers.some(
-        (d) => d.available && d.providerInstanceId === selected.instanceId,
-      )
-        ? selected
-        : available.modelSelection;
-      if (!modelSelection) return yield* Profile.error("unavailable", "请先添加可用的智能体。");
-      command = { ...command, modelSelection };
-    }
+    )
+      command = { ...command, modelSelection: yield* selection };
     if (
       command.freshContext ||
       command.deliveryIntent === "steer" ||
@@ -429,6 +431,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     profile,
     prepare,
     intake,
+    selection,
     visible,
     isAuto,
     recent,
