@@ -7,6 +7,7 @@ import {
   SuperAgentError,
   SuperAgentProfileChange,
   type SuperAgentState,
+  type SuperAgentSetup,
   type SuperAgentPassage,
   type SuperAgentProfile,
 } from "@t3tools/contracts/vibebossSuperAgent";
@@ -87,7 +88,7 @@ function inWords(raw: string) {
   const said = lines.filter((line) => !line.startsWith("#"));
   return (said.length ? said : lines).map((line) => line.replace(mark, "")).join("\n");
 }
-function passages(chapter: SuperAgentChapter, body: string) {
+export function passages(chapter: SuperAgentChapter, body: string) {
   const counts = new Map<string, number>();
   return Array.from(body.matchAll(patterns[chapter])).flatMap((match) => {
     const full = match[0].trim();
@@ -298,7 +299,7 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
       );
     } else {
       if (Buffer.byteLength(body) > 65536) return yield* error("failed", "记忆文件超过 64 KB。");
-      yield* atomic(path.join(folder, files[chapter]), body);
+      if (body !== data.bodies[chapter]) yield* atomic(path.join(folder, files[chapter]), body);
     }
     const changes = [
       change,
@@ -315,10 +316,11 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
     body: string,
     diff: ReturnType<typeof difference>,
     position?: Position,
+    fixedId?: string,
   ) {
     const at = yield* now;
     const change: Change = {
-      id: short(data.revision + chapter + body + at),
+      id: fixedId ?? short(data.revision + chapter + body + at),
       revision: 1,
       chapter,
       heading: titles[chapter],
@@ -332,6 +334,60 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
     };
     return yield* persist(data, change, body);
   });
+  // Each chapter is a single undoable addition. Retrying must also respect a user's undo.
+  const initialize = (notes: SuperAgentSetup["notes"]) =>
+    run(
+      Effect.gen(function* () {
+        const saved = notes.filter((n) => n.chapter === "about");
+        for (const chapter of ["manner", "story"] as const) {
+          const rows = notes.filter((n) => n.chapter === chapter);
+          if (!rows.length) continue;
+          const id = "initial-" + chapter;
+          const data = yield* load;
+          const previous = data.log.changes.find((c) => c.id === id);
+          if (previous) {
+            if (!previous.undone)
+              saved.push(...rows.filter((n) => previous.afterRaw.split("\n\n").includes(n.text)));
+            continue;
+          }
+          const body = data.bodies[chapter];
+          const separator = body ? "\n\n" : "";
+          // A crash between writing the body and its journal leaves the exact paragraphs on disk.
+          const block = rows.map((n) => n.text).join("\n\n");
+          const at = ("\n\n" + body + "\n\n").indexOf("\n\n" + block + "\n\n");
+          if (at >= 0) {
+            const offset = Math.max(0, at - 2);
+            yield* record(
+              data,
+              chapter,
+              body,
+              { offset, beforeRaw: "", afterRaw: body.slice(offset, at + block.length) },
+              undefined,
+              id,
+            );
+            saved.push(...rows);
+            continue;
+          }
+          let addition = "";
+          for (const row of rows) {
+            const next = addition + (addition ? "\n\n" : separator) + row.text;
+            if (chapter === "manner" && Array.from(body + next).length > 4000) continue;
+            addition = next;
+            saved.push(row);
+          }
+          if (addition)
+            yield* record(
+              data,
+              chapter,
+              body + addition,
+              { offset: body.length, beforeRaw: "", afterRaw: addition },
+              undefined,
+              id,
+            );
+        }
+        return saved;
+      }),
+    );
   const save = (input: {
     chapter: SuperAgentChapter;
     passageId: string;
@@ -448,6 +504,7 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
       }),
     );
   return {
+    initialize,
     exportLog,
     mergeLog,
     get,

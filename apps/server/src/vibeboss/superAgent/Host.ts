@@ -31,6 +31,7 @@ import * as RuleDelivery from "../RuleDelivery.ts";
 import { atomic } from "../RulesVersions.ts";
 import type * as Cards from "../taskCards/TaskCards.ts";
 import { Runtime as TaskCardRuntime } from "../taskCards/TaskCardRuntime.ts";
+import * as Setup from "./Setup.ts";
 import * as Profile from "./Profile.ts";
 import * as ProjectPurpose from "./ProjectPurpose.ts";
 import * as Identity from "./Identity.ts";
@@ -160,7 +161,6 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
       });
     }, Effect.mapError(Profile.failed)),
   };
-  agent.connect(local, profile);
   const visible = projects
     .listShells()
     .pipe(
@@ -169,6 +169,15 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
   const autoFile = (messageId: string) =>
     path.join(stateDir, "vibeboss", "super-agent-resets", Memory.hashOf(messageId));
   const admission = (yield* Semaphore.make(1)).withPermits(1);
+  const setup = yield* Setup.make({
+    agent,
+    profile,
+    local,
+    visible: visible.pipe(Effect.orElseSucceed(() => [])),
+    admission,
+    root,
+  });
+  agent.connect({ host: local, profile, setup });
   const pending = Effect.gen(function* () {
     const [row] = yield* sql<{
       pending: string;

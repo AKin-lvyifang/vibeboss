@@ -9,6 +9,7 @@ import * as Identity from "./Identity.ts";
 import type * as Profile from "./Profile.ts";
 import {
   DEFAULT_SUPER_AGENT_AUTO_START,
+  NEW_SUPER_AGENT_SETUP,
   SUPER_AGENT_METHODS as M,
   SuperAgentError,
   SuperAgentState,
@@ -102,6 +103,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
           .flatMap((g) => g.sizes);
         return {
           ...config,
+          setup: config.setup ?? NEW_SUPER_AGENT_SETUP,
           revision: config.revision + finished.length,
           finishedCards: finished.length,
           level: superAgentLevel(finished),
@@ -124,7 +126,12 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
         Effect.andThen(state),
       );
   const serial = (yield* Semaphore.make(1)).withPermits(1);
-  let service: { host: Host; profile: Effect.Success<ReturnType<typeof Profile.make>> } | undefined;
+  type Service = {
+    host: Host;
+    profile: Effect.Success<ReturnType<typeof Profile.make>>;
+    setup: (action: "start" | "enter") => Effect.Effect<SuperAgentState, SuperAgentError>;
+  };
+  let service: Service | undefined;
   type Remote = {
     tasks?: import("./PeerCards.ts").Bridge;
     notifyLinked?: Effect.Effect<boolean>;
@@ -211,7 +218,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
           ).pipe(Stream.changesWith((a, b) => a.revision === b.revision));
         }),
       ),
-    [M.vibebossSuperAgentSetup]: unavailable,
+    [M.vibebossSuperAgentSetup]: ({ action }) => service?.setup(action) ?? unavailable(),
     [M.vibebossSuperAgentConfigure]: Effect.fn("SuperAgent.configure")(function* (input) {
       if (service) {
         const config = yield* state;
@@ -265,8 +272,8 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
     peerTasks: () => remote?.tasks,
     notifyLinked: () => remote?.notifyLinked ?? Effect.succeed(false),
     remoteCards: Effect.suspend(() => remote?.cards ?? Effect.succeed([])),
-    connect: (host: Host, profile: Effect.Success<ReturnType<typeof Profile.make>>) => {
-      service = { host, profile };
+    connect: (services: Service) => {
+      service = services;
     },
   };
 });
