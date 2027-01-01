@@ -1464,6 +1464,40 @@ it.effect("takes a lead's new plan even when it repeats the Super Agent's own fi
     expect(refused.detail).toContain("直接交 steps");
   }).pipe(Effect.provide(db)),
 );
+it.effect("takes a whole rework in one call: a numbered new step, old ticks and the report", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create(active);
+    yield* api.update(owner, {
+      card: 1,
+      size: "small",
+      expectedRevision: 1,
+      steps: [{ title: "选颜色" }],
+    });
+    yield* api.update(owner, { card: 1, finish: [{ step: "s1", note: "蓝色" }] });
+    const plan = {
+      card: 1,
+      size: "small" as const,
+      steps: [{ title: "核对" }, { id: "s1", title: "选颜色" }, { id: "s2", title: "改成白色" }],
+      finish: [{ step: "s1", note: "保留" }, { step: "s2", note: "白色" }, { step: "s3" }],
+    };
+    yield* api.update(owner, { ...plan, expectedRevision: (yield* store.get("a")).revision });
+    const { steps, revision } = yield* store.get("a");
+    expect(steps.map(({ id, title, state, note }) => [id, title, state, note])).toEqual([
+      ["s1", "选颜色", "done", "蓝色"],
+      ["s3", "核对", "done", undefined],
+      ["s2", "改成白色", "done", "白色"],
+    ]);
+    const twice = [
+      { id: "s7", title: "甲" },
+      { id: "s7", title: "乙" },
+    ];
+    yield* Effect.flip(
+      api.update(owner, { card: 1, size: "small", expectedRevision: revision, steps: twice }),
+    );
+    yield* Effect.flip(api.update(owner, { card: 1, finish: [{ step: "s9" }] }));
+  }).pipe(Effect.provide(db)),
+);
 it.effect("cannot reuse a consumed once-only approval for a later step", () =>
   Effect.gen(function* () {
     const { api, store, io } = yield* fixture;

@@ -189,7 +189,12 @@ function apply(
   let invalid = false;
   const completed: TaskCardGate[] = [];
   const update = (s: TaskCardStep): TaskCardStep => {
-    if (s.state === "cut" || s.state === "done") return s;
+    if (s.state === "done") {
+      // Ticked again along with new work. The first tick and its note stand.
+      for (const { id } of [s, ...(s.children ?? [])]) finish.delete(id);
+      return s;
+    }
+    if (s.state === "cut") return s;
     if (s.children?.length) return { ...s, children: s.children.map(update) };
     const f = finish.get(s.id);
     if (f) {

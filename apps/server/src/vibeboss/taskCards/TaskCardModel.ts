@@ -672,10 +672,20 @@ export function replan(
 ): State | TaskCardError {
   const next = resize(card, input.size, settings, at);
   const previous = next.steps.map(phase);
-  let serial = Math.max(
-    0,
-    ...previous.flatMap((s) => [s, ...(s.children ?? [])]).map((s) => Number(s.id.slice(1)) || 0),
-  );
+  const numberOf = (id: string) => Number(id.slice(1)) || 0;
+  const withChildren = <T extends { children?: readonly unknown[] | undefined }>(
+    steps: readonly T[],
+  ) => steps.flatMap((s) => [s, ...((s.children ?? []) as readonly T[])]);
+  const taken = new Set(withChildren(previous).map((s) => s.id));
+  const last = Math.max(0, ...Array.from(taken, numberOf));
+  // A lead may count on from the last step, so that the same call can tick its new ones. Any other
+  // unknown number is a step it remembers wrong.
+  const unknown = previous.length
+    ? withChildren(input.steps).flatMap((s) => (s.id && !taken.has(s.id) ? [s.id] : []))
+    : [];
+  const isNext = (id: string) =>
+    /^s\d+$/u.test(id) && numberOf(id) > last && numberOf(id) <= last + unknown.length;
+  let serial = last + unknown.length;
   const removed: string[] = [],
     added: string[] = [];
   const revise = (
@@ -711,10 +721,11 @@ export function replan(
         continue;
       }
       const prior = draft.id ? remaining.get(draft.id) : undefined;
-      if (previous.length && draft.id && !prior)
+      if (previous.length && draft.id && !prior && (taken.has(draft.id) || !isNext(draft.id)))
         return invalid("步骤重复、已取消或不属于当前阶段。");
       if (prior) remaining.delete(prior.id);
-      const id = prior?.id ?? "s" + ++serial;
+      const id = prior?.id ?? (previous.length && draft.id ? draft.id : "s" + ++serial);
+      taken.add(id);
       if (!prior) added.push(draft.title);
       const gate = draft.gate ?? prior?.gate;
       if (prior && gate !== prior.gate) return invalid("步骤类型发生变化，请创建新步骤。");
