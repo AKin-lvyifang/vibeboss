@@ -4,6 +4,7 @@ import { demoPositionsOf } from "@t3tools/client-runtime/vibeboss-demo-panel";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VibeBossDemoSnapshot, VibeBossDemoVersion } from "@t3tools/contracts/vibebossDemo";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
@@ -64,11 +65,15 @@ export function useDemoLibrary(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.vibebossDemoTenSlots === true,
   );
-  // The Super Agent offers the drafts its project leads are asking about.
+  // Placed drafts outlive the question that originally brought them into the library.
   const live = useLiveChatTaskCards();
   const refs = new Map<string, ScopedThreadRef>();
-  if (visible && canRead && tenSlots && live?.chat.superAgent) {
-    for (const entry of live.chat.entries) {
+  if (visible && canRead && tenSlots && isSuperAgent(threadRef)) {
+    for (const slot of snapshot?.externalSlots ?? []) {
+      const ref = scopeThreadRef(slot.environmentId, slot.threadId);
+      if (scopedThreadKey(ref) !== scopedThreadKey(threadRef)) refs.set(scopedThreadKey(ref), ref);
+    }
+    for (const entry of live?.chat.entries ?? []) {
       for (const version of entry.card.ask?.demoVersions ?? []) {
         const ref = scopeThreadRef(entry.environmentId, version.threadId);
         if (scopedThreadKey(ref) !== scopedThreadKey(threadRef))

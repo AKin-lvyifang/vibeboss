@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { AuthFilesystemReadScope, type AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { VibeBossDemoSnapshot, VibeBossDemoVersion } from "@t3tools/contracts/vibebossDemo";
 import * as Effect from "effect/Effect";
@@ -65,6 +66,7 @@ async function renderPanel(
   snapshot: VibeBossDemoSnapshot,
   versions: ReadonlyArray<VibeBossDemoVersion>,
   tenSlots: boolean,
+  owner = thread,
 ) {
   const cwd = "/demo/library";
   stack.defer(() => localStorage.clear());
@@ -96,9 +98,14 @@ async function renderPanel(
       .mockReturnValue(Atom.make(AsyncResult.success(snapshot))),
   );
   stack.use(
-    vi
-      .spyOn(vibeBossEnvironment, "demoVersions")
-      .mockReturnValue(Atom.make(AsyncResult.success({ libraryRevision: 3, versions }))),
+    vi.spyOn(vibeBossEnvironment, "demoVersions").mockImplementation(({ input }) =>
+      Atom.make(
+        AsyncResult.success({
+          libraryRevision: 3,
+          versions: input.threadId === thread.threadId ? versions : [],
+        }),
+      ),
+    ),
   );
   for (const command of [vibeBossEnvironment.demoArrange, vibeBossEnvironment.demoAdopt]) {
     stack.use(vi.spyOn(command, "permissionAtom").mockReturnValue(Atom.make(true)));
@@ -122,9 +129,9 @@ async function renderPanel(
   return render(
     <RegistryContext value={registry}>
       <ToastProvider>
-        <DemoVersionsButton threadRef={thread} workspaceRoot={cwd} />
+        <DemoVersionsButton threadRef={owner} workspaceRoot={cwd} />
         <div style={{ height: 600 }}>
-          <DemoPanel threadRef={thread} workspaceRoot={cwd} visible />
+          <DemoPanel threadRef={owner} workspaceRoot={cwd} visible />
         </div>
       </ToastProvider>
     </RegistryContext>,
@@ -263,4 +270,42 @@ it("switches drafts by number and keeps the note when adopting fails", async () 
   // The retry carries the first try's ID, so the thread hears it once.
   expect(adoptCalls[1]).toEqual(adoptCalls[0]);
   expect(adoptCalls[0]).toMatchObject({ input: { versionId: B, slot: 2, text: "Use 1" } });
+});
+
+it("keeps both versions from a displayed thread in the Super Agent library after adoption", async () => {
+  using stack = new DisposableStack();
+  const panel = scopeThreadRef(thread.environmentId, superAgentThreadId);
+  await using screen = await renderPanel(
+    stack,
+    {
+      layoutRevision: 2,
+      libraryRevision: 0,
+      versionCount: 0,
+      slots: [],
+      externalSlots: [
+        { ...thread, versionId: A, slot: 1 },
+        { ...thread, versionId: B, slot: 2 },
+      ],
+      adoptions: [
+        {
+          versionId: B,
+          requestId: "choose",
+          slot: 2,
+          text: "",
+          adoptedAt: "2026-12-15T11:00:00.000Z",
+          rejectedVersionIds: [A],
+        },
+      ],
+    },
+    [version(A, "claude", "Red banner", 1), version(B, "codex", "Blue banner", 1)],
+    true,
+    panel,
+  );
+  await screen.getByRole("button", { name: "Demo versions, 2 total" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Claude v1, put in slot 1" }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Codex v1, put in slot 1" }))
+    .toBeVisible();
 });
