@@ -506,6 +506,34 @@ it.effect("separates two cards, ignores unrelated links, and rejects an ambiguou
     expect(f.actions.map((a) => a.number)).toEqual([2, 4]);
   }).pipe(Effect.provide(db)),
 );
+it.effect("a check sent to be fixed fails again only after it ran again or a commit arrived", () =>
+  Effect.gen(function* () {
+    const f = yield* make;
+    yield* f.init;
+    const status = (input: Parameters<typeof f.change>[0]) =>
+      Effect.sync(() => f.change(input)).pipe(
+        Effect.andThen(f.api.sync(threadId, ref)),
+        Effect.andThen(f.store.get("a")),
+        Effect.map((c) => Model.toCard(c).status),
+      );
+    const fix = (requestId: string) =>
+      Effect.flatMap(f.store.get("a"), (c) =>
+        f.api.pr(c, {
+          kind: "pullRequest",
+          cardId: "a",
+          requestId,
+          input: { action: "fix", pullRequest: ref },
+        }),
+      );
+    expect(yield* status({ failure: true })).toBe("error");
+    expect((yield* fix("fix-1")).status).toBe("running");
+    expect(yield* status({ failure: true })).toBe("running");
+    expect(yield* status({ pending: true })).toBe("running");
+    expect(yield* status({ failure: true })).toBe("error");
+    yield* fix("fix-2");
+    expect(yield* status({ failure: true, sha: "next" })).toBe("error");
+  }).pipe(Effect.provide(db)),
+);
 it.effect("only imports open created and stacked PRs", () =>
   Effect.gen(function* () {
     const f = yield* make;
