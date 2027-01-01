@@ -255,7 +255,9 @@ const machine = Effect.fn("Hosts.machine")(function* (
           ),
         record: (r) =>
           Effect.sync(() => {
-            records.push(r);
+            // The live timeline ignores an already-published revision of a record.
+            if (!records.some((old) => old.recordId === r.recordId && old.revision >= r.revision))
+              records.push(r);
           }),
         projects: Effect.succeed([{ id: ProjectId.make("docs-" + label), title: "Docs" }]),
         stop: () => Effect.void,
@@ -1907,4 +1909,47 @@ it.live(
         expect((yield* readMerge)[0]?.merge).toBeNull();
       }),
     ),
+);
+
+it.live("R41 reply: show the dispatched card only on the host, once even on replay", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const draft = (yield* a.peer.tasks.run(inbox, {
+        kind: "open",
+        input: { ...order(b).input, confirmFirst: true },
+      })).cards[0]!;
+      expect(draft.status).toBe("draft");
+      const cmd = {
+        kind: "update",
+        input: {
+          environmentId: b.id,
+          card: draft.id,
+          clientRequestId: "dispatch-reply",
+          send: true,
+        },
+      } as const;
+      a.net.online = false;
+      yield* Effect.flip(a.peer.tasks.run(inbox, cmd));
+      a.net.online = true;
+      const prepare = b.io.prepare;
+      b.io.prepare = () => Effect.fail(Actions.error("failed", "no lead"));
+      yield* Effect.flip(
+        a.peer.tasks.run(inbox, { ...cmd, input: { ...cmd.input, clientRequestId: "failed" } }),
+      );
+      expect(a.records).toHaveLength(1);
+      b.io.prepare = prepare;
+      const dispatched = yield* a.peer.tasks.run(inbox, cmd);
+      expect(dispatched.cards[0]?.status).toBe("running");
+      yield* a.peer.tasks.run(inbox, cmd);
+      expect(b.starts).toHaveLength(1);
+      expect(a.records).toHaveLength(2);
+      expect(a.records[1]?.body).toMatchObject({
+        kind: "cards",
+        cards: [{ id: draft.id, environmentId: b.id }],
+        sent: "reply",
+      });
+      expect(b.records).toHaveLength(0);
+    }),
+  ),
 );

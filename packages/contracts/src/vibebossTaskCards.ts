@@ -550,6 +550,7 @@ export const TaskCardRecord = Schema.Struct({
     Schema.Struct({
       kind: Schema.Literal("cards"),
       cards: Schema.Array(RecordCard),
+      sent: Schema.optionalKey(Schema.Literals(["click", "reply"])),
       planVersion: Schema.optionalKey(PositiveInt),
     }),
     /** What the lead did to its card's steps, in its own thread. */

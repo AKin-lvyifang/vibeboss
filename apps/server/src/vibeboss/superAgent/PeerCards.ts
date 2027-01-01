@@ -76,10 +76,12 @@ export const Request = Schema.Union([
   }),
 ]);
 type Request = typeof Request.Type;
-const storedResult = Schema.decodeEffect(Schema.fromJsonString(TaskCardToolResult));
-const decode = Schema.decodeUnknownEffect(
-  Schema.Union([Schema.Null, TaskCardToolResult, TaskCardError]),
-);
+const PeerResult = Schema.Struct({
+  ...TaskCardToolResult.fields,
+  dispatched: Schema.optionalKey(Schema.Literal(true)),
+});
+const storedResult = Schema.decodeEffect(Schema.fromJsonString(PeerResult));
+const decode = Schema.decodeUnknownEffect(Schema.Union([Schema.Null, PeerResult, TaskCardError]));
 type Summaries = NonNullable<TaskCardToolResult["summaries"]>;
 export interface Bridge {
   run: (p: Tools.Caller, command: Command) => Result<TaskCardToolResult>;
@@ -245,7 +247,20 @@ export const make = Effect.fn("PeerCards.make")(function* (
     );
     if (result.similar) yield* assets.undo;
     yield* assets.commit;
-    const output = { ...result, cards: result.cards.map((c) => ({ ...c, environmentId: self })) };
+    // A successful update can be just a forward. Only a dispatch receipt proves this request started work.
+    const card = result.cards[0];
+    const dispatched =
+      command.kind === "update" &&
+      command.input.send &&
+      card?.leadThreadId &&
+      (yield* sql`SELECT 1 FROM vibeboss_task_card_log WHERE kind='dispatch' AND request_id=${"apply:" + key} AND card_id=${card.id} AND state='done'`)
+        .length &&
+      !(yield* host.store.get(card.id)).undelivered;
+    const output = {
+      ...result,
+      cards: result.cards.map((c) => ({ ...c, environmentId: self })),
+      ...(dispatched ? { dispatched: true as const } : {}),
+    };
     if (command.kind !== "read") {
       const at = DateTime.formatIso(yield* DateTime.now);
       yield* sql`INSERT INTO vibeboss_task_card_log(kind,at,request_id,fingerprint,state,result,body) VALUES('peer',${at},${key},${r.fingerprint},'done',${json(output)},'{}')`;
@@ -386,7 +401,7 @@ export const make = Effect.fn("PeerCards.make")(function* (
       if (!result) return yield* unavailable();
       return result;
     });
-    const result: TaskCardToolResult = yield* request.pipe(
+    const result: typeof PeerResult.Type = yield* request.pipe(
       Effect.catch((e) =>
         Effect.gen(function* () {
           if (command.kind !== "read" || e.code !== "unreachable") return yield* e;
@@ -429,8 +444,15 @@ export const make = Effect.fn("PeerCards.make")(function* (
           text: command.input.tell,
         });
       }
+      if (command.kind === "update" && command.input.send && result.dispatched) {
+        yield* tools.executor.show(threadId, "peer:" + key, {
+          kind: "cards",
+          cards: refs,
+          sent: "reply",
+        });
+      }
     }
-    return { ...result, clientRequestId: id };
+    return { ...Struct.omit(result, ["dispatched"]), clientRequestId: id };
   }, Effect.mapError(failed));
   // Only the hourly host check requests scheduling data. Ordinary card reads never launch tasks.
   const automatic = Effect.fn("PeerCards.automatic")(function* (to: EnvironmentId, epoch: number) {
