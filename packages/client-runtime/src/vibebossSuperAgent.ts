@@ -221,3 +221,27 @@ const ERRORS: Readonly<Record<SuperAgentError["code"], string | Msg>> = {
 /** The server's own detail is for logs; people get a sentence in their language. */
 export const superAgentErrorText = (code: SuperAgentError["code"], resolve: M = mSource) =>
   resolve(ERRORS[code]);
+
+/**
+ * Opens the Super Agent now, and again each time `subscribe` calls: right after a start no agent
+ * has been checked yet, so the first try is refused. Returns how to stop.
+ */
+export function openSuperAgent<Result>(io: {
+  readonly open: () => Promise<Result>;
+  readonly subscribe: ((retry: () => void) => () => void) | undefined;
+  readonly onResult: (result: Result) => void;
+}) {
+  let latest = 0;
+  const attempt = () => {
+    const mine = ++latest;
+    void io.open().then((result) => {
+      if (mine === latest) io.onResult(result);
+    });
+  };
+  attempt();
+  const unsubscribe = io.subscribe?.(attempt);
+  return () => {
+    latest = 0;
+    unsubscribe?.();
+  };
+}

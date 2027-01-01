@@ -7,6 +7,7 @@ import { DEFAULT_TASK_CARD_SETTINGS } from "@t3tools/contracts/vibebossTaskCards
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  openSuperAgent,
   autoStartHours,
   chooseSuperAgentHost,
   createSuperAgentReach,
@@ -146,6 +147,27 @@ describe("findSuperAgentHost", () => {
   });
 });
 
+it("opens by itself once the agents are checked, however early the first try was", async () => {
+  const answers = [Promise.resolve("noAgent"), Promise.resolve("opened")];
+  const results: string[] = [];
+  let agentsChanged = () => {};
+  let listening = true;
+  const stop = openSuperAgent({
+    open: () => answers.shift()!,
+    subscribe: (retry) => {
+      agentsChanged = retry;
+      return () => void (listening = false);
+    },
+    onResult: (result) => results.push(result),
+  });
+  await Promise.resolve();
+  expect(results).toEqual(["noAgent"]);
+  agentsChanged();
+  await Promise.resolve();
+  expect(results).toEqual(["noAgent", "opened"]);
+  stop();
+  expect(listening).toBe(false);
+});
 describe("createSuperAgentReach", () => {
   const setup = (outcome: "found" | "lost" | "stopped") => {
     const find = vi.fn(async () => outcome);
