@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- stable cross-platform draft filenames.
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as NodeCrypto from "node:crypto";
@@ -81,7 +82,7 @@ export const outputRoot = Effect.fn("DemoFiles.outputRoot")(function* (p: Panel,
   return yield* ignoredFolder(p, p.path.join(base, "demo-out"));
 }, Effect.mapError(fileError));
 
-const readPage = Effect.fn("DemoFiles.readPage")(function* (p: Panel, file: string) {
+export const readPage = Effect.fn("DemoFiles.readPage")(function* (p: Panel, file: string) {
   const info = yield* p.fs.lstat(file);
   if (info.type !== "File" || Number(info.size) > HTML_LIMIT)
     return yield* refuse("A demo page must be an HTML file no larger than 10 MB.");
@@ -209,3 +210,57 @@ export function pageTitle(html: string): string | null {
     .slice(0, 120);
   return title === "" ? null : title;
 }
+
+const resourceTypes = new Map([
+  [".css", "text/css"],
+  [".js", "text/javascript"],
+  [".mjs", "text/javascript"],
+  [".json", "application/json"],
+]);
+
+export const thumbnailResource = Effect.fn("DemoFiles.thumbnailResource")(
+  function* (p: Panel, root: string, relativeUrl: string) {
+    const decoded = yield* Effect.try({
+      try: () => decodeURIComponent(relativeUrl),
+      catch: () => refuse("Invalid Demo resource URL."),
+    });
+    const parts = decoded.split("/");
+    if (parts.some((part) => !part || part.startsWith(".") || /[\\:\0]/.test(part))) return;
+    const file = p.path.join(root, ...parts);
+    if (!isWithinRoot(p.path, file, root)) return;
+    const ext = p.path.extname(file).toLowerCase();
+    const contentType = resourceTypes.get(ext) ?? hostPreviewMimeTypeFromExtension(ext);
+    if (!contentType) return;
+    const info = yield* p.fs.lstat(file);
+    if (info.type !== "File" || Number(info.size) > FOLDER_LIMIT) return;
+    if (!isWithinRoot(p.path, yield* p.fs.realPath(file), yield* p.fs.realPath(root))) return;
+    return { contentType, bytes: yield* p.fs.readFile(file) };
+  },
+  Effect.orElseSucceed(() => undefined),
+);
+
+// Only scan archived source files. External dependencies are never fetched for detection.
+export const usesColorScheme = Effect.fn("DemoFiles.usesColorScheme")(
+  function* (p: Panel, root: string, html: string) {
+    const query = /prefers-color-scheme/i;
+    if (query.test(html)) return true;
+    const pending = [root];
+    while (pending.length) {
+      const dir = pending.pop()!;
+      for (const name of yield* p.fs.readDirectory(dir)) {
+        const file = p.path.join(dir, name);
+        const info = yield* p.fs.lstat(file);
+        if (info.type === "Directory") pending.push(file);
+        else if (
+          info.type === "File" &&
+          /\.(?:[cm]?js|css)$/i.test(name) &&
+          Number(info.size) <= FOLDER_LIMIT &&
+          query.test(yield* p.fs.readFileString(file))
+        )
+          return true;
+      }
+    }
+    return false;
+  },
+  Effect.orElseSucceed(() => false),
+);

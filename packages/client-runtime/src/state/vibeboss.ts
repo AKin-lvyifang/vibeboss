@@ -179,6 +179,14 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:demo-arrange",
       tag: WS_METHODS.vibebossDemoArrange,
     }),
+    demoAdopt: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:demo-adopt",
+      tag: WS_METHODS.vibebossDemoAdopt,
+    }),
+    demoAnnotate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:demo-annotate",
+      tag: WS_METHODS.vibebossDemoAnnotate,
+    }),
     bailianUsageGet: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:bailian-usage-get",
       tag: WS_METHODS.vibebossBailianUsageGet,

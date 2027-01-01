@@ -19,6 +19,7 @@ import { useLevelUp } from "./useLevelUp";
 
 export interface SuperAgentProfilePageProps {
   readonly robot: SuperAgentRobot;
+  readonly firstChoice: boolean;
   /** Null until it arrives. A higher level than the one shown plays the level up. */
   readonly level: SuperAgentLevel | null;
   /** Null until it arrives. The page then shows the pictures without numbers or text. */
@@ -76,6 +77,7 @@ export function SuperAgentProfilePage(props: SuperAgentProfilePageProps) {
         <section className={styles.book} aria-label={gt`Super Agent profile`}>
           <ProfileCard
             robot={props.robot}
+            firstChoice={props.firstChoice}
             play={play}
             standing={standing}
             knownDays={profile?.knownDays ?? null}
@@ -84,7 +86,7 @@ export function SuperAgentProfilePage(props: SuperAgentProfilePageProps) {
             portal={portal}
             onSelectRobot={(robot) => {
               perform(robot === "nightcap" ? "sleep" : "done");
-              if (robot !== props.robot) onSelectRobot?.(robot);
+              if (props.firstChoice || robot !== props.robot) onSelectRobot?.(robot);
             }}
           />
           <ProfileJournal

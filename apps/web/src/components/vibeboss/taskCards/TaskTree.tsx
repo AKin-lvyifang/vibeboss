@@ -34,7 +34,7 @@ function RoleState(props: {
 }
 
 /** The server sets `notPicked` once the user settled on another member's design. */
-const isNotPicked = (role: TaskCardRole & { readonly notPicked?: true }) => role.notPicked === true;
+const isNotPicked = (role: TaskCardRole) => role.notPicked === true;
 
 function RoleEnd(props: { readonly role: TaskCardRole; readonly tone?: "info" | "current" }) {
   return isNotPicked(props.role) ? (

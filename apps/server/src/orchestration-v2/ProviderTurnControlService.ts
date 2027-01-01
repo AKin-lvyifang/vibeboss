@@ -1,3 +1,6 @@
+import { compactionIds } from "../vibeboss/TasteContext.ts";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import * as SuperRuntime from "../vibeboss/superAgent/Runtime.ts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import {
@@ -431,6 +434,26 @@ export const layer: Layer.Layer<
               cause: "The persisted steering message or target run is missing.",
             });
           }
+          const host = isSuperAgent(input) ? SuperRuntime.get(projections) : undefined;
+          const pack = host
+            ? yield* host.prepare(
+                run.providerInstanceId,
+                {
+                  providerThreadId: loaded.providerThread.id,
+                  nativeThreadId: loaded.providerThread.nativeThreadRef?.nativeId ?? null,
+                  resetRunId:
+                    loaded.providerThread.nativeMetadata?.claudeConversationResetRunId ?? null,
+                  compactionId: (yield* compactionIds(
+                    projections,
+                    input.threadId,
+                    loaded.providerThread.id,
+                  )).completed,
+                  attemptId: run.activeAttemptId ?? run.id,
+                  runId: run.id,
+                },
+                { steer: true },
+              )
+            : undefined;
           const message = withMessageReferences(storedMessage, loaded.session.value, false);
           const appContext = yield* McpAppModelContext.forProvider(
             mcpAppModelContext,
@@ -451,10 +474,11 @@ export const layer: Layer.Layer<
                 messageId: message.id,
                 text: withMessageSenderNote(
                   message,
-                  projectComposerContextForProvider({
-                    text: message.text,
-                    records: message.context?.records ?? [],
-                  }),
+                  (pack ? pack.note + "\n\n" : "") +
+                    projectComposerContextForProvider({
+                      text: message.text,
+                      records: message.context?.records ?? [],
+                    }),
                 ),
                 attachments: message.attachments,
                 createdBy: message.createdBy,
@@ -471,6 +495,7 @@ export const layer: Layer.Layer<
               },
             })
             .pipe(
+              Effect.tap(() => pack?.accepted ?? Effect.void),
               Effect.catchTags({
                 ProviderAdapterSteerDeclinedError: (cause) =>
                   Effect.fail(

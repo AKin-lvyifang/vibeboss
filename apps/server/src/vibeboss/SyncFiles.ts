@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { CommandId, type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
 import { VibeBossError } from "@t3tools/contracts/vibeboss";
@@ -114,6 +115,7 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
     FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
   >();
   const root = Effect.fn("Sync.root")(function* (id: ProjectId) {
+    if (isSuperAgent({ projectId: id })) return yield* failure("invalid_scope");
     const current = Option.getOrUndefined(yield* projects.getById(id));
     if (
       !current ||
@@ -154,7 +156,8 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
         limit: 100,
       });
       for (const project of page.projects) {
-        if (project.deletedAt || project.archivedAt) continue;
+        if (isSuperAgent({ projectId: project.id }) || project.deletedAt || project.archivedAt)
+          continue;
         const identity = project.repositoryIdentity;
         const relative = identity?.rootPath
           ? path.relative(identity.rootPath, project.workspaceRoot)
@@ -182,6 +185,7 @@ export const makeFiles = Effect.fn("Sync.files")(function* (
     return out;
   });
   const rename = Effect.fn("Sync.rename")(function* (id: ProjectId, title: string) {
+    if (isSuperAgent({ projectId: id })) return yield* failure("invalid_scope");
     const current = Option.getOrUndefined(yield* projects.getById(id));
     if (current && !current.archivedAt && !current.deletedAt && current.title !== title)
       yield* projects.update({

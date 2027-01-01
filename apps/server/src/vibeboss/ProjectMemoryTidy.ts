@@ -8,7 +8,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { currentError, taskProgress } from "./ProjectMemoryText.ts";
+import { currentError, taskProgress, isCardTask } from "./ProjectMemoryText.ts";
 import * as ProjectMemory from "./ProjectMemory.ts";
 
 const SESSIONS_BETWEEN = 5;
@@ -157,7 +157,8 @@ export const tidy = Effect.fn("VibeBossMemoryTidy.tidy")(
     const tasks: Array<{ name: string; content: string; path: string }> = [];
     for (const file of taskFiles) {
       const content = yield* ProjectMemory.readOptional(folder, file.path);
-      if (content !== null) tasks.push({ name: file.title, content, path: file.path });
+      if (content !== null && !isCardTask(content))
+        tasks.push({ name: file.title, content, path: file.path });
     }
     if (current.replace(/^#.*$/gm, "").trim() === "" && tasks.length === 0) {
       yield* restartClock;

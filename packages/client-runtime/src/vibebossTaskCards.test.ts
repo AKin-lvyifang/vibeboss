@@ -434,6 +434,27 @@ describe("pull request and waiting actions", () => {
     expect(waiting("hold", { waiting: heldShip, pullRequest: pullRequest() })).toBe("ship");
   });
 
+  it("adopts a real Demo version even if the lead wrote its own pick answers", () => {
+    const picking = confirm("a", {
+      ask: ask({
+        gate: "pick",
+        options: [
+          { id: "o0", label: "Purple", role: "secondary" },
+          { id: "o1", label: "Red", role: "secondary" },
+        ],
+        demoVersions: [
+          { threadId: "t" as never, versionId: "red", label: "Red", draftNumber: 1 },
+          { threadId: "t" as never, versionId: "purple", label: "Purple", draftNumber: 2 },
+        ],
+      }),
+    });
+    expect(taskCardPrompt(picking)?.buttons.map(({ action }) => action)).toEqual([
+      { kind: "view", target: "demo" },
+      { kind: "option", optionId: "red" },
+      { kind: "option", optionId: "purple" },
+    ]);
+  });
+
   it("offers every design of a pick when the lead wrote no answers", () => {
     const versions = ["v1", "v2"].map((versionId) => ({
       threadId: "t" as never,

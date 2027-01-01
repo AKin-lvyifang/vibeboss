@@ -109,7 +109,7 @@ export function SuperAgentProfileView({
   onOpenTask,
 }: {
   readonly source: SuperAgentProfileSource;
-  readonly live: Pick<SuperAgentState, "robot" | "level"> | null;
+  readonly live: Pick<SuperAgentState, "robot" | "robotChosen" | "level"> | null;
   readonly onOpenTask: (ref: TaskCardRef) => void;
 }) {
   const gt = useGT();
@@ -234,6 +234,7 @@ export function SuperAgentProfileView({
   return (
     <SuperAgentProfilePage
       robot={robot}
+      firstChoice={live?.robotChosen === false}
       level={live?.level ?? profile?.level ?? null}
       profile={profile}
       problem={failed ? (reason(query.failure) ?? gt`Couldn't read this.`) : null}

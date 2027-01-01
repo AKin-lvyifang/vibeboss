@@ -45,7 +45,7 @@ const tasteMemory = Schema.optionalKey(Schema.String);
 const DemoOpenTool = Tool.make("demo_open", {
   ...shared,
   description:
-    "Open an editable Demo draft unless already assigned one. Write index.html at page with a short <title> and relative assets under its folder. Only parents use newRound:true to clear the three displays for a NEW design request. Omit it for revisions and additions. Use agent to reserve progress for a provider and waiting to wait for other demos. A null slot still accepts submissions.",
+    "Open a Demo draft unless assigned one. Write index.html at page with a short <title> and relative assets. Only parents use newRound:true to reset all slots for a NEW request, never for revisions or additions. Use agent to reserve a provider and waiting to wait. Submit even if slot is null.",
   parameters: Schema.Struct({
     agent: Schema.optionalKey(Schema.String),
     waiting: Schema.optionalKey(Schema.Boolean),
@@ -73,8 +73,8 @@ const DemoProgressTool = Tool.make("demo_progress", {
 const DemoSubmitTool = Tool.make("demo_submit", {
   ...shared,
   description:
-    "Save the draft folder as a new version. Use draftId or your assigned slot. Parents can submit a member draft by draftId. A null slot means saved in the version library only. The returned page is read-only. Edit draftPage and resubmit for revisions. To revise an older version, copy its files into a draft first.",
-  parameters: Schema.Struct(draftRef),
+    "Save a version by draftId or assigned slot. Set mobile:true for phone designs. Parents may submit member drafts by ID. If all 10 slots are full, versions still save. Edit draftPage, never the returned page. Copy older files into a draft to revise.",
+  parameters: Schema.Struct({ ...draftRef, mobile: Schema.optionalKey(Schema.Boolean) }),
   success: Schema.Struct({
     ...draftReceipt,
     draftPage: Schema.NullOr(Schema.String),

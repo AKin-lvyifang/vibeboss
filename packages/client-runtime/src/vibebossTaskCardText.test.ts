@@ -79,7 +79,7 @@ const passed: TaskCard["qa"] = {
   verdict: "passed",
   unverified: [],
   selfChecked: false,
-  heads: [],
+  commits: [],
   planVersion: 1,
   at,
 };
@@ -252,14 +252,18 @@ it("words the answers the server offers itself", () => {
     labels(
       asking({
         gate: "pick",
-        demoVersions: [version, version, version],
+        demoVersions: [1, 2, 3].map((draftNumber) => ({
+          ...version,
+          versionId: "v" + draftNumber,
+          draftNumber,
+        })),
         options: [
           { id: "viewDrafts", role: "view" },
           { id: "1", label: "Design 1", role: "secondary" },
         ],
       }),
     ),
-  ).toEqual(["View all three designs", "Design 1"]);
+  ).toEqual(["View all three designs", "Design 1", "Design 2", "Design 3"]);
   // The merge is tried again, not handed to someone.
   const failed = (kind: "mergeFailed" | "shipFailed" | "noResult") =>
     labels(

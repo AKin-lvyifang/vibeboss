@@ -1,0 +1,493 @@
+<!doctype html>
+<!-- Drafts of the approved Demo panel prototype, for demo-panel.html only. ?draft=skill:1&scheme=dark -->
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Demo panel draft</title>
+    <style>
+      :root {
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          "PingFang SC",
+          system-ui,
+          sans-serif;
+        color: var(--foreground);
+        -webkit-font-smoothing: antialiased;
+      }
+      :root[data-scheme="light"] {
+        color-scheme: light;
+        --background: oklch(99.2% 0 0);
+        --foreground: #18181b;
+        --card: #fff;
+        --muted-foreground: #71717b;
+        --accent: #f4f4f5;
+        --border: #e4e4e7;
+        --input: #d4d4d8;
+        --primary: oklch(0.488 0.217 264);
+        --sidebar: #fafafa;
+        --warning-fg: #bb4d00;
+      }
+      :root[data-scheme="dark"] {
+        color-scheme: dark;
+        --background: #000;
+        --foreground: #f5f5f5;
+        --card: #111;
+        --muted-foreground: #a1a1a1;
+        --accent: rgb(255 255 255/4%);
+        --border: rgb(255 255 255/8%);
+        --input: rgb(255 255 255/11%);
+        --primary: oklch(0.571 0.21 264);
+        --sidebar: #111;
+        --warning-fg: #ffb900;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: var(--card);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      .mk {
+        display: flex;
+        min-height: 100%;
+        background: var(--card);
+      }
+      .mk-s {
+        width: 104px;
+        flex: none;
+        background: var(--sidebar);
+        border-right: 1px solid var(--border);
+        padding: 14px 10px;
+        display: grid;
+        gap: 9px;
+        align-content: start;
+      }
+      .mk-s i {
+        height: 8px;
+        border-radius: 4px;
+        background: var(--border);
+      }
+      .mk-s i.on {
+        background: color-mix(in srgb, var(--foreground) 45%, transparent);
+      }
+      .mk-b {
+        flex: 1;
+        min-width: 0;
+        max-width: 760px;
+        padding: 18px 20px;
+      }
+      h5 {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 6px;
+      }
+      h6 {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted-foreground);
+        margin: 12px 0 2px;
+      }
+      .mk-r {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      .mk-r b {
+        font-weight: 500;
+      }
+      .mk-r span {
+        margin-left: auto;
+        color: var(--muted-foreground);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .mk-q {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        height: 34px;
+        padding: 0 12px;
+        border: 1px solid var(--input);
+        border-radius: 9px;
+      }
+      .mk-q input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: 0;
+        background: none;
+        font: inherit;
+        color: inherit;
+      }
+      .mk-q svg {
+        width: 15px;
+        height: 15px;
+        color: var(--muted-foreground);
+        flex: none;
+      }
+      .mk-g {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+      }
+      .mk-g b {
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 14px 8px;
+        text-align: center;
+        font-weight: 500;
+      }
+      .mk-t {
+        display: flex;
+        justify-content: space-between;
+        width: 100%;
+        padding: 8px 0;
+        margin-top: 4px;
+        font-weight: 600;
+        font-size: 13px;
+        border-bottom: 1px solid var(--border);
+      }
+      .mk-t span {
+        font-weight: 400;
+        color: var(--muted-foreground);
+      }
+      .mk-t + div {
+        padding-left: 12px;
+      }
+      .mk-st {
+        width: 24px;
+        height: 24px;
+        flex: none;
+        font-size: 15px;
+        color: var(--warning-fg);
+      }
+      .mut {
+        color: var(--muted-foreground);
+      }
+      .web .hero {
+        height: 120px;
+        display: grid;
+        place-items: center;
+        font-size: 18px;
+        font-weight: 600;
+        border-bottom: 1px solid var(--border);
+      }
+      .web .fo {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 8px;
+        padding: 14px;
+      }
+      .web .fo span {
+        display: block;
+        color: var(--muted-foreground);
+        line-height: 1.9;
+      }
+      .web .fo em {
+        font-style: normal;
+        color: var(--primary);
+        font-weight: 500;
+      }
+      /* A phone page is laid out 390 wide and shown 280 wide. */
+      .ph {
+        zoom: 1.4;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 24px 18px;
+        line-height: 1.45;
+      }
+      .ph strong {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .ph hr {
+        border: 0;
+        border-top: 1px solid var(--border);
+        margin: 2px 0;
+        width: 100%;
+      }
+      .ph .bigt {
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      .ph .map {
+        height: 62px;
+        border-radius: 8px;
+        background: var(--accent);
+        display: grid;
+        place-items: center;
+        color: var(--muted-foreground);
+      }
+      .ph .btn {
+        height: 28px;
+        border: 1px solid var(--input);
+        border-radius: 8px;
+        font-weight: 500;
+      }
+      .dys {
+        display: flex;
+        gap: 6px;
+      }
+      .dys button {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        font-size: 13px;
+        color: var(--muted-foreground);
+      }
+      .dys button.on {
+        background: var(--foreground);
+        color: var(--background);
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      const query = new URLSearchParams(location.search);
+      document.documentElement.dataset.scheme = query.get("scheme") === "dark" ? "dark" : "light";
+      const ic = () =>
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>';
+      const sk = (b) =>
+          `<div class="mk"><div class="mk-s"><i></i><i></i><i class="on"></i><i></i><i></i></div><div class="mk-b">${b}</div></div>`,
+        mr2 = (a, b, x = "") => `<div class="mk-r"><b>${a}</b><span>${b}</span>${x}</div>`;
+
+      const SKL = [
+        ["self-media-cover", "做封面、头图、缩略图", "做封面 封面 头图"],
+        ["Fdesign-demo", "出可点的稿子", "出 demo 原型 界面"],
+        ["Fdesign-review", "检查界面", "检查界面 验收 文案"],
+        ["human-doc-writing", "PRD、方案、README", "写文档 写 prd 方案"],
+        ["video-director", "录屏、剪辑", "做视频 剪视频 录屏"],
+        ["short-video", "短视频脚本和封面词", "做视频 脚本 做封面"],
+        ["video-breakdown", "拆别人的视频", "拆视频"],
+        ["agent-reach", "读各个平台", "搜索 读小红书"],
+        ["diagram-design", "画架构图、流程图", "画图 流程图"],
+        ["handoff", "同步两台电脑", "同步 交接"],
+        ["seo-image-gen", "文章头图", "头图 做封面"],
+        ["wechat-drafts", "写公众号草稿", "写文章 公众号"],
+      ];
+      const skf = (v) => {
+        const l = SKL.filter((s) => s.join(" ").toLowerCase().includes(v.trim().toLowerCase()));
+        return v.trim()
+          ? `<h6>按用途找到 ${l.length} 个</h6>${l.map((s) => mr2(s[0], s[1])).join("") || `<p class="mut">没有找到，换个说法试试</p>`}`
+          : "";
+      };
+      const DAY5 = [
+          [
+            "第 1 天 · 周六",
+            [
+              "09:40　落地关西机场",
+              "11:00　南海电铁到难波",
+              "14:00　酒店入住",
+              "18:30　道顿堀晚饭",
+            ],
+          ],
+          ["第 2 天 · 周日", ["09:00　环球影城", "13:00　园内午饭", "20:10　回酒店"]],
+          ["第 3 天 · 周一", ["10:00　京都岚山", "16:20　回大阪"]],
+        ],
+        SEG3 = [
+          ["11:00", "去难波", "南海电铁，1 号站台，坐 45 分钟", "站台位置"],
+          ["14:00", "酒店入住", "难波站步行 6 分钟，护照拿在手上", "酒店入口"],
+          ["18:30", "道顿堀晚饭", "订了 2 位，报姓名", "餐厅位置"],
+        ];
+      const trB = (i) => {
+        const s = SEG3[i];
+        return `<span class="mut">${i ? "接下来" : "下一段"}</span><div class="bigt">${s[0]}<br>${s[1]}</div><div>${s[2]}</div><div class="map">${s[3]}</div><button class="btn" data-do="next:${(i + 1) % 3}">${i < 2 ? "到了，看下一段" : "从头看"}</button>${
+          i < 2
+            ? `<hr><span class="mut">之后</span>${SEG3.slice(i + 1)
+                .map((x) => `<div>${x[0]}　${x[1]}</div>`)
+                .join("")}`
+            : ""
+        }`;
+      };
+      const trA = (i) =>
+        `<strong>大阪 5 天</strong><div class="dys">${DAY5.map((d, j) => `<button data-do="day:${j}" class="${i === j ? "on" : ""}">${j + 1}</button>`).join("")}</div><span class="mut">${DAY5[i][0]}</span>${DAY5[i][1].map((x) => `<div>${x}</div>`).join("")}`;
+      const DM = {
+        "skill:1": {
+          task: "skill",
+          n: "第 1 稿",
+          t: "按用途分组",
+          a: "cl",
+          c: "1",
+          v: 2,
+          h: () =>
+            sk(
+              `<h5>技能</h5>${[
+                ["界面设计", [1, 2]],
+                ["写文档", [3, 11]],
+                ["做视频", [4, 5, 6]],
+                ["其他", [7, 8, 9]],
+              ]
+                .map(
+                  ([g, l], i) =>
+                    `<button class="mk-t" data-do="fold" aria-expanded="${i < 3}">${g}<span>${l.length}</span></button><div ${i < 3 ? "" : "hidden"}>${l.map((x) => mr2(SKL[x][0], SKL[x][1])).join("")}</div>`,
+                )
+                .join("")}`,
+            ),
+        },
+        "skill:2": {
+          task: "skill",
+          n: "第 2 稿",
+          t: "先搜再看",
+          a: "cx",
+          c: "2",
+          v: 2,
+          h: () =>
+            sk(
+              `<label class="mk-q">${ic("search")}<input value="做封面" aria-label="输入用途" placeholder="想做什么"></label><div class="mk-res">${skf("做封面")}</div><h6>最近用过</h6>${mr2("Fdesign-demo", "昨天")}${mr2("handoff", "昨天")}`,
+            ),
+        },
+        "skill:3": {
+          task: "skill",
+          n: "第 3 稿",
+          t: "常用的放最前",
+          a: "ag",
+          c: "3",
+          v: 1,
+          h: () =>
+            sk(
+              `<h5>常用</h5><div class="mk-g">${["出 Demo", "做封面", "写 PRD", "检查界面"].map((x) => `<b>${x}</b>`).join("")}</div><h6>全部 86 个，点星标放到常用</h6>${[7, 8, 6, 9].map((x) => mr2(SKL[x][0], SKL[x][1], `<button class="mk-st" data-do="pin:${SKL[x][1]}" aria-label="放到常用">☆</button>`)).join("")}`,
+            ),
+        },
+        "skill:2a": {
+          task: "skill",
+          n: "第 2 稿",
+          t: "只有搜索框",
+          a: "cx",
+          c: "2",
+          v: 1,
+          old: 1,
+          h: () =>
+            sk(
+              `<label class="mk-q">${ic("search")}<input value="" aria-label="输入用途" placeholder="想做什么"></label><div class="mk-res"></div>`,
+            ),
+        },
+        "trip:A": {
+          task: "trip",
+          n: "A 版",
+          t: "按天排",
+          a: "ag",
+          c: "A",
+          v: 1,
+          ph: 1,
+          h: () => `<div class="ph" data-t="A">${trA(0)}</div>`,
+        },
+        "trip:B": {
+          task: "trip",
+          n: "B 版",
+          t: "先看下一段",
+          a: "cx",
+          c: "B",
+          v: 1,
+          ph: 1,
+          h: () => `<div class="ph" data-t="B">${trB(0)}</div>`,
+        },
+        "web2:1": {
+          task: "web2",
+          n: "第 1 版",
+          t: "页脚入口",
+          a: "cl",
+          c: "yes",
+          v: 1,
+          h: () =>
+            `<div class="web"><div class="hero">VibeBoss</div><div class="fo"><div>产品<span>下载</span><span>更新记录</span></div><div>社区<span>GitHub</span><span>反馈</span></div><div>其他作品<span><em>EchoInk</em></span></div></div></div>`,
+        },
+        o1: {
+          proj: "EchoInk 官网",
+          from: "个人说明页替换项目卡片",
+          n: "第 1 稿",
+          t: "项目卡片",
+          a: "cl",
+          v: 4,
+          h: () =>
+            `<div class="web"><div class="hero">EchoInk</div><div class="fo"><div>VibeBoss<span>多智能体工作台</span></div><div>EchoInk<span>笔记插件</span></div><div>Tripplanner<span>行程规划</span></div></div></div>`,
+        },
+        o1a: {
+          proj: "EchoInk 官网",
+          from: "个人说明页替换项目卡片",
+          n: "第 1 稿",
+          t: "文字列表",
+          a: "cl",
+          v: 3,
+          old: 1,
+          h: () =>
+            `<div class="web"><div class="hero">EchoInk</div><div class="fo"><div>VibeBoss<span>多智能体工作台</span><span>桌面版</span></div><div>EchoInk<span>笔记插件</span></div></div></div>`,
+        },
+        o2: {
+          proj: "VibeBoss",
+          from: "会话列表吸底",
+          n: "第 1 稿",
+          t: "会话列表",
+          a: "cl",
+          v: 2,
+          h: () =>
+            sk(
+              `<h5>会话</h5>${mr2("手机网页推送真机验收", "1 小时")}${mr2("更新说明弹窗", "3 天")}${mr2("网络出口检测改版", "4 天")}`,
+            ),
+        },
+        o2a: {
+          proj: "VibeBoss",
+          from: "会话列表吸底",
+          n: "第 1 稿",
+          t: "按项目分组",
+          a: "cl",
+          v: 1,
+          old: 1,
+          h: () =>
+            sk(
+              `<h5>会话</h5><h6>VibeBoss</h6>${mr2("手机网页推送真机验收", "1 小时")}<h6>EchoInk</h6>${mr2("模型请求出错监控", "2 小时")}`,
+            ),
+        },
+      };
+
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest && e.target.closest("[data-do]");
+        if (!b) return;
+        const p = document.body,
+          [a, v] = b.dataset.do.split(":");
+        if (a === "fold") {
+          const n = b.nextElementSibling;
+          n.hidden = !n.hidden;
+          b.setAttribute("aria-expanded", !n.hidden);
+        } else if (a === "day") p.querySelector(".ph").innerHTML = trA(+v);
+        else if (a === "next") p.querySelector(".ph").innerHTML = trB(+v);
+        else if (a === "pin") {
+          const g = p.querySelector(".mk-g"),
+            x = [...g.children].find((c) => c.textContent === v);
+          if (x) {
+            x.remove();
+            b.textContent = "☆";
+          } else {
+            const n = document.createElement("b");
+            n.textContent = v;
+            g.append(n);
+            b.textContent = "★";
+          }
+        }
+      });
+      document.addEventListener("input", (e) => {
+        const i = e.target.closest && e.target.closest(".mk-q input");
+        if (i) i.closest(".mk-b").querySelector(".mk-res").innerHTML = skf(i.value);
+      });
+
+      document.body.innerHTML = DM[query.get("draft")]?.h() ?? "";
+    </script>
+  </body>
+</html>

@@ -1,3 +1,5 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import * as SuperRuntime from "../vibeboss/superAgent/Runtime.ts";
 import {
   CommandId,
   RunId,
@@ -53,6 +55,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
 import * as EffectAcpErrors from "effect-acp/errors";
 import * as ServerConfig from "../config.ts";
+import * as TaskCardTurn from "../vibeboss/taskCards/TaskCardTurn.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -1884,12 +1887,16 @@ export const layer: Layer.Layer<
           providerThread.driver === CLAUDE_PROVIDER,
         ),
       );
+      const special = isSuperAgent({ threadId, projectId: projection.thread.projectId });
+      const host = special ? SuperRuntime.get(vibeBossServerConfig.stateDir) : undefined;
       const memoryRole = isDelegatedAppThread(projection.thread) ? "member" : "main";
       const memoryRoot = yield* Effect.cached(
-        projects.get(projection.thread.projectId).pipe(
-          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
-          Effect.orElseSucceed(() => undefined),
-        ),
+        special
+          ? Effect.undefined
+          : projects.get(projection.thread.projectId).pipe(
+              Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+              Effect.orElseSucceed(() => undefined),
+            ),
       );
       const withMemoryServices = <A, E>(
         effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig>,
@@ -2494,6 +2501,12 @@ export const layer: Layer.Layer<
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),
         stoppedTasks.length === 0 ? "" : stoppedDelegatedTasksNote(stoppedTasks),
+        attempt.reason === "steering_restart" ||
+        compactionMessageIds().has(run.userMessageId) ||
+        run.restartContinuationOfRunId ||
+        run.usageLimitContinuationOfRunId
+          ? ""
+          : yield* TaskCardTurn.note(vibeBossServerConfig, run, providerMessage),
         stoppedPullRequestWatches.length === 0
           ? ""
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
@@ -3625,11 +3638,16 @@ export const layer: Layer.Layer<
         );
       };
       const ruleDelivery =
-        !slashCommand && Option.isSome(providerRegistry)
-          ? yield* RuleDelivery.forInstance(
-              run.providerInstanceId,
-              yield* providerRegistry.value.getProviders,
-              serverSettings,
+        !special &&
+        Option.isSome(providerRegistry) &&
+        (!slashCommand || session.driver === CLAUDE_PROVIDER || session.driver === "codex")
+          ? yield* withMemoryServices(
+              RuleDelivery.forInstance(
+                run.providerInstanceId,
+                yield* providerRegistry.value.getProviders,
+                serverSettings,
+                projection.thread,
+              ),
             )
           : undefined;
       const carriesPendingContext =
@@ -3980,16 +3998,13 @@ export const layer: Layer.Layer<
             attemptId: attempt.id,
             runId: run.id,
           };
+          const claudeContinuation =
+            session.driver === CLAUDE_PROVIDER && isClaudeProviderContinuationTurn(turnInput);
           const rules =
-            prompt && ruleDelivery
-              ? yield* withMemoryServices(
-                  RuleDelivery.prepare(
-                    ruleDelivery,
-                    {
-                      threadId,
-                      instanceId: run.providerInstanceId,
-                      providerThreadId: targetThread.id,
-                    },
+            prompt && !claudeContinuation && special
+              ? yield* (
+                  host?.prepare(
+                    run.providerInstanceId,
                     {
                       ...memoryTarget,
                       compactionId: yield* readCompaction.pipe(
@@ -3997,16 +4012,45 @@ export const layer: Layer.Layer<
                         Effect.orElseSucceed(() => null),
                       ),
                     },
-                    resumeFellBack,
-                  ),
+                    {
+                      messageId: run.userMessageId,
+                      recovered: resumeFellBack,
+                      toolsMissing: session.toolsMissing?.() ?? false,
+                    },
+                  ) ?? Effect.undefined
                 )
-              : undefined;
+              : prompt && !claudeContinuation && ruleDelivery?.inline
+                ? yield* withMemoryServices(
+                    RuleDelivery.prepare(
+                      ruleDelivery.inline,
+                      {
+                        threadId,
+                        instanceId: run.providerInstanceId,
+                        providerThreadId: targetThread.id,
+                      },
+                      {
+                        ...memoryTarget,
+                        compactionId: yield* readCompaction.pipe(
+                          Effect.map((ids) => ids.completed),
+                          Effect.orElseSucceed(() => null),
+                        ),
+                      },
+                      resumeFellBack,
+                    ),
+                  )
+                : undefined;
+          if (special && prompt && !claudeContinuation && !rules)
+            return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+              driver: session.driver,
+              threadId,
+              providerThreadId: targetThread.id,
+              runId: run.id,
+              cause: "Super Agent 资料尚未就绪。",
+            });
           const ruleNote = rules?.note ?? "";
           // A Claude background notification continues inside the SDK without sending message.text.
           const projectMemory =
-            prompt &&
-            projectRoot !== undefined &&
-            !(session.driver === CLAUDE_PROVIDER && isClaudeProviderContinuationTurn(turnInput))
+            prompt && projectRoot !== undefined && !claudeContinuation
               ? yield* withMemoryServices(
                   VibeBossProjectMemory.promptNote({
                     root: projectRoot,
@@ -4177,8 +4221,11 @@ export const layer: Layer.Layer<
               ),
             );
           });
-          const compactionContext =
-            session.driver === CLAUDE_PROVIDER
+          const adapterContext = {
+            ...(!claudeContinuation && ruleDelivery?.nativeLead
+              ? { leadRules: ruleDelivery.nativeLead }
+              : {}),
+            ...(!special && session.driver === CLAUDE_PROVIDER
               ? {
                   prepareCompactionContext: VibeBossProjectMemoryCompaction.prepare({
                     root: memoryRoot,
@@ -4191,12 +4238,13 @@ export const layer: Layer.Layer<
                     withMemoryServices,
                   }),
                 }
-              : {};
+              : {}),
+          };
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({
                   ...resumeInput,
-                  ...compactionContext,
+                  ...adapterContext,
                   messageId: resumeMessage.messageId,
                 }) ??
                 Effect.fail(
@@ -4207,7 +4255,7 @@ export const layer: Layer.Layer<
                 ))
               : start({
                   ...(prompted ? contextInput : startInput),
-                  ...compactionContext,
+                  ...adapterContext,
                   message: {
                     ...turnInput.message,
                     text,
@@ -4436,6 +4484,7 @@ export const layer: Layer.Layer<
       );
       // Either memory can be the sole reason for the wrapper. Keep native resumes intact.
       const deliverySession =
+        special ||
         carriesPendingContext ||
         ruleDelivery !== undefined ||
         session.driver === CLAUDE_PROVIDER ||

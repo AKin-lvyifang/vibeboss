@@ -157,6 +157,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           ipcRenderer.invoke(IpcChannels.VIBEBOSS_APP_ICON_SET_CHANNEL, icon),
       }
     : {}),
+  captureVibeBossWindow: (input) =>
+    ipcRenderer.invoke(IpcChannels.VIBEBOSS_WINDOW_CAPTURE_CHANNEL, input),
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),

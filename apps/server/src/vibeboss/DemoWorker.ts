@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as Thumbnails from "./DemoThumbnails.ts";
 import * as Slots from "./DemoSlots.ts";
 
 export const settle = Effect.fn("DemoWorker.settle")(function* (
@@ -28,6 +29,7 @@ export const settle = Effect.fn("DemoWorker.settle")(function* (
 export const start = Effect.fn("DemoWorker.start")(function* () {
   const db = yield* SqlClient.SqlClient,
     orchestrator = yield* Orchestrator.OrchestratorV2;
+  yield* Thumbnails.start(db);
   const reconcile = Effect.fn("DemoWorker.reconcile")(function* (id?: NodeId) {
     const rows = yield* db<
       Slots.Binding & { taskstatus: string | null; cwd: string | null }

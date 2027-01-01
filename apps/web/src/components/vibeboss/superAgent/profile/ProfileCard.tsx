@@ -19,6 +19,7 @@ const levelName = (level: number) => `Lv.${level}`;
 /** The robot and the button beside it both open the four looks, and focus returns to either one. */
 function Dresser({
   robot,
+  firstChoice,
   play,
   disabled,
   portal,
@@ -27,6 +28,7 @@ function Dresser({
   onSelect,
 }: {
   readonly robot: SuperAgentRobot;
+  readonly firstChoice: boolean;
   readonly play: RobotPlay;
   readonly disabled: boolean;
   readonly portal: HTMLElement | null;
@@ -37,7 +39,9 @@ function Dresser({
 }) {
   const gt = useGT();
   const labels = useRobotLabels();
-  const [open, setOpen] = useState(false);
+  // Wait for the subscription and the portal. Dismissing the chooser still works before a pick.
+  const [opened, setOpen] = useState<boolean | null>(null);
+  const open = opened ?? (firstChoice && !disabled && portal !== null && scene !== null);
   const currentRef = useRef<HTMLButtonElement>(null);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -148,6 +152,7 @@ function LevelUpEffects({ level }: { readonly level: number }) {
 /** The left page: the lakeside, the robot, its level and the three numbers. */
 export function ProfileCard({
   robot,
+  firstChoice,
   play,
   standing,
   knownDays,
@@ -157,6 +162,7 @@ export function ProfileCard({
   onSelectRobot,
 }: {
   readonly robot: SuperAgentRobot;
+  readonly firstChoice: boolean;
   readonly play: RobotPlay;
   readonly standing: ReturnType<typeof useLevelUp>;
   readonly knownDays: number | null;
@@ -174,6 +180,7 @@ export function ProfileCard({
         <LakeScene className={styles.landscape} />
         <Dresser
           robot={robot}
+          firstChoice={firstChoice}
           play={play}
           disabled={robotLocked}
           portal={portal}

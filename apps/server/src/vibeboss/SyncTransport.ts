@@ -76,9 +76,7 @@ function reason(environmentId: EnvironmentId, error: unknown): SyncIssue {
   }
   return { reason: "waiting_online", environmentId };
 }
-export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: Engine) {
-  const links = yield* PeerLinks.PeerLinks;
-  const client = yield* PeerHttp.PeerHttpClient;
+export const confirmedOrigin = (engine: Engine, client: PeerHttp.PeerHttpClient["Service"]) => {
   const prove = (proof: Extract<typeof syncPeer.check.request.Type, { action: "prove" }>) =>
     HttpClient.withScope(client)
       .execute(
@@ -94,10 +92,18 @@ export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: 
         Effect.scoped,
         Effect.orElseSucceed(() => null),
       );
-  const open = Effect.fn("Sync.open")(function* (peer: EnvironmentId) {
-    const target = yield* links.resolve(peer, true, (at) =>
+  return {
+    prove,
+    verified: (peer: EnvironmentId, at: DateTime.Utc) =>
       engine.identity.resolve(peer, DateTime.formatIso(at), prove),
-    );
+  };
+};
+export const makeTransport = Effect.fn("Sync.makeTransport")(function* (engine: Engine) {
+  const links = yield* PeerLinks.PeerLinks;
+  const client = yield* PeerHttp.PeerHttpClient;
+  const { prove, verified } = confirmedOrigin(engine, client);
+  const open = Effect.fn("Sync.open")(function* (peer: EnvironmentId) {
+    const target = yield* links.resolve(peer, true, (at) => verified(peer, at));
     if (!target.capabilities.linkFileSync) return yield* failure("update_required");
     if (target.link.access !== "full-access") return yield* failure("permission_denied");
     const route = routeFor(target.url);

@@ -1,0 +1,925 @@
+import type { EnvironmentId, ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import type {
+  TaskCardOpenInput,
+  TaskCardGate,
+  TaskCardReadInput,
+  TaskCardUpdateInput,
+  TaskCardStep,
+  TaskCardRecord,
+  TaskCard,
+} from "@t3tools/contracts/vibebossTaskCards";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import { namedMember } from "../SyncMembers.ts";
+import { tokenize } from "../KnowledgeIndex.ts";
+import * as Model from "./TaskCardModel.ts";
+import type { Store } from "./TaskCardStore.ts";
+import { type Actions, type Ports, now, error } from "./TaskCardActions.ts";
+
+export type Caller = {
+  threadId: ThreadId;
+  projectId: ProjectId;
+  title: string;
+  role: "super" | "lead" | "member";
+  runId?: RunId;
+  remote?: boolean;
+  lead?: Model.State["lead"];
+};
+type Binding = { card?: number | string | undefined; step?: string | undefined };
+type Assignment = {
+  taskId: string;
+  threadId?: ThreadId;
+  role?: string | undefined;
+  name?: string | undefined;
+  brief?: string | undefined;
+  record?: OrchestrationV2Subagent | undefined;
+  environmentId?: EnvironmentId | undefined;
+};
+const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const uuid = Effect.flatMap(SecureRandom.SecureRandom, (r) => r.uuidV4()).pipe(
+  Effect.provide(SecureRandom.layerWebCrypto),
+);
+const denied = () => error("forbidden", "Only the owning lead may modify this card.");
+const matches = (c: Model.State, id: string | number) => c.id === id || c.number === id;
+const live = (c: Model.State) => c.stage === "active" || c.stage === "waiting";
+const { clean, verified } = Model;
+function approvalSource(
+  sources: readonly Model.Source[],
+  quote: string,
+  ...cutoffs: (string | undefined)[]
+) {
+  const key = clean(quote);
+  const source =
+    key &&
+    sources.findLast((s) => !s.messageId.startsWith("answer:") && clean(s.text).includes(key));
+  if (!source) return error("forbidden", "找不到对应的用户原话。");
+  if (
+    cutoffs.some(
+      (at) => at && (!source.createdAt || Date.parse(source.createdAt) <= Date.parse(at)),
+    )
+  )
+    return error("forbidden", "用户后来改过主意，请重新问。");
+  // Compare as before, but preserve the original clause boundaries and wording for retries.
+  const text = clean(source.text);
+  const first = text.indexOf(key);
+  const boundaries = new Set([0]);
+  let offset = 0,
+    original = "";
+  for (const part of source.text.split(/(?<=[，。、！？；：,.!?;:…\r\n\u2028\u2029])/u)) {
+    const start = offset;
+    offset += clean(part).length;
+    if (start < first + key.length && offset > first) original += part;
+    boundaries.add(offset);
+  }
+  for (const start of boundaries) {
+    if (boundaries.has(start + key.length) && text.startsWith(key, start)) return source;
+  }
+  return error("forbidden", "请完整引用用户原话后重试。原句为「" + original.trim() + "」");
+}
+// Use the same quotation rules at both ends. The caller cannot supply message provenance.
+export function peerSources(
+  messages: readonly Model.Source[],
+  i: TaskCardOpenInput | TaskCardUpdateInput,
+) {
+  const selected = new Set<Model.Source>();
+  const quotes = (i.allow ?? []).map((a) => a.quote);
+  if ("answer" in i && i.answer?.quote) quotes.push(i.answer.quote);
+  if ("tell" in i && i.tell) quotes.push(i.tell);
+  for (const quote of quotes) {
+    const source = verified(messages, quote);
+    if (!source) return error("forbidden", "请引用用户本人在本次对话中的原话。");
+    selected.add(source);
+  }
+  return [...selected];
+}
+export const readRecordBody = Effect.fn("TaskCardTools.readRecordBody")(function* (
+  i: TaskCardReadInput,
+  refs: readonly ReturnType<Actions["recordCard"]>[],
+  io: Ports,
+  threadId: ThreadId,
+) {
+  if (i.show !== "choose") return { kind: i.show ?? "cards", cards: refs } as const;
+  return {
+    kind: i.show,
+    cards: refs,
+    ...(i.tell ? { tell: i.tell } : {}),
+    messageIds: (yield* io.origin(threadId)).messages.map((m) => m.messageId),
+    question: i.tell?.slice(0, 300) ?? i.query ?? "?",
+    allowNew: true,
+    picked: null,
+  } as const;
+});
+function rank(cards: readonly Model.State[], query?: string) {
+  if (!query) return cards;
+  const words = new Set(tokenize(query).split(" ").filter(Boolean));
+  return cards
+    .map((c) => ({
+      c,
+      score: tokenize(c.title + " " + c.description)
+        .split(" ")
+        .filter((w) => words.has(w)).length,
+    }))
+    .filter((x) => x.score)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.c);
+}
+function details(c: Model.State) {
+  const card = Model.toCard(c);
+  return { ...card, askId: card.ask?.id ?? null };
+}
+function grant(
+  c: Model.State | undefined,
+  input: TaskCardOpenInput["allow"],
+  sources: readonly Model.Source[],
+  at: string,
+) {
+  const grants: Model.State["grants"][number][] = [];
+  for (const a of input ?? []) {
+    const m = approvalSource(sources, a.quote, c?.meta?.revokedAt?.[a.gate]);
+    if (Model.isError(m)) return m;
+    const { environmentId, threadId, messageId, runId } = m;
+    grants.push({
+      gate: a.gate,
+      scope: a.standing ? "standing" : "once",
+      quote: a.quote,
+      source: { environmentId, threadId, messageId, ...(runId ? { runId } : {}) },
+      at,
+      ...(!a.standing ? { heads: c ? Model.currentHeads(c) : [] } : {}),
+    });
+  }
+  return grants;
+}
+function stepRecord(c: TaskCard, old: Model.State, op: TaskCardUpdateInput, actions: Actions) {
+  const change = c.changes.length > old.changes.length ? c.changes.at(-1) : undefined;
+  const finished: { label: string; title: string; note?: string }[] = [];
+  const walk = (steps: readonly TaskCardStep[], prefix = "") =>
+    steps
+      .filter((s) => s.state !== "cut")
+      .forEach((s, i) => {
+        const label = prefix + (i + 1);
+        if (op.finish?.some((f) => f.step === s.id))
+          finished.push({ label, title: s.title, ...(s.note ? { note: s.note } : {}) });
+        if (s.children) walk(s.children, label + ".");
+      });
+  walk(c.steps);
+  return {
+    kind: "steps",
+    card: actions.recordCard(old),
+    ...(!old.steps.length && op.steps?.length ? { written: op.steps.length } : {}),
+    finished,
+    added: change?.added.length ?? 0,
+    removed: change?.removed.length ?? 0,
+  } satisfies TaskCardRecord["body"];
+}
+function apply(
+  c: Model.State,
+  i: TaskCardUpdateInput,
+  key: string,
+  at: string,
+): Model.State | ReturnType<typeof Model.invalid> {
+  const start = new Set(i.start ?? []),
+    finish = new Map(i.finish?.map((f) => [f.step, f]));
+  let invalid = false;
+  const completed: TaskCardGate[] = [];
+  const update = (s: TaskCardStep): TaskCardStep => {
+    if (s.state === "cut" || s.state === "done") return s;
+    if (s.children?.length) return { ...s, children: s.children.map(update) };
+    const f = finish.get(s.id);
+    if (f) {
+      if (s.gate === "merge" || (s.gate && Model.needsAnswer(c, s.gate, s))) invalid = true;
+      if (s.gate) completed.push(s.gate);
+      finish.delete(s.id);
+      start.delete(s.id);
+      return { ...s, state: "done", doneAt: at, ...(f.note ? { note: f.note } : {}) };
+    }
+    if (start.delete(s.id)) return { ...s, state: "doing" };
+    return s;
+  };
+  const steps = i.start || i.finish ? c.steps.map(update) : c.steps;
+  if (start.size || finish.size || invalid)
+    return Model.invalid("步骤不存在、已结束或需要确认。可用 allow 引用用户刚才的回答。");
+  if (
+    i.qa &&
+    !i.qa.commits?.length &&
+    c.pullRequests.some((p) => p.state !== "closed" && p.state !== "merged")
+  )
+    return Model.invalid("有打开的 PR，请用 qa.commits 填写 QA 报告里实际验过的提交号。");
+  const qa = i.qa
+    ? {
+        ...i.qa,
+        unverified: i.qa.unverified ?? [],
+        selfChecked: i.qa.selfChecked ?? false,
+        commits: i.qa.commits ?? [],
+        at,
+        planVersion: c.planVersion,
+      }
+    : c.qa;
+  if (
+    i.qa?.selfChecked &&
+    (c.size !== "small" || (c.qa?.verdict === "failed" && i.qa.verdict === "passed"))
+  )
+    return Model.invalid("This card needs independent QA.");
+  const advancing = !!(
+    i.steps ||
+    i.start?.length ||
+    i.finish?.length ||
+    i.qa ||
+    i.state === "running" ||
+    i.progress?.state === "working"
+  );
+  const stage =
+    i.state === "running" || i.state === "error"
+      ? "active"
+      : (i.state ??
+        (i.progress?.state === "waiting"
+          ? "waiting"
+          : (advancing || i.ask || i.report) && Model.canContinue(c)
+            ? "active"
+            : c.stage));
+  if (
+    i.state === "done" &&
+    Model.toCard({ ...c, steps }).stepsDone !== Model.toCard({ ...c, steps }).stepsTotal
+  )
+    return Model.invalid("Finish every remaining step first.");
+  let ask = c.ask;
+  if (i.ask?.gate === "merge")
+    return Model.invalid("请用 pull_request_merge 提交要合并的 PR 和提交号。");
+  if (i.ask?.gate === "pick")
+    i = { ...i, ask: Struct.omit(i.ask, ["options", "agree", "recommended"]) };
+  if (
+    i.ask?.options?.length &&
+    (i.ask.gate === "plan" || i.ask.gate === "check" || i.ask.gate === "ship") &&
+    !i.ask.agree
+  )
+    return Model.invalid("自拟选项时请用 agree 填写表示同意的选项原文。");
+  if (i.ask?.agree && !i.ask.options?.includes(i.ask.agree))
+    return Model.invalid("agree 必须是选项里的原文。");
+  if (i.ask)
+    ask = {
+      ...(i.ask.file ? { file: i.ask.file } : {}),
+      ...(i.ask.agree ? { agree: "o" + i.ask.options?.indexOf(i.ask.agree) } : {}),
+      id: key,
+      gate: i.ask.gate ?? "question",
+      question: i.ask.question,
+      askedAt: at,
+      options:
+        i.ask.gate === "ship" && !i.ask.options?.length
+          ? [
+              { id: "ship", role: "primary" },
+              { id: "hold", role: "secondary" },
+            ]
+          : i.ask.gate === "check" && !i.ask.options?.length
+            ? [
+                { id: "accept", role: "primary" },
+                { id: "rework", role: "secondary" },
+              ]
+            : (i.ask.options ?? []).map((label, n) => ({
+                id: "o" + n,
+                label,
+                role: label === i.ask?.recommended ? "primary" : "secondary",
+              })),
+      ...(i.ask.detail ? { detail: i.ask.detail } : {}),
+      ...(i.ask.recommended
+        ? { recommended: "o" + i.ask.options?.indexOf(i.ask.recommended) }
+        : {}),
+    };
+  else if (i.state === "error")
+    ask = {
+      id: key,
+      gate: "error",
+      question: i.reason ?? null,
+      askedAt: at,
+      options: [
+        { id: "retry", role: "primary" },
+        { id: "stop", role: "secondary" },
+      ],
+    };
+  else if (i.qa?.verdict === "needsUser")
+    ask = {
+      id: key,
+      gate: "check",
+      question: null,
+      askedAt: at,
+      unverified: qa?.unverified ?? [],
+      options: [
+        { id: "accept", role: "primary" },
+        { id: "rework", role: "secondary" },
+      ],
+    };
+  else if (stage === "done" || stage === "dropped" || i.state === "running") ask = null;
+  const note =
+    i.qa?.verdict === "passed" && !Model.tested(i.qa.commits ?? [], Model.currentHeads(c))
+      ? Model.qaMismatch
+      : (i.progress?.note ?? i.reason);
+  const idea = c.idea
+    ? {
+        ...c.idea,
+        ...(!c.idea.priorityPinned && i.priority
+          ? {
+              priority: i.priority,
+              ...(i.priorityReason ? { priorityReason: i.priorityReason } : {}),
+            }
+          : {}),
+        ...(i.findings ? { findings: i.findings } : {}),
+      }
+    : null;
+  c = Model.consume(c, at, completed);
+  return {
+    ...Struct.omit(c, ["unrecorded", "reason"]),
+    steps,
+    ask,
+    qa,
+    stage,
+    idea,
+    ...(note ? { reason: note } : !advancing && c.reason ? { reason: c.reason } : {}),
+    waiting:
+      stage === "waiting"
+        ? { ...(c.waiting ?? { reason: "blocked", autoStart: false }), ...(note ? { note } : {}) }
+        : null,
+    title: i.title ?? c.title,
+    description: i.description ?? c.description,
+    kind: i.kind ?? c.kind,
+    followed: i.follow ?? c.followed,
+    report: i.report ?? c.report,
+    finishedAt: stage === "done" ? (c.finishedAt ?? at) : null,
+    unread: c.unread || !!ask || stage === "done",
+    reworkCount: c.reworkCount + (i.qa?.verdict === "failed" ? 1 : 0),
+    reworking:
+      stage === "done" || stage === "dropped"
+        ? false
+        : i.qa
+          ? i.qa.verdict !== "passed" && (i.qa.verdict === "failed" || !!c.reworking)
+          : !!c.reworking,
+  };
+}
+
+export function make(store: Store, actions: Actions, io: Ports) {
+  const lock = KeyedLock.makeUnsafe<string>();
+  const mine = (p: Caller) =>
+    store
+      .list(p.role === "super" ? undefined : p.threadId, true)
+      .pipe(
+        Effect.map((cards) =>
+          cards.filter(
+            (c) =>
+              p.role === "super" ||
+              (p.role === "member" && c.roles.some((r) => r.threadId === p.threadId)) ||
+              (p.role === "lead" && c.leadThreadId === p.threadId),
+          ),
+        ),
+      );
+  const resolve = Effect.fn("TaskCardTools.resolve")(function* (
+    p: Caller,
+    input: Binding,
+    child?: ThreadId,
+  ) {
+    const cards = (yield* mine(p)).filter(live);
+    const prior = child ? cards.find((c) => c.roles.some((r) => r.threadId === child)) : undefined;
+    const c =
+      input.card !== undefined
+        ? cards.find((c) => matches(c, input.card!))
+        : (prior ?? (cards.length === 1 ? cards[0] : undefined));
+    if (!c && (input.card !== undefined || input.step || cards.length > 1))
+      return yield* error(
+        "needs_answer",
+        "Specify card and step. Open cards: " + cards.map((x) => "#" + x.number).join(", "),
+      );
+    const step =
+      input.step ??
+      (prior && prior.id === c?.id
+        ? prior.roles.findLast((r) => r.threadId === child)?.stepId
+        : undefined);
+    if (
+      step &&
+      !c?.steps
+        .flatMap((s) => (s.state === "cut" ? [] : [s, ...(s.children ?? [])]))
+        .some((s) => s.id === step && s.state !== "cut" && s.state !== "done")
+    ) {
+      if (
+        prior &&
+        prior.id === c?.id &&
+        prior.roles.some((r) => r.threadId === child && r.stepId === step)
+      )
+        return { card: c.id, step: undefined };
+      return yield* Model.invalid(
+        "请选择未完成的步骤。" +
+          (c?.steps
+            .flatMap((s) => s.children ?? [s])
+            .filter((s) => s.state !== "done" && s.state !== "cut")
+            .map((s) => s.id + " " + s.title)
+            .join("、") ?? ""),
+      );
+    }
+    return { card: c?.id, step };
+  });
+  const automatic = (p: Caller, role?: string) =>
+    lock.withLock(
+      p.threadId,
+      Effect.gen(function* () {
+        if (p.role !== "lead") return;
+        const current = yield* store.thread(p.threadId);
+        if (
+          current.cardIds.length ||
+          current.choice !== "undecided" ||
+          role === "review" ||
+          role === "research"
+        )
+          return;
+        if ((yield* store.settings).directCards === "ask") {
+          yield* store.choose(p.threadId, "asking");
+          yield* actions.show(p.threadId, "want:" + p.threadId, {
+            kind: "wantCard",
+            state: "asking",
+          });
+          return;
+        }
+        const project = (yield* io.projects).find((x) => x.id === p.projectId);
+        const title = p.title.trim().slice(0, 300) || "Task";
+        const c = yield* store.create(
+          {
+            id: yield* uuid,
+            projectId: p.projectId,
+            projectTitle: project?.title ?? "",
+            leadThreadId: p.threadId,
+            stage: "active",
+            origin: "lead",
+            kind: "improve",
+            size: "small",
+            provisional: true,
+            title,
+            description: title,
+            ...(p.runId ? { meta: { lastRun: p.runId } } : {}),
+          },
+          "auto:" + p.threadId,
+        );
+        yield* actions.show(
+          p.threadId,
+          "auto:" + c.id,
+          { kind: "cards", cards: [actions.recordCard(c)] },
+          c.id,
+        );
+        return c;
+      }),
+    );
+  const attach = Effect.fn("TaskCardTools.attach")(function* (
+    p: Caller,
+    input: Binding,
+    task: Assignment,
+  ) {
+    if (p.role !== "lead") return;
+    const prior = yield* store.owner(task.taskId);
+    if (prior) return yield* store.get(prior.id);
+    const binding = yield* resolve(p, input, task.threadId);
+    const c = binding.card ? yield* store.get(binding.card) : yield* automatic(p, task.role);
+    const previous = task.threadId
+      ? c?.roles.findLast((r) => r.threadId === task.threadId)
+      : undefined;
+    const title = previous?.title ?? task.name?.trim();
+    const brief = task.brief?.trim() || title?.match(/[:：](.*)/u)?.[1]?.trim();
+    const role: Model.Member = {
+      ...(previous
+        ? Struct.omit(previous, ["stepId", "notPicked", "brief", "planDone", "planTotal"])
+        : {}),
+      name: previous?.name ?? namedMember(title) ?? title ?? task.role ?? "member",
+      ...(title ? { title } : {}),
+      ...(brief ? { brief } : {}),
+      ...(task.record ? Model.agentFields(task.record) : {}),
+      ...(task.role === "design" ? { designRun: p.runId ?? null } : {}),
+      taskId: task.taskId,
+      state: "running" as const,
+      ...(task.threadId ? { threadId: task.threadId } : {}),
+      ...(binding.step ? { stepId: binding.step } : {}),
+    };
+    if (!c) {
+      yield* store.defer(p.threadId, { role, environmentId: task.environmentId });
+      return;
+    }
+    const id = c.id;
+    return yield* store.change(
+      { kind: "bind", input: { id, clientRequestId: "bind:" + task.taskId } },
+      (s) => ({
+        ...(s.steps.length ? Struct.omit(s, ["reason"]) : s),
+        ...(Model.canContinue(s) ? { stage: "active" as const, waiting: null } : {}),
+        lead: { ...s.lead, ...p.lead, running: true },
+        meta: {
+          ...s.meta,
+          ...(p.runId ? { lastRun: p.runId } : {}),
+          ...(task.environmentId
+            ? { remote: { ...s.meta?.remote, [task.taskId]: task.environmentId } }
+            : {}),
+        },
+        roles: [...s.roles, role],
+      }),
+    );
+  });
+  const open = Effect.fn("TaskCardTools.open")(function* (p: Caller, i: TaskCardOpenInput) {
+    if (p.role === "member") return yield* denied();
+    const projects = yield* io.projects;
+    const project =
+      p.role === "lead"
+        ? projects.find((x) => x.id === p.projectId)
+        : projects.find((x) => x.title === i.project || x.id === i.project);
+    if (!project && (!i.idea || i.project))
+      return yield* error(
+        "not_found",
+        "Use t3_project_create first. Projects: " + projects.map((x) => x.title).join(", "),
+      );
+    const key = i.clientRequestId ?? (yield* uuid);
+    const requestId = "open:" + p.threadId + ":" + key;
+    const old = yield* store.receipt(requestId);
+    if (!old && i.notSameAs === undefined) {
+      const similar = rank(
+        (yield* mine(p)).filter(
+          (c) => c.projectId === project?.id && !["done", "dropped"].includes(c.stage),
+        ),
+        i.title,
+      ).slice(0, 4);
+      if (similar.length) return { similar: true, cards: similar.map(details) };
+    }
+    const previous = (yield* mine(p))
+      .filter((s) => s.meta?.openedFrom?.threadId === p.threadId)
+      .sort((a, b) => b.number - a.number)[0];
+    const messages =
+      old?.meta?.sources ?? (yield* io.origin(p.threadId, true, previous?.createdAt)).messages;
+    const turn = old ? [] : (yield* io.origin(p.threadId)).messages;
+    const cut = messages.findLastIndex(
+      (m) => m.messageId === previous?.meta?.openedFrom?.messageId,
+    );
+    const sources = old?.meta?.sources ?? Model.sources(messages.slice(cut + 1), turn).slice(-40);
+    const at = yield* now;
+    const recent =
+      i.allow && previous && !old ? (yield* io.origin(p.threadId, true)).messages : messages;
+    const grants = old?.grants ? [...old.grants] : grant(undefined, i.allow, recent.slice(-40), at);
+    if (!Array.isArray(grants)) return yield* grants;
+    const source = sources.at(-1);
+    const lead = p.role === "lead";
+    const asking = lead && !i.idea && (yield* store.thread(p.threadId)).choice === "asking";
+    const c = yield* store.create(
+      {
+        id: yield* uuid,
+        stage: i.idea ? "idea" : lead ? "active" : "draft",
+        origin: lead ? "lead" : "superAgent",
+        leadThreadId: lead ? p.threadId : null,
+        projectId: project?.id ?? null,
+        projectTitle: project?.title ?? "",
+        title: i.title,
+        description: i.description,
+        kind: i.kind,
+        size: i.size,
+        ...(i.gates ? { plannedGates: i.gates } : {}),
+        grants: old?.grants ?? grants,
+        meta: old?.meta ?? {
+          sources,
+          openedFrom: { threadId: p.threadId, ...(source ? { messageId: source.messageId } : {}) },
+          ...(p.runId ? { lastRun: p.runId } : {}),
+        },
+        ...(source?.text ? { quote: source.text.slice(0, 6000) } : {}),
+        ...(i.idea
+          ? {
+              idea: old?.idea ?? {
+                priority: i.priority ?? "medium",
+                priorityPinned: false,
+                findings: i.findings ?? [],
+                mentionedAt: at,
+                ...(i.priorityReason ? { priorityReason: i.priorityReason } : {}),
+              },
+            }
+          : {}),
+      },
+      requestId,
+      grants.length ? "user" : "agent",
+    );
+    if (asking) yield* actions.choice(p.threadId, c.id);
+    let latest = yield* store.get(c.id);
+    if (!old)
+      yield* actions.show(
+        p.threadId,
+        "new:" + c.id,
+        { kind: "cards", cards: [actions.recordCard(c)], planVersion: c.planVersion },
+        c.id,
+      );
+    if (
+      !lead &&
+      !i.confirmFirst &&
+      latest.stage === "draft" &&
+      !Model.needsAnswer(latest, "dispatch")
+    )
+      latest = yield* actions.dispatch(latest, "dispatch:" + c.id);
+    return { similar: false, cards: [details(latest)] };
+  });
+
+  const update = Effect.fn("TaskCardTools.update")(function* (p: Caller, i: TaskCardUpdateInput) {
+    if (p.role === "member") return yield* denied();
+    const owned = yield* mine(p);
+    const id = i.card ?? (yield* resolve(p, {})).card;
+    const before = id !== undefined ? owned.find((x) => matches(x, id)) : undefined;
+    if (!before) return yield* denied();
+    const c =
+      i.qa && io.refresh && p.role === "lead"
+        ? yield* io.refresh(p.threadId).pipe(Effect.andThen(store.get(before.id)))
+        : before;
+    if (p.role === "super") {
+      const allowed = [
+        "card",
+        "expectedRevision",
+        "clientRequestId",
+        "answer",
+        "tell",
+        "rework",
+        "send",
+        "allow",
+        "revoke",
+        "follow",
+      ];
+      if (c.stage === "idea" || c.stage === "draft")
+        allowed.push(
+          "title",
+          "description",
+          "kind",
+          "size",
+          "priority",
+          "priorityReason",
+          "findings",
+        );
+      if (Object.keys(i).some((k) => !allowed.includes(k))) return yield* denied();
+    }
+    if (i.rework && (p.role !== "super" || !i.tell))
+      return yield* Model.invalid("rework 需要由 Super Agent 随 tell 一起提交。");
+    // A QA refresh can advance the revision on its own. Preserve the guard for concurrent edits.
+    const withoutPrSync = (s: Model.State) =>
+      Struct.omit(s, ["pullRequests", "revision", "updatedAt"]);
+    if (
+      (i.steps || i.size) &&
+      (i.expectedRevision !== before.revision ||
+        (before.revision !== c.revision && !Equal.equals(withoutPrSync(before), withoutPrSync(c))))
+    )
+      return yield* error("conflict", "Read the latest card first: " + encode(details(c)));
+    if (i.steps && !i.size) return yield* Model.invalid("Send size with the plan.");
+    const key = i.clientRequestId ?? (yield* uuid);
+    if (i.ask?.file) {
+      if (/^(?:[a-z]:|[\\/])|(?:^|[\\/])\.\.(?:[\\/]|$)/iu.test(i.ask.file))
+        return yield* Model.invalid("方案文件须在主控工作目录内。");
+      if (io.checkFile) yield* io.checkFile(p.threadId, i.ask.file);
+    }
+    const current = yield* io.origin(p.threadId);
+    const origin =
+      i.allow || i.answer?.quote || i.tell ? yield* io.origin(p.threadId, true) : current;
+    const sources = p.remote ? origin.messages : Model.sources(c.meta?.sources, origin.messages);
+    const grants = grant(c, i.allow, sources, yield* now);
+    if (!Array.isArray(grants)) return yield* grants;
+    const requiresApproval = i.answer && c.ask && ["merge", "ship", "approve"].includes(c.ask.gate);
+    const source = i.answer?.quote
+      ? requiresApproval
+        ? approvalSource(
+            sources,
+            i.answer.quote,
+            c.ask?.askedAt,
+            c.ask?.gate === "merge" || c.ask?.gate === "ship"
+              ? c.meta?.revokedAt?.[c.ask.gate]
+              : undefined,
+          )
+        : verified(sources, i.answer.quote)
+      : i.tell
+        ? verified(current.messages, i.tell)
+        : undefined;
+    if (Model.isError(source)) return yield* source;
+    if (p.remote && i.tell && !source) return yield* denied();
+    if (i.answer?.quote && !source)
+      return yield* error("forbidden", "The quoted answer is missing.");
+    const messages = Model.sources(
+      current.messages,
+      sources.filter(
+        (m) =>
+          m.messageId === source?.messageId ||
+          grants.some((g) => g.source?.messageId === m.messageId),
+      ),
+    );
+    const by = source || grants.length ? "user" : "agent";
+    if (i.answer && (!c.ask || c.ask.id !== i.answer.askId))
+      return yield* error("conflict", "这个问题已经有回答，或换成新的了。接着做，不用再记一次。");
+    if (requiresApproval && !source) return yield* denied();
+    const draft = c.stage === "idea" || c.stage === "draft";
+    const patch =
+      draft ||
+      (i.answer && c.ask?.gate === "merge") ||
+      Object.keys(i).some(
+        (k) =>
+          ![
+            "card",
+            "expectedRevision",
+            "clientRequestId",
+            "answer",
+            "tell",
+            "rework",
+            "send",
+          ].includes(k),
+      );
+    if (
+      io.cancelMerge &&
+      (i.steps ||
+        i.size ||
+        i.revoke?.includes("merge") ||
+        i.state === "waiting" ||
+        i.state === "dropped")
+    )
+      yield* io.cancelMerge(c);
+    const settings = yield* store.settings;
+    const versions =
+      i.ask?.gate === "pick" && io.versions ? yield* io.versions(p.threadId, c.id) : [];
+    const quote = origin.messages.at(-1)?.text.slice(0, 6000);
+    const updated = !patch
+      ? c
+      : yield* store.change(
+          {
+            kind: "update",
+            by,
+            replanned: !!i.steps,
+            ...(quote ? { verifiedQuote: quote } : {}),
+            input: {
+              ...Struct.omit(i, ["expectedRevision"]),
+              id: c.id,
+              clientRequestId: "update:" + key,
+              ...(i.steps || i.size || grants.length ? { expectedRevision: c.revision } : {}),
+            },
+          },
+          (s, at) => {
+            if (i.steps && s.stage === "done") s = Model.rework(s, at);
+            let next = i.steps
+              ? Model.replan(
+                  s,
+                  {
+                    steps: i.steps,
+                    size: i.size ?? s.size,
+                    ...(i.cutReason ? { cutReason: i.cutReason } : {}),
+                    ...(quote ? { quote } : {}),
+                  },
+                  settings,
+                  at,
+                )
+              : i.size
+                ? Model.resize(s, i.size, settings, at)
+                : s;
+            if (Model.isError(next)) return next;
+            for (const gate of i.revoke ?? []) {
+              next = Model.setAsk(next, { gate }, true, at, true);
+              if (Model.isError(next)) return next;
+            }
+            const changed = apply(
+              {
+                ...next,
+                grants: [
+                  ...next.grants.filter((g) => !grants.some((n) => n.gate === g.gate)),
+                  ...grants.filter((g) => !i.revoke?.includes(g.gate)),
+                ],
+              },
+              i,
+              key,
+              at,
+            );
+            if (Model.isError(changed)) return changed;
+            const question =
+              changed.ask && versions.length
+                ? { ...changed.ask, demoVersions: versions }
+                : changed.ask;
+            const until = i.ask?.at;
+            const schedule = question && until && Date.parse(until) > Date.parse(at);
+            return Model.completeIfReady(
+              {
+                ...changed,
+                ask: schedule ? null : question,
+                ...(schedule
+                  ? {
+                      stage: "waiting" as const,
+                      waiting: {
+                        reason: "time" as const,
+                        until,
+                        autoStart: false,
+                        ...(i.reason ? { note: i.reason } : {}),
+                      },
+                    }
+                  : {}),
+                ...(p.role === "lead"
+                  ? { lead: { ...changed.lead, ...p.lead, running: changed.stage === "active" } }
+                  : {}),
+                meta: {
+                  ...Struct.omit(changed.meta ?? {}, [
+                    "retry",
+                    "turns",
+                    "cancelledStep",
+                    "unrecordedEvent",
+                    "wake",
+                  ]),
+                  ...(changed.meta?.retry && !i.steps
+                    ? {
+                        retry: changed.meta.retry.filter(
+                          (r) => !i.finish?.some((f) => f.step === r.step),
+                        ),
+                      }
+                    : {}),
+                  ...(p.runId && p.role === "lead" ? { lastRun: p.runId } : {}),
+                  ...(draft || i.answer || grants.length
+                    ? { sources: Model.sources(changed.meta?.sources, messages) }
+                    : {}),
+                  ...(schedule ? { scheduledAsk: question } : {}),
+                },
+              },
+              at,
+            );
+          },
+        );
+    const card = details(updated);
+    if (i.steps || i.finish || i.start)
+      yield* actions.show(p.threadId, "step:" + key, stepRecord(card, c, i, actions), c.id);
+    if (updated.waiting?.reason === "time") yield* actions.scheduleAsk(updated);
+    if (i.answer) {
+      if (!updated.ask || updated.ask.id !== i.answer.askId)
+        return yield* error("conflict", "这个问题已经有回答，或换成新的了。接着做，不用再记一次。");
+
+      const answered = yield* actions.card({
+        kind: "answer",
+        cardId: updated.id,
+        by: source ? "user" : "agent",
+        requestId: key,
+        input: { ...i.answer, optionId: i.answer.option, source, messages, grants },
+      });
+      if (!source)
+        yield* actions.show(
+          p.threadId,
+          "answered:" + key,
+          {
+            kind: "answered",
+            card: actions.recordCard(updated),
+            question: updated.ask.question ?? updated.title,
+            answer: i.answer.text,
+          },
+          updated.id,
+        );
+      return { cards: [{ ...answered, askId: null }] };
+    }
+    if (i.tell) {
+      const result = yield* Effect.result(
+        actions.forward(updated, "forward:" + key, i.tell, { source, messages, rework: i.rework }),
+      );
+      yield* actions.show(
+        p.threadId,
+        key,
+        {
+          kind: "forward",
+          card: actions.recordCard(updated),
+          text: i.tell,
+          state: result._tag === "Success" ? "sent" : "undelivered",
+        },
+        updated.id,
+      );
+      if (result._tag === "Failure") return yield* result.failure;
+      return {
+        cards: [details(patch ? yield* actions.settlePending(result.success) : result.success)],
+      };
+    }
+    if (i.send && Model.needsAnswer(updated, "dispatch"))
+      return yield* error("needs_answer", "请先引用用户同意派出的原话。");
+    if (i.send) return { cards: [details(yield* actions.dispatch(updated, key))] };
+    const settled = patch ? yield* actions.settlePending(updated) : updated;
+    yield* actions.notify(settled);
+    return { cards: [details(settled)] };
+  });
+  const read = Effect.fn("TaskCardTools.read")(function* (p: Caller, i: TaskCardReadInput) {
+    const all = yield* mine(p);
+    const ids = i.cards ?? (i.card !== undefined ? [i.card] : []);
+    const cards = rank(
+      all.filter((c) => {
+        if (i.show === "choose" && !c.leadThreadId) return false;
+        if (ids.length) return ids.some((id) => matches(c, id));
+        switch (i.status) {
+          case "needsUser":
+            return ["error", "check", "approve", "confirm", "conflict"].includes(
+              Model.toCard(c).status,
+            );
+          case "all":
+            return true;
+          case "done":
+            return c.stage === "done";
+          case "ideas":
+            return c.stage === "idea";
+          default:
+            return live(c) || c.stage === "draft";
+        }
+      }),
+      i.query,
+    ).slice(0, 20);
+    if (ids.length && !cards.length) return yield* denied();
+    if (i.show && cards.length) {
+      const refs = cards.map(actions.recordCard);
+      const body = yield* readRecordBody(i, refs, io, p.threadId);
+      yield* actions.show(p.threadId, yield* uuid, body, cards[0]!.id);
+    }
+    return { cards: cards.map(details) };
+  });
+  return { open, update, read, automatic, resolve, attach };
+}
+export type Api = ReturnType<typeof make>;

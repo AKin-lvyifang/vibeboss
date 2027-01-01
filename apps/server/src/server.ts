@@ -235,7 +235,12 @@ import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
 import * as VibeBossPlugins from "./vibeboss/plugins/Plugins.ts";
 import * as CommunityPolicy from "./vibeboss/CommunityPolicy.ts";
+import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
+import * as TaskCardLive from "./vibeboss/taskCards/TaskCardLive.ts";
 import * as VibeBossSync from "./vibeboss/VibeBossSync.ts";
+import * as PendingUploadOwners from "./assets/PendingUploadOwners.ts";
+import * as SuperPeer from "./vibeboss/superAgent/Peer.ts";
+import * as SuperPeerHttp from "./vibeboss/PeerHttpClient.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
@@ -1115,12 +1120,13 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     VibeBossSync.http,
+    SuperPeer.http,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer,
+    Ws.layer.pipe(Layer.provide(Layer.merge(SuperPeerHttp.layer, RuntimeLayer.layerEventSink))),
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ).pipe(Layer.provide(VibeBossSync.layer)),
@@ -1158,7 +1164,7 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.merge(
       VibeBossPlugins.layer.pipe(Layer.provide(ServerSecretStore.layer)),
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
-    ),
+    ).pipe(Layer.provideMerge(TaskCardLive.layer), Layer.provideMerge(VibeBossDemoStatus.layer)),
   ),
   // delegate_task to a linked environment, from /mcp and the follower above, and what
   // t3_thread_launch owes its caller when the launch ends.
@@ -1169,7 +1175,9 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-  Layer.provide(Layer.merge(CommunityPolicy.layer, PeerLinkRequests.layer)),
+  Layer.provide(
+    Layer.mergeAll(CommunityPolicy.layer, PeerLinkRequests.layer, PendingUploadOwners.layer),
+  ),
   // Moving a thread to a linked environment, from Settings, menus and agents,
   // and applying one moved here (t3_thread_import).
   Layer.provide(

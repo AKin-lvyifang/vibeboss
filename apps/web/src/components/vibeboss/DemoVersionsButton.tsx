@@ -4,6 +4,8 @@ import { HistoryIcon } from "lucide-react";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Toggle } from "~/components/ui/toggle";
+import { cn } from "~/lib/utils";
+import styles from "./DemoPanel.module.css";
 import { useDemoLibrary } from "./VibeBossDemoLibrary";
 
 /** The Demo panel's library toggle, shown in the right panel's tab row while Demo is selected. */
@@ -48,12 +50,17 @@ export function DemoVersionsToggle(props: {
               : gt`Demo versions, ${{ count }} total`
           }
         >
-          <HistoryIcon />
-          <span className="font-normal text-xs pointer-coarse:@max-sm/panel-tabs:sr-only">{gt({
-            context: "demo drafts",
-          })`Versions`}</span>
-          <span className="font-normal text-xs tabular-nums pointer-coarse:@max-sm/panel-tabs:sr-only">
-            {count}
+          <span
+            className={cn(
+              "flex items-center gap-1.75 pl-0.5",
+              styles.versions,
+              !props.open && "text-muted-foreground",
+            )}
+          >
+            <HistoryIcon className="size-3.5 opacity-100" />
+            <span className="tabular-nums pointer-coarse:@max-sm/panel-tabs:sr-only">
+              {gt({ context: "demo drafts" })`Versions`} {count}
+            </span>
           </span>
           {props.unseen ? <span className="size-1.5 rounded-full bg-primary" /> : null}
         </Toggle>

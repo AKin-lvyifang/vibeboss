@@ -141,6 +141,7 @@ export const TaskCardDemoVersion = Schema.Struct({
   threadId: ThreadId,
   versionId: Schema.String,
   label: short(60),
+  draftNumber: Schema.optionalKey(PositiveInt),
 });
 export type TaskCardDemoVersion = typeof TaskCardDemoVersion.Type;
 /** Answers the server offers itself. Clients word them in the user's language. */
@@ -173,6 +174,10 @@ export const TaskCardAsk = Schema.Struct({
   gate: Schema.Literals([...TASK_CARD_GATES, "question", "approve", "error"]),
   /** An agent's own wording. Null when the server asks; clients then word it from gate and cause. */
   question: Schema.NullOr(Line),
+  /** Workspace-relative file for the proposed plan. */
+  file: Schema.optionalKey(Text),
+  /** Option id that grants the requested approval. */
+  agree: Schema.optionalKey(short(64)),
   detail: Schema.optionalKey(Text),
   /** What went wrong, for the server's own "error" questions and after a solved conflict. */
   cause: Schema.optionalKey(
@@ -218,6 +223,7 @@ export const TaskCardWaiting = Schema.Struct({
   reason: Schema.Literals(["user", "paused", "hold", "time", "quota", "blocked", "queued"]),
   note: Schema.optionalKey(Line),
   until: Schema.optionalKey(IsoDateTime),
+  gate: Schema.optionalKey(Schema.Literals(["merge", "ship"])),
   /** The user agreed to do it and only the start was put off. */
   autoStart: Schema.Boolean,
 });
@@ -241,6 +247,7 @@ export const TaskCardRole = Schema.Struct({
   driver: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String),
   state: Schema.Literals(["running", "done", "failed", "stopped"]),
+  notPicked: Schema.optionalKey(Schema.Literal(true)),
   brief: Schema.optionalKey(Schema.String),
   stepId: Schema.optionalKey(TaskCardStepId),
   threadId: Schema.optionalKey(ThreadId),
@@ -333,8 +340,8 @@ export const TaskCardQa = Schema.Struct({
   reportPath: Schema.optionalKey(Schema.String),
   /** Checked by the lead itself instead of a QA member. Small cards only. */
   selfChecked: Schema.Boolean,
-  /** Filled in by the server: what was tested. Newer commits or a newer plan need another look. */
-  heads: Schema.Array(Schema.Struct({ ...ThreadPullRequestKey.fields, headSha: Schema.String })),
+  /** Commit IDs from the QA report, including each tested layer. */
+  commits: Schema.Array(TrimmedNonEmptyString),
   planVersion: PositiveInt,
   at: IsoDateTime,
 });
@@ -563,6 +570,8 @@ export const TaskCardRecord = Schema.Struct({
     Schema.Struct({
       kind: Schema.Literal("choose"),
       question: Line,
+      tell: Schema.optionalKey(Text),
+      messageIds: Schema.optionalKey(Schema.Array(MessageId)),
       cards: Schema.Array(RecordCard),
       allowNew: Schema.Boolean,
       picked: Schema.NullOr(Schema.Union([TaskCardId, Schema.Literal("new")])),
@@ -864,6 +873,8 @@ const Allow = Schema.Struct({
 });
 const CardRef = Schema.Union([PositiveInt, TaskCardId]);
 export const TaskCardOpenInput = Schema.Struct({
+  /** Select the card's computer. Only the current Super Agent can address a peer. */
+  environmentId: Schema.optionalKey(EnvironmentId),
   project: Schema.optionalKey(short(200)),
   title: Line,
   description: Text,
@@ -886,6 +897,8 @@ export const TaskCardOpenInput = Schema.Struct({
 });
 export type TaskCardOpenInput = typeof TaskCardOpenInput.Type;
 export const TaskCardUpdateInput = Schema.Struct({
+  /** Select the card's computer. Only the current Super Agent can address a peer. */
+  environmentId: Schema.optionalKey(EnvironmentId),
   /** Number such as 12, or the id for a card on the other machine. Leads may leave it out while their thread has one open card. */
   card: Schema.optionalKey(CardRef),
   /** From the last read or update. Required with steps or size. */
@@ -911,18 +924,31 @@ export const TaskCardUpdateInput = Schema.Struct({
       detail: Schema.optionalKey(Text),
       options: Schema.optionalKey(Schema.Array(short(40)).check(Schema.isMaxLength(8))),
       recommended: Schema.optionalKey(short(40)),
+      /** Exact label of the option that means approval. */
+      agree: Schema.optionalKey(short(40)),
+      file: Schema.optionalKey(Text),
+      at: Schema.optionalKey(IsoDateTime),
       gate: Schema.optionalKey(TaskCardStepGate),
     }),
   ),
   /** Without a quote it counts as the Super Agent's own answer, which cannot merge or ship. */
   answer: Schema.optionalKey(
-    Schema.Struct({ askId: Id, text: Line, quote: Schema.optionalKey(Text) }),
+    Schema.Struct({
+      askId: Id,
+      text: Line,
+      quote: Schema.optionalKey(Text),
+      option: Schema.optionalKey(short(64)),
+      versionId: Schema.optionalKey(Id),
+    }),
   ),
   /** A sentence from the user for the card's lead. */
   tell: Schema.optionalKey(Text),
+  /** Invalidate previous QA when the user asks for changes. */
+  rework: Schema.optionalKey(Schema.Literal(true)),
   qa: Schema.optionalKey(
     Schema.Struct({
       verdict: TaskCardQa.fields.verdict,
+      commits: Schema.optionalKey(TaskCardQa.fields.commits),
       unverified: Schema.optionalKey(Schema.Array(Line)),
       reportPath: Schema.optionalKey(Schema.String),
       selfChecked: Schema.optionalKey(Schema.Boolean),
@@ -942,6 +968,8 @@ export const TaskCardUpdateInput = Schema.Struct({
 });
 export type TaskCardUpdateInput = typeof TaskCardUpdateInput.Type;
 export const TaskCardReadInput = Schema.Struct({
+  /** Select the card's computer. Only the current Super Agent can address a peer. */
+  environmentId: Schema.optionalKey(EnvironmentId),
   card: Schema.optionalKey(CardRef),
   query: Schema.optionalKey(short(200)),
   status: Schema.optionalKey(Schema.Literals(["open", "needsUser", "ideas", "done", "all"])),
@@ -952,6 +980,35 @@ export const TaskCardReadInput = Schema.Struct({
   tell: Schema.optionalKey(Text),
 });
 export type TaskCardReadInput = typeof TaskCardReadInput.Type;
+
+export const TaskCardToolResult = Schema.Struct({
+  cards: Schema.Array(
+    Schema.Struct({
+      ...TaskCard.fields,
+      askId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      environmentId: Schema.optionalKey(EnvironmentId),
+    }),
+  ),
+  similar: Schema.optionalKey(Schema.Boolean),
+  summaries: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        environmentId: EnvironmentId,
+        label: Schema.String,
+        id: TaskCardId,
+        number: PositiveInt,
+        projectTitle: Schema.String,
+        title: Line,
+        status: TaskCardStatus,
+        updatedAt: IsoDateTime,
+        receivedAt: IsoDateTime,
+      }),
+    ),
+  ),
+  notice: Schema.optionalKey(Schema.String),
+  clientRequestId: Schema.optionalKey(Id),
+});
+export type TaskCardToolResult = typeof TaskCardToolResult.Type;
 
 /** Where a sentence of the user's came from, kept with the card. */
 export const TaskCardUserMessageRef = Schema.Struct({

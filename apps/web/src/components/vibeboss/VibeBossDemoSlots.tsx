@@ -1,28 +1,22 @@
 import {
-  VIBEBOSS_DEMO_SLOTS,
-  isDemoReady,
-  type DemoLayout,
-  type DemoSlot,
-  type DemoStatus,
-  type SlotStatus,
-  type VibeBossDemoVersion,
-} from "@t3tools/contracts/vibebossDemo";
+  type DemoDecision,
+  demoStripEdges,
+  demoStripReveal,
+} from "@t3tools/client-runtime/vibeboss-demo-panel";
+import { type DemoStatus, VIBEBOSS_DEMO_ALL_SLOTS } from "@t3tools/contracts/vibebossDemo";
+import type { TaskCardSize } from "@t3tools/contracts/vibebossTaskCards";
 import { useGT } from "gt-react";
-import { Bot, XIcon } from "lucide-react";
+import { Bot, CheckIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { GlyphBackground } from "~/components/animate-ui/backgrounds/glyph";
 import { AntigravityIcon, ClaudeAI, OpenAI } from "~/components/Icons";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Progress, ProgressTrack, ProgressValue } from "~/components/ui/progress";
-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { Toggle } from "~/components/ui/toggle";
-import { useClientSettings } from "~/hooks/useSettings";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
-import { useSurfaceVisible } from "~/lib/vibebossSurfaceVisibility";
-import { formatShortTimestamp } from "~/timestampFormat";
+import styles from "./DemoPanel.module.css";
+import type { DemoPin } from "./useDemoPageLink";
 
 /**
  * What the Demo panel draws, apart from where its pages and layout come from: the live panel
@@ -32,13 +26,16 @@ import { formatShortTimestamp } from "~/timestampFormat";
 /** Each progress report rolls the number and bar up over this, so a jump from 0 to 70 reads as counting. */
 const PROGRESS_ROLL = { type: "tween", duration: 1.4, ease: "easeOut" } as const;
 
-/** Demos are laid out for a desktop browser; thumbnails scale this width down. */
-const DEMO_PAGE_WIDTH = 1280;
+export type DemoAuthor = Pick<DemoStatus, "agent" | "agentKind">;
 
-type DemoAuthor = Pick<DemoStatus, "agent" | "agentKind">;
-
-function DemoAgentIcon({ author }: { readonly author: DemoAuthor }) {
-  const className = "size-3.5 shrink-0";
+export function DemoAgentIcon({
+  author,
+  className: size = "size-3.5",
+}: {
+  readonly author: DemoAuthor;
+  readonly className?: string;
+}) {
+  const className = cn("shrink-0", size);
   switch (author.agentKind) {
     case "claude":
       return <ClaudeAI className={className} />;
@@ -67,10 +64,17 @@ export function useDemoAgentName() {
   };
 }
 
-const authorKey = (author: DemoAuthor) =>
+export const demoAuthorKey = (author: DemoAuthor) =>
   author.agentKind === "other" ? `other:${author.agent}` : author.agentKind;
 
-function DemoLoading({ status }: { readonly status: DemoStatus }) {
+/** Work in progress; `compact` fits a slot, where the number alone tells how far it is. */
+export function DemoLoading({
+  status,
+  compact = false,
+}: {
+  readonly status: DemoStatus;
+  readonly compact?: boolean;
+}) {
   const gt = useGT();
   const glyphRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each progress report sends one of the background's own click ripples out from the center.
@@ -99,8 +103,17 @@ function DemoLoading({ status }: { readonly status: DemoStatus }) {
       />
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
         {status.waiting || status.failed ? (
-          <span className="rounded-lg bg-muted/85 px-3 py-1.5 text-muted-foreground text-sm">
+          <span
+            className={cn(
+              "rounded-lg bg-muted/85 text-muted-foreground",
+              compact ? "px-2 py-1 text-xs" : "px-3 py-1.5 text-sm",
+            )}
+          >
             {status.failed ? gt`Not finished` : gt`Waiting`}
+          </span>
+        ) : compact ? (
+          <span className="rounded-lg bg-muted/85 px-2 py-1 font-medium text-xs tabular-nums">
+            {`${status.progress}%`}
           </span>
         ) : (
           <div className="w-48 max-w-full rounded-xl bg-muted/85 px-4 py-3">
@@ -115,40 +128,93 @@ function DemoLoading({ status }: { readonly status: DemoStatus }) {
   );
 }
 
-export function DemoThumbnail({ url }: { readonly url: string }) {
-  const frameRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ readonly width: number; readonly height: number } | null>(
-    null,
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the thumbnail scales a full-width page to whatever size the card has.
-  useEffect(() => {
-    const element = frameRef.current;
-    if (!element) return;
-    return observeResize(element, (entries) => {
-      const rect = entries.at(-1)?.contentRect;
-      if (rect) setSize({ width: rect.width, height: rect.height });
-    });
-  }, []);
-  const scale = size === null ? 0 : size.width / DEMO_PAGE_WIDTH;
+/** Where a draft comes from: its task, or the thread that made it. */
+export interface DemoSource {
+  /** Drafts of one task or panel share it. */
+  readonly key: string;
+  readonly title: string;
+  readonly icon: ReactNode;
+  readonly size: TaskCardSize | null;
+}
+
+/** One draft on display, whatever thread or bundled page it comes from. */
+export interface DemoDraft {
+  /** The page it shows: a stored version, or a slot's own page on servers without versions. */
+  readonly key: string;
+  readonly author: DemoAuthor;
+  readonly title: string | null;
+  readonly draftNumber: number | null;
+  /** The name the lead gave it when asking, such as "Version B". */
+  readonly label: string | null;
+  readonly seq: number | null;
+  /** A newer version of this draft exists. */
+  readonly old: boolean;
+  /** Laid out for a phone. */
+  readonly mobile: boolean;
+  /** Set until the draft can be looked at. */
+  readonly pending: DemoStatus | null;
+  readonly source: DemoSource;
+  readonly decision: DemoDecision;
+  readonly pins: ReadonlyArray<DemoPin>;
+  /** Whether it can be dragged to another slot. Work in progress stays where its page will land. */
+  readonly movable: boolean;
+  readonly removable: boolean;
+  /** Whether its thread takes choices and notes. */
+  readonly feedback: boolean;
+}
+
+export function useDemoDraftName() {
+  const gt = useGT();
+  const agentName = useDemoAgentName();
+  return (draft: Pick<DemoDraft, "author" | "draftNumber" | "label">) =>
+    draft.label ??
+    (draft.draftNumber === null
+      ? agentName(draft.author)
+      : gt`Draft ${{ number: draft.draftNumber }}`);
+}
+
+/**
+ * The screenshot taken when a draft was handed in, or who made it when there is none. The picture
+ * on screen stays until the next one, such as the dark one, can be painted. Key it by draft.
+ */
+export function DemoThumbnail(props: {
+  readonly url: string | null;
+  readonly author: DemoAuthor;
+  readonly title: string | null;
+}) {
+  const agentName = useDemoAgentName();
+  const [shown, setShown] = useState<string | null>(null);
+  const [broken, setBroken] = useState<string | null>(null);
+  const next = props.url === shown || props.url === broken ? null : props.url;
   return (
-    <div ref={frameRef} className="absolute inset-0 overflow-hidden bg-background">
-      {scale > 0 && size !== null ? (
-        <iframe
-          src={url}
-          title=""
-          tabIndex={-1}
-          loading="lazy"
-          // Demo pages run their own scripts, but never with the app's origin.
-          sandbox="allow-scripts"
-          className="pointer-events-none absolute top-0 left-0 origin-top-left border-0 bg-background"
-          style={{
-            width: DEMO_PAGE_WIDTH,
-            height: size.height / scale,
-            transform: `scale(${scale})`,
-          }}
-        />
+    <>
+      {shown === null && next === null ? (
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 overflow-hidden px-1.5 text-center text-muted-foreground text-xs leading-4">
+          <span className="max-w-full truncate">{agentName(props.author)}</span>
+          {props.title === null ? null : <span className="max-w-full truncate">{props.title}</span>}
+        </span>
       ) : null}
-    </div>
+      {[shown, next].map((url) =>
+        url === null ? null : (
+          <img
+            key={url}
+            src={url}
+            alt=""
+            draggable={false}
+            decoding="async"
+            onLoad={() => setShown(url)}
+            onError={() => {
+              setBroken(url);
+              if (url === shown) setShown(null);
+            }}
+            className={cn(
+              "absolute inset-0 size-full object-cover object-top",
+              url === next && "invisible",
+            )}
+          />
+        ),
+      )}
+    </>
   );
 }
 
@@ -158,96 +224,119 @@ export interface DemoDropTargetProps {
   readonly onDrop: (event: DragEvent<HTMLElement>) => void;
 }
 
-export function DemoSlotCard(props: {
-  readonly slot: DemoSlot;
-  readonly entry: SlotStatus | undefined;
-  /** The page's thumbnail, drawn once the slot's demo is ready. */
+const slotFrame =
+  "group relative h-26.75 min-w-33 max-w-55 flex-1 overflow-hidden border transition-[border-color,opacity]";
+
+function DemoSlotTile(props: {
+  readonly index: number;
+  readonly draft: DemoDraft | null;
   readonly thumbnail: ReactNode;
-  readonly compact: boolean;
+  readonly selected: boolean;
+  readonly mixed: boolean;
   readonly over: boolean;
   readonly dragging: boolean;
-  readonly arrangeable: boolean;
+  readonly removable: boolean;
   readonly drop: DemoDropTargetProps | undefined;
-  readonly onDragStart: (event: DragEvent<HTMLElement>, entry: SlotStatus) => void;
+  readonly onSelect: () => void;
+  readonly onRemove: () => void;
+  readonly onDragStart: (event: DragEvent<HTMLElement>) => void;
   readonly onDragEnd: () => void;
-  readonly onOpen: (entry: SlotStatus) => void;
-  readonly onClear: (slot: DemoSlot) => void;
 }) {
   const gt = useGT();
-  const agentName = useDemoAgentName();
-  const { slot, entry, compact } = props;
-  if (entry === undefined) {
-    return (
-      <div
-        {...props.drop}
-        className={cn(
-          "flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-xl border border-dashed p-2 text-center text-muted-foreground text-xs",
-          props.over && "border-primary bg-primary/6 text-primary",
-        )}
-      >
-        {gt`Drag a version to slot ${{ slot }}`}
-      </div>
-    );
-  }
-  const ready = isDemoReady(entry.status);
-  const draggable = props.arrangeable && Boolean(entry.versionId);
+  const draftName = useDemoDraftName();
+  const { draft, selected } = props;
+  const slot = props.index + 1;
+  const adopted = draft?.decision.kind === "adopted";
+  const draggable = draft?.movable === true;
+  const name = draft === null ? null : draftName(draft);
+  const version = draft?.seq == null ? "" : ` v${draft.seq}`;
   return (
     <div
       {...props.drop}
+      data-demo-slot={slot}
       draggable={draggable}
-      onDragStart={draggable ? (event) => props.onDragStart(event, entry) : undefined}
+      onDragStart={draggable ? props.onDragStart : undefined}
       onDragEnd={draggable ? props.onDragEnd : undefined}
       className={cn(
-        "group relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card transition-[border-color,box-shadow,opacity] hover:border-input hover:shadow-md/5",
-        props.over && "border-primary ring-3 ring-primary/20",
+        slotFrame,
+        styles.slot,
+        draft === null
+          ? "flex items-center justify-center border-dashed text-muted-foreground"
+          : "bg-card",
+        selected ? "border-primary" : "hover:border-foreground/24",
+        props.over && "border-primary bg-primary/6",
         props.dragging && "opacity-40",
       )}
     >
+      {draft === null ? (
+        <span className="text-sm tabular-nums">{slot}</span>
+      ) : (
+        <>
+          <span className="relative block h-19.5 overflow-hidden bg-background">
+            {draft.pending === null ? (
+              props.thumbnail
+            ) : (
+              <DemoLoading status={draft.pending} compact />
+            )}
+          </span>
+          <span
+            className={cn(
+              "flex h-6.75 min-w-0 items-center gap-1.25 border-t px-2 text-xs leading-4.5",
+              selected && "font-medium",
+            )}
+          >
+            {props.mixed ? (
+              <span className="flex size-3.25 shrink-0 items-center *:size-3.25">
+                {draft.source.icon}
+              </span>
+            ) : null}
+            <span className="font-medium text-muted-foreground tabular-nums">{slot}</span>
+            <DemoAgentIcon author={draft.author} className="size-3.25" />
+            <span className="min-w-0 truncate">{name}</span>
+            {draft.seq === null ? null : (
+              <span className="ml-auto shrink-0 font-normal text-2xs text-muted-foreground tabular-nums">
+                {`v${draft.seq}`}
+              </span>
+            )}
+          </span>
+        </>
+      )}
       <button
         type="button"
-        aria-label={gt`Demo ${{ slot }}`}
-        onClick={() => props.onOpen(entry)}
-        className="flex min-h-0 flex-1 flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <div className="relative min-h-0 w-full flex-1 overflow-hidden bg-muted">
-          {ready ? props.thumbnail : <DemoLoading status={entry.status} />}
-        </div>
-        <div
-          className={cn(
-            "flex w-full shrink-0 items-center border-t font-medium",
-            compact ? "h-7.5 gap-1.5 px-2 text-xs" : "h-9 gap-2 px-3 text-sm",
-          )}
+        aria-pressed={selected}
+        aria-label={
+          draft === null
+            ? gt`Slot ${{ slot }}, empty, choose a version for it`
+            : gt`Slot ${{ slot }}, ${{ title: draft.source.title }}, ${{ name: `${name}${version}` }}`
+        }
+        onClick={props.onSelect}
+        className={cn(
+          "absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          styles.slotButton,
+          selected && "ring-1 ring-primary ring-inset",
+        )}
+      />
+      {adopted ? (
+        <span
+          role="img"
+          aria-label={gt`Adopted`}
+          className="pointer-events-none absolute top-1.5 left-1.5 flex size-4.5 items-center justify-center rounded-full bg-success text-white ring-2 ring-card"
         >
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-accent text-xs tabular-nums">
-            {slot}
-          </span>
-          <DemoAgentIcon author={entry.status} />
-          {compact ? null : (
-            <span className="min-w-0 max-w-1/2 shrink-0 truncate">{agentName(entry.status)}</span>
-          )}
-          {!compact && ready && entry.status.title !== null ? (
-            <SharedTooltipTrigger
-              render={<span className="min-w-0 truncate font-normal text-muted-foreground" />}
-              label={entry.status.title}
-            >
-              · {entry.status.title}
-            </SharedTooltipTrigger>
-          ) : null}
-          {entry.seq === undefined ? null : (
-            <span className="ml-auto shrink-0 font-normal text-2xs text-muted-foreground tabular-nums">
-              {`v${entry.seq}`}
-            </span>
-          )}
-        </div>
-      </button>
-      {draggable ? (
-        <span className="absolute top-1.5 right-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+          <CheckIcon strokeWidth={3} className="size-2.75" />
+        </span>
+      ) : null}
+      {props.removable ? (
+        <span className="absolute top-1 right-1 rounded-lg bg-background opacity-0 transition-opacity group-has-focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
           <Button
             type="button"
-            variant="outline"
+            variant="ghost-muted"
             size="icon-xs"
-            aria-label={gt`Clear slot ${{ slot }}`}
-            onClick={() => props.onClear(slot)}
+            aria-label={
+              draft === null
+                ? gt`Remove empty slot ${{ slot }}`
+                : gt`Take the draft out of slot ${{ slot }}`
+            }
+            onClick={props.onRemove}
           >
             <XIcon />
           </Button>
@@ -257,195 +346,143 @@ export function DemoSlotCard(props: {
   );
 }
 
-function DemoVersionRow(props: {
-  readonly version: VibeBossDemoVersion;
-  readonly slot: DemoSlot | null;
-  readonly fresh: boolean;
-  readonly visible: boolean;
-  readonly renderThumbnail: (version: VibeBossDemoVersion, shown: boolean) => ReactNode;
+/** A version or slot being dragged. `key` names the draft; `from` is its slot, if it has one. */
+export interface DemoDrag {
+  readonly key: string;
+  readonly from: number | null;
+}
+
+/** Keeps the previous answer while it still holds, so scrolling rarely renders. */
+const edgesOf = (element: HTMLElement) => {
+  const next = demoStripEdges(element);
+  return (edges: typeof next) =>
+    edges.left === next.left && edges.right === next.right ? edges : next;
+};
+
+/** All slots in one row. They share the width while they fit, and scroll sideways once they do not. */
+export function DemoSlotStrip(props: {
+  readonly drafts: ReadonlyArray<DemoDraft | null>;
+  readonly selected: number;
+  readonly minimum: number;
+  readonly maximum: number;
   readonly arrangeable: boolean;
-  readonly dragging: boolean;
-  readonly onDragStart: (event: DragEvent<HTMLElement>, version: VibeBossDemoVersion) => void;
+  readonly canAdd: boolean;
+  readonly renderThumbnail: (draft: DemoDraft) => ReactNode;
+  readonly draggingKey: string | null;
+  readonly over: number | null;
+  readonly dropTarget: (index: number) => DemoDropTargetProps | undefined;
+  readonly onDragStart: (event: DragEvent<HTMLElement>, drag: DemoDrag) => void;
   readonly onDragEnd: () => void;
-  readonly onOpen: (version: VibeBossDemoVersion) => void;
-  readonly onPlace: (version: VibeBossDemoVersion, slot: DemoSlot) => void;
+  readonly onSelect: (index: number) => void;
+  readonly onRemove: (index: number) => void;
+  readonly onAdd: () => void;
 }) {
   const gt = useGT();
-  const agentName = useDemoAgentName();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const { version } = props;
-  const rowRef = useRef<HTMLDivElement>(null);
-  const shown = useSurfaceVisible(rowRef) && props.visible;
-  const title = version.title ?? gt`Untitled demo`;
-  return (
-    <div
-      ref={rowRef}
-      draggable={props.arrangeable}
-      onDragStart={props.arrangeable ? (event) => props.onDragStart(event, version) : undefined}
-      onDragEnd={props.arrangeable ? props.onDragEnd : undefined}
+  const row = useRef<HTMLDivElement>(null);
+  const revealed = useRef(false);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const { drafts, selected } = props;
+  const count = drafts.length;
+  const mixed = new Set(drafts.flatMap((draft) => (draft ? [draft.source.key] : []))).size > 1;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- whether the row overflows is only known once it is laid out at its current width.
+  useEffect(() => {
+    const element = row.current;
+    if (element === null || count === 0) return;
+    return observeResize(element, () => setEdges(edgesOf(element)));
+  }, [count]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the slot chosen by a key, a new slot or a restored panel can be out of view.
+  useEffect(() => {
+    const element = row.current;
+    const slot = selected < count ? element?.children[selected] : undefined;
+    if (!element || !(slot instanceof HTMLElement)) return;
+    const left = demoStripReveal(element, {
+      left: slot.offsetLeft - element.offsetLeft,
+      width: slot.offsetWidth,
+    });
+    const behavior = revealed.current ? "smooth" : "instant";
+    revealed.current = true;
+    if (left !== null) element.scrollTo({ left, behavior });
+  }, [selected, count]);
+
+  const scroll = (direction: -1 | 1) =>
+    row.current?.scrollBy({ left: direction * row.current.clientWidth * 0.8, behavior: "smooth" });
+  const arrow = (direction: -1 | 1, shown: boolean) => (
+    <span
       className={cn(
-        "group relative flex items-center gap-2.5 rounded-lg p-1.5 hover:bg-accent",
-        props.arrangeable && "cursor-grab active:cursor-grabbing",
-        props.fresh && "bg-primary/8",
-        props.dragging && "opacity-40",
+        "absolute top-1/2 z-1 -translate-y-1/2 rounded-full bg-card transition-opacity",
+        styles.arrow,
+        direction === -1 ? "left-1.5" : "right-1.5",
+        !shown && "pointer-events-none opacity-0",
       )}
     >
-      <button
+      <Button
         type="button"
-        onClick={() => props.onOpen(version)}
-        className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        variant="outline"
+        size="icon-sm-pill"
+        tabIndex={shown ? 0 : -1}
+        aria-hidden={!shown}
+        aria-label={direction === -1 ? gt`Show earlier slots` : gt`Show later slots`}
+        onClick={() => scroll(direction)}
       >
-        <span className="relative h-11.5 w-18 shrink-0 overflow-hidden rounded-md border bg-muted">
-          {props.renderThumbnail(version, shown)}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 font-medium text-sm">
-            <DemoAgentIcon author={version} />
-            <span className="truncate">{title}</span>
-          </span>
-          <span className="block truncate text-muted-foreground text-xs">
-            {`${agentName(version)} · v${version.seq} · ${formatShortTimestamp(version.submittedAt, timestampFormat)}`}
-          </span>
-        </span>
-      </button>
-      {props.slot === null ? null : (
-        <Badge
-          variant="info"
-          className={cn(
-            "shrink-0",
-            props.arrangeable &&
-              "group-focus-within:hidden group-hover:hidden pointer-coarse:hidden",
-          )}
-        >
-          {gt`Slot ${{ slot: props.slot }}`}
-        </Badge>
-      )}
-      {props.arrangeable ? (
-        <span className="hidden shrink-0 gap-0.5 group-focus-within:flex group-hover:flex pointer-coarse:flex">
-          {VIBEBOSS_DEMO_SLOTS.map((slot) => (
-            <Button
-              key={slot}
-              type="button"
-              variant="outline"
-              size="icon-xs"
-              disabled={props.slot === slot}
-              aria-label={gt`Show in slot ${{ slot }}`}
-              onClick={() => props.onPlace(version, slot)}
-            >
-              <span className="tabular-nums">{slot}</span>
-            </Button>
-          ))}
-        </span>
-      ) : null}
-    </div>
+        {direction === -1 ? (
+          <ChevronLeftIcon className="size-3.75 text-foreground" />
+        ) : (
+          <ChevronRightIcon className="size-3.75 text-foreground" />
+        )}
+      </Button>
+    </span>
   );
-}
-
-const localDayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-
-function useDemoDayLabel() {
-  const gt = useGT();
-  return (submittedAt: string) => {
-    const date = new Date(submittedAt);
-    const now = new Date();
-    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    if (localDayKey(date) === localDayKey(now)) return gt`Today`;
-    if (localDayKey(date) === localDayKey(yesterday)) return gt`Yesterday`;
-    return date.toLocaleDateString(undefined, {
-      month: "long",
-      day: "numeric",
-      ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-    });
-  };
-}
-
-export function DemoLibraryList(props: {
-  readonly versions: ReadonlyArray<VibeBossDemoVersion> | null;
-  readonly layout: DemoLayout;
-  readonly freshCount: number;
-  readonly visible: boolean;
-  readonly renderThumbnail: (version: VibeBossDemoVersion, shown: boolean) => ReactNode;
-  readonly arrangeable: boolean;
-  readonly draggingId: string | null;
-  readonly onDragStart: (event: DragEvent<HTMLElement>, version: VibeBossDemoVersion) => void;
-  readonly onDragEnd: () => void;
-  readonly onOpen: (version: VibeBossDemoVersion) => void;
-  readonly onPlace: (version: VibeBossDemoVersion, slot: DemoSlot) => void;
-}) {
-  const gt = useGT();
-  const agentName = useDemoAgentName();
-  const dayLabel = useDemoDayLabel();
-  const [filter, setFilter] = useState<string | null>(null);
-  const versions = props.versions ?? [];
-  const authors = [...new Map(versions.map((version) => [authorKey(version), version])).values()];
-  const activeFilter = authors.some((author) => authorKey(author) === filter) ? filter : null;
-  const fresh = new Set(
-    versions
-      .slice(0, props.freshCount)
-      .flatMap((version) => (props.layout.includes(version.id) ? [] : [version.id])),
-  );
-  const days: { readonly label: string; readonly versions: VibeBossDemoVersion[] }[] = [];
-  for (const version of versions) {
-    if (activeFilter !== null && authorKey(version) !== activeFilter) continue;
-    const label = dayLabel(version.submittedAt);
-    const day = days.at(-1);
-    if (day?.label === label) day.versions.push(version);
-    else days.push({ label, versions: [version] });
-  }
   return (
-    <div className="flex min-h-0 flex-1 flex-col border-t">
-      {authors.length > 1 ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-1 px-2.5 pt-2 pb-1">
-          <Toggle
-            variant="tab"
-            size="tab"
-            pressed={activeFilter === null}
-            onPressedChange={() => setFilter(null)}
-          >
-            {gt({ context: "filter, every author" })`All`}
-          </Toggle>
-          {authors.map((author) => (
-            <Toggle
-              key={authorKey(author)}
-              variant="tab"
-              size="tab"
-              pressed={activeFilter === authorKey(author)}
-              onPressedChange={() => setFilter(authorKey(author))}
-            >
-              <DemoAgentIcon author={author} />
-              {agentName(author)}
-            </Toggle>
-          ))}
-        </div>
-      ) : null}
-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2.5">
-        {days.map((day) => (
-          <section key={day.label}>
-            <h3 className="px-1.5 pt-2.5 pb-1 font-normal text-muted-foreground text-xs">
-              {day.label}
-            </h3>
-            {day.versions.map((version) => {
-              const index = props.layout.indexOf(version.id);
-              return (
-                <DemoVersionRow
-                  key={version.id}
-                  version={version}
-                  slot={index === -1 ? null : ((index + 1) as DemoSlot)}
-                  fresh={fresh.has(version.id)}
-                  visible={props.visible}
-                  renderThumbnail={props.renderThumbnail}
-                  arrangeable={props.arrangeable}
-                  dragging={props.draggingId === version.id}
-                  onDragStart={props.onDragStart}
-                  onDragEnd={props.onDragEnd}
-                  onOpen={props.onOpen}
-                  onPlace={props.onPlace}
-                />
-              );
-            })}
-          </section>
+    <div className="relative shrink-0 border-b">
+      <div
+        ref={row}
+        data-more={edges.left ? (edges.right ? "both" : "left") : edges.right ? "right" : undefined}
+        onScroll={(event) => setEdges(edgesOf(event.currentTarget))}
+        className={cn(
+          "scrollbar-none relative flex gap-2 overflow-x-auto overscroll-x-contain px-3 py-2.5",
+          styles.strip,
+        )}
+      >
+        {drafts.map((draft, index) => (
+          <DemoSlotTile
+            // Slots are places: their number is what they are, whatever they show.
+            key={VIBEBOSS_DEMO_ALL_SLOTS[index]}
+            index={index}
+            draft={draft}
+            thumbnail={draft === null ? null : props.renderThumbnail(draft)}
+            selected={index === selected}
+            mixed={mixed}
+            over={props.over === index}
+            dragging={draft !== null && props.draggingKey === draft.key}
+            removable={
+              props.arrangeable && (draft === null ? count > props.minimum : draft.removable)
+            }
+            drop={props.dropTarget(index)}
+            onSelect={() => props.onSelect(index)}
+            onRemove={() => props.onRemove(index)}
+            onDragStart={(event) =>
+              draft && props.onDragStart(event, { key: draft.key, from: index })
+            }
+            onDragEnd={props.onDragEnd}
+          />
         ))}
+        {props.canAdd && count < props.maximum ? (
+          <button
+            type="button"
+            aria-label={gt`Add a slot, up to ${{ maximum: props.maximum }}`}
+            onClick={props.onAdd}
+            className={cn(
+              "flex w-8.5 shrink-0 items-center justify-center border border-input border-dashed text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              styles.slot,
+            )}
+          >
+            <PlusIcon className="size-3.75" />
+          </button>
+        ) : null}
       </div>
+      {arrow(-1, edges.left)}
+      {arrow(1, edges.right)}
     </div>
   );
 }
