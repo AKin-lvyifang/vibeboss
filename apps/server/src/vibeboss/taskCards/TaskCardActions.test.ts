@@ -110,7 +110,9 @@ it.effect(
       expect(sent).toHaveLength(1);
       expect(sent[0]!.text).toContain("owner");
       expect((yield* store.thread(lead)).cardIds).toEqual([result.cards[0]!.id]);
-      expect((yield* api.open(me, { ...input, clientRequestId: "other" })).similar).toBe(true);
+      const similar = yield* api.open(me, { ...input, clientRequestId: "other" });
+      expect(similar.similar).toBe(true);
+      expect(similar.notice).toContain("还没有建");
       expect(timeline[0]?.body.kind).toBe("cards");
     }).pipe(Effect.provide(db)),
 );
@@ -1214,6 +1216,28 @@ it.effect(
         (yield* Effect.flip(api.update(owner, { ...plan, expectedRevision: read }))).code,
       ).toBe("conflict");
     }).pipe(Effect.provide(db)),
+);
+
+it.effect.each([
+  ["reject", true],
+  ["approve", false],
+] as const)("%s on an agent's own approval stops the lead: %s", ([optionId, stops]) =>
+  Effect.gen(function* () {
+    const { io, store, ops } = yield* fixture;
+    const interrupts: boolean[] = [];
+    io.stop = (_card, _tasks, interrupt) => Effect.sync(() => void interrupts.push(interrupt));
+    const c = yield* store.create(active);
+    yield* ops.nativeQuestion(c, lead, {
+      type: "approval_request",
+      requestId: "native",
+      requestKind: "command",
+      prompt: "printf a > b",
+    } as unknown as Parameters<typeof ops.nativeQuestion>[2]);
+    const input = { askId: "native", optionId };
+    yield* ops.card({ kind: "answer", cardId: "a", requestId: "click", input });
+    expect(interrupts).toEqual(stops ? [true] : []);
+    expect((yield* store.get("a")).waiting?.reason).toBe(stops ? "paused" : undefined);
+  }).pipe(Effect.provide(db)),
 );
 
 it.effect("refuses rework before changing a card when its conversation is archived", () =>

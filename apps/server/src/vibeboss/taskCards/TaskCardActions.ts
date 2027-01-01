@@ -209,6 +209,17 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     yield* io.stop(body.card, body.tasks, body.interrupt, id, body.runId);
     if (body.message) yield* io.send(body.message);
   });
+  /** The lead's current turn, and whether it may be stopped without hitting its other cards. */
+  const leadRun = Effect.fn("TaskCardActions.leadRun")(function* (c: Model.State) {
+    const siblings = c.leadThreadId
+      ? (yield* store.list(c.leadThreadId)).filter((s) => s.id !== c.id && s.stage === "active")
+      : [];
+    const runId = c.leadThreadId && io.running ? yield* io.running(c.leadThreadId) : undefined;
+    const owned =
+      !siblings.length ||
+      (!!runId && c.meta?.lastRun === runId && !siblings.some((s) => s.meta?.lastRun === runId));
+    return { runId, owned };
+  });
   const delivery = (id: string) =>
     locks.withLock(
       id,
@@ -640,13 +651,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       if (Model.isError(move)) return yield* move;
       if (io.cancelMerge) yield* io.cancelMerge(c);
       const tasks = c.roles.flatMap((r) => (r.state === "running" && r.taskId ? [r.taskId] : []));
-      const siblings = c.leadThreadId
-        ? (yield* store.list(c.leadThreadId)).filter((s) => s.id !== c.id && s.stage === "active")
-        : [];
-      const runId = c.leadThreadId && io.running ? yield* io.running(c.leadThreadId) : undefined;
-      const owned =
-        !siblings.length ||
-        (!!runId && c.meta?.lastRun === runId && !siblings.some((s) => s.meta?.lastRun === runId));
+      const { runId, owned } = yield* leadRun(c);
       const interrupt =
         !!c.leadThreadId && to !== "drop" && c.stage === "active" && runId !== null && owned;
       const text =
@@ -955,9 +960,14 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       },
     );
     yield* schedule(d);
-    if (stopMembers.length)
+    // Turned down on the card, the lead would go on and ask for the next thing out of sight.
+    const turnedDown =
+      input.optionId === "reject" && !!body.runtime && updated.waiting?.reason === "paused";
+    const turn = turnedDown ? yield* leadRun(c) : undefined;
+    const interrupt = !!turn && turn.runId !== null && turn.owned;
+    if (stopMembers.length || interrupt)
       yield* io
-        .stop(updated, stopMembers, false, id)
+        .stop(updated, stopMembers, interrupt, id, turn?.runId ?? undefined)
         .pipe(
           Effect.catch((cause) => Effect.logWarning("Could not stop task card members", cause)),
         );

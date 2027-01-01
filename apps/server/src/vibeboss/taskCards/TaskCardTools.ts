@@ -592,7 +592,15 @@ export function make(store: Store, actions: Actions, io: Ports) {
         ),
         i.title,
       ).slice(0, 4);
-      if (similar.length) return { similar: true, cards: similar.map(details) };
+      if (similar.length)
+        return {
+          similar: true,
+          notice:
+            "「" +
+            i.title +
+            "」还没有建，也没有派出。下面是字面相近、没做完的旧卡：是同一件就更新那张；不是就把这些编号填进 notSameAs，马上再调一次 task_card_open。建好之前不能跟用户说已派出。",
+          cards: similar.map(details),
+        };
     }
     const { messages, sources, since } = yield* openSources(p, store, io, yield* mine(p), old);
     const at = yield* now;
