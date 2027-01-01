@@ -167,7 +167,7 @@ const reply: Readonly<Record<string, string>> = {
   reject: "不批准，先停下",
   retry: "再试一次",
   stop: "先停下",
-  ship: "可以发版",
+  ship: "可以上线",
   useReturned: "只用已交回的稿子，请发起选稿",
   merge: "合并",
   hold: "暂不合并",
