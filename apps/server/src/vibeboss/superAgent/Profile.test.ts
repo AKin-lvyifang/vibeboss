@@ -207,3 +207,48 @@ it.effect(
       ).toBe("conflict");
     }).pipe(Effect.provide(env)),
 );
+it.effect(
+  "shows each item of a list in the working notes as its own passage without markdown",
+  () =>
+    Effect.gen(function* () {
+      const { profile, events } = yield* setup;
+      const position = { runId: RunId.make("r"), nodeId: NodeId.make("n") };
+      const before =
+        "# 工作习惯\n- 先说结论。\n  再说为什么。\n- 周五出周报。\n\n## 临时安排\n1. 今天不打扰。\n";
+      yield* profile.write({ path: "current.md", content: before }, position);
+      const first = yield* profile.get;
+      expect(first.chapters.manner.map((p) => p.text)).toEqual([
+        "先说结论。\n  再说为什么。",
+        "周五出周报。",
+        "今天不打扰。",
+      ]);
+      const saved = yield* profile.save({
+        chapter: "manner",
+        passageId: first.chapters.manner[1]!.id,
+        text: "周四出周报。",
+        expectedRevision: first.revision,
+      });
+      const file = (yield* Identity.root) + "/.vibeboss-memory/current.md";
+      const read = (yield* FileSystem.FileSystem).readFileString(file);
+      expect(yield* read).toBe(before.replace("周五", "周四"));
+      yield* profile.undo({
+        changeId: (yield* profile.history)[0]!.id,
+        expectedRevision: saved.revision,
+      });
+      expect(yield* read).toBe(before);
+      yield* profile.write(
+        {
+          path: "current.md",
+          oldText: "- 周五出周报。",
+          newText: "- 发版前先问。\n- 周五出周报。",
+        },
+        position,
+      );
+      expect(events.at(-1)).toMatchObject({ after: "发版前先问。" });
+      yield* profile.undo({
+        changeId: (yield* profile.history)[0]!.id,
+        expectedRevision: (yield* profile.get).revision,
+      });
+      expect(yield* read).toBe(before);
+    }).pipe(Effect.provide(env)),
+);
