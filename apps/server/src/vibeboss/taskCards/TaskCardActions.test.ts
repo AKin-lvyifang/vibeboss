@@ -450,7 +450,7 @@ it.effect("keeps rework visible after a checkmark until the next QA passes", () 
     });
     yield* api.update(owner, { finish: [{ step: "s1" }] });
     expect((yield* store.get("a")).reworking).toBe(true);
-    yield* api.update(owner, { qa: { verdict: "passed" } });
+    yield* api.update(owner, { qa: { planVersion: 2, verdict: "passed" } });
     expect((yield* store.get("a")).reworking).toBe(false);
   }).pipe(Effect.provide(db)),
 );
@@ -971,7 +971,7 @@ it.effect("switches provider, accepts QA and reopens a finished card on a new pl
       },
     });
     expect((yield* store.get("a")).leadThreadId).toBe(lead);
-    yield* api.update(owner, { card: 1, qa: { verdict: "needsUser" } });
+    yield* api.update(owner, { card: 1, qa: { planVersion: 1, verdict: "needsUser" } });
     io.origin = () => Effect.succeed({ messages: [msg("验收通过", "qa")] });
     yield* api.update(me, {
       card: 1,
@@ -1079,7 +1079,7 @@ it.effect("resumes only a paused or blocked task and clears stale status lines o
       stage: "waiting",
       waiting: { reason: "hold", gate: "merge", autoStart: false, note: "先不合" },
     }));
-    yield* api.update(owner, { qa: { verdict: "passed" } });
+    yield* api.update(owner, { qa: { planVersion: 1, verdict: "passed" } });
     expect((yield* store.get("a")).waiting).toMatchObject({
       reason: "hold",
       gate: "merge",
@@ -1368,7 +1368,7 @@ it.effect.each(["rework", "不行"] as const)(
     Effect.gen(function* () {
       const { api, store, io } = yield* fixture;
       yield* store.create(active);
-      yield* api.update(owner, { card: 1, qa: { verdict: "needsUser" } });
+      yield* api.update(owner, { card: 1, qa: { planVersion: 1, verdict: "needsUser" } });
       const askId = (yield* store.get("a")).ask!.id;
       io.origin = () => Effect.succeed({ messages: [msg(option)] });
       yield* api.update(me, {

@@ -507,8 +507,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     yield* delivery(id);
     return updated;
   });
-  const settlePending = (c: Model.State) =>
-    c.meta?.pendingMerges?.length && io.settlePending ? io.settlePending(c) : Effect.succeed(c);
+  const settlePending = (c: Model.State) => io.settlePending?.(c) ?? Effect.succeed(c);
   const execute = Effect.fn("TaskCardActions.execute")(function* (op: Store.Operation) {
     const { cardId, kind, requestId: key } = op;
     if (!cardId) return yield* Model.invalid("Missing card");

@@ -169,6 +169,8 @@ function apply(
   const steps = i.start || i.finish ? c.steps.map(update) : c.steps;
   if (start.size || finish.size || invalid)
     return Model.invalid("步骤不存在、已结束或需要确认。可用 allow 引用用户刚才的回答。");
+  if (i.qa && i.qa.planVersion !== c.planVersion)
+    return Model.invalid("方案已改或要返工，请重新验收。");
   if (
     i.qa &&
     !i.qa.commits?.length &&
@@ -182,7 +184,6 @@ function apply(
         selfChecked: i.qa.selfChecked ?? false,
         commits: i.qa.commits ?? [],
         at,
-        planVersion: c.planVersion,
       }
     : c.qa;
   if (

@@ -321,6 +321,7 @@ export function rework(s: State, at: string, activeRequest = false): State {
     qa: null,
     reworking: true,
     reworkCount: s.reworkCount + 1,
+    planVersion: s.planVersion + 1,
     grants: s.grants.filter((g) => g.scope === "standing"),
   };
   if (activeRequest) return { ...next, ask: s.ask?.gate === "merge" ? null : s.ask };
