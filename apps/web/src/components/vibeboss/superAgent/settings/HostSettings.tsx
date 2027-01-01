@@ -2,7 +2,7 @@ import type { SuperAgentHost } from "@t3tools/contracts/vibebossSuperAgent";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { SettingsSection } from "~/components/settings/settingsLayout";
@@ -36,7 +36,13 @@ export interface HostSettingsRow extends Pick<
   readonly locked: string | undefined;
 }
 
-export function HostSettings() {
+type SectionProps = Pick<
+  ComponentProps<typeof SettingsSection>,
+  "id" | "title" | "titleAction" | "headerAction"
+>;
+
+/** The Super Agent view of Settings → Environments. */
+export function HostSettings({ section }: { readonly section: SectionProps }) {
   const { computers, here, host, hostComputer } = useSuperAgentComputers();
   const permissions = useAtomValue(
     claimPermissionsAtom(environmentIdsKey(computers.map(({ environmentId }) => environmentId))),
@@ -45,6 +51,7 @@ export function HostSettings() {
   const { claiming, claim } = useClaimSuperAgentHost();
   return (
     <HostSettingsView
+      section={section}
       computers={computers.map((computer, index) => ({
         ...computer,
         locked: lockOf(computer, permissions[index] ?? false),
@@ -75,8 +82,9 @@ function movingTo(computers: ReadonlyArray<SuperAgentComputer>): EnvironmentId |
   );
 }
 
-/** Which computer runs the Super Agent, and what the computers share. */
+/** Which computer runs the Super Agent, and what happens while that one is offline. */
 export function HostSettingsView({
+  section,
   computers,
   here,
   host,
@@ -84,6 +92,7 @@ export function HostSettingsView({
   problem,
   onMakeHost,
 }: {
+  readonly section: SectionProps;
   readonly computers: ReadonlyArray<HostSettingsRow>;
   readonly here: EnvironmentId | null;
   readonly host: Pick<SuperAgentHost, "environmentId" | "label"> | null;
@@ -102,18 +111,21 @@ export function HostSettingsView({
     environmentId !== host?.environmentId &&
     environmentId !== moving &&
     (host !== null || computers.length > 1);
-  const always = (text: string) => <span className="text-muted-foreground text-sm">{text}</span>;
   return (
     <>
       <SettingsSection
-        id={SUPER_AGENT_HOST_SECTION}
-        title={gt`Computers`}
+        {...section}
         {...(problem === undefined || host === null
           ? {}
           : {
               description: gt`The Super Agent did not move to ${{ computer: problem }}. It still runs on ${{ host: host.label }}`,
             })}
       >
+        <SettingLine
+          id={SUPER_AGENT_HOST_SECTION}
+          title={gt({ context: "the computer that runs the Super Agent" })`Host`}
+          description={gt`The Super Agent runs on one computer at a time, and that one is the host. Whichever computer you write on, the host answers`}
+        />
         {computers.map((computer) => (
           <SettingLine
             key={computer.environmentId}
@@ -132,12 +144,9 @@ export function HostSettingsView({
             locked={canMove(computer) ? computer.locked : undefined}
           >
             {computer.environmentId === host?.environmentId ? (
-              <>
-                <Badge variant="info" size="md">
-                  {gt({ context: "the computer that runs the Super Agent" })`Host`}
-                </Badge>
-                {always(gt`Runs the Super Agent`)}
-              </>
+              <Badge variant="info" size="md">
+                {gt({ context: "the computer that runs the Super Agent" })`Host`}
+              </Badge>
             ) : computer.environmentId === moving ? (
               <span role="status" className={cn("flex items-center gap-1.5", quiet)}>
                 <Spinner size="sm" tone="muted" aria-hidden />
@@ -160,31 +169,12 @@ export function HostSettingsView({
             )}
           </SettingLine>
         ))}
-      </SettingsSection>
-      <SettingsSection title={gt`When the host is offline`}>
-        <SettingLine
-          title={gt`Switch automatically`}
-          description={gt`Looks for the host twice. If it does not answer, the computer you are talking to carries on`}
-        >
-          {always(gt`Always on`)}
-        </SettingLine>
-      </SettingsSection>
-      <SettingsSection title={gt`Kept the same on both`}>
-        <SettingLine title={gt`Memory, rules and skills`}>
-          {always(gt`Synced automatically`)}
-        </SettingLine>
-        <SettingLine
-          title={gt`The latest conversation`}
-          description={gt`So the other computer can pick it up`}
-        >
-          {always(gt`A copy on each`)}
-        </SettingLine>
-        <SettingLine
-          title={gt`Task cards`}
-          description={gt`Kept on the computer that does the work, seen from both`}
-        >
-          {always(gt`Shown live`)}
-        </SettingLine>
+        {computers.length > 1 ? (
+          <SettingLine
+            title={gt`When the host is offline`}
+            description={gt`Tries to reach it twice. If it does not answer, the computer you are using carries on and becomes the host`}
+          />
+        ) : null}
       </SettingsSection>
       <SwitchHostDialog
         computer={asked?.label ?? ""}

@@ -239,7 +239,7 @@ function AccessSettings() {
     );
   }
   // Search and links name a section. All but the clients belong to one environment.
-  const everyClient = target === ALL_CLIENTS_SECTION_ID || target === SUPER_AGENT_HOST_SECTION;
+  const everyClient = target === ALL_CLIENTS_SECTION_ID;
   const needsEnvironment =
     target !== "" &&
     !everyClient &&
@@ -276,7 +276,6 @@ function AccessSettings() {
         several && machine === null ? CLIENTS_FALLBACKS : ENVIRONMENT_FALLBACKS
       }
     >
-      {machine === null || !several ? <HostSettings /> : null}
       {several && machine === null ? (
         <>
           <AccessClientsSettings environmentId={null} {...links} />
@@ -409,7 +408,8 @@ function ConnectionsSettingsContent({
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
   // Set by a read-only linked thread whose machine this client is about to pair with.
   const [addPrefill, setAddPrefill] = useAtom(addEnvironmentPrefillAtom);
-  const leaveSyncView = () => setPickedEnvironmentsView((view) => (view === "sync" ? null : view));
+  const leaveSyncView = () =>
+    setPickedEnvironmentsView((view) => (view === "sync" || view === "super-agent" ? null : view));
   const handleAddBackendDialogOpenChange = (open: boolean) => {
     setAddBackendDialogOpen(open);
     if (open) {
@@ -436,11 +436,19 @@ function ConnectionsSettingsContent({
   const roomForMap = useMediaQuery("md");
   const syncEnvironmentId = useSyncEnvironmentId();
   const [pickedEnvironmentsView, setPickedEnvironmentsView] = useState<
-    "map" | "list" | "sync" | null
+    "map" | "list" | "sync" | "super-agent" | null
   >(null);
+  // Links and the search name a row of this view. The hash is dropped once the row is shown.
+  const namesSuperAgent = useLocation({
+    select: ({ hash }) => hash.replace(/^#/, "") === SUPER_AGENT_HOST_SECTION,
+  });
+  if (namesSuperAgent && pickedEnvironmentsView !== "super-agent") {
+    setPickedEnvironmentsView("super-agent");
+  }
   const environmentsView =
-    pickedEnvironmentsView === "sync" && syncEnvironmentId !== null
-      ? "sync"
+    pickedEnvironmentsView === "super-agent" ||
+    (pickedEnvironmentsView === "sync" && syncEnvironmentId !== null)
+      ? pickedEnvironmentsView
       : !roomForMap || pickedEnvironmentsView === "list"
         ? "list"
         : "map";
@@ -1684,31 +1692,31 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
 
   if (showsAccess) return primarySettings;
 
-  const viewSwitch =
-    roomForMap || syncEnvironmentId !== null ? (
-      <ToggleGroup
-        aria-label={gt`Show environments as`}
-        value={[environmentsView]}
-        onValueChange={(next) => {
-          const value = next[0];
-          if (value === "map" || value === "list" || value === "sync") {
-            setPickedEnvironmentsView(value);
-          }
-        }}
-      >
-        {roomForMap ? (
-          <Toggle value="map">
-            {gt({ context: "view switch: show machines as a diagram" })`Map`}
-          </Toggle>
-        ) : null}
-        <Toggle value="list">{gt({ context: "view switch: show items as a list" })`List`}</Toggle>
-        {syncEnvironmentId === null ? null : (
-          <Toggle value="sync">
-            {gt({ context: "view switch: show what machines keep in sync" })`Sync`}
-          </Toggle>
-        )}
-      </ToggleGroup>
-    ) : null;
+  const viewSwitch = (
+    <ToggleGroup
+      aria-label={gt`Show environments as`}
+      value={[environmentsView]}
+      onValueChange={(next) => {
+        const value = next[0];
+        if (value === "map" || value === "list" || value === "sync" || value === "super-agent") {
+          setPickedEnvironmentsView(value);
+        }
+      }}
+    >
+      {roomForMap ? (
+        <Toggle value="map">
+          {gt({ context: "view switch: show machines as a diagram" })`Map`}
+        </Toggle>
+      ) : null}
+      <Toggle value="list">{gt({ context: "view switch: show items as a list" })`List`}</Toggle>
+      {syncEnvironmentId === null ? null : (
+        <Toggle value="sync">
+          {gt({ context: "view switch: show what machines keep in sync" })`Sync`}
+        </Toggle>
+      )}
+      <Toggle value="super-agent">{gt`Super Agent`}</Toggle>
+    </ToggleGroup>
+  );
   const mapProps = {
     footerId: searchableSetting("linked-environments").id,
     onAddEnvironment: openAddEnvironment,
@@ -1756,6 +1764,20 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       >
         {removeDialog}
       </SyncPage>
+    );
+  }
+  if (environmentsView === "super-agent") {
+    return (
+      <SettingsPageContainer>
+        <HostSettings
+          section={{
+            ...searchableSetting("remote-environments"),
+            title: gt`Environments`,
+            titleAction: viewSwitch,
+          }}
+        />
+        {removeDialog}
+      </SettingsPageContainer>
     );
   }
 

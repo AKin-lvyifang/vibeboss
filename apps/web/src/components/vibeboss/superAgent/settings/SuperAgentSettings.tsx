@@ -23,7 +23,7 @@ const KEEP_PERCENTS = [10, 20, 30, 40] as const;
 const AT_ONCE = [1, 2, 3] as const;
 const PAUSE_AT = [3, 5, 8] as const;
 
-export type SuperAgentSettingsPage = "taskCards" | "access" | "memory";
+export type SuperAgentSettingsPage = "taskCards" | "environments" | "memory";
 
 export function SuperAgentSettings() {
   const navigate = useNavigate();
@@ -34,8 +34,8 @@ export function SuperAgentSettings() {
         config={config}
         onOpen={(page) => {
           if (page === "taskCards") void navigate({ to: "/settings/task-cards" });
-          else if (page === "access") {
-            void navigate({ to: "/settings/access", hash: "super-agent-host" });
+          else if (page === "environments") {
+            void navigate({ to: "/settings/connections", hash: "super-agent-host" });
           } else void navigate({ to: "/super-agent", search: { page: "profile" } });
         }}
       />
@@ -96,8 +96,8 @@ export function SuperAgentSettingsView({
           <SettingLink
             icon={<EnvironmentMachineIcon kind={computer.kind} aria-hidden className="size-4" />}
             title={gt`Runs on ${{ computer: computer.label }}`}
-            detail={gt`Sharing & access`}
-            onOpen={() => onOpen("access")}
+            detail={gt`Environments`}
+            onOpen={() => onOpen("environments")}
           />
         )}
       </SettingsSection>

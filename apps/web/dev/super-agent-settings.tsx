@@ -259,6 +259,7 @@ function HostPage() {
   };
   return (
     <HostSettingsView
+      section={{ title: gt`Environments` }}
       computers={
         variant === "只有一台"
           ? [computer(WORK, "laptop")]

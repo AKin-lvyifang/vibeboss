@@ -337,7 +337,7 @@ const SETTINGS_ROWS = [
   {
     id: "super-agent-host",
     title: msg`Super Agent host`,
-    to: "/settings/access",
+    to: "/settings/connections",
     searchTerms: [msg("computers host super agent offline switch runs on")],
   },
   {
