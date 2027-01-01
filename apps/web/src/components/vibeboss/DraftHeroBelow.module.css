@@ -1,0 +1,38 @@
+/* An overlay keyboard leaves the layout viewport tall. Reserve space for the notice below the editor. */
+@media (max-width: 767px) {
+  [data-chat-composer-overlay]:has(.below[data-keyboard-open])::before {
+    flex-basis: 7.5rem;
+  }
+}
+
+/* Some phone browsers resize the whole page instead of reporting a keyboard inset. */
+@media (max-width: 767px) and (max-height: 510px) {
+  [data-chat-composer-overlay]:has([data-composer-rich-text]:focus) .content > section {
+    display: none;
+  }
+}
+
+.content {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  color: color-mix(in srgb, var(--muted-foreground) 90%, var(--foreground));
+}
+
+.below:has(.content:empty) {
+  display: none;
+}
+
+.heading {
+  font-size: 0.8125rem;
+}
+
+@media (max-height: 610px) {
+  .content > section {
+    margin-top: 5px;
+  }
+  .content > div {
+    padding-top: 4px;
+  }
+  .heading {
+    margin-bottom: 0;
+  }
+}
