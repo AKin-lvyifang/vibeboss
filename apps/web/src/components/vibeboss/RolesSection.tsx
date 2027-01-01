@@ -96,10 +96,10 @@ function SuperAgentRow({ config }: { readonly config: SuperAgentConfig }) {
       {fields.map((field) => (
         <Cell key={field} field={field}>
           {config.locked === undefined ? (
-            <SuperAgentModelSelects config={config} field={field} className="w-full" />
+            <SuperAgentModelSelects withIcon config={config} field={field} className="w-full" />
           ) : (
             <SettingsInertControl reason={config.locked}>
-              <SuperAgentModelSelects config={config} field={field} className="w-full" />
+              <SuperAgentModelSelects withIcon config={config} field={field} className="w-full" />
             </SettingsInertControl>
           )}
         </Cell>
