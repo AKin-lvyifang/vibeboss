@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { captureHtmlScreenshot } from "../htmlRender/headlessChrome.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
@@ -79,7 +80,12 @@ export const startQueue = Effect.fn("DemoThumbnails.startQueue")(function* <E, R
   yield* Effect.addFinalizer(() => Effect.sync(() => Library.thumbnailWorkers.delete(db)));
   const run = Effect.fn("DemoThumbnails.run")(function* ({ panel: p, id, mobile }: Job) {
     // Chrome is slow. Hold the panel lock only while publishing the result.
-    const result = yield* captureInput(p, id, mobile).pipe(Effect.flatMap(capture), Effect.result);
+    const result = yield* captureInput(p, id, mobile).pipe(
+      Effect.flatMap(capture),
+      // The first draft after an install or update can arrive before the browser. Each try waits.
+      Effect.retry({ while: Schema.is(PreviewBrowser.PreviewBrowserInstallingError) }),
+      Effect.result,
+    );
     yield* Library.locked(
       p.folder,
       Effect.gen(function* () {

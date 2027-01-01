@@ -29,6 +29,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeZlib from "node:zlib";
 import { VibeBossError } from "@t3tools/contracts/vibeboss";
 import * as Feedback from "./DemoFeedback.ts";
+import { PreviewBrowserInstallingError } from "../preview/PreviewBrowser.ts";
 import * as Thumbnails from "./DemoThumbnails.ts";
 import * as DemoDelegation from "./DemoDelegation.ts";
 import { outputFile } from "./DemoFiles.ts";
@@ -953,7 +954,7 @@ it.live(
 );
 
 it.effect(
-  "uses a single thumbnail for plain pages and keeps it ready if the dark write fails",
+  "waits for the browser to install, and keeps the light thumbnail if the dark write fails",
   () =>
     Effect.gen(function* () {
       const { panel, fs, path } = yield* submittedDraft;
@@ -969,8 +970,19 @@ it.effect(
       );
       expect((yield* Thumbnails.captureInput(panel, id, false)).thumbnail.captureDark).toBe(true);
       yield* fs.makeDirectory(path.join(panel.root, darkThumbnailPath));
+      let installing = true;
       yield* Thumbnails.startQueue(panel.db, () =>
-        Effect.succeed({ png: "AQID", darkPng: "BAUG" }),
+        Effect.suspend(() => {
+          if (!installing) return Effect.succeed({ png: "AQID", darkPng: "BAUG" });
+          installing = false;
+          return Effect.fail(
+            new PreviewBrowserInstallingError({
+              downloadedBytes: 1,
+              totalBytes: 2,
+              unpacking: false,
+            }),
+          );
+        }),
       );
       const result = yield* DemoStatus.subscribe(panel).pipe(
         Stream.filter((s) => s.metadataRevision === 1),
