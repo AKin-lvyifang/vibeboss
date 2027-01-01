@@ -61,6 +61,7 @@ import {
   MODEL,
   PROJECTS,
   sentRow,
+  setupAfter,
   superAgentThread,
   versionIdOf,
   withApproval,
@@ -261,11 +262,21 @@ function answerTaskCards({ cards = [], thread }: ChatState) {
   answer(WS_METHODS.vibebossTaskCardsThreadChoice, () => Effect.never);
 }
 
-function answerSuperAgent({ handover, toolsMissing, moving, host: runsOn }: ChatState) {
+/** How long each step of the first memory takes in the approved demo. */
+const SETUP_STEPS_MS = [1100, 900, 900, 1700, 2100];
+
+function answerSuperAgent({
+  handover,
+  toolsMissing,
+  moving,
+  host: runsOn,
+  setup: visit = { ...setupAfter(5), entered: true },
+}: ChatState) {
   const start = runsOn === "work" ? WORK : (HOME as EnvironmentId);
   let host = { environmentId: start, label: LABELS[start]![0] };
   let modelSelection = MODEL as never;
   let phase = handover;
+  let setup = visit;
   const read = (id: EnvironmentId): SuperAgentState => ({
     revision: 1,
     host: {
@@ -273,6 +284,7 @@ function answerSuperAgent({ handover, toolsMissing, moving, host: runsOn }: Chat
       epoch: host.environmentId === HOME ? 1 : 2,
       claimedAt: "2026-12-20T01:00:00.000Z",
     },
+    setup,
     projectId: id === host.environmentId ? superAgentProjectId : null,
     threadId: id === host.environmentId ? superAgentThreadId : null,
     modelSelection,
@@ -330,6 +342,24 @@ function answerSuperAgent({ handover, toolsMissing, moving, host: runsOn }: Chat
         }),
     );
   }
+  const goOn = (id: EnvironmentId) => {
+    const steps = setup.finished.length;
+    setTimeout(() => {
+      setup = setupAfter(steps + 1);
+      Effect.runSync(changed(id));
+      if (setup.phase === "running") goOn(id);
+    }, SETUP_STEPS_MS[steps]);
+  };
+  answer(WS_METHODS.vibebossSuperAgentSetup, ({ action }: { action: "start" | "enter" }, id) => {
+    if (query.has("refuse"))
+      return Effect.fail(new SuperAgentError({ code: "failed", detail: "" }));
+    if (action === "enter") setup = { ...setup, entered: true };
+    else {
+      setup = setupAfter(setup.finished.length);
+      goOn(id);
+    }
+    return changed(id);
+  });
   answer(WS_METHODS.vibebossSuperAgentOpen, (_input, id) => changed(id));
   answer(WS_METHODS.vibebossSuperAgentConfigure, (input: { modelSelection?: never }, id) => {
     if (input.modelSelection) modelSelection = input.modelSelection;
@@ -537,6 +567,8 @@ const PROVIDER = {
   })),
 };
 
+const LATEST_LAST = ["Tripplanner", "VibeBoss", "EchoInk"];
+
 async function openState(chosen: ChatState) {
   const { thread } = chosen;
   const others = (chosen.cards ?? []).flatMap(({ card }) =>
@@ -571,7 +603,15 @@ async function openState(chosen: ChatState) {
           ]
         : []),
     ],
-    { acceptCommands: true, providers: [PROVIDER], extraProjects: PROJECTS },
+    {
+      acceptCommands: true,
+      providers: [PROVIDER],
+      extraProjects: PROJECTS.map((project) => ({
+        ...project,
+        // The order the guide of the approved demo names them in.
+        updatedAt: `2026-12-${LATEST_LAST.indexOf(project.title) + 20}T01:00:00.000Z`,
+      })),
+    },
   );
   // Speech and project icons come over plain HTTP, which the fake environment leaves out.
   const fakeFetch = globalThis.fetch;

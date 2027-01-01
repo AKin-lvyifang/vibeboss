@@ -15,6 +15,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { HostOfflineBar, useSuperAgentTakeover } from "../HostOfflineBar";
 import css from "../hostOfflineBar.module.css";
+import { WelcomeResumeBar } from "../welcome/SuperAgentWelcome";
 import { useClaimSuperAgentHost, useSuperAgentComputers } from "../superAgentState";
 import { useSendOnceReached, useSuperAgentSendStore } from "./superAgentSend";
 
@@ -134,5 +135,9 @@ export function SuperAgentHostBar(props: {
   useSendOnceReached(ready ? environmentId : null, onSend);
 
   if (bar !== null) return <HostOfflineBar {...bar} />;
-  return notice === null ? null : <SuperAgentNoticeBar {...notice} />;
+  if (notice !== null) return <SuperAgentNoticeBar {...notice} />;
+  const setup = hostComputer?.state?.setup;
+  return setup?.entered === true && setup.phase === "failed" ? (
+    <WelcomeResumeBar environmentId={environmentId} setup={setup} />
+  ) : null;
 }
