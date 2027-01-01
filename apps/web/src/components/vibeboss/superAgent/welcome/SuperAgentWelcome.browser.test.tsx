@@ -189,6 +189,18 @@ it("shows what was read, also after a visit to another page", async () => {
   await expect.element(guide.getByText("The first memory is ready")).toBeVisible();
 });
 
+it("lies over the tasks on a narrow window too, and gives them back at the end", async () => {
+  const { app, guide, button } = await openWelcome(DONE);
+  await using _app = app;
+  const tasks = page.getByRole("dialog", { name: "Workspace panel" });
+  await expect.element(guide).toBeVisible();
+  await page.viewport(390, 844);
+  await expect.element(tasks).not.toBeInTheDocument();
+  await button("Get started").click();
+  await expect.element(guide).not.toBeInTheDocument();
+  await expect.element(tasks).toBeVisible();
+});
+
 it("goes in once, and leaves the cursor in the composer", async () => {
   const { app, guide, button, composer } = await openWelcome(DONE);
   await using _app = app;

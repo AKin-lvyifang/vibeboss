@@ -10,6 +10,9 @@ export const BackgroundThreadContext = createContext(false);
 /** True only for a thread kept mounted out of sight under Settings or Usage. */
 export const HiddenThreadContext = createContext(false);
 
+/** True under a cover. A sheet is drawn outside the thread, above the cover, so it waits. */
+export const CoveredThreadContext = createContext(false);
+
 /**
  * `inert` under a modal, applied a frame after it paints: Chromium restyles the whole thread
  * when inertness flips, so flipping it with the modal delays Settings on longer threads.

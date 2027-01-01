@@ -17,6 +17,7 @@ import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import {
   BackgroundThreadContext,
+  CoveredThreadContext,
   HiddenThreadContext,
   useDeferredBackgroundInert,
 } from "./chat/backgroundThread";
@@ -299,7 +300,7 @@ export function ThreadRouteView({
               inert={cover !== null}
               data-covered={cover !== null || undefined}
             >
-              {view}
+              <CoveredThreadContext value={cover !== null}>{view}</CoveredThreadContext>
             </div>
           )}
         </HiddenThreadContext>

@@ -1,10 +1,12 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import { use } from "react";
 import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { useThreadPreviewState } from "../../previewStateStore";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
+import { CoveredThreadContext } from "./backgroundThread";
 
 const SUPER_WORKSTATION_DEFAULT_WIDTH = 480;
 /** Fits the question, the note and the button below a draft on one line. */
@@ -47,6 +49,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     layoutControls,
     ...tabs
   } = props;
+  const covered = use(CoveredThreadContext);
   const besideSuperAgent = tabs.activeSurfaceId === "demo" && isSuperAgent(threadRef);
   const inlineSize = usePreviewPanelInlineSize({
     container: workspaceLayoutElement,
@@ -75,7 +78,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
   return (
     <RightPanelSheet
       animationDurationMs={sheetAnimationDurationMs}
-      open={tabs.open === true}
+      open={tabs.open === true && !covered}
       onClose={onCloseSheet}
       taskList={tabs.activeSurfaceId === "super-workstation"}
     >
