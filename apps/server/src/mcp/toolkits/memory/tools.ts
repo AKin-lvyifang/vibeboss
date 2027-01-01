@@ -29,7 +29,14 @@ const ProjectMemoryReadTool = Tool.make("project_memory_read", {
   ...shared,
   description:
     "主控和成员可读。无参数看现状、任务和规范清单。传相对路径 path 读全文和 version，或传 query 搜决策、归档、规范和任务，多个词用空格隔开，同一行都有才算命中。有 nextCursor 时保留原参数并传 cursor 续读。",
-  parameters: Schema.Struct({ ...ReadInput.fields, project: Schema.optionalKey(Schema.String) }),
+  parameters: Schema.Struct({
+    ...ReadInput.fields,
+    project: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "仅 Super Agent 读别的项目时填名称或编号，读自己的记忆不填。",
+      }),
+    ),
+  }),
   success: ReadPage,
 })
   .annotate(Tool.Readonly, true)

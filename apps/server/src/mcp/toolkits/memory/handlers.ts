@@ -64,7 +64,11 @@ export const layer = McpToolAccess.toLayer(
                 !isSuperAgent({ projectId: p.id }) &&
                 (p.title === input.project || p.id === input.project),
             );
-            if (matching.length !== 1) return yield* refuse("请用 t3_project_list 确认项目编号。");
+            if (matching.length !== 1) {
+              return yield* refuse(
+                "没有找到这个项目。读你自己的记忆不填 project，读别的项目先用 t3_project_list 查编号。",
+              );
+            }
             return yield* read(matching[0]!.workspaceRoot, input, by.proxy).pipe(invalid);
           }
           return yield* read(by.root, input, by.proxy).pipe(invalid);

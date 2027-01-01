@@ -2215,6 +2215,13 @@ it.live("keeps project memory internal and gives members read-only access", () =
       expect(
         (yield* main.call("project_memory_read", { project: "Test", path })).result?.isError,
       ).toBe(true);
+      // A model that names itself has to learn that its own memory takes no project.
+      const named = yield* special.call("project_memory_read", { project: "super-agent", path });
+      expect(named.result?.isError).toBe(true);
+      expect(JSON.stringify(named.result)).toContain("读你自己的记忆不填 project");
+      expect(
+        (yield* special.call("project_memory_read", { path: "current.md" })).result?.isError,
+      ).not.toBe(true);
       const crossWrite = yield* special.call("project_memory_write", { ...input, project: "Test" });
       expect(crossWrite.error?.message).toContain('Unknown argument "project"');
       expect(yield* member.listed).toContain("project_memory_read");
