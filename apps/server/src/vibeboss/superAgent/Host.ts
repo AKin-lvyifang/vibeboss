@@ -273,11 +273,17 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     const rows = yield* Replica.messages({ engine, projections, local, isAuto }, 20, currentId);
     return rows.recent.map((m) => m.role + ": " + m.text);
   });
-  const includeRecent = Effect.fn("SuperAgent.includeRecent")(function* (messageId: MessageId) {
+  const includeRecent = Effect.fn("SuperAgent.includeRecent")(function* (
+    messageId: MessageId,
+    moved: boolean,
+  ) {
     if (yield* isAuto(messageId)) return true;
     const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
     const current = runs.find((r) => r.userMessageId === messageId);
-    if (!current || current.freshContext) return false;
+    if (current?.freshContext) return false;
+    // Task notices and the command line skip the intake, and one of them can come first here.
+    if (moved) return true;
+    if (!current) return false;
     const last = runs.findLast(
       (r) => r.ordinal < current.ordinal && (r.freshContext || r.status === "completed"),
     );
@@ -356,8 +362,10 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         })
         .join("\n");
       const moved = options.messageId && !options.steer ? yield* pending : null;
-      const includeMoved =
-        moved && options.messageId && (yield* fs.exists(autoFile(options.messageId)));
+      const withRecent =
+        options.messageId !== undefined &&
+        !options.steer &&
+        (yield* includeRecent(options.messageId, !!moved));
       const pack = Delivery.pack({
         chapters,
         common,
@@ -368,17 +376,14 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         projects: projectList,
         cards,
         remote: yield* agent.remoteCards,
-        recent:
-          options.messageId && !options.steer && (yield* includeRecent(options.messageId))
-            ? yield* recent(options.messageId)
-            : [],
+        recent: options.messageId && withRecent ? yield* recent(options.messageId) : [],
       });
       if (moved?.merge) pack.sections.story += "\n" + moved.merge;
       const delivery = yield* RuleDelivery.prepare(
         { ...pack, steer: !!options.steer },
         { threadId, instanceId, providerThreadId: target.providerThreadId },
         target,
-        !!options.recovered || !!includeMoved,
+        !!options.recovered || (!!moved && withRecent),
       );
       if (!moved || !delivery) return delivery;
       return {

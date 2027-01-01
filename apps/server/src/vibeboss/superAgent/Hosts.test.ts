@@ -937,6 +937,28 @@ it.live("H3: later fresh contexts include imported history before the new local 
     expect(yield* b.host.recent(MessageId.make("next"))).toHaveLength(1);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+it.live("H3: a task notice that comes first on the new host has the history too", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* linked;
+    yield* history(a, 6);
+    yield* b.claim(request(1));
+    // Notices and the command line send straight to the thread, without the intake.
+    const note = yield* b.host.prepare(
+      instanceId,
+      {
+        attemptId: "a",
+        providerThreadId: "pt",
+        nativeThreadId: "native",
+        compactionId: null,
+        resetRunId: null,
+        runId: RunId.make("new"),
+      },
+      { messageId: MessageId.make("notice") },
+    );
+    expect(note?.note).toContain("user: message 0");
+    expect(note?.note).toContain("assistant: message 5");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 it.live("H4: manual activation after unlink works even without a cached snapshot", () =>
   Effect.gen(function* () {
     const { a, b } = yield* linked;
