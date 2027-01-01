@@ -100,15 +100,29 @@ export function memoryCitationId(href: string | undefined): string | null {
 
 const recordCardKey = (card: TaskCardRecordCard) => taskCardKey(card.environmentId, card.id);
 
-/** The last row that shows each card, by card key. Only that row draws the card itself. */
-export function taskCardPlaces(
-  records: ReadonlyArray<TaskCardRecord>,
-): Readonly<Record<string, string>> {
-  return Object.fromEntries(
-    records.flatMap(({ recordId, body }) =>
-      body.kind === "cards" ? body.cards.map((card) => [recordCardKey(card), recordId]) : [],
-    ),
-  );
+export interface TaskCardPlaces {
+  /** The last row that shows each card, by card key. Only that row draws the card itself. */
+  readonly last: Readonly<Record<string, string>>;
+  /** By row, its cards that a later row says were sent out, each with the version that was sent. */
+  readonly sent: Readonly<Record<string, Readonly<Record<string, number | null>>>>;
+}
+
+export function taskCardPlaces(records: ReadonlyArray<TaskCardRecord>): TaskCardPlaces {
+  const last: Record<string, string> = {};
+  const sent: Record<string, Record<string, number | null>> = {};
+  const sentLater = new Map<string, number | null>();
+  for (const { recordId, body } of [...records].reverse()) {
+    if (body.kind !== "cards") continue;
+    const keys = body.cards.map(recordCardKey);
+    for (const key of keys) {
+      last[key] ??= recordId;
+      const version = sentLater.get(key);
+      if (version !== undefined) (sent[recordId] ??= {})[key] = version;
+    }
+    if (body.sent === undefined) continue;
+    for (const key of keys) sentLater.set(key, body.planVersion ?? null);
+  }
+  return { last, sent };
 }
 
 export type CardRecordPart =
@@ -132,42 +146,52 @@ export type CardRecordPart =
     }
   | { readonly kind: "sent"; readonly cards: ReadonlyArray<TaskCardRecordCard> };
 
-/** What a `cards` row shows now, given where its cards were shown last. */
+/** What a `cards` row shows now, given where its cards were shown and sent out later. */
 export function cardRecordParts(
   record: TaskCardRecord,
-  places: Readonly<Record<string, string>>,
+  places: TaskCardPlaces,
   find: (card: TaskCardRecordCard) => TaskCardEntry | null,
 ): ReadonlyArray<CardRecordPart> {
   const { body, recordId } = record;
   if (body.kind !== "cards") return [];
-  const rows = body.cards.map((card) => ({ card, entry: find(card) }));
-  const isHere = (card: TaskCardRecordCard) =>
-    (places[recordCardKey(card)] ?? recordId) === recordId;
-  const newer = (entry: TaskCardEntry | null) =>
-    entry !== null && body.planVersion !== undefined && entry.card.planVersion > body.planVersion;
-  if (
-    rows.length > 1 &&
-    rows.every(
-      ({ card, entry }) => !isHere(card) && !newer(entry) && entry?.card.status !== "draft",
-    )
-  ) {
-    return [{ kind: "sent", cards: body.cards }];
-  }
-  const drafts = rows.filter(({ card, entry }) => isHere(card) && entry?.card.status === "draft");
-  return rows.map(({ card, entry }): CardRecordPart => {
-    if (!isHere(card)) {
-      return entry !== null && newer(entry)
-        ? { kind: "replaced", card, planVersion: entry.card.planVersion }
-        : { kind: "folded", card, entry };
-    }
-    const draft =
-      drafts.length < 2 || entry?.card.status !== "draft"
-        ? null
-        : drafts.at(-1)?.card === card
-          ? "sendsAll"
-          : "waits";
-    return { kind: "card", card, entry, draft };
+  const { planVersion } = body;
+  const sentLater = places.sent[recordId] ?? {};
+  const rows = body.cards.map((card) => {
+    const entry = find(card);
+    const key = recordCardKey(card);
+    const sentVersion = sentLater[key];
+    // A plan can change again after it was sent out, which does not replace what was sent.
+    const version = sentVersion ?? entry?.card.planVersion;
+    const replacedBy =
+      version !== undefined && planVersion !== undefined && version > planVersion ? version : null;
+    return {
+      card,
+      entry,
+      isHere: (places.last[key] ?? recordId) === recordId,
+      wasSent: sentVersion !== undefined && replacedBy === null,
+      replacedBy,
+    };
   });
+  const sent = rows.filter(({ wasSent }) => wasSent).map(({ card }) => card);
+  const rest = rows.filter(({ wasSent }) => !wasSent);
+  const drafts = rest.filter(({ isHere, entry }) => isHere && entry?.card.status === "draft");
+  return [
+    ...(sent.length > 0 ? [{ kind: "sent" as const, cards: sent }] : []),
+    ...rest.map(({ card, entry, isHere, replacedBy }): CardRecordPart => {
+      if (!isHere) {
+        return entry !== null && replacedBy !== null
+          ? { kind: "replaced", card, planVersion: replacedBy }
+          : { kind: "folded", card, entry };
+      }
+      const draft =
+        drafts.length < 2 || entry?.card.status !== "draft"
+          ? null
+          : drafts.at(-1)?.card === card
+            ? "sendsAll"
+            : "waits";
+      return { kind: "card", card, entry, draft };
+    }),
+  ];
 }
 
 /** Where a forwarded sentence could have been meant for: tasks under way, never the one it is in. */
@@ -191,6 +215,10 @@ export type RecordAction =
       readonly kind: "move";
       readonly card: Pick<TaskCardRecordCard, "environmentId" | "id">;
     }
+  | {
+      readonly kind: "sent";
+      readonly cards: ReadonlyArray<Pick<TaskCardRecordCard, "environmentId" | "id">>;
+    }
   | { readonly kind: "withdraw" | "resend" };
 
 const cardRef = ({ environmentId, id }: Pick<TaskCardRecordCard, "environmentId" | "id">) => ({
@@ -213,7 +241,9 @@ export function recordActionInput(
         ? { kind: action.kind, card: action.card === null ? null : cardRef(action.card) }
         : action.kind === "move"
           ? { kind: action.kind, card: cardRef(action.card) }
-          : { kind: action.kind },
+          : action.kind === "sent"
+            ? { kind: action.kind, cards: action.cards.map(cardRef) }
+            : { kind: action.kind },
   };
 }
 

@@ -125,27 +125,43 @@ function LineLink(props: { readonly onClick: () => void; readonly children: Reac
   );
 }
 
-function CardsRow({ chat, record }: RowProps<"cards">) {
+/** What a click on "Send out" says for the user, drawn like a message they typed. */
+function SaidOk() {
+  return (
+    <div className={css.said}>
+      <div>
+        <T context="the user agrees to have the tasks sent out, as if they typed it">OK</T>
+      </div>
+    </div>
+  );
+}
+
+function CardsRow({ chat, record, body }: RowProps<"cards">) {
   const parts = cardRecordParts(record, chat.places, (card) => findEntry(chat.entries, card));
   const drafts = parts.flatMap((part) =>
     part.kind === "card" && part.draft !== null && part.entry !== null ? [part.entry] : [],
   );
   return (
-    <div className={css.cards}>
-      {parts.map((part) => (
-        <CardPart
-          key={part.kind === "sent" ? "sent" : taskCardKey(part.card.environmentId, part.card.id)}
-          chat={chat}
-          part={part}
-          drafts={drafts}
-        />
-      ))}
-    </div>
+    <>
+      {body.sent === "click" && <SaidOk />}
+      <div className={css.cards} data-sent={body.sent}>
+        {parts.map((part) => (
+          <CardPart
+            key={part.kind === "sent" ? "sent" : taskCardKey(part.card.environmentId, part.card.id)}
+            chat={chat}
+            record={record}
+            part={part}
+            drafts={drafts}
+          />
+        ))}
+      </div>
+    </>
   );
 }
 
 function CardPart(props: {
   readonly chat: ChatTaskCards;
+  readonly record: TaskCardRecord;
   readonly part: CardRecordPart;
   readonly drafts: ReadonlyArray<TaskCardEntry>;
 }) {
@@ -199,10 +215,11 @@ function CardPart(props: {
 
 function CardHere(props: {
   readonly chat: ChatTaskCards;
+  readonly record: TaskCardRecord;
   readonly part: Extract<CardRecordPart, { readonly kind: "card" }>;
   readonly drafts: ReadonlyArray<TaskCardEntry>;
 }) {
-  const { chat, part } = props;
+  const { chat, record, part } = props;
   const { entry, detail } = useChatCard(part.card);
   if (entry === null) return <CardPlaceholder card={part.card} />;
   if (entry.card.status !== "idea") {
@@ -211,9 +228,11 @@ function CardHere(props: {
       <TaskChatCard
         entry={entry}
         detail={detail}
-        {...(draft !== null && {
-          draftAction: draft === "waits" ? null : <SendAllButton entries={props.drafts} />,
-        })}
+        draftAction={
+          draft === "waits" ? null : (
+            <SendOutButton record={record} entries={draft === null ? [entry] : props.drafts} />
+          )
+        }
       />
     );
   }
@@ -232,8 +251,16 @@ function CardHere(props: {
   );
 }
 
-/** Sends out every draft of the row that can go. The others stay and get the button. */
-function SendAllButton({ entries }: { readonly entries: ReadonlyArray<TaskCardEntry> }) {
+/**
+ * Sends out the drafts of a row that can go, then has them shown again below the user's "OK". The
+ * others stay and get the button.
+ */
+function SendOutButton(props: {
+  readonly record: TaskCardRecord;
+  readonly entries: ReadonlyArray<TaskCardEntry>;
+}) {
+  const { record, entries } = props;
+  const chat = useChatTaskCards();
   const host = useTaskCardHost();
   const ready = entries.filter(
     (entry) =>
@@ -241,15 +268,20 @@ function SendAllButton({ entries }: { readonly entries: ReadonlyArray<TaskCardEn
       !host.isBusy(entry) &&
       host.may(entry, "dispatch"),
   );
+  const sendOut = async () => {
+    const worked = await Promise.all(ready.map((entry) => host.run(entry, { kind: "dispatch" })));
+    const cards = ready.flatMap(({ environmentId, card }, index) =>
+      worked[index] ? [{ environmentId, id: card.id }] : [],
+    );
+    if (cards.length > 0) await chat.act(record, { kind: "sent", cards });
+  };
   return (
-    <Button
-      size="card"
-      disabled={ready.length === 0}
-      onClick={() => {
-        for (const entry of ready) host.run(entry, { kind: "dispatch" });
-      }}
-    >
-      <T context="send several drafted tasks to their projects">Send all out</T>
+    <Button size="card" disabled={ready.length === 0} onClick={() => void sendOut()}>
+      {entries.length > 1 ? (
+        <T context="send several drafted tasks to their projects">Send all out</T>
+      ) : (
+        <T context="send a drafted task to its project">Send out</T>
+      )}
     </Button>
   );
 }
@@ -290,6 +322,20 @@ function ManyItem({ card }: { readonly card: TaskCardRecordCard }) {
         </>
       )}
     </li>
+  );
+}
+
+/** The last click on a row that did not get through. Its buttons are as they were. */
+function DeliveryError({ record: { deliveryError } }: { readonly record: TaskCardRecord }) {
+  if (deliveryError === undefined) return null;
+  return (
+    <span className={css.problem} role="alert">
+      {deliveryError === "withdraw" ? (
+        <T>Could not be taken back. Please try again</T>
+      ) : (
+        <T>Your choice did not arrive. Please try again</T>
+      )}
+    </span>
   );
 }
 
@@ -359,6 +405,7 @@ function ChooseRow({ chat, record, body }: RowProps<"choose">) {
             </span>
           </Button>
         )}
+        <DeliveryError record={record} />
       </div>
     </>
   );
@@ -394,6 +441,7 @@ function ForwardRow({ chat, record, body }: RowProps<"forward">) {
           )}
         </span>
         <TaskCapsule card={body.card} entry={entry} />
+        <DeliveryError record={record} />
         <span className={css.actions} data-end="">
           {lost ? (
             <Button

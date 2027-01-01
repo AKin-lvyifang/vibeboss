@@ -71,7 +71,8 @@ export interface TaskCardHost {
   readonly may: (entry: TaskCardEntry, kind: TaskCardCommand["kind"]) => boolean;
   /** True from the click until the machine answered. */
   readonly isBusy: (entry: TaskCardEntry) => boolean;
-  readonly run: (entry: TaskCardEntry, command: TaskCardCommand) => void;
+  /** Says itself what went wrong. Resolves to whether it worked. */
+  readonly run: (entry: TaskCardEntry, command: TaskCardCommand) => Promise<boolean>;
   /** Writing what is wrong with a card, one card at a time. */
   readonly rework: { readonly key: string; readonly text: string } | null;
   readonly setRework: (rework: { readonly key: string; readonly text: string } | null) => void;

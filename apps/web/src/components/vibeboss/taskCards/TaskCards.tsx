@@ -86,12 +86,9 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
   const { attempt, undoing } = useAttempt();
   const { busy, rework, notify, setLevel } = useTaskCardStore();
 
-  const run = async (entry: TaskCardEntry, command: TaskCardCommand) => {
-    const { card, key } = entry;
+  const say = ({ card, key }: TaskCardEntry, command: TaskCardCommand, sent: Undo | null) => {
     const { title, projectTitle: project } = card;
-    const sent = await attempt([key], () => source.send(entry, command));
-    if (sent === null) return;
-    const undo = undoing([key], sent.value);
+    const undo = undoing([key], sent);
     switch (command.kind) {
       case "answer":
         setLevel(key, undefined);
@@ -138,11 +135,16 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
       case "setAsk":
     }
   };
+  const run = async (entry: TaskCardEntry, command: TaskCardCommand) => {
+    const sent = await attempt([entry.key], () => source.send(entry, command));
+    if (sent !== null) say(entry, command, sent.value);
+    return sent !== null;
+  };
 
   return {
     ...source,
     isBusy: (entry) => busy.has(entry.key),
-    run: (entry, command) => void run(entry, command),
+    run,
     rework,
     setRework: (next) => {
       // A card in the details is written on in the list, where the input is.

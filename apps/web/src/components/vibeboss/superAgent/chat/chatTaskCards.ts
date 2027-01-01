@@ -1,4 +1,7 @@
-import type { RecordAction } from "@t3tools/client-runtime/vibeboss-super-agent-chat";
+import type {
+  RecordAction,
+  TaskCardPlaces,
+} from "@t3tools/client-runtime/vibeboss-super-agent-chat";
 import type { TaskCardEntry } from "@t3tools/client-runtime/vibeboss-task-cards";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -28,8 +31,7 @@ export interface ChatTaskCards {
   /** The task this thread works on, as its lead or as a member. */
   readonly task: ThreadTask | null;
   readonly entries: ReadonlyArray<TaskCardEntry>;
-  /** The last row that shows each card, by card key. */
-  readonly places: Readonly<Record<string, string>>;
+  readonly places: TaskCardPlaces;
   /** The full card. A card its computer no longer sends on its own is read once, by id alone. */
   readonly detailAtom: (card: {
     readonly environmentId: EnvironmentId;

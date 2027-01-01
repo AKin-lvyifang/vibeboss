@@ -49,6 +49,7 @@ import {
   dispatchedCommands,
   fakeDriver,
   installFakeEnvironment,
+  pushThreadEvent,
 } from "../test/fakeEnvironment";
 import {
   CHAT_STATES,
@@ -56,9 +57,12 @@ import {
   chatThread,
   helpers,
   HOME,
+  justSent,
   MODEL,
   PROJECTS,
+  sentRow,
   superAgentThread,
+  versionIdOf,
   withApproval,
   WORK,
 } from "./fixtures/superAgentChat";
@@ -107,6 +111,9 @@ const driver = {
             ? (config.environment.capabilities as object)
             : {}),
           voiceTranscription: true,
+          vibebossDemoStatus: true,
+          vibebossDemoVersions: true,
+          vibebossDemoTenSlots: true,
         },
       },
     });
@@ -198,7 +205,7 @@ function answerTaskCards({ cards = [], thread }: ChatState) {
   answer(WS_METHODS.vibebossTaskCardsSettings, () => Effect.succeed(DEFAULT_TASK_CARD_SETTINGS));
   answer(
     WS_METHODS.vibebossTaskCardsDispatch,
-    change(() => ({ status: "running", idea: null })),
+    change(({ id }) => ({ ...justSent(id), status: "running", idea: null })),
   );
   answer(
     WS_METHODS.vibebossTaskCardsAnswer,
@@ -228,7 +235,29 @@ function answerTaskCards({ cards = [], thread }: ChatState) {
     WS_METHODS.vibebossTaskCardsMarkRead,
     change(() => ({ unread: false })),
   );
-  answer(WS_METHODS.vibebossTaskCardsActOnRecord, () => Effect.never);
+  let rows = 100;
+  answer(
+    WS_METHODS.vibebossTaskCardsActOnRecord,
+    ({ action }: { action: { kind: string; cards: ReadonlyArray<{ id: string }> } }) => {
+      if (action.kind !== "sent") return Effect.never;
+      return Effect.sync(() => {
+        rows += 1;
+        const item = sentRow(
+          action.cards.flatMap(({ id }) => own.get(id) ?? []),
+          `sent-${rows}`,
+          rows,
+        );
+        pushThreadEvent({
+          id: `event-${rows}`,
+          type: "turn-item.updated",
+          threadId: superAgentThreadId,
+          occurredAt: item.updatedAt,
+          payload: item,
+        } as never);
+        return item.type === "task_card" ? item.record : null;
+      });
+    },
+  );
   answer(WS_METHODS.vibebossTaskCardsThreadChoice, () => Effect.never);
 }
 
@@ -331,6 +360,112 @@ function answerSuperAgent({ handover, toolsMissing, moving, host: runsOn }: Chat
         }),
   );
 }
+
+/** What was handed in, by the draft of the prototype it shows. */
+const DRAFTS = [
+  { shows: "skill:1", title: "按用途分组", agent: "claude", seq: 2 },
+  { shows: "skill:2", title: "先搜再看", agent: "codex", seq: 2 },
+  { shows: "skill:3", title: "常用的放最前", agent: "antigravity", seq: 1 },
+  { shows: "web2:1", title: "页脚入口", agent: "claude", seq: 1 },
+] as const;
+const DRAFT_IDS = DRAFTS.map((_, index) => versionIdOf(index + 1));
+
+/** Leads have their drafts in their own panel; the Super Agent's starts empty. */
+function answerDemos({ cards = [] }: ChatState) {
+  const layouts = new Map<string, Record<string, unknown>>();
+  const versionsOf = (threadId: string) => {
+    const own = cards.find(({ card }) => card.leadThreadId === threadId)?.card;
+    if (!own) return [];
+    return DRAFTS.flatMap(({ shows, ...draft }, index) =>
+      shows.startsWith("web2") === (own.id === "web2")
+        ? [
+            {
+              ...draft,
+              id: DRAFT_IDS[index]!,
+              authorId: null,
+              agentKind: draft.agent,
+              draftNumber: Number(shows.split(":")[1]),
+              submittedAt: "2026-12-23T01:00:00.000Z",
+              thumbnail: "ready",
+              thumbnailPath: `thumbnails/${shows.replace(":", "-")}.webp`,
+              taskCardId: own.id,
+            },
+          ]
+        : [],
+    );
+  };
+  const read = (threadId: string) =>
+    layouts.get(threadId) ?? {
+      layoutRevision: 1,
+      libraryRevision: 1,
+      metadataRevision: 1,
+      versionCount: versionsOf(threadId).length,
+      slotCount: 3,
+      slots: versionsOf(threadId).map((version, index) => ({
+        ...version,
+        slot: index + 1,
+        versionId: version.id,
+        status: {
+          agent: version.agent,
+          agentKind: version.agentKind,
+          progress: 100,
+          waiting: false,
+          failed: false,
+          title: version.title,
+          version: version.id,
+        },
+      })),
+      extraSlots: [],
+      externalSlots: [],
+    };
+  const queues = new Map<string, Queue.Queue<unknown>>();
+  answer(WS_METHODS.vibebossDemoSubscribe, ({ threadId }: { threadId: string }) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<unknown>();
+        yield* Queue.offer(queue, read(threadId));
+        queues.set(threadId, queue);
+        return Stream.fromQueue(queue);
+      }),
+    ),
+  );
+  answer(WS_METHODS.vibebossDemoVersions, ({ threadId }: { threadId: string }) =>
+    Effect.succeed({ libraryRevision: 1, versions: versionsOf(threadId) }),
+  );
+  answer(
+    WS_METHODS.vibebossDemoArrange,
+    ({
+      threadId,
+      externalSlots = [],
+      extraSlots = [],
+    }: {
+      threadId: string;
+      externalSlots?: ReadonlyArray<unknown>;
+      extraSlots?: ReadonlyArray<unknown>;
+    }) =>
+      Effect.sync(() => {
+        const before = read(threadId) as { layoutRevision: number };
+        const snapshot = {
+          ...before,
+          layoutRevision: before.layoutRevision + 1,
+          slotCount: 3 + extraSlots.length,
+          externalSlots,
+        };
+        layouts.set(threadId, snapshot);
+        const queue = queues.get(threadId);
+        if (queue) Effect.runSync(Queue.offer(queue, snapshot));
+        return { status: "applied", snapshot };
+      }),
+  );
+}
+/** The prototype's page or picture of a draft; null for any other file. */
+const draftFile = (path: string) => {
+  const picture = /thumbnails\/(.+)$/u.exec(path)?.[1];
+  if (picture) return `/dev/demo-panel-thumbnails/${picture}`;
+  const shows = DRAFTS[DRAFT_IDS.findIndex((id) => path.includes(id))]?.shows;
+  if (!shows) return null;
+  return `/dev/demo-panel-draft.html?draft=${shows}&scheme=${query.get("theme") ?? "light"}`;
+};
 
 const ICON_PATH = "/api/assets/icon/vibeboss.png";
 
@@ -449,14 +584,24 @@ async function openState(chosen: ChatState) {
     if (pathname === ICON_PATH) return fakeFetch("/icon-192x192.png");
     return fakeFetch(input, init);
   };
-  answer(WS_METHODS.assetsCreateUrl, ({ resource }: { resource: { cwd?: string } }) =>
-    resource.cwd?.endsWith("/VibeBoss")
-      ? Effect.succeed({ relativeUrl: ICON_PATH, expiresAt: Date.now() + 3_600_000 })
-      : Effect.never,
+  answer(
+    WS_METHODS.assetsCreateUrl,
+    ({ resource }: { resource: { cwd?: string; path?: string } }) => {
+      const draft = draftFile(resource.path ?? "");
+      const relativeUrl = draft
+        ? new URL(draft, location.href).href
+        : resource.cwd?.endsWith("/VibeBoss")
+          ? ICON_PATH
+          : null;
+      return relativeUrl === null
+        ? Effect.never
+        : Effect.succeed({ relativeUrl, expiresAt: Date.now() + 3_600_000 });
+    },
   );
   answerTaskCards(chosen);
   answerSuperAgent(chosen);
   answerKnowledge();
+  answerDemos(chosen);
 
   const [{ AppRoot }, { getRouter }, settings, { appAtomRegistry }, { environmentCatalog }, theme] =
     await Promise.all([

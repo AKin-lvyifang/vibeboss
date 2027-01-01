@@ -92,6 +92,29 @@ export function placeDemoPosition(
   return positions.map((entry, at) => (at === index ? position : at === from ? displaced : entry));
 }
 
+/**
+ * Puts these drafts into the first slots, in their order, and moves the others up behind them.
+ * Slots that show progress keep their place, as the server ties progress to its slot.
+ */
+export function showDemoPositions(
+  positions: ReadonlyArray<DemoPosition>,
+  shown: ReadonlyArray<NonNullable<DemoPosition>>,
+  inProgress: ReadonlySet<number>,
+): ReadonlyArray<DemoPosition> {
+  const queue = [
+    ...shown,
+    ...positions.filter(
+      (entry) => entry !== null && !shown.some((other) => samePosition(entry, other)),
+    ),
+  ];
+  const size = Math.max(MIN_SLOTS, ...[...inProgress].map((index) => index + 1));
+  const next: DemoPosition[] = [];
+  while (next.length < size || (queue.length > 0 && next.length < MAX_SLOTS)) {
+    next.push(inProgress.has(next.length) ? null : (queue.shift() ?? null));
+  }
+  return next;
+}
+
 /** Three slots always stay; any more go away with their draft, and the rest move up. */
 export const removeDemoPosition = (positions: ReadonlyArray<DemoPosition>, index: number) =>
   positions.length > MIN_SLOTS
