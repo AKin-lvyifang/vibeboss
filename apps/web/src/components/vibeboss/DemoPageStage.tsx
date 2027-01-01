@@ -289,7 +289,7 @@ export function DemoPageFrame({ url, title }: { readonly url: string; readonly t
       // Read out with the frame; a page's own title says what it shows.
       title={title}
       sandbox="allow-scripts allow-forms allow-popups allow-downloads"
-      className="absolute inset-0 size-full border-0 bg-white"
+      className={cn(styles.page, "absolute inset-0 size-full border-0 bg-white")}
     />
   );
 }
