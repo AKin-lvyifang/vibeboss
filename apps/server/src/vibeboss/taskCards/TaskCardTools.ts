@@ -257,8 +257,6 @@ function apply(
   let ask = c.ask;
   if (i.ask?.gate === "merge")
     return Model.invalid("请用 pull_request_merge 提交要合并的 PR 和提交号。");
-  if (i.ask?.gate === "pick")
-    i = { ...i, ask: Struct.omit(i.ask, ["options", "agree", "recommended"]) };
   if (
     i.ask?.options?.length &&
     (i.ask.gate === "plan" || i.ask.gate === "check" || i.ask.gate === "ship") &&
@@ -652,6 +650,19 @@ export function make(store: Store, actions: Actions, io: Ports) {
       i.qa && io.refresh && p.role === "lead"
         ? yield* io.refresh(p.threadId).pipe(Effect.andThen(store.get(before.id)))
         : before;
+    // The answer a lead was sent is on its card already. It tends to repeat it with the finished step.
+    if (p.role === "lead" && i.answer && !c.ask) {
+      i = Struct.omit(i, ["answer"]);
+      if (Object.keys(Struct.omit(i, ["card", "expectedRevision", "clientRequestId"])).length === 0)
+        return yield* error(
+          "conflict",
+          "用户的回答已经送到，不用再交 answer。按回答接着做，做完用 finish 勾掉步骤，全部做完再交 report。没做完的步骤：" +
+            c.steps
+              .filter((s) => s.state !== "done" && s.state !== "cut")
+              .map((s) => s.id + " " + s.title)
+              .join("、"),
+        );
+    }
     if (p.role === "super") {
       const allowed = [
         "card",
@@ -771,6 +782,9 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const settings = yield* store.settings;
     const versions =
       i.ask?.gate === "pick" && io.versions ? yield* io.versions(p.threadId, c.id) : [];
+    // Drafts are picked by their version. Options in the lead's own words have no link to them.
+    if (i.ask && versions.length)
+      i = { ...i, ask: Struct.omit(i.ask, ["options", "agree", "recommended"]) };
     const quote = origin.messages.at(-1)?.text.slice(0, 6000);
     const updated = !patch
       ? c

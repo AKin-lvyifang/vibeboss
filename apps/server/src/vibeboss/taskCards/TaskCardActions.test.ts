@@ -1498,6 +1498,118 @@ it.effect("takes a whole rework in one call: a numbered new step, old ticks and 
     yield* Effect.flip(api.update(owner, { card: 1, finish: [{ step: "s9" }] }));
   }).pipe(Effect.provide(db)),
 );
+it.effect("takes a lead's finished step even when it repeats the answer it was sent", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create(active);
+    yield* api.update(owner, {
+      card: 1,
+      size: "small",
+      expectedRevision: 1,
+      steps: [{ title: "选定字体" }],
+    });
+    const repeated = { askId: "answered-before", text: "宋体", quote: "#1 宋体" };
+    const refused = yield* Effect.flip(api.update(owner, { card: 1, answer: repeated }));
+    expect(refused.code).toBe("conflict");
+    expect(refused.detail).toContain("s1 选定字体");
+    yield* api.update(owner, {
+      card: 1,
+      answer: repeated,
+      finish: [{ step: "s1", note: "用户选了宋体。" }],
+    });
+    expect((yield* store.get("a")).steps[0]?.state).toBe("done");
+  }).pipe(Effect.provide(db)),
+);
+it.effect.each(["plan", "pick"] as const)(
+  "a lead may cite the very message that answered its open %s question, and nothing before it",
+  (gate) =>
+    Effect.gen(function* () {
+      const { api, store, io } = yield* fixture;
+      yield* store.create(active);
+      yield* TestClock.adjust("5 seconds");
+      yield* api.update(owner, {
+        card: 1,
+        size: "small",
+        expectedRevision: 1,
+        steps: [{ title: "先问用户", gate }],
+      });
+      yield* api.update(owner, { card: 1, ask: { gate, question: "可以吗" } });
+      yield* TestClock.adjust("5 seconds");
+      const said = { ...msg("同意，就按这个做", "said"), createdAt: "1970-01-01T00:00:09.000Z" };
+      const before = { ...msg("随便你", "before"), createdAt: "1970-01-01T00:00:03.000Z" };
+      io.origin = () => Effect.succeed({ messages: [before, said] });
+      const askId = (yield* store.get("a")).ask!.id;
+      yield* api.update(me, {
+        card: 1,
+        answer: { askId, text: said.text, quote: said.text },
+      });
+      const finish = { card: 1, finish: [{ step: "s1" }] };
+      yield* Effect.flip(api.update(owner, finish));
+      const old = { gate, quote: before.text, standing: false };
+      yield* Effect.flip(api.update(owner, { ...finish, allow: [old] }));
+      yield* api.update(owner, { ...finish, allow: [{ ...old, quote: said.text }] });
+      expect((yield* store.get("a")).steps[0]?.state).toBe("done");
+    }).pipe(Effect.provide(db)),
+);
+it.effect("picking one of a lead's own options settles the step that asked for it", () =>
+  Effect.gen(function* () {
+    const { api, store, ops } = yield* fixture;
+    yield* store.create(active);
+    yield* api.update(owner, {
+      card: 1,
+      size: "small",
+      expectedRevision: 1,
+      steps: [{ title: "选栏目", gate: "pick" }],
+    });
+    yield* api.update(owner, {
+      card: 1,
+      ask: { gate: "pick", question: "选哪个", options: ["晨间", "午后"] },
+    });
+    expect((yield* store.get("a")).ask?.options.map((o) => o.label)).toEqual(["晨间", "午后"]);
+    yield* ops.card({
+      kind: "answer",
+      cardId: "a",
+      requestId: "click",
+      input: { askId: (yield* store.get("a")).ask!.id, optionId: "o1" },
+    });
+    yield* api.update(owner, { card: 1, finish: [{ step: "s1" }] });
+    expect((yield* store.get("a")).steps[0]?.state).toBe("done");
+  }).pipe(Effect.provide(db)),
+);
+it.effect("stopping at a failure also stops the members still at work on the card", () =>
+  Effect.gen(function* () {
+    const { api, store, ops, stops } = yield* fixture;
+    yield* store.create(active);
+    yield* api.attach(owner, {}, { taskId: "still-running", role: "implementation" });
+    yield* api.update(owner, { card: 1, state: "error", reason: "one failed" });
+    yield* ops.card({
+      kind: "answer",
+      cardId: "a",
+      requestId: "halt",
+      input: { askId: (yield* store.get("a")).ask!.id, optionId: "stop" },
+    });
+    const card = yield* store.get("a");
+    expect(stops).toEqual(["still-running"]);
+    expect(card.stage).toBe("waiting");
+    expect(card.roles.map((r) => r.state)).toEqual(["stopped"]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("keeps a lead's stale answer away from the question that is open now", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create(active);
+    yield* api.update(owner, { card: 1, ask: { gate: "check", question: "ok?" } });
+    const refused = yield* Effect.flip(
+      api.update(owner, {
+        card: 1,
+        answer: { askId: "answered-before", text: "宋体" },
+        state: "done",
+      }),
+    );
+    expect(refused.code).toBe("conflict");
+    expect((yield* store.get("a")).ask?.gate).toBe("check");
+  }).pipe(Effect.provide(db)),
+);
 it.effect("cannot reuse a consumed once-only approval for a later step", () =>
   Effect.gen(function* () {
     const { api, store, io } = yield* fixture;

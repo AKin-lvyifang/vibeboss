@@ -771,9 +771,15 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           ? reply[input.optionId]
           : undefined);
     if (!text) return yield* Model.invalid("Missing reply");
-    const stopDesigners: string[] = [];
-    const roles =
-      kind === "adopt"
+    const stopMembers: string[] = [];
+    const halts = answer && (input.optionId === "stop" || input.optionId === "reject");
+    const roles = halts
+      ? c.roles.map((role) => {
+          if (role.state !== "running") return role;
+          if (role.taskId) stopMembers.push(role.taskId);
+          return { ...role, state: "stopped" as const };
+        })
+      : kind === "adopt"
         ? c.roles.map((role) => {
             const matches = (author: Designer) =>
               (!!author.taskId && author.taskId === role.taskId) ||
@@ -781,7 +787,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
             if (input.selected && matches(input.selected)) return Struct.omit(role, ["notPicked"]);
             if (!input.rejected?.some(matches)) return role;
             const stop = role.state === "running" && role.taskId;
-            if (stop) stopDesigners.push(stop);
+            if (stop) stopMembers.push(stop);
             return {
               ...role,
               notPicked: true as const,
@@ -890,6 +896,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           const agrees =
             kind === "adopt" ||
             !!version ||
+            (approved === "pick" && !!option) ||
             input.optionId === "accept" ||
             input.optionId === "ship" ||
             !!(s.ask?.agree && input.optionId === s.ask.agree);
@@ -907,7 +914,10 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
                 : change.qa,
           };
           if (gate && !agrees && by === "user" && !input.grants?.some((g) => g.gate === gate)) {
-            return Model.setAsk(resolved, { gate }, true, at, true);
+            // Earlier consent ends here. The lead judges this message and may still quote it.
+            const said = source?.messageId.startsWith("answer:") ? undefined : source?.createdAt;
+            const cutoff = said && said < at ? addSeconds(said, -0.001) : at;
+            return Model.setAsk(resolved, { gate }, true, cutoff, true);
           }
           const grants =
             gate &&
@@ -934,11 +944,11 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       },
     );
     yield* schedule(d);
-    if (stopDesigners.length)
+    if (stopMembers.length)
       yield* io
-        .stop(updated, stopDesigners, false, id)
+        .stop(updated, stopMembers, false, id)
         .pipe(
-          Effect.catch((cause) => Effect.logWarning("Could not stop unselected Demo tasks", cause)),
+          Effect.catch((cause) => Effect.logWarning("Could not stop task card members", cause)),
         );
     return Model.toCard(yield* settlePending(updated));
   });
