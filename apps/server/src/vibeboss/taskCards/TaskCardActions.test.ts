@@ -1650,7 +1650,7 @@ it.effect.each(["plan", "pick"] as const)(
   "a lead may cite the very message that answered its open %s question, and nothing before it",
   (gate) =>
     Effect.gen(function* () {
-      const { api, store, io } = yield* fixture;
+      const { api, store, io, sent } = yield* fixture;
       yield* store.create(active);
       yield* TestClock.adjust("5 seconds");
       yield* api.update(owner, {
@@ -1667,8 +1667,10 @@ it.effect.each(["plan", "pick"] as const)(
       const askId = (yield* store.get("a")).ask!.id;
       yield* api.update(me, {
         card: 1,
-        answer: { askId, text: said.text, quote: said.text },
+        answer: { askId, text: "同意现有方案，立即派出", quote: said.text },
       });
+      // The lead can only cite what it was shown.
+      expect(sent.at(-1)?.text).toContain("用户原话：「" + said.text + "」");
       const finish = { card: 1, finish: [{ step: "s1" }] };
       yield* Effect.flip(api.update(owner, finish));
       const old = { gate, quote: before.text, standing: false };

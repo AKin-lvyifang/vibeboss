@@ -89,6 +89,8 @@ type Origin = {
   source?: Model.Source | undefined;
   messages?: readonly Model.Source[] | undefined;
   grants?: Model.State["grants"] | undefined;
+  /** The user's own sentence, when the reply reaches the lead in other words. */
+  quote?: string | undefined;
 };
 type Selection = Origin & { by?: Store.Actor };
 type RemoteRecord = {
@@ -832,7 +834,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         c.number +
         " " +
         (by === "agent" ? "Super Agent 代答：" : rework ? "返工：" : "") +
-        text,
+        text +
+        (input.quote ? "\n用户原话：「" + input.quote + "」" : ""),
       ...(answer && c.meta?.runtime && c.meta.runtime.requestId === input.askId
         ? {
             text: by === "agent" ? "#" + c.number + " Super Agent 代答：" + text : text,

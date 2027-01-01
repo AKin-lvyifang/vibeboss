@@ -71,6 +71,8 @@ function approvalSource(
     ? source
     : error("forbidden", "请完整引用用户原话后重试。原句为「" + fragment + "」");
 }
+const reworded = (source: Model.Source, text: string) =>
+  Model.incompleteQuote(source, clean(text)) !== undefined;
 // Use the same quotation rules at both ends. The caller cannot supply message provenance.
 /** Says what the user did write, so the agent can copy it instead of leaving the answer behind. */
 const notSaid = (messages: readonly Model.Source[]) => {
@@ -945,7 +947,18 @@ export function make(store: Store, actions: Actions, io: Ports) {
         cardId: updated.id,
         by: source ? "user" : "agent",
         requestId: key,
-        input: { ...i.answer, optionId: i.answer.option, source, messages, grants },
+        input: {
+          ...i.answer,
+          optionId: i.answer.option,
+          source,
+          messages,
+          grants,
+          // The lead may only approve with words the user wrote, so a reworded answer carries them.
+          quote:
+            source && i.answer.quote && reworded(source, i.answer.text)
+              ? (Model.incompleteQuote(source, clean(i.answer.quote)) ?? i.answer.quote)
+              : undefined,
+        },
       });
       if (!source)
         yield* actions.show(
