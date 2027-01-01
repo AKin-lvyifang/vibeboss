@@ -1,0 +1,227 @@
+import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
+import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { setWindowsPath } from "@t3tools/shared/shell";
+import { agentEnvironment, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
+import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { withDownloadRoute } from "../vibeboss/VibeBossWindowsProxy.ts";
+import { makeDeepSeekPaths } from "./VibeBossDeepSeekRuntime.ts";
+import * as Npm from "./VibeBossNpmInstall.ts";
+
+// https://nodejs.org/dist/v24.24.0/SHASUMS256.txt — a mirror-only network needs no live trust bootstrap.
+const nodeRelease = "v24.24.0";
+const digests: Readonly<Record<string, string>> = {
+  "darwin-arm64": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
+  "darwin-x64": "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272",
+  "win-x64": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+  "win-arm64": "e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f",
+};
+
+type Reason = NonNullable<ProviderInstallState["failureReason"]>;
+const problem = (failureReason: Reason, message: string) => ({
+  phase: "failed" as const,
+  failureReason,
+  message,
+});
+const startup = problem("startup_failed", "DeepSeek Harness could not start.");
+type Command = {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env?: NodeJS.ProcessEnv;
+};
+export const verifyDeepSeek = Effect.fn("DeepSeek.verify")(
+  function* (launch: Command, env: NodeJS.ProcessEnv, cwd: string) {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const environment = launch.env ?? env;
+    const child = yield* spawner.spawn(
+      ChildProcess.make(launch.command, launch.args, {
+        env: environment,
+        cwd,
+        shell: false,
+        extendEnv: false,
+        stdin: "ignore",
+        stderr: "ignore",
+      }),
+    );
+    const [code, out] = yield* Effect.all(
+      [child.exitCode, collectUint8StreamText({ stream: child.stdout, maxBytes: 4096 })],
+      { concurrency: "unbounded" },
+    );
+    const version = /\b\d+\.\d+\.\d+(?:-[\w.-]+)?/u.exec(out.text)?.[0];
+    if (Number(code) !== 0 || !version) return yield* Effect.fail(startup);
+    const acp = yield* Effect.promise(
+      () => import("@t3tools/provider-acp/server/AcpSessionRuntime"),
+    );
+    const runtime = yield* acp.make({
+      cwd,
+      clientInfo: { name: "VibeBoss", version: "1" },
+      spawn: {
+        command: launch.command,
+        args: [...launch.args.slice(0, -1), "--profile", "acp"],
+        env: environment,
+        shell: false,
+        cwd,
+      },
+    });
+    yield* runtime.initialize();
+    return version;
+  },
+  Effect.scoped,
+  Effect.timeout("30 seconds"),
+  Effect.mapError(() => startup),
+);
+
+export const make = Effect.fn("DeepSeek.make")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const arch = yield* HostProcess.Architecture;
+  const windows = platform === "win32";
+  const home = yield* HostProcess.HomeDirectory;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const paths = yield* makeDeepSeekPaths;
+  const npm = yield* Npm.make();
+  const download = yield* makeAgentDownload();
+
+  const runNpm = Effect.fn("DeepSeek.npm")(function* (
+    runtime: ReturnType<typeof paths.files>,
+    base: NodeJS.ProcessEnv,
+    lookupOnly = false,
+  ) {
+    const route = yield* PinnedEgress;
+    if (route?.error) return problem("network_timeout", "Proxy unavailable.");
+    const env = { ...agentEnvironment(base, route) };
+    const oldPath = env.PATH ?? env.Path ?? "";
+    const value = runtime.bin + (windows ? ";" : ":") + oldPath;
+    if (windows) setWindowsPath(env, value);
+    else env.PATH = value;
+    // CLI-specific npm settings outrank HTTPS_PROXY, including stale user npmrc entries.
+    if (route?.https && route.http) {
+      for (const name of Object.keys(env))
+        if (/^npm_config_(?:https_proxy|proxy|noproxy)$/iu.test(name)) delete env[name];
+      env.npm_config_https_proxy = route.https;
+      env.npm_config_proxy = route.http;
+      env.npm_config_noproxy = env.NO_PROXY;
+    }
+    env.npm_config_cache = path.join(paths.root, "cache");
+    return yield* npm("deepseek", env, { ...runtime, lookupOnly });
+  });
+  const latest = Effect.fn("DeepSeek.latest")(function* (env: NodeJS.ProcessEnv) {
+    const current = yield* paths.current;
+    if (!current) return null;
+    const version = yield* runNpm(current, env, true);
+    return typeof version === "string" ? version : null;
+  }, withDownloadRoute("deepseek-install"));
+
+  const install = Effect.fn("DeepSeek.install")(
+    function* (env: NodeJS.ProcessEnv, verifying: Effect.Effect<void> = Effect.void) {
+      const target = (windows ? "win" : platform) + "-" + arch;
+      const checksum = digests[target];
+      if (!checksum)
+        return yield* Effect.fail(problem("other", "Unsupported platform for DeepSeek Harness."));
+      const file = "node-" + nodeRelease + "-" + target + (windows ? ".zip" : ".tar.gz");
+      const previous = yield* paths.current;
+      yield* fs.makeDirectory(paths.root, { recursive: true });
+      let activated = false;
+      const staging = yield* Effect.acquireRelease(
+        fs.makeTempDirectory({ directory: paths.root, prefix: "v-" }),
+        (dir) =>
+          activated
+            ? Effect.void
+            : fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
+      );
+      const runtime = paths.files(staging);
+      const archive = path.join(staging, file);
+      yield* download({
+        url: "https://cdn.npmmirror.com/binaries/node/" + nodeRelease + "/" + file,
+        fallbackUrl: "https://nodejs.org/dist/" + nodeRelease + "/" + file,
+        checksum,
+        path: archive,
+        maxBytes: 80 * 1024 * 1024,
+        timeout: "5 minutes",
+      }).pipe(
+        Effect.catchTags({
+          AgentDownloadError: (e) =>
+            Effect.fail(
+              e.reason === "network"
+                ? problem("network_timeout", "Could not download Node.js.")
+                : problem("checksum", "Node.js archive integrity check failed."),
+            ),
+        }),
+      );
+      const tar = yield* spawner.spawn(
+        ChildProcess.make(
+          cliArchiveTarCommand(platform, env),
+          ["-xf", archive, "-C", staging, "--strip-components", "1"],
+          {
+            env,
+            extendEnv: false,
+            stdin: "ignore",
+            stdout: "ignore",
+          },
+        ),
+      );
+      const [code, output] = yield* Effect.all(
+        [tar.exitCode, collectUint8StreamText({ stream: tar.stderr, maxBytes: 4096 })],
+        { concurrency: "unbounded" },
+      );
+      if (Number(code) !== 0)
+        return yield* Effect.fail(
+          /ENOSPC|no space left|disk full/iu.test(output.text)
+            ? problem("disk_full", "Insufficient disk space.")
+            : problem("missing_executable", "Node.js could not be extracted."),
+        );
+      yield* fs.remove(archive);
+      const failure = yield* runNpm(runtime, env);
+      if (failure && typeof failure !== "string") {
+        if ("requiredNodeVersion" in failure || failure.failureReason === "missing_node_or_npm")
+          return yield* Effect.fail(startup);
+        return yield* Effect.fail(failure);
+      }
+      yield* verifying;
+      if (!(yield* fs.exists(runtime.script)))
+        return yield* Effect.fail(
+          problem("missing_executable", "DeepSeek Harness executable was not found."),
+        );
+      const version = yield* verifyDeepSeek(
+        { command: runtime.node, args: [runtime.script, "--version"] },
+        env,
+        home,
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      yield* writeFileStringAtomically({
+        filePath: paths.active,
+        contents: path.basename(staging),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            activated = true;
+          }),
+        ),
+        Effect.uninterruptible,
+      );
+      if (previous)
+        yield* fs.remove(previous.prefix, { recursive: true, force: true }).pipe(Effect.ignore);
+      return { executablePath: runtime.script, version };
+    },
+    withDownloadRoute("deepseek-install"),
+    Effect.mapError((error) => {
+      if (!PlatformError.isPlatformError(error)) return error;
+      if (error.reason._tag === "PermissionDenied")
+        return problem("permission_denied", "Could not write installation files.");
+      if (/ENOSPC|no space left|disk full/iu.test(error.message))
+        return problem("disk_full", "Insufficient disk space.");
+      return problem("missing_executable", "Could not prepare the DeepSeek Harness runtime.");
+    }),
+  );
+  return { install, latest, current: paths.current, root: paths.root };
+});

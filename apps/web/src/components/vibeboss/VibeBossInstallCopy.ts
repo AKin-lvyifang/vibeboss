@@ -7,13 +7,19 @@ import {
 import type { useGT } from "gt-react";
 
 export function deepSeekInstallHint(gt: ReturnType<typeof useGT>) {
-  return gt`Installing about 200 MB. This may take a few minutes.`;
+  return gt`Installing DeepSeek Harness and its runtime. This may take a few minutes.`;
 }
 
 export function installProblemText(
   problem: Pick<ProviderInstallState, "message" | "requiredNodeVersion" | "failureReason">,
   gt: ReturnType<typeof useGT>,
 ) {
+  if (problem.failureReason === "checksum")
+    return gt`The downloaded file failed verification. Check your network and retry.`;
+  if (problem.failureReason === "missing_executable")
+    return gt`The program file is missing. Check folder permissions and reinstall.`;
+  if (problem.failureReason === "startup_failed")
+    return gt`The program could not start. Reinstall it and try again.`;
   if (problem.requiredNodeVersion) {
     return gt`This agent requires Node.js ${{ range: problem.requiredNodeVersion }}. Install a compatible version and try again.`;
   }
@@ -26,7 +32,7 @@ export function installProblemText(
   if (problem.failureReason === "missing_node_or_npm") {
     return gt`This computer needs Node.js (with npm) first. Install Node.js, then try again.`;
   }
-  if (problem.message === NPM_DISK_FULL_ERROR) {
+  if (problem.failureReason === "disk_full" || problem.message === NPM_DISK_FULL_ERROR) {
     return gt`The file could not be saved on this computer. Check its free disk space.`;
   }
   if (problem.message === NPM_REGISTRIES_ERROR) {

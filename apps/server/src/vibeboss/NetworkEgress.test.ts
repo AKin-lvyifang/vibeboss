@@ -51,3 +51,56 @@ describe("parseScutilProxy", () => {
     ).toBeNull();
   });
 });
+
+it("limits Windows manual and PAC routing to the selected agent operations", async () => {
+  const { selectWindowsEgress, routeForAgent } = await import("./VibeBossWindowsProxy.ts");
+  const settings = { networkEgressMode: "system", networkEgressProxyUrl: "" } as const;
+  const direct = await selectEgress(settings, {}, async () => "");
+  const manual = await selectWindowsEgress(direct, settings.networkEgressMode, async () => ({
+    server: "http=proxy.test:8001;https=proxy.test:8002",
+    pac: "",
+  }));
+  expect(manual).toMatchObject({
+    source: "manual",
+    https: "http://proxy.test:8002",
+    http: "http://proxy.test:8001",
+  });
+  const pac = await selectWindowsEgress(
+    direct,
+    "system",
+    async () => ({ server: "", pac: "file:///user.pac" }),
+    async () => "function FindProxyForURL(){return 'PROXY proxy.test:8118'}",
+  );
+  expect(pac?.source).toBe("pac");
+  for (const selection of [
+    await selectEgress(settings, { HTTPS_PROXY: "http://127.0.0.1:8118" }, async () => ""),
+    await selectEgress(
+      { ...settings, networkEgressMode: "proxy", networkEgressProxyUrl: "http://127.0.0.1:1234" },
+      {},
+      async () => "",
+    ),
+  ]) {
+    expect(
+      await selectWindowsEgress(selection, "system", async () => {
+        throw new Error("unexpected read");
+      }),
+    ).toBeUndefined();
+  }
+  expect(
+    await selectWindowsEgress(direct, "direct", async () => {
+      throw new Error("unexpected read");
+    }),
+  ).toBeUndefined();
+  const base = {
+    source: "direct" as const,
+    http: null,
+    https: null,
+    version: "",
+    sameRoute: () => true,
+  };
+  const windows = { ...base, ...manual };
+  expect(routeForAgent("deepseek-install", base, windows)).toBe(windows);
+  expect(routeForAgent("antigravity", base, windows)).toBe(windows);
+  expect(routeForAgent("codex", base, windows)).toBe(base);
+  expect(routeForAgent("deepseek", base, windows)).toBe(base);
+});

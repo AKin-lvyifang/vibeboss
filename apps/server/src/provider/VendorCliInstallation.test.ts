@@ -226,8 +226,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
   it.live("fails before running npm when the host lacks Node or npm", () =>
     Effect.gen(function* () {
       const { service, env, finished, fs, home } = yield* makeHarness('touch "$HOME/ran"');
-      const started = yield* service.start({ driver: "deepseek", env });
-      assert.deepInclude(yield* finished("deepseek", started.operationId), {
+      const started = yield* service.start({ driver: "qoder-cn", env });
+      assert.deepInclude(yield* finished("qoder-cn", started.operationId), {
         phase: "failed",
         failureReason: "missing_node_or_npm",
       });
@@ -236,7 +236,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
   );
 
   it.live(
-    "retries a failed dsh download with the other registry and checks its Node requirement",
+    "retries a failed Qoder download with the other registry and checks its Node requirement",
     () =>
       Effect.gen(function* () {
         const mirrorStarted = yield* Deferred.make<void>();
@@ -246,7 +246,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
             HttpClient.make((request) => {
               const mirror = new URL(request.url).hostname === "registry.npmmirror.com";
               const body = JSON.stringify({
-                name: "@deepseek-ai/dsh",
+                name: "@qodercn-ai/qoderclicn",
                 version: mirror ? "1.1.0" : "1.0.0",
                 engines: { node: mirror ? "^24.2.0 || >=26.1.0" : ">=20" },
               });
@@ -266,7 +266,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
           `#!/bin/sh
 if [ "$1" = config ]; then
   echo registry=https://registry.npmjs.org/
-  echo @deepseek-ai:registry=undefined
+  echo @qodercn-ai:registry=undefined
   exit 0
 fi
 echo "$*" >> "$HOME/attempts"
@@ -274,8 +274,8 @@ exit 1
 `,
           { mode: 0o755 },
         );
-        const started = yield* service.start({ driver: "deepseek", env });
-        assert.deepInclude(yield* finished("deepseek", started.operationId), {
+        const started = yield* service.start({ driver: "qoder-cn", env });
+        assert.deepInclude(yield* finished("qoder-cn", started.operationId), {
           phase: "failed",
           requiredNodeVersion: "^24.2.0 || >=26.1.0",
         });
@@ -434,5 +434,59 @@ exit 1
       const later = yield* service.start({ driver: "claudeAgent", env: other });
       assert.strictEqual((yield* finished("claudeAgent", later.operationId)).phase, "failed");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+});
+
+describe("DeepSeek private installation", () => {
+  it.live.each(["missing", "empty", "broken ACP"] as const)(
+    "rejects a %s host and checks the runtime archive before extraction",
+    (host) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "vb 用户 " });
+        const urls: string[] = [];
+        const service = yield* VendorCliInstallation.make().pipe(
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              urls.push(request.url);
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(request, new Response("wrong archive")),
+              );
+            }),
+          ),
+        );
+        const script = home + "/dummy.cjs";
+        yield* fs.writeFileString(
+          script,
+          host === "empty" ? "" : "if(process.argv.includes('--version')) console.log('0.4.0')",
+        );
+        yield* service.start({
+          driver: "deepseek",
+          env: { HOME: home, USERPROFILE: home, PATH: home },
+          resolveVersionCommand: Effect.succeed(
+            host === "missing"
+              ? undefined
+              : { command: process.execPath, args: [script, "--version"] },
+          ),
+        });
+        const result = yield* service
+          .changes("deepseek")
+          .pipe(Stream.filter(isTerminal), Stream.runHead, Effect.map(Option.getOrThrow));
+        assert.equal(result.phase, "failed");
+        assert.deepEqual(
+          urls.map((url) => new URL(url).hostname),
+          ["cdn.npmmirror.com", "nodejs.org"],
+        );
+        assert.equal(result.failureReason, "checksum");
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(
+          HostProcess.Platform,
+          HostProcess.Platform.defaultValue() === "win32" ? "win32" : "darwin",
+        ),
+        Effect.provide(testLayer),
+      ),
   );
 });

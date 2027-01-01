@@ -1,3 +1,4 @@
+import * as DeepSeek from "./VibeBossDeepSeekInstallation.ts";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
@@ -72,6 +73,7 @@ export interface VendorCliInstallInput {
     | Effect.Effect<
         | {
             readonly command: string;
+            readonly env?: NodeJS.ProcessEnv;
             readonly args: ReadonlyArray<string>;
           }
         | undefined
@@ -168,6 +170,8 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
   const installPackage = yield* VibeBossVendorPackage.make();
   const installNpm = yield* VibeBossNpmInstall.make();
+  const deepSeek = yield* DeepSeek.make();
+  const managedDsh = platform === "darwin" || platform === "win32";
   const gate = yield* Semaphore.make(1);
   const resolveExecutable = yield* SpawnExecutableResolution;
 
@@ -251,6 +255,13 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         `The ${name} installer finished, but VibeBoss cannot find the CLI.`,
       );
     const { executablePath } = spawn;
+    if (driver === "deepseek" && managedDsh) {
+      const version = yield* DeepSeek.verifyDeepSeek(spawn, env, home).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.mapError(() => failure(driver, "verify", "DeepSeek Harness could not start.")),
+      );
+      return { executablePath, version };
+    }
     const output = yield* Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(spawn.command, spawn.args, {
@@ -380,10 +391,10 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           if (mirrored && fallbackSeen) patch = { ...patch, canRemove: fallbackSeen.canRemove };
           yield* update(patch);
         });
-        const succeed = (executable: VendorCliExecutable) =>
+        const succeed = (executable: VendorCliExecutable, source: "local" | "managed" = "local") =>
           settle({
             phase: "succeeded",
-            source: "local",
+            source,
             executablePath: executable.executablePath,
             installedVersion: executable.version,
             version: executable.version,
@@ -457,6 +468,17 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           if (Option.isSome(existing)) return yield* succeed(existing.value);
           yield* update({ phase: "downloading", message: `Running the ${name} installer.` });
           output = "";
+          if (driver === "deepseek" && managedDsh) {
+            const result = yield* deepSeek
+              .install(
+                input.env,
+                update({ phase: "verifying", message: "Checking DeepSeek Harness." }),
+              )
+              .pipe(Effect.result);
+            if (result._tag === "Failure") return yield* settle(result.failure);
+            (yield* CommandResolutionCache).clear();
+            return yield* succeed(result.success, "managed");
+          }
           if (
             driver === "deepseek" ||
             driver === "qoder-cn" ||
@@ -483,7 +505,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           });
           if (driver === "deepseek" || driver === "qoder-cn") {
             const problem = yield* installNpm(driver, input.env);
-            if (problem) return yield* settle(problem);
+            if (problem && typeof problem !== "string") return yield* settle(problem);
             return yield* succeed(yield* checkInstalled());
           }
           const primary = yield* runScript(driver, input.env, append).pipe(

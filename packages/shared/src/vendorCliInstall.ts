@@ -156,7 +156,7 @@ function vendorCliInstallDirectory(
 }
 
 export function vendorPackageDirectory(
-  driver: "codex" | "claudeAgent",
+  driver: "codex" | "claudeAgent" | "deepseek",
   input: {
     readonly platform: NodeJS.Platform;
     readonly home: string;

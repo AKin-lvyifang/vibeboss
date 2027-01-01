@@ -1,3 +1,5 @@
+import { leaseAgentEgress } from "../../vibeboss/VibeBossWindowsProxy.ts";
+import { PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -217,7 +219,7 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
         Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, input.childProcessSpawner),
       ),
     ),
-  );
+  ).pipe(Effect.provideService(PinnedEgress, yield* leaseAgentEgress("antigravity")));
   const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
     Effect.provide(context),
   );

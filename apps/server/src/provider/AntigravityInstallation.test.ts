@@ -785,6 +785,105 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
     }),
   );
 
+  it.effect("resumes stalled downloads on the next Google host", () =>
+    Effect.gen(function* () {
+      const waiting = yield* Deferred.make<void>();
+      const ranges: Array<string | undefined> = [];
+      const { installation } = yield* makeHarness({
+        native: true,
+        download(request) {
+          ranges.push(request.headers.range);
+          const first = ranges.length === 1;
+          const body = first ? completeArchive.subarray(0, 5) : completeArchive.subarray(5);
+          const response = HttpClientResponse.fromWeb(
+            request,
+            new Response(null, {
+              status: first ? 200 : 206,
+              headers: first
+                ? {}
+                : {
+                    "content-range":
+                      "bytes 5-" + (completeArchive.length - 1) + "/" + completeArchive.length,
+                  },
+            }),
+          );
+          return Object.defineProperty(response, "stream", {
+            value: first
+              ? Stream.make(body).pipe(
+                  Stream.concat(
+                    Stream.fromEffect(
+                      Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Effect.never)),
+                    ),
+                  ),
+                )
+              : Stream.make(body),
+          });
+        },
+      });
+      yield* installation.start;
+      yield* Deferred.await(waiting);
+      yield* TestClock.adjust("21 seconds");
+      expect((yield* terminalState(installation)).phase).toBe("succeeded");
+      expect(ranges).toEqual([undefined, "bytes=5-"]);
+    }),
+  );
+
+  it.effect("counts the manifest wait in the 60 second no-data deadline", () =>
+    Effect.gen(function* () {
+      const waiting = yield* Deferred.make<void>();
+      const loading = yield* Deferred.make<void>();
+      const { installation } = yield* makeHarness({
+        native: true,
+        beforeManifest: Deferred.succeed(loading, undefined).pipe(
+          Effect.andThen(Effect.sleep("8 seconds")),
+        ),
+        body: Stream.fromEffect(
+          Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Effect.never)),
+        ),
+      });
+      const start = yield* installation.start.pipe(Effect.forkChild);
+      yield* Deferred.await(loading);
+      yield* TestClock.adjust("8 seconds");
+      yield* Fiber.join(start);
+      yield* Deferred.await(waiting);
+      yield* TestClock.adjust("53 seconds");
+      expect(yield* terminalState(installation)).toMatchObject({
+        phase: "failed",
+        failureReason: "network_timeout",
+      });
+    }),
+  );
+
+  it.effect("keeps downloading while bytes arrive after the first minute", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const body = Stream.make(completeArchive.subarray(0, 10)).pipe(
+        Stream.concat(
+          Stream.fromEffect(
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.sleep("15 seconds")),
+              Effect.as(completeArchive.subarray(10, 12)),
+            ),
+          ),
+        ),
+        Stream.concat(
+          Stream.fromIterable([12, 14, 16, 18]).pipe(
+            Stream.mapEffect((i) =>
+              Effect.sleep("15 seconds").pipe(
+                Effect.as(completeArchive.subarray(i, i === 18 ? undefined : i + 2)),
+              ),
+            ),
+          ),
+        ),
+      );
+      const { installation } = yield* makeHarness({ body });
+      yield* installation.start;
+      yield* Deferred.await(started);
+      yield* TestClock.adjust("76 seconds");
+      expect((yield* terminalState(installation)).phase).toBe("succeeded");
+    }),
+  );
+
   it.effect("resumes a download after the connection drops mid-stream", () =>
     Effect.gen(function* () {
       const archive = completeArchive;
@@ -861,6 +960,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
         const state = yield* terminalState(installation);
         expect(state.phase).toBe("failed");
         expect(state.canRemove).toBe(true);
+        expect(state.failureReason).toBe("checksum");
         expect(state.message).toBeTruthy();
         expect(validations).toEqual([]);
         yield* Deferred.await(stagingReleased);

@@ -721,7 +721,7 @@ describe("provider installation routing", () => {
     { kind: "codex", config: { setupMode: "existing" }, expected: "vendor-start:codex" },
     { kind: "codex", config: { setupMode: "managed" }, expected: "codex-start" },
     { kind: "antigravity", config: {}, platform: "win32", expected: "start" },
-    { kind: "antigravity", config: {}, platform: "darwin", expected: "vendor-start:antigravity" },
+    { kind: "antigravity", config: {}, platform: "darwin", expected: "start" },
     { kind: "antigravity", config: {}, platform: "linux", expected: "vendor-start:antigravity" },
     // Settings' Update and Reinstall keep maintaining a managed runtime that is already there.
     { kind: "antigravity", config: {}, managedRuntime: true, expected: "start" },
@@ -731,6 +731,7 @@ describe("provider installation routing", () => {
       config: {},
       managedRuntime: true,
       vendorPhase: "downloading",
+      platform: "linux",
       expected: "vendor-start:antigravity",
     },
     // Settings' Install managed runtime next to a compatible `agy` on PATH, which the script would keep.
@@ -771,7 +772,11 @@ describe("provider installation routing", () => {
       const harness = yield* makeHarness({ vendorOperations: ["vendor-1"] });
       yield* harness.router.cancel({ instanceId, operationId });
       assert.deepEqual(harness.calls, [expected]);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provide(NodeServices.layer),
+    ),
   );
 
   it.effect.each([

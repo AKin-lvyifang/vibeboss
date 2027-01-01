@@ -653,6 +653,10 @@ export const AcpRegistryHostOptions = Context.Reference<{
     manifest: Effect.Effect<string, PlatformError.PlatformError>,
     readNodeVersion: Effect.Effect<string, AcpRegistryError>,
   ) => Effect.Effect<string | undefined>;
+  readonly resolveManagedLaunch?: (
+    executable: string,
+    args: ReadonlyArray<string>,
+  ) => Effect.Effect<LocalNodeLaunch | undefined>;
   readonly resolveLocalLaunch?: (
     executable: string,
     resolvedPath: string | undefined,
@@ -2329,7 +2333,12 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   const resolveLocalLaunch = Effect.fn("AcpRegistryCatalog.resolveLocalLaunch")(function* (
     executable: string,
     environment: NodeJS.ProcessEnv,
+    args: ReadonlyArray<string>,
   ) {
+    if (hostOptions.resolveManagedLaunch) {
+      const managed = yield* hostOptions.resolveManagedLaunch(executable, args);
+      if (managed) return managed;
+    }
     const command = yield* resolveExecutable(executable, environment);
     if (command !== undefined) {
       const shim = yield* npmNodeShimLaunch(command, environment);
@@ -2349,7 +2358,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
         const command = settings.commandPath.trim();
         if (!command) return { status: "unconfigured" } as const;
         const env = environment ?? hostEnvironment;
-        const executable = yield* resolveLocalLaunch(command, env);
+        const executable = yield* resolveLocalLaunch(command, env, settings.commandArgs);
         return executable === undefined
           ? ({
               status: "missing_runner",
@@ -2591,7 +2600,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
           });
         }
         const env = environment ?? hostEnvironment;
-        const command = yield* resolveLocalLaunch(executable, env);
+        const command = yield* resolveLocalLaunch(executable, env, settings.commandArgs);
         if (command === undefined) {
           return yield* new AcpRegistryError({
             reason: "runner_unavailable",

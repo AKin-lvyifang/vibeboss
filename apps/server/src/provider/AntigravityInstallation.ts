@@ -1,3 +1,5 @@
+import { antigravityFailureReason } from "./VibeBossInstallDiagnostics.ts";
+import { withDownloadRoute } from "../vibeboss/VibeBossWindowsProxy.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Effect has no incremental digest or free-space query.
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -1231,7 +1233,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     : pruneNow;
 
   const install = Effect.fn("AntigravityInstallation.install")(
-    function* (asset: AntigravityCliReleaseAsset) {
+    function* (asset: AntigravityCliReleaseAsset, deadline: number) {
       yield* ensureEligible(asset.version);
       // Release IDs are 64 hex characters, so a release is named by its SHA-512's prefix.
       const releaseId = asset.sha512.slice(0, 64);
@@ -1360,6 +1362,8 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       const archivePath = path.join(staging, "download");
       const pairDirectory = path.join(staging, "runtime");
       yield* fs.makeDirectory(pairDirectory);
+      let received = false;
+      const remaining = Math.max(0, deadline - (yield* Clock.currentTimeMillis));
       yield* download({
         url: asset.url,
         path: archivePath,
@@ -1367,9 +1371,27 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         resumeInterrupted: true,
         maxBytes: MAX_DOWNLOAD_BYTES,
         timeout: DOWNLOAD_TIMEOUT,
-        progress: (downloadedBytes, totalBytes) =>
-          SubscriptionRef.update(state, (current) => ({ ...current, downloadedBytes, totalBytes })),
+        progress: (downloadedBytes, totalBytes) => {
+          if (downloadedBytes > 0) received = true;
+          return SubscriptionRef.update(state, (current) => ({
+            ...current,
+            downloadedBytes,
+            totalBytes,
+          }));
+        },
       }).pipe(
+        withDownloadRoute("antigravity"),
+        // The deadline stops applying once the body starts, including on subsequent retries.
+        // oxlint-disable-next-line effecttsgo/race-first-with-sleep-to-timeout -- timeoutOrElse would interrupt a healthy transfer
+        Effect.raceFirst(
+          Effect.sleep(remaining).pipe(
+            Effect.flatMap(() =>
+              received
+                ? Effect.never
+                : Effect.fail(installationError("download", ANTIGRAVITY_DOWNLOAD_ERROR)),
+            ),
+          ),
+        ),
         Effect.catchTags({
           AgentDownloadError: (cause) =>
             installationError(
@@ -1656,6 +1678,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           Effect.flatMap(HttpClientResponse.filterStatusOk),
           Effect.flatMap((response) => response.json),
           Effect.map((json) => parseAntigravityCliRelease(json, platform, arch, musl)),
+          withDownloadRoute("antigravity"),
           Effect.timeout("10 seconds"),
           Effect.orElseSucceed(() => null),
         );
@@ -1707,7 +1730,13 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   const start = Effect.gen(function* () {
     const current = yield* SubscriptionRef.get(state);
     if (isRunning(current)) return current;
-    yield* refreshRelease(true);
+    const deadline = (yield* Clock.currentTimeMillis) + 60_000;
+    yield* refreshRelease(true).pipe(
+      Effect.timeoutOrElse({
+        duration: "60 seconds",
+        orElse: () => Effect.fail(installationError("start", ANTIGRAVITY_DOWNLOAD_ERROR)),
+      }),
+    );
     return yield* gate.withPermit(
       Effect.gen(function* () {
         const current = yield* SubscriptionRef.get(state);
@@ -1752,7 +1781,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         yield* SubscriptionRef.set(state, next);
         const work = (
           reuse === undefined
-            ? install(asset!)
+            ? install(asset!, deadline)
             : validate(reuse, reuse.version!).pipe(
                 Effect.scoped,
                 withValidationTimeout,
@@ -1796,6 +1825,9 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                   canRemove: yield* holdsManagedRuntime.pipe(
                     Effect.orElseSucceed(() => value.canRemove),
                   ),
+                  ...(!cancelled && Option.isSome(error)
+                    ? { failureReason: antigravityFailureReason(error.value) }
+                    : {}),
                   message: cancelled
                     ? "Installation cancelled. The previous runtime is unchanged."
                     : Option.isSome(error)

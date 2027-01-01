@@ -17,6 +17,7 @@ import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { VibeBossAgentKey } from "./VibeBossAgentKey";
 import type { LocalAgentTerminalSession } from "./VibeBossLocalAgentTerminal";
 import {
+  deepSeekLoginCommand,
   localAgentInstallCommand,
   localAgentShellExecutable,
   type LocalAgentSetup,
@@ -71,8 +72,13 @@ export function VibeBossLocalAgentSetup({
   const [checkState, setCheckState] = useState<"idle" | "checking" | "failed">("idle");
   const install = localAgentInstallCommand(setup, platform);
   const executableCommand = localAgentShellExecutable(executable, platform);
-  const signIn =
-    executableCommand && setup.signInArgs
+  const managed =
+    setup.kind === "deepseek" && executable === "dsh"
+      ? provider?.setup?.deepSeekRuntime
+      : undefined;
+  const signIn = managed
+    ? deepSeekLoginCommand(managed, platform)
+    : executableCommand && setup.signInArgs
       ? `${executableCommand} ${setup.signInArgs}`
       : executableCommand;
   const verify =
@@ -298,7 +304,7 @@ export function VibeBossLocalAgentSetup({
                 onOpen={openTerminal}
               />
             ) : null}
-            {windowsDeepSeek && installed && !signedIn && executable === "dsh" ? (
+            {windowsDeepSeek && !managed && installed && !signedIn && executable === "dsh" ? (
               <p className="text-xs text-muted-foreground">
                 {gt`If ${{ command: "dsh web" }} is unavailable with the desktop app, use an API key or sign in directly in the app.`}
               </p>

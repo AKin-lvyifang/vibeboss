@@ -1,3 +1,8 @@
+import {
+  bindWindowsEgress,
+  selectWindowsEgress,
+  windowsProxyCommand,
+} from "./VibeBossWindowsProxy.ts";
 import { checkedProxy } from "@t3tools/shared/VibeBossProxyAddress";
 // VibeBoss: one setting decides where this server's own requests (text generators, memory tidy)
 // and the agents it starts go out. "system" keeps whatever the machine already uses.
@@ -137,7 +142,9 @@ export async function selectEgress(
 }
 
 export async function prepareRoute(
-  selected: Awaited<ReturnType<typeof selectEgress>>,
+  selected: Omit<Awaited<ReturnType<typeof selectEgress>>, "source"> & {
+    source: EgressRoute["source"];
+  },
   version: string,
   startForwarder = startPacForwarder,
 ) {
@@ -248,9 +255,38 @@ export const start = Effect.fn("VibeBossNetworkEgress.start")(function* () {
             readSystemPac,
             platform === "darwin",
           );
-          const nextKey = JSON.stringify(selected);
+          const windows =
+            platform === "win32"
+              ? await selectWindowsEgress(selected, settings.networkEgressMode, async () => {
+                  const output = await runPromise(
+                    spawner
+                      .string(windowsProxyCommand(process.env))
+                      .pipe(Effect.timeout("5 seconds")),
+                  );
+                  const [server = "", pac = ""] = output.split(/\r?\n/u);
+                  return { server: server.trim(), pac: pac.trim() };
+                }).catch(() => ({
+                  source: "blocked" as const,
+                  http: blockedProxy,
+                  https: blockedProxy,
+                  pac: null,
+                }))
+              : undefined;
+          const nextKey = JSON.stringify([selected, windows]);
           if (key === nextKey) return;
-          return { nextKey, ...(await prepareRoute(selected, key === undefined ? "" : version)) };
+          const base = await prepareRoute(selected, key === undefined ? "" : version);
+          if (!windows) return { nextKey, ...base };
+          const custom = await prepareRoute(windows, version).catch(() =>
+            prepareRoute(
+              { source: "blocked", http: blockedProxy, https: blockedProxy, pac: null },
+              version,
+            ),
+          );
+          const route =
+            custom.route.source === "blocked"
+              ? { ...custom.route, error: "Windows system proxy unavailable" }
+              : custom.route;
+          return { nextKey, route: bindWindowsEgress(base.route, route), release: custom.release };
         };
         const next = yield* Effect.tryPromise({
           try: build,

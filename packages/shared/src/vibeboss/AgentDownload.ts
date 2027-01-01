@@ -16,6 +16,7 @@ interface Archive {
   readonly checksum: string | undefined;
   readonly maxBytes: number;
   readonly resumeInterrupted?: boolean;
+  readonly fallbackUrl?: string;
   readonly exactBytes?: number | null;
   readonly timeout: Duration.Input;
   readonly progress?: (bytes: number, total: number | null) => Effect.Effect<void>;
@@ -23,7 +24,7 @@ interface Archive {
 
 class DownloadError extends Schema.TaggedError<DownloadError>()("AgentDownloadError", {
   reason: Schema.Literals(["network", "size", "checksum"]),
-  interruptedBody: Schema.optional(Schema.Boolean),
+  interruptedBody: Schema.optional(Schema.Literals(["dropped", "stalled"])),
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
@@ -114,14 +115,16 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
     if (archive.progress) yield* archive.progress(offset, total);
     yield* response.stream.pipe(
       Stream.mapError(
-        (cause) => new DownloadError({ reason: "network", cause, interruptedBody: true }),
+        (cause) => new DownloadError({ reason: "network", cause, interruptedBody: "dropped" }),
       ),
       Stream.timeoutOrElse({
         duration: "20 seconds",
-        orElse: () => Stream.fail(new DownloadError({ reason: "network" })),
+        orElse: () =>
+          Stream.fail(new DownloadError({ reason: "network", interruptedBody: "stalled" })),
       }),
       Stream.tap((chunk) =>
         Effect.gen(function* () {
+          const firstChunk = bytes === offset && chunk.byteLength > 0;
           bytes += chunk.byteLength;
           if (bytes > archive.maxBytes) return yield* new DownloadError({ reason: "size" });
           if (!resumed) hash.update(chunk);
@@ -134,9 +137,12 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
             (!total || bytes < total / 4) &&
             (yield* canSwitch)
           ) {
-            return yield* new DownloadError({ reason: "network" });
+            return yield* new DownloadError({ reason: "network", interruptedBody: "stalled" });
           }
-          if (archive.progress && (now - last >= 250 || bytes === total)) {
+          if (
+            archive.progress &&
+            ((archive.resumeInterrupted && firstChunk) || now - last >= 250 || bytes === total)
+          ) {
             last = now;
             yield* archive.progress(bytes, total);
           }
@@ -160,7 +166,8 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
 
   return Effect.fn("AgentDownload.download")(
     function* (archive: Archive) {
-      const backups = alternatives(archive.url);
+      const backups =
+        archive.fallbackUrl && archive.checksum ? [archive.fallbackUrl] : alternatives(archive.url);
       const scope = yield* Effect.scope;
       let checksum = archive.checksum;
       let lookup: Fiber.Fiber<string | undefined> | undefined;
@@ -173,13 +180,14 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
         return result?._tag === "Success" && result.value !== undefined;
       });
       let previous: DownloadError | undefined;
+      // All mirrors of a pinned asset share the same digest. Keep only bytes written to disk.
+      let offset = 0;
       for (const [index, url] of [archive.url, ...backups].entries()) {
         if (index > 0 && !checksum) {
           if (lookup) checksum = yield* Fiber.join(lookup);
           checksum ??= yield* officialDigest(archive.url);
           if (!checksum) break;
         }
-        let offset = 0;
         let stalls = 0;
         while (true) {
           const result = yield* attempt(
@@ -192,11 +200,13 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
           if (result._tag === "Success") return;
           if (result.failure._tag !== "AgentDownloadError") return yield* result.failure;
           previous = result.failure;
+          if (previous.reason !== "network") offset = 0;
           if (!archive.resumeInterrupted || !checksum || !previous.interruptedBody) break;
           const size = Number((yield* fs.stat(archive.path)).size);
           stalls = size > offset ? 0 : stalls + 1;
-          if (stalls > 3) break;
           offset = size;
+          if (stalls > 3 || (previous.interruptedBody === "stalled" && index < backups.length))
+            break;
           if (stalls) yield* Effect.sleep(Duration.seconds(2 ** stalls - 1));
         }
       }

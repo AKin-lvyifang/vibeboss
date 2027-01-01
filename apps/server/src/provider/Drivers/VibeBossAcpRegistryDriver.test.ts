@@ -60,6 +60,29 @@ const driverLayer = Layer.mergeAll(
 
 const decode = Schema.decodeSync(AcpRegistrySettings);
 const instanceId = ProviderInstanceId.make("local-provider");
+const healthyDeepSeek = Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+  ...catalog,
+  resolve: () =>
+    Effect.succeed({
+      distribution: "local" as const,
+      spawn: {
+        command: process.execPath,
+        args: [
+          "-e",
+          `
+              if(process.argv.includes("--version")) console.log("0.4.0");
+              else require("node:readline").createInterface({input:process.stdin}).on("line", line=>{
+                const {id}=JSON.parse(line);
+                console.log(JSON.stringify({jsonrpc:"2.0",id,result:{protocolVersion:1,agentCapabilities:{},authMethods:[]}}));
+              });
+            `,
+          "--",
+          "--version",
+        ],
+        env: {},
+      },
+    }),
+}));
 const dshArgs = ["--profile", "acp"];
 
 it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it) => {
@@ -225,6 +248,23 @@ it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it)
       ),
   );
 
+  it.effect("offers repair when dsh exists but exits before the ACP handshake", () =>
+    Effect.gen(function* () {
+      const instance = yield* local(acpCliPresetConfig("deepseek", "darwin")).pipe(
+        Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+          ...catalog,
+          resolve: () =>
+            Effect.succeed({
+              distribution: "local" as const,
+              spawn: { command: process.execPath, args: ["-e", "process.exit(0)"], env: {} },
+            }),
+        })),
+      );
+      const snapshot = yield* instance.snapshot.refresh;
+      assert.equal(snapshot.installed, false);
+      assert.equal(snapshot.setup?.canInstall, true);
+    }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+  );
   it.effect.each([
     { code: 401, expected: "unauthenticated" },
     { code: 503, expected: "unknown" },
@@ -246,6 +286,7 @@ it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it)
         if (code !== 200) assert.strictEqual(result.status, "warning");
         assert.notInclude(JSON.stringify(result), "test-key");
       }).pipe(
+        healthyDeepSeek,
         Effect.provideService(SpawnExecutableResolution, () => undefined),
         Effect.provideService(
           HttpClient.HttpClient,
@@ -703,7 +744,7 @@ const makeNpmAgents = Effect.fn("test.makeNpmAgents")(function* (
   });
   return {
     workbuddy: yield* create("workbuddy"),
-    deepseek: yield* create("deepseek"),
+    deepseek: yield* create("deepseek").pipe(healthyDeepSeek),
     "qoder-cn": yield* create("qoder-cn"),
   };
 });

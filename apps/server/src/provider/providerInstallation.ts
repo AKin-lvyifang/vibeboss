@@ -1,3 +1,4 @@
+import { makeDeepSeekPaths } from "./VibeBossDeepSeekRuntime.ts";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   ProviderSetupError,
@@ -110,6 +111,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const platform = yield* HostProcess.Platform;
   const home = yield* HostProcess.HomeDirectory;
+  const deepSeekPaths = yield* makeDeepSeekPaths;
   const { awaitShellPath } = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
   const findAgents = Effect.fn("ProviderInstallation.findAgents")(
     function* (readOnly: boolean) {
@@ -122,7 +124,13 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
           Effect.map((inspection) => inspection.status === "ready"),
           Effect.orElseSucceed(() => false),
         );
-      return yield* findInstalledAgents(env, history, desktopDeepSeek, readOnly);
+      return yield* findInstalledAgents(
+        env,
+        history,
+        desktopDeepSeek,
+        readOnly,
+        (yield* deepSeekPaths.current) !== undefined,
+      );
     },
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(Path.Path, path),
@@ -199,14 +207,14 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     remove: undefined,
   });
 
-  // On macOS and Linux Google's script puts `agy` on PATH. If it fails, switch to the managed
+  // On Linux Google's script puts `agy` on PATH. If it fails, switch to the managed
   // runtime within the same operation.
   // A managed runtime that is already there keeps its own updates and reinstalls, and a compatible
   // `agy` already on PATH means the user asked for the managed runtime (the script would stop there).
   const antigravityRoute = (env: NodeJS.ProcessEnv): InstallRoute => {
     const managed = managedRoute(antigravityInstallation);
-    // The Windows script times out on slow links and restarts the whole download without progress.
-    if (platform === "win32") return managed;
+    // The vendor script times out on slow links and restarts the whole download without progress.
+    if (platform === "win32" || platform === "darwin") return managed;
     const compatiblePath = antigravityInstallation.resolveCompatiblePath(env);
     const vendorStart = vendorInstallation.start({
       driver: "antigravity",

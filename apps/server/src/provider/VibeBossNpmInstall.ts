@@ -57,13 +57,25 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
   return Effect.fn("VibeBossNpmInstall.install")(function* (
     driver: keyof typeof npmCliPackages,
     env: NodeJS.ProcessEnv,
+    runtime?: {
+      readonly node: string;
+      readonly npm: string;
+      readonly prefix: string;
+      readonly lookupOnly?: boolean;
+    },
   ) {
     const name = npmCliPackages[driver];
     const scopeKey = name.split("/")[0] + ":registry";
     let log = "";
     const run = Effect.fn("VibeBossNpmInstall.run")(
       function* (command: string, args: string[]) {
-        const resolved = yield* resolveSpawnCommand(command, args, { env });
+        const resolved = runtime
+          ? {
+              command: runtime.node,
+              args: command === "npm" ? [runtime.npm, ...args] : args,
+              shell: false,
+            }
+          : yield* resolveSpawnCommand(command, args, { env });
         const child = yield* spawner.spawn(
           ChildProcess.make(resolved.command, resolved.args, {
             env,
@@ -118,6 +130,7 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
       data: typeof metadata.Type,
       registry?: string,
     ) {
+      if (runtime?.lookupOnly) return data.version;
       const range = data.engines?.node?.trim();
       if (range && range !== "*" && !satisfiesSemverRange(node, range)) {
         return {
@@ -131,6 +144,7 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
         "install",
         "-g",
         name + "@" + data.version,
+        ...(runtime ? ["--prefix", runtime.prefix] : []),
         ...(registry ? ["--registry=" + registry] : []),
         "--fetch-retries=1",
         // npm streams tarballs with a socket idle timeout. A slow transfer can take several minutes.
@@ -155,6 +169,20 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
             : /\bENOSPC\b|no space left on device/iu.test(log)
               ? NPM_DISK_FULL_ERROR
               : null;
+      if (runtime && message === NPM_DISK_FULL_ERROR)
+        return {
+          phase: "failed" as const,
+          message,
+          ...diagnostics,
+          failureReason: "disk_full" as const,
+        };
+      if (runtime && /\bEINTEGRITY\b/iu.test(log))
+        return {
+          phase: "failed" as const,
+          message: "Package integrity check failed.",
+          ...diagnostics,
+          failureReason: "checksum" as const,
+        };
       if (message) return { phase: "failed" as const, message, ...diagnostics };
       return yield* Effect.fail(result.failure);
     });

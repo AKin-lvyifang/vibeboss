@@ -379,6 +379,7 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
   history: ServerSettings["vibebossAgentDiscovery"],
   desktopDeepSeek: Effect.Effect<boolean>,
   readOnly: boolean,
+  managedDeepSeek = false,
 ) {
   const platform = yield* HostProcess.Platform;
   const path = yield* Path.Path;
@@ -411,6 +412,7 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
     Effect.fn("AgentDiscovery.find")(function* (agent: Agent) {
       const id = agent.id;
       if (Object.hasOwn(history, id)) return;
+      if (id === "deepseek" && managedDeepSeek) return installed(agent, "dsh", platform);
       const preset = isAcpCliPreset(id) ? acpCliPresetConfig(id, platform).commandPath : undefined;
       const extra = (win ? agent.windows : agent.posix)?.map(expand) ?? [];
       const dirs =

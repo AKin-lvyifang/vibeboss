@@ -325,6 +325,12 @@ export const ServerProvider = Schema.Struct({
     Schema.Struct({
       canAuthenticate: Schema.Boolean,
       canInstall: Schema.Boolean,
+      deepSeekRuntime: Schema.optionalKey(
+        Schema.Struct({
+          node: TrimmedNonEmptyString,
+          script: TrimmedNonEmptyString,
+        }),
+      ),
       documentationUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
     }),
   ),

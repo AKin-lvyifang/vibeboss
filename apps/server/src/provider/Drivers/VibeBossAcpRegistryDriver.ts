@@ -1,3 +1,6 @@
+import { verifyDeepSeek } from "../VibeBossDeepSeekInstallation.ts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { makeDeepSeekPaths } from "../VibeBossDeepSeekRuntime.ts";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   AcpRegistryDriver,
@@ -109,6 +112,24 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
       Effect.provideService(HostProcess.Environment, env),
     );
     if (!preset) return instance;
+    const deepSeek =
+      preset === "deepseek" && (platform === "darwin" || platform === "win32")
+        ? yield* makeDeepSeekPaths
+        : undefined;
+    // Local ACP readiness only checks that a launcher exists. Test the exact launch used by
+    // the preset, independently of account discovery and only once per refresh.
+    const home = yield* HostProcess.HomeDirectory;
+    const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const [working, resetWorking] = yield* Effect.cachedInvalidateWithTTL(
+      catalog.resolve({ ...config, commandArgs: ["--version"] }, home, env).pipe(
+        Effect.flatMap(({ spawn }) => verifyDeepSeek(spawn, env, home)),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.scoped,
+        Effect.isSuccess,
+      ),
+      "5 minutes",
+    );
     const key =
       preset === "deepseek"
         ? input.environment.findLast(
@@ -126,11 +147,18 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
     const decorate = Effect.fn("VibeBossAcpRegistryDriver.snapshot")(function* (
       provider: ServerProvider,
     ): Effect.fn.Return<ServerProvider> {
+      const managed = deepSeek ? yield* deepSeek.current : undefined;
       const result = {
         ...provider,
-        setup: { canAuthenticate: false, ...provider.setup, canInstall: true },
+        setup: {
+          canAuthenticate: false,
+          ...provider.setup,
+          canInstall: true,
+          ...(managed ? { deepSeekRuntime: { node: managed.node, script: managed.script } } : {}),
+        },
       };
       if (!provider.installed) return result;
+      if (deepSeek && !(yield* working)) return { ...result, installed: false, status: "error" };
       const status = yield* verify;
       if (status === undefined) return result;
       if (status === "authenticated") {
@@ -157,7 +185,11 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
       snapshot: {
         ...snapshot,
         getSnapshot: snapshot.getSnapshot.pipe(Effect.flatMap(decorate)),
-        refresh: invalidate.pipe(Effect.andThen(snapshot.refresh), Effect.flatMap(decorate)),
+        refresh: invalidate.pipe(
+          Effect.andThen(resetWorking),
+          Effect.andThen(snapshot.refresh),
+          Effect.flatMap(decorate),
+        ),
         streamChanges: snapshot.streamChanges.pipe(Stream.mapEffect(decorate)),
       },
     };
