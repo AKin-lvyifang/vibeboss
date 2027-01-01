@@ -18,13 +18,8 @@ const clientSettings: ClientSettings = {
   notificationMode: "notifications-and-sound",
   inAppNotificationsEnabled: true,
   appearanceContrast: 100,
-  chatAppearance: {
-    ...DEFAULT_CLIENT_SETTINGS.chatAppearance,
-    fontSize: 19,
-    bold: "marker",
-    border: "dotted",
-    motion: "subtle",
-  },
+  chatTypography: { fontFamily: "Georgia", fontSize: 19, lineSpacing: "relaxed" },
+  chatWallpaper: { id: "local-photo", intensity: 22 },
   browserDefaultViewport: { _tag: "preset", width: 1024, height: 600, presetId: "nest-hub" },
   browserDefaultZoomFactor: 1.25,
   browserDefaultAppearance: "dark",
@@ -225,7 +220,7 @@ describe("DesktopClientSettings", () => {
         yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
         yield* fileSystem.writeFileString(
           environment.clientSettingsPath,
-          `{ "fontSizeCode": "invalid", "fontSizeInterface": 17, "chatAppearance": { "bold": "wavy" } }\n`,
+          `{ "fontSizeCode": "invalid", "fontSizeInterface": 17, "chatTypography": { "fontSize": 18 }, "chatWallpaper": { "id": "local" } }\n`,
         );
 
         assert.deepEqual(
@@ -233,7 +228,8 @@ describe("DesktopClientSettings", () => {
           Option.some({
             ...DEFAULT_CLIENT_SETTINGS,
             fontSizeInterface: 17,
-            chatAppearance: { ...DEFAULT_CLIENT_SETTINGS.chatAppearance, bold: "wavy" },
+            chatTypography: { ...DEFAULT_CLIENT_SETTINGS.chatTypography, fontSize: 18 },
+            chatWallpaper: { ...DEFAULT_CLIENT_SETTINGS.chatWallpaper, id: "local" },
           }),
         );
       }),
