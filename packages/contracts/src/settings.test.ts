@@ -191,35 +191,31 @@ describe("resolveIdleCompaction", () => {
 });
 
 describe("ClientSettings chat appearance", () => {
-  it("keeps older clients on their theme until they opt into overrides", () => {
-    const defaults = decodeClientSettings({}).chatAppearance;
-    expect(defaults).toMatchObject({
-      background: "theme",
-      border: "theme",
-      fontSize: null,
-      radius: null,
-      wallpaperId: null,
-      motion: "theme",
-      bold: "theme",
-      underline: "theme",
+  it("keeps an explicit default spacing distinct from following the theme", () => {
+    const defaults = decodeClientSettings({});
+    expect(defaults.chatTypography).toEqual({ fontFamily: "", fontSize: null, lineSpacing: null });
+    expect(defaults.chatWallpaper).toEqual({ id: null, intensity: 15 });
+    const decoded = decodeClientSettings({
+      chatTypography: { fontSize: 20, lineSpacing: "default" },
+      chatWallpaper: { id: "local", intensity: 24 },
     });
-    const chatAppearance = {
-      border: "dotted",
-      italic: "marker",
-      italicColor: "#6cfc8a",
-      fontSize: 18,
-    };
-    const decoded = decodeClientSettings({ chatAppearance });
-    expect(decoded.chatAppearance).toEqual({ ...defaults, ...chatAppearance });
+    expect(decoded.chatTypography).toEqual({
+      fontFamily: "",
+      fontSize: 20,
+      lineSpacing: "default",
+    });
+    expect(decoded.chatWallpaper).toEqual({ id: "local", intensity: 24 });
     expect(decodeClientSettings(encodeClientSettings(decoded))).toEqual(decoded);
   });
 
-  it.each([{ fontSize: 25 }, { borderWidth: 3 }, { intensity: 95 }, { boldColor: "url(file)" }])(
-    "rejects an invalid override %o",
-    (chatAppearance) => {
-      expect(() => decodeClientSettings({ chatAppearance })).toThrow();
-    },
-  );
+  it.each([
+    { chatTypography: { fontSize: 25 } },
+    { chatTypography: { lineSpacing: "large" } },
+    { chatWallpaper: { intensity: 95 } },
+    { chatWallpaper: { id: "x".repeat(65) } },
+  ])("rejects an invalid override %o", (override) => {
+    expect(() => decodeClientSettings(override)).toThrow();
+  });
 });
 
 describe("ClientSettings quit confirmation", () => {
