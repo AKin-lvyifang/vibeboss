@@ -43,6 +43,7 @@ let todoPeekTimer: ReturnType<typeof setTimeout> | undefined;
 const shownNotices = new Set<string>();
 let peekTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
 let knownDone: ReadonlySet<string> | null = null;
 let mouseInside = false;
 
@@ -413,10 +414,18 @@ function tabs(snapshot: VibeBossHudSnapshot) {
   if (attention > 0) threadsTab.append(h("span", "count", String(attention)));
   const todoTab = snapshot.labels.todos ? tabButton("todos", snapshot.labels.todos) : null;
   if (todoTab && todoCount > 0) todoTab.append(h("span", "count", String(todoCount)));
+  const customize = snapshot.labels.customize
+    ? button(snapshot.labels.customize, "customize", () => {
+        act({ type: "customize" });
+        open = false;
+        render();
+      })
+    : null;
   return h(
     "div",
     "tabs",
     h("span", "seg", threadsTab, todoTab, tabButton("usage", snapshot.labels.usage)),
+    customize,
   );
 }
 
@@ -503,9 +512,19 @@ function tick(now: number) {
   animationFrame = moving ? requestAnimationFrame(tick) : 0;
 }
 
-function aim() {
-  bouncy = rest.width * rest.height >= target.width * target.height;
+function aim(motion: VibeBossHudSnapshot["motion"]) {
+  bouncy = motion !== "subtle" && rest.width * rest.height >= target.width * target.height;
   target = { ...rest };
+  if (motion === "none") {
+    if (animationFrame) cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    for (const key of SHAPE_KEYS) {
+      current[key] = target[key];
+      velocity[key] = 0;
+    }
+    paint();
+    return;
+  }
   if (animationFrame === 0) {
     lastTick = performance.now();
     animationFrame = requestAnimationFrame(tick);
@@ -516,6 +535,21 @@ function render() {
   const root = document.getElementById("hud");
   if (!root || !state) return;
   const { snapshot, layout } = state;
+  const style = snapshot.style ?? "classic";
+  const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ? "none"
+    : (snapshot.motion ?? "theme");
+  root.dataset.style = style === "classic" && snapshot.palette ? "palette" : style;
+  root.dataset.motion = motion;
+  const palette = snapshot.palette;
+  root.dataset.mode = palette?.dark === false ? "light" : "dark";
+  for (const key of ["canvas", "surface", "text", "accent", "accentForeground"] as const) {
+    root.style.setProperty("--hud-" + key, palette?.[key] ?? "");
+  }
+  const square =
+    snapshot.corners === "square" ||
+    ((snapshot.corners ?? "auto") === "auto" && (style === "mecha" || style === "salvage"));
+  const round = snapshot.corners === "round";
   const notch = layout.notchWidth > 0;
   const peekRow =
     peekKey === null || !snapshot.enabled
@@ -611,23 +645,28 @@ function render() {
   // Snapshots arrive while the panel is open; only a change of view fades its content.
   const mode = showOpen ? tab : peekTodoRow ? "peek-todo" : peekRow ? "peek" : "closed";
   const changed = mode !== lastMode;
+  const scrollTop = !changed && panel ? stage.querySelector(".panel:not(.leave)")?.scrollTop : 0;
   lastMode = mode;
   // Hide a completion immediately when do not disturb is enabled, even if it is fading out.
   const outgoingPanel = quiet ? ".panel:not(.peek)" : ".panel";
-  const leaving = changed
-    ? [...stage.querySelectorAll<HTMLElement>(`${outgoingPanel}:not(.leave)`)].map((old) => {
-        // The old panel fades while the shape closes over it, rather than vanishing first.
-        old.classList.add("leave");
-        setTimeout(() => old.remove(), LEAVE_MS);
-        return old;
-      })
-    : [...stage.querySelectorAll<HTMLElement>(`${outgoingPanel}.leave`)];
+  const leaving =
+    motion === "none"
+      ? []
+      : changed
+        ? [...stage.querySelectorAll<HTMLElement>(`${outgoingPanel}:not(.leave)`)].map((old) => {
+            // The old panel fades while the shape closes over it, rather than vanishing first.
+            old.classList.add("leave");
+            setTimeout(() => old.remove(), LEAVE_MS);
+            return old;
+          })
+        : [...stage.querySelectorAll<HTMLElement>(`${outgoingPanel}.leave`)];
   if (changed) panel?.classList.add("enter");
   // The ears only fade when what they say changes, not when they slide out with the panel.
   const ears = `${left.childElementCount}|${right.textContent}|${right.childElementCount}`;
   if (ears !== lastEars) for (const ear of [left, right]) ear.classList.add("enter");
   lastEars = ears;
   stage.replaceChildren(...leaving, left, right, ...(panel ? [panel] : []));
+  if (panel && scrollTop) panel.scrollTop = scrollTop;
 
   if (notch) {
     // Both ears take the wider one's width so the notch always sits in the middle.
@@ -650,19 +689,33 @@ function render() {
         left: -PANEL_WIDTH / 2,
         width: PANEL_WIDTH,
         height: layout.barHeight + panel.offsetHeight,
-        radius: PANEL_RADIUS,
+        radius: square ? 4 : round ? 26 : PANEL_RADIUS,
       }
     : {
         left: center - notchHalfWidth - leftWidth,
         width: barWidth,
         height: barWidth > 0 && snapshot.enabled ? layout.barHeight : 0,
-        radius: BAR_RADIUS,
+        radius: square ? 4 : round ? layout.barHeight / 2 : BAR_RADIUS,
       };
   paint();
-  aim();
+  aim(motion);
 }
 
 function receive(next: HudState) {
+  if (
+    next.snapshot.previewId &&
+    next.snapshot.previewId !== state?.snapshot.previewId &&
+    !mouseInside
+  ) {
+    clearTimeout(closeTimer);
+    clearTimeout(previewTimer);
+    open = true;
+    tab = "threads";
+    previewTimer = setTimeout(() => {
+      open = false;
+      render();
+    }, PEEK_MS);
+  }
   const done = new Set(
     next.snapshot.groups
       .filter((group) => group.kind === "done")
@@ -697,6 +750,7 @@ function setMouseInside(inside: boolean) {
   // The window is click-through except while the pointer is over something we drew.
   send({ kind: "mouse", inside });
   clearTimeout(closeTimer);
+  clearTimeout(previewTimer);
   if (inside) {
     if (!open) {
       open = true;

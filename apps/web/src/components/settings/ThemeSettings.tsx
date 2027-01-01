@@ -3,6 +3,7 @@ import {
   CopyIcon,
   MoonIcon,
   PaintbrushIcon,
+  PanelTopIcon,
   PenLineIcon,
   PlusIcon,
   SunIcon,
@@ -10,7 +11,7 @@ import {
   UploadIcon,
 } from "lucide-react";
 import { useState, type ReactElement } from "react";
-import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
+import { useVibeBossThemeLibrary } from "../../vibebossThemes/useVibeBossThemeLibrary";
 import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import { textDirection } from "../../textDirection";
@@ -43,6 +44,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ThemeImportDialog } from "./ThemeImportDialog";
 import { useSearchableSetting } from "./settingsSearch";
+import { scrollToSettingsTarget } from "./settingsLayout";
 import { useThemeEditorStore } from "./themeEditorStore";
 import {
   STANDARD_THEME_CARDS,
@@ -322,6 +324,7 @@ function ThemeLibraryCard({
             ) : (
               <ThemePreviewCircles
                 label={theme.label}
+                motif={theme.motif}
                 activeModes={activeModes}
                 onSelectMode={onUseMode}
                 previews={theme.previews}
@@ -569,7 +572,7 @@ export function ThemeLibrary({
   const setting = useSearchableSetting();
   const gt = useGT();
   const openThemeEditor = useThemeEditorStore((store) => store.openThemeEditor);
-  const environmentThemes = useEnvironmentThemeDefinitions();
+  const environmentThemes = useVibeBossThemeLibrary();
   const [themeRemovalTarget, setThemeRemovalTarget] = useState<{
     theme: ThemeDefinition;
     collectionThemes: ReadonlyArray<ThemeDefinition>;
@@ -880,9 +883,23 @@ export function ThemeLibrary({
 
   return (
     <div className="space-y-3">
-      <h3 className="flex min-h-7 items-center px-3 text-base font-semibold text-foreground sm:px-4">
-        {setting("color-scheme").title}
-      </h3>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2 px-3 sm:px-4">
+        <h3 className="text-base font-semibold text-foreground">{setting("color-scheme").title}</h3>
+        <div className="flex flex-wrap gap-2">
+          {window.desktopBridge?.getClientPlatform() === "darwin" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                scrollToSettingsTarget("appearance-vibeboss-hud", { highlight: false })
+              }
+            >
+              <PanelTopIcon />
+              {gt`Menu bar strip`}
+            </Button>
+          ) : null}
+        </div>
+      </div>
       {renderModeTiles()}
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-3 px-3 pt-5 sm:px-4">
         <h3 className="text-base font-semibold text-foreground">{setting("theme").title}</h3>

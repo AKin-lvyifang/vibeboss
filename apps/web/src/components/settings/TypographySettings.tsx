@@ -13,6 +13,9 @@ import {
 } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
+import { updateChatTypography } from "../../vibebossChatPreferences";
+import { toastManager } from "../ui/toast";
+import { VibeBossAppearanceSelect as Choice } from "./VibeBossAppearanceSelect";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { isMacPlatform } from "../../lib/utils";
@@ -353,6 +356,56 @@ function SimpleFontRows() {
   );
 }
 
+function MessageFontRows() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const { chatTypography: typography } = useScopedSettings();
+  const patch = (change: Partial<typeof typography>) => {
+    void updateChatTypography(change).catch(() => {
+      toastManager.add({ type: "error", title: gt`Setting not saved` });
+    });
+  };
+  return (
+    <>
+      <FontFamilySettingsRow
+        {...setting("vibeboss-chat-font")}
+        resetLabel={gt`Reset message font`}
+        description={gt`Follows your theme until you change it.`}
+        defaultFamily={gt`Follow theme`}
+        defaultValue=""
+        value={typography.fontFamily}
+        onValueChange={(fontFamily) => patch({ fontFamily })}
+        onReset={() => patch({ fontFamily: "", fontSize: null })}
+        size={{
+          label: gt`Message font size`,
+          min: MIN_INTERFACE_FONT_SIZE,
+          max: MAX_INTERFACE_FONT_SIZE,
+          value: typography.fontSize,
+          defaultValue: null,
+          onAuto: () => patch({ fontSize: null }),
+          onChange: (fontSize) => patch({ fontSize }),
+        }}
+      />
+      <SettingsRow
+        {...setting("vibeboss-chat-spacing")}
+        control={
+          <Choice
+            label={gt`Line spacing`}
+            value={typography.lineSpacing}
+            onChange={(lineSpacing) => patch({ lineSpacing })}
+            options={[
+              [null, gt`Follow theme`],
+              ["compact", gt`Compact`],
+              ["default", gt`Default`],
+              ["relaxed", gt`Relaxed`],
+            ]}
+          />
+        }
+      />
+    </>
+  );
+}
+
 export function TypographySection() {
   const subsection = useSettingsSubsection();
   const searchableSetting = useSearchableSetting();
@@ -374,6 +427,7 @@ export function TypographySection() {
   return (
     <SettingsSection {...subsection("typography")}>
       {showAdvanced ? <FontSettingsGroup /> : <SimpleFontRows />}
+      <MessageFontRows />
       <WordWrapRow />
       <AdvancedSettings
         targetIds={[searchableSetting("separate-fonts").id, searchableSetting("font-smoothing").id]}
@@ -385,7 +439,7 @@ export function TypographySection() {
   );
 }
 
-function FontFamilySettingsRow({
+export function FontFamilySettingsRow({
   id,
   title,
   resetLabel,
@@ -414,8 +468,9 @@ function FontFamilySettingsRow({
     label: string;
     min: number;
     max: number;
-    value: number;
-    defaultValue: number;
+    value: number | null;
+    defaultValue: number | null;
+    onAuto?: () => void;
     onChange: (v: number) => void;
   };
 }) {
@@ -539,11 +594,14 @@ function FontFamilySettingsRow({
       />
     );
   const control = (
-    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto @min-[32rem]/settings-row:flex-nowrap">
-      <div className="min-w-36 flex-1 sm:w-44 sm:flex-none">{familyControl}</div>
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:flex-nowrap">
+      <div className="min-w-0 flex-1 basis-36 @min-[32rem]/settings-row:w-44 @min-[32rem]/settings-row:flex-none">
+        {familyControl}
+      </div>
       <Select
-        value={String(size.value)}
+        value={size.value === null ? "auto" : String(size.value)}
         onValueChange={(next) => {
+          if (next === "auto") return size.onAuto?.();
           if (typeof next !== "string") return;
           const parsed = Number(next);
           if (Number.isInteger(parsed) && parsed >= size.min && parsed <= size.max) {
@@ -552,9 +610,10 @@ function FontFamilySettingsRow({
         }}
       >
         <SelectTrigger size="sm" className="w-22 shrink-0" aria-label={size.label}>
-          <SelectValue>{size.value} px</SelectValue>
+          <SelectValue>{size.value === null ? gt`Auto` : `${size.value} px`}</SelectValue>
         </SelectTrigger>
         <SelectPopup align="end" alignItemWithTrigger={false}>
+          {size.onAuto ? <SelectItem hideIndicator value="auto">{gt`Auto`}</SelectItem> : null}
           {Array.from({ length: size.max - size.min + 1 }, (_, index) => size.min + index).map(
             (px) => (
               <SelectItem hideIndicator key={px} value={String(px)}>

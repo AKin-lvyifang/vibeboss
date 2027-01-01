@@ -1,3 +1,5 @@
+import type { ThemeChatStyle } from "@t3tools/contracts/vibebossChatAppearance";
+
 export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
@@ -113,6 +115,7 @@ export type ThemeDefinition = Readonly<{
   managed?: boolean;
   /** Custom styles for web and desktop. */
   css?: string;
+  chat?: ThemeChatStyle;
 }>;
 
 export const T3_CODE_LIGHT_THEME_COLORS: ThemeColors = {

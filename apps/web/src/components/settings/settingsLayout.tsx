@@ -99,10 +99,11 @@ function scrollAndFocusSettingsTarget(target: HTMLElement, highlight = true): vo
       ? (target.firstElementChild as HTMLElement)
       : target);
 
+  const alignStart = target.dataset.settingsScrollAlign === "start";
   const scroll = () =>
-    scrollTarget.scrollIntoView({
+    (alignStart ? target : scrollTarget).scrollIntoView({
       behavior: prefersReducedMotion ? "auto" : "smooth",
-      block: "center",
+      block: alignStart ? "start" : "center",
     });
   scroll();
   const panel = target.parentElement?.closest<HTMLElement>(

@@ -23,10 +23,13 @@ import { resolveThreadLastVisitedAt } from "./components/Sidebar.logic";
 import { providerClients } from "./components/settings/providerDriverMeta";
 import { showsChange } from "./components/vibeboss/memoryProposal.logic";
 import { subscribeLocalStorageKey } from "./hooks/useLocalStorage";
+import { getThemeChatMotion } from "./vibebossChatAppearance";
+import { subscribeRenderedAppearance } from "./hooks/useTheme";
 import { m } from "./i18n/messages";
 import { environmentPresentations } from "./state/presentation";
 import { environmentProjects } from "./state/projects";
 import { serverEnvironment } from "./state/server";
+import { getThemePreviewAppearance } from "./themePalette";
 import { readEnvironmentScope } from "./state/session";
 import {
   environmentThreadDetails,
@@ -35,7 +38,7 @@ import {
 } from "./state/threads";
 import { vibeBossEnvironment } from "./state/vibeboss";
 import { useUiStateStore } from "./uiStateStore";
-import { HUD_STORAGE_KEYS, readHudAppearance } from "./vibebossAppearance";
+import { HUD_PREVIEW_EVENT, HUD_STORAGE_KEYS, readHudAppearance } from "./vibebossAppearance";
 import {
   buildHudSnapshot,
   hudDoneKey,
@@ -178,6 +181,10 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   let avatarSource = "";
   let lastSent = "";
   let queued = false;
+  let previewId = 0;
+  let previewRequested = false;
+  let appearance = readHudAppearance();
+  let appearanceChanged = false;
   // Dismissed with "Clear" for this session only; opening the thread is what marks it read.
   let dismissedDone: ReadonlySet<string> = new Set();
   // A low-quota warning shows on the closed bar briefly, then folds away; the panel keeps it.
@@ -418,7 +425,11 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   };
 
   const build = (): VibeBossHudSnapshot => {
-    const appearance = readHudAppearance();
+    if (appearanceChanged) {
+      appearance = readHudAppearance();
+      appearanceChanged = false;
+      refreshAvatar();
+    }
     const cards = appearance.enabled
       ? currentMemoryCards()
       : new Map<string, ReadonlyArray<MemoryProposal>>();
@@ -455,12 +466,20 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
         }, USAGE_NOTICE_MS);
       }
     }
-    return snapshot;
+    return {
+      ...snapshot,
+      style: appearance.style,
+      palette: appearance.palette,
+      previewId: previewRequested && appearance.enabled ? previewId : undefined,
+      corners: appearance.corners,
+      motion: appearance.motion === "theme" ? getThemeChatMotion() : appearance.motion,
+    };
   };
 
   const flush = () => {
     queued = false;
     const snapshot = build();
+    previewRequested = false;
     const serialized = JSON.stringify(snapshot);
     if (serialized === lastSent) return;
     lastSent = serialized;
@@ -476,7 +495,7 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   };
 
   const refreshAvatar = () => {
-    const { image, crop } = readHudAppearance();
+    const { image, crop } = appearance;
     const source = JSON.stringify([image, crop]);
     if (source === avatarSource) return;
     avatarSource = source;
@@ -490,7 +509,7 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
       .finally(schedule);
   };
 
-  const findThread = (action: VibeBossHudAction) =>
+  const findThread = (action: Exclude<VibeBossHudAction, { type: "customize" }>) =>
     registry
       .get(hudThreadsAtom)
       .find(
@@ -521,6 +540,16 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   };
 
   const onAction = (action: VibeBossHudAction) => {
+    if (action.type === "customize") {
+      void bridge.revealWindow().catch(() => undefined);
+      void router.navigate({
+        to: "/settings/appearance",
+        hash: "appearance-vibeboss-hud",
+        hashScrollIntoView: false,
+        state: { settingsTargetHighlight: true },
+      });
+      return;
+    }
     if (action.type === "clear-done") {
       dismissedDone = new Set(
         registry
@@ -610,11 +639,28 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   window.addEventListener("focus", schedule);
   window.addEventListener("blur", schedule);
   document.addEventListener("visibilitychange", schedule);
+  // Resolving theme colors forces style calculation for copied themes. Never do that on
+  // each streamed token, or before the renderer has finished applying the new palette.
+  const refreshAppearance = () => {
+    appearanceChanged = true;
+    schedule();
+  };
+  // The color picker updates the preview in place, without a new theme ID or mode.
+  const editor = new MutationObserver(refreshAppearance);
+  subscribeRenderedAppearance(() => {
+    editor.disconnect();
+    if (getThemePreviewAppearance()) {
+      editor.observe(document.documentElement, { attributeFilter: ["style", "data-vb-motion"] });
+    }
+    refreshAppearance();
+  });
+  window.addEventListener(HUD_PREVIEW_EVENT, () => {
+    previewId += 1;
+    previewRequested = true;
+    refreshAppearance();
+  });
   for (const key of HUD_STORAGE_KEYS) {
-    subscribeLocalStorageKey(key, () => {
-      refreshAvatar();
-      schedule();
-    });
+    subscribeLocalStorageKey(key, refreshAppearance);
   }
   bridge.onVibeBossHudAction?.(onAction);
   refreshAvatar();
