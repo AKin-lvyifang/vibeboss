@@ -405,7 +405,20 @@ const SETTINGS_ROWS = [
     id: "theme",
     title: msg("Themes"),
     to: "/settings/appearance",
-    searchTerms: [msg("appearance colors palette custom import sketchbook mecha salvage")],
+    searchTerms: [
+      msg("appearance colors palette custom import sketchbook mecha salvage"),
+      msg("Chat appearance"),
+      msg("Chat background"),
+      msg("dots grid glow"),
+      msg("Bubble and composer borders"),
+      msg("outline thickness dashed dotted corner radius"),
+      msg("Text emphasis"),
+      msg("bold italic underline link marker highlight color"),
+      msg("Button and notification motion"),
+      msg("animation bounce spring reduce effects"),
+      msg("Notification bubbles"),
+      msg("toast tooltip shape shadow"),
+    ],
     targetId: "appearance",
   },
   {
@@ -417,15 +430,9 @@ const SETTINGS_ROWS = [
   },
   {
     id: "vibeboss-chat-background",
-    title: msg("Chat background"),
+    title: msg("Background photo"),
     to: "/settings/appearance",
-    searchTerms: [msg("wallpaper photo dots grid glow opacity")],
-  },
-  {
-    id: "vibeboss-chat-border",
-    title: msg("Bubble and composer borders"),
-    to: "/settings/appearance",
-    searchTerms: [msg("outline thickness dashed dotted corner radius")],
+    searchTerms: [msg("wallpaper photo opacity")],
   },
   {
     id: "vibeboss-chat-font",
@@ -438,24 +445,6 @@ const SETTINGS_ROWS = [
     title: msg("Line spacing"),
     to: "/settings/appearance",
     searchTerms: [msg("chat reading line height density")],
-  },
-  {
-    id: "vibeboss-chat-emphasis",
-    title: msg("Text emphasis"),
-    to: "/settings/appearance",
-    searchTerms: [msg("bold italic underline link marker highlight color")],
-  },
-  {
-    id: "vibeboss-chat-effects",
-    title: msg("Button and notification motion"),
-    to: "/settings/appearance",
-    searchTerms: [msg("animation bounce spring reduce effects")],
-  },
-  {
-    id: "vibeboss-chat-notification",
-    title: msg("Notification bubbles"),
-    to: "/settings/appearance",
-    searchTerms: [msg("toast tooltip shape shadow")],
   },
   {
     id: "vibeboss-app-icon",
@@ -2140,18 +2129,6 @@ export type SettingsSearchItemId = (typeof SETTINGS_ROWS)[number]["id"];
 
 // Panels take their section headings from here, so search finds each row by the heading shown above it.
 const SETTINGS_SUBSECTIONS = {
-  "vibeboss-chat-appearance": {
-    title: msg("Chat appearance"),
-    rows: [
-      "vibeboss-chat-background",
-      "vibeboss-chat-border",
-      "vibeboss-chat-font",
-      "vibeboss-chat-spacing",
-      "vibeboss-chat-emphasis",
-      "vibeboss-chat-effects",
-      "vibeboss-chat-notification",
-    ],
-  },
   notifications: {
     title: msg("Notifications"),
     rows: [
@@ -2288,7 +2265,10 @@ const SETTINGS_SUBSECTIONS = {
     title: msg("Device sources"),
     rows: ["device-sources", "device-platform-support"],
   },
-  appearance: { title: msg("Colors & themes"), rows: ["color-scheme", "theme"] },
+  appearance: {
+    title: msg("Colors & themes"),
+    rows: ["color-scheme", "theme", "vibeboss-chat-background"],
+  },
   "appearance-interface": {
     title: msg("Interface"),
     rows: [
@@ -2310,6 +2290,8 @@ const SETTINGS_SUBSECTIONS = {
     title: msg("Typography"),
     rows: [
       "interface-font",
+      "vibeboss-chat-font",
+      "vibeboss-chat-spacing",
       "prompt-font",
       "code-font",
       "terminal-font",

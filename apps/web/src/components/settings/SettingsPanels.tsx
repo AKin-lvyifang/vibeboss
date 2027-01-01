@@ -129,7 +129,12 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { changeChatWallpaper } from "../../vibebossChatPreferences";
-import { useHudStyle, useHudCorners, useHudMotion } from "../../vibebossAppearance";
+import {
+  DEFAULT_HUD_STYLE,
+  useHudStyle,
+  useHudCorners,
+  useHudMotion,
+} from "../../vibebossAppearance";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { VibeBossCommunityRows } from "./VibeBossCommunityRows";
@@ -496,14 +501,20 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection ?? null,
   );
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
-  const isHudStyleDirty = hudStyle !== "theme" || hudCorners !== "auto" || hudMotion !== "theme";
-  const isChatAppearanceDirty = !Equal.equals(
-    settings.chatAppearance,
-    DEFAULT_UNIFIED_SETTINGS.chatAppearance,
+  const isHudStyleDirty =
+    hudStyle !== DEFAULT_HUD_STYLE || hudCorners !== "auto" || hudMotion !== "theme";
+  const isWallpaperDirty = !Equal.equals(
+    settings.chatWallpaper,
+    DEFAULT_UNIFIED_SETTINGS.chatWallpaper,
+  );
+  const isMessageFontDirty = !Equal.equals(
+    settings.chatTypography,
+    DEFAULT_UNIFIED_SETTINGS.chatTypography,
   );
 
   const changedSettingLabels = [
-    ...(isChatAppearanceDirty ? [gt`Chat appearance`] : []),
+    ...(isWallpaperDirty ? [gt`Background photo`] : []),
+    ...(isMessageFontDirty ? [gt`Message font`] : []),
     ...(isHudStyleDirty ? [gt`Strip style`] : []),
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
     ...(theme !== "system" ? [gt`Theme`] : []),
@@ -751,7 +762,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       notifyThemeRestoreFailure();
       return;
     }
-    if (isChatAppearanceDirty) {
+    if (isWallpaperDirty || isMessageFontDirty) {
       try {
         await changeChatWallpaper("reset");
       } catch {
@@ -761,7 +772,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       }
     }
     if (isHudStyleDirty) {
-      setHudStyle("theme");
+      setHudStyle(DEFAULT_HUD_STYLE);
       setHudCorners("auto");
       setHudMotion("theme");
     }

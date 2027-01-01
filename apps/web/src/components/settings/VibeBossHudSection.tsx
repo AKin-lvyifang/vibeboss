@@ -17,6 +17,7 @@ import {
   useHudAvatarShape,
   useHudDoNotDisturb,
   useHudEnabled,
+  DEFAULT_HUD_STYLE,
   useHudStyle,
   useHudCorners,
   useHudMotion,
@@ -178,7 +179,7 @@ export function VibeBossHudSection() {
       data-settings-scroll-align="start"
       className="scroll-mt-5"
       title={gt`Menu bar strip`}
-      description={gt`Follow your theme or choose a separate style. Changes are saved on this Mac.`}
+      description={gt`Classic black by default. Choose a style or follow your theme on this Mac.`}
       headerAction={
         <Button
           variant="outline"
@@ -218,10 +219,10 @@ export function VibeBossHudSection() {
       <SettingsRow
         {...styleSetting}
         resetAction={
-          style !== "theme" ? (
+          style !== DEFAULT_HUD_STYLE ? (
             <SettingResetButton
               ariaLabel={gt`Reset strip style`}
-              onClick={() => setStyle("theme")}
+              onClick={() => setStyle(DEFAULT_HUD_STYLE)}
             />
           ) : null
         }
@@ -279,7 +280,7 @@ export function VibeBossHudSection() {
             value={motion}
             onChange={(v) => setMotion(v)}
             options={[
-              ["theme", gt`Follow motion settings`],
+              ["theme", gt`Follow theme`],
               ["subtle", gt`Subtle`],
               ["spring", gt`Spring`],
               ["none", gt`Off`],

@@ -6,7 +6,6 @@ import {
   PanelTopIcon,
   PenLineIcon,
   PlusIcon,
-  SlidersHorizontalIcon,
   SunIcon,
   Trash2Icon,
   UploadIcon,
@@ -82,7 +81,7 @@ function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): Readon
   });
 }
 
-export function downloadThemeFile(filename: string, contents: string): void {
+function downloadThemeFile(filename: string, contents: string): void {
   const url = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -887,14 +886,6 @@ export function ThemeLibrary({
       <div className="flex min-h-7 flex-wrap items-center justify-between gap-2 px-3 sm:px-4">
         <h3 className="text-base font-semibold text-foreground">{setting("color-scheme").title}</h3>
         <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => scrollToSettingsTarget("vibeboss-chat-appearance", { highlight: false })}
-          >
-            <SlidersHorizontalIcon />
-            <T>Customize chat</T>
-          </Button>
           {window.desktopBridge?.getClientPlatform() === "darwin" ? (
             <Button
               size="sm"
