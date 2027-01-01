@@ -10356,6 +10356,7 @@
   "e2963dc9e5aa5b5d": ["«", ["label"], "» no tiene paleta oscura. Crea un tema con el mismo nombre para añadir una."],
   "e34c0cf9c4be0faf": ["«", ["label"], "» ya tiene una paleta clara."],
   "adde00a9aed5e0c0": ["«", ["label"], "» ya tiene una paleta oscura."],
+  "0c26bfd4344e03e4": "Este nombre de fuente para los mensajes no se puede guardar en un tema. Elige otra fuente.",
   "f085bbbb2033e66a": ["«", ["label"], "» tiene un aspecto de chat diferente. Restablece el aspecto del chat en el borrador o elige otro nombre."],
   "31a5d0d40a2acad4": "Primero ponle nombre a tu tema.",
   "090873a9148d7a14": "Usa 48 caracteres o menos.",

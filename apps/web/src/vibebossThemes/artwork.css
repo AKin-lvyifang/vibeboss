@@ -1,9 +1,6 @@
-/* A published wallpaper overrides the bundled drawing. Only the matching preset
-   refers to this property, so other themes never request an illustration. */
-html[data-theme-id="vb-mecha"] {
-  --vb-style-art: url("./mecha.svg");
-}
-
-html[data-theme-id="vb-salvage"] {
-  --vb-style-art: url("./salvage.svg");
+/* A copied or exported theme keeps its CSS but gets a new ID, so the drawings cannot be tied to
+   the preset's ID. The browser only loads the one a theme's background uses. */
+:root {
+  --vb-art-mecha: url("./mecha.svg");
+  --vb-art-salvage: url("./salvage.svg");
 }

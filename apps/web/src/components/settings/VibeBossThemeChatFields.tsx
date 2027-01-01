@@ -169,7 +169,8 @@ function TextControls({ prefs, patch }: Controls) {
         value={prefs.fontFamily}
         defaultValue=""
         description={gt`Applies to messages. Code and the composer keep their own fonts.`}
-        onValueChange={(fontFamily) => patch({ fontFamily })}
+        // CSS habit: "Kaiti SC". Theme files reject quotes, and the font stack adds its own.
+        onValueChange={(fontFamily) => patch({ fontFamily: fontFamily.replace(/["']/g, "") })}
         onReset={() => patch({ fontFamily: "", fontSize: null })}
         size={{
           label: gt`Message font size`,

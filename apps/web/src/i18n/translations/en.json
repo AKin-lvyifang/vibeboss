@@ -9851,6 +9851,7 @@
   "e2963dc9e5aa5b5d": ["“", ["label"], "” has no dark palette. Create a theme with the same name to add one."],
   "e34c0cf9c4be0faf": ["“", ["label"], "” already has a light palette."],
   "adde00a9aed5e0c0": ["“", ["label"], "” already has a dark palette."],
+  "0c26bfd4344e03e4": "This message font name can’t be saved in a theme. Choose another font.",
   "f085bbbb2033e66a": ["“", ["label"], "” has a different chat appearance. Reset the draft’s chat appearance or pick another name."],
   "31a5d0d40a2acad4": "Name your theme first.",
   "090873a9148d7a14": "Use 48 characters or fewer.",

@@ -41,10 +41,7 @@ html:is([data-vb-background], [data-vb-wallpaper="ready"])
 
 /* Artwork is part of the preset background. A missing photo falls back to the
    complete preset, including the illustration in the gutter. */
-html:is([data-theme-id="vb-mecha"], [data-theme-id="vb-salvage"]):is(
-    [data-vb-background],
-    [data-vb-wallpaper="ready"]
-  )
+html:is([data-vb-background], [data-vb-wallpaper="ready"])
   [data-workspace-area="conversation"]::before {
   content: none;
 }

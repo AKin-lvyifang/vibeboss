@@ -289,7 +289,7 @@
   position: absolute;
   pointer-events: none;
   inset: 0;
-  background: var(--theme-background-image, var(--vb-style-art, none)) no-repeat right 12px bottom
+  background: var(--theme-background-image, var(--vb-art-salvage, none)) no-repeat right 12px bottom
     23%;
   background-size: clamp(
       142px,

@@ -11045,6 +11045,7 @@
   "e2963dc9e5aa5b5d": ["„", ["label"], "” nie ma ciemnej palety. Utwórz motyw o tej samej nazwie, żeby ją dodać."],
   "e34c0cf9c4be0faf": ["„", ["label"], "” ma już jasną paletę."],
   "adde00a9aed5e0c0": ["„", ["label"], "” ma już ciemną paletę."],
+  "0c26bfd4344e03e4": "Tej nazwy czcionki wiadomości nie można zapisać w motywie. Wybierz inną czcionkę.",
   "f085bbbb2033e66a": ["Motyw „", ["label"], "” ma inny wygląd czatu. Zresetuj wygląd czatu w wersji roboczej lub wybierz inną nazwę."],
   "31a5d0d40a2acad4": "Najpierw nazwij swój motyw.",
   "090873a9148d7a14": "Użyj najwyżej 48 znaków.",
