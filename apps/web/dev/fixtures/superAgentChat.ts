@@ -9,7 +9,11 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
+import {
+  NEW_SUPER_AGENT_SETUP,
+  type SuperAgentSetup,
+  superAgentThreadId,
+} from "@t3tools/contracts/vibebossSuperAgent";
 import type {
   TaskCard,
   TaskCardRecord,
@@ -55,6 +59,8 @@ export interface ChatState {
   readonly running?: boolean;
   /** The Super Agent moves away while the user sends something. */
   readonly moving?: boolean;
+  /** The first visit. Left out, the user went in long ago. */
+  readonly setup?: SuperAgentSetup;
 }
 
 type Said =
@@ -255,7 +261,65 @@ const member = (
   };
 };
 
+const READ: SuperAgentSetup["finished"] = [
+  { step: "personal", count: 14 },
+  { step: "rules", count: 9 },
+  { step: "lessons", count: 23 },
+  { step: "projects", count: 5 },
+  { step: "saving" },
+];
+const NOTES: SuperAgentSetup["notes"] = [
+  { chapter: "about", text: "产品经理，没有开发经验", source: { kind: "personal" } },
+  { chapter: "about", text: "用中文，先说结论，分点写", source: { kind: "personal" } },
+  {
+    chapter: "manner",
+    text: "合并和发版先问你，改字和小样式直接做",
+    source: { kind: "rules" },
+  },
+  { chapter: "manner", text: "修 Bug 要附修好前后的记录", source: { kind: "rules" } },
+  { chapter: "manner", text: "界面稿由你本人定，不替你选", source: { kind: "lessons" } },
+  {
+    chapter: "story",
+    text: "VibeBoss 的手机推送已修好，正在真机验收",
+    source: { kind: "project", title: "VibeBoss" },
+  },
+  {
+    chapter: "story",
+    text: "EchoInk 攒几个改动再一起发版",
+    source: { kind: "project", title: "EchoInk" },
+  },
+  {
+    chapter: "story",
+    text: "Tripplanner 的预订管理一期在评审",
+    source: { kind: "project", title: "Tripplanner" },
+  },
+];
+/** The first memory with this many steps done, with the notes the approved demo has by then. */
+export const setupAfter = (steps: number): SuperAgentSetup => ({
+  phase: steps === READ.length ? "done" : "running",
+  entered: false,
+  finished: READ.slice(0, steps),
+  notes: NOTES.slice(0, steps >= 5 ? 8 : steps >= 3 ? 5 : steps >= 1 ? 2 : 0),
+});
+const tonight = new Date();
+tonight.setHours(21, 0, 0, 0);
+const visit = (setup: SuperAgentSetup): ChatState => ({ cards: [], said: [], setup });
+
 export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
+  welcome_new: visit(NEW_SUPER_AGENT_SETUP),
+  welcome_running: visit(setupAfter(3)),
+  welcome_failed: visit({
+    ...setupAfter(4),
+    phase: "failed",
+    failure: { reason: "quota", provider: "Claude", resetsAt: tonight.toISOString() },
+  }),
+  welcome_empty: visit({
+    ...setupAfter(5),
+    finished: READ.map(({ step, count }) => (count === undefined ? { step } : { step, count: 0 })),
+    notes: [],
+  }),
+  welcome_done: visit(setupAfter(5)),
+  welcome_in: { ...visit({ ...setupAfter(5), entered: true }), panel: innerWidth >= 768 },
   hd_closed: {
     cards: [isl, trip],
     said: [{ you: "早" }, { it: "昨晚做完两件，有一件等你确认。" }],

@@ -488,6 +488,11 @@
     flex: none;
   }
 }
+/* The first visit's guide leaves only the title of a phone's top bar, and no panel buttons. */
+:global([data-covered]) .headerButton,
+:global([data-covered] [data-workspace-titlebar-controls]) {
+  visibility: hidden;
+}
 .host {
   flex: 0 1 auto;
   gap: 5px;

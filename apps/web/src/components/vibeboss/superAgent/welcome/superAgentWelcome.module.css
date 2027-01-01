@@ -1,0 +1,490 @@
+/* The first visit to the Super Agent, drawn to the approved demo. */
+
+.welcome {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 21px;
+  /* The side bar changes the room there is, so the page looks at its own width. */
+  container: welcome / inline-size;
+  transition:
+    opacity 0.32s,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &[data-leaving] {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+.scroll {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.page {
+  --welcome-line: var(--input);
+  --welcome-track: color-mix(in srgb, var(--input) 40%, transparent);
+
+  width: 100%;
+  max-width: 1000px;
+  margin: auto;
+  padding: 28px 40px;
+
+  &[data-intro] {
+    animation: rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+:global(.dark) .page {
+  --welcome-line: rgb(255 255 255 / 18%);
+}
+.rise {
+  animation: rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 28px;
+
+  & > div:first-child {
+    width: 80px;
+    height: 80px;
+    flex: none;
+  }
+  & h1 {
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  & p {
+    margin-top: 4px;
+    color: var(--muted-foreground);
+  }
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px;
+
+  &[data-memory] {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+  & h2 {
+    margin-bottom: 6px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  & > section > p:not(.failure) {
+    min-height: 44px;
+    margin-bottom: 18px;
+    color: var(--muted-foreground);
+    line-height: 1.6;
+  }
+}
+
+.footer {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 28px;
+
+  & > span {
+    margin-inline-end: auto;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 19.5px;
+  }
+  & > button {
+    height: 34px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  & > button:first-child:not(:only-child) {
+    padding: 0 12px;
+  }
+}
+
+/* What the user says, to the Super Agent, to one of the projects. */
+.route {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+
+  & > svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+  }
+  & > svg path {
+    fill: none;
+    stroke: var(--welcome-line);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+  }
+  & > svg path[data-hot] {
+    clip-path: inset(0 0 100% 0);
+    stroke: var(--primary);
+    animation: draw 0.45s 0.7s ease-out forwards;
+  }
+  & > .bubble + svg path[data-hot] {
+    animation-delay: 0.25s;
+  }
+}
+@keyframes draw {
+  to {
+    clip-path: inset(0);
+  }
+}
+.bubble {
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: var(--message-surface);
+  color: var(--message-foreground);
+}
+.node {
+  display: flex;
+  height: 38px;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  font-weight: 500;
+
+  & > svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
+  }
+}
+.projects {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+
+  & > .node {
+    justify-content: center;
+    padding: 0 8px;
+    color: var(--muted-foreground);
+    font-weight: 400;
+  }
+  & > .node[data-hit] {
+    border-color: color-mix(in srgb, var(--primary) 60%, transparent);
+    color: var(--foreground);
+    font-weight: 500;
+  }
+}
+
+.duties,
+.legend {
+  align-self: stretch;
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 19.5px;
+
+  & > div {
+    display: flex;
+    min-height: 40px;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  & dt {
+    flex: none;
+  }
+  & dd {
+    min-width: 0;
+  }
+}
+.duties dt {
+  width: 92px;
+  color: var(--muted-foreground);
+}
+.legend {
+  & dt {
+    display: flex;
+    width: 150px;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+  }
+  & dt > span:has(> [aria-hidden]:last-child) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  & dd {
+    color: var(--muted-foreground);
+  }
+}
+
+/* The sample is a card of the conversation, without what opens its details. */
+.cardFrame {
+  max-width: none;
+  margin: 0;
+
+  & > * {
+    height: 244px;
+  }
+  & > :hover {
+    border-color: var(--border);
+  }
+  & > * > :nth-child(1) {
+    min-height: 21px;
+  }
+  & > * > :nth-child(4) {
+    margin: 6px 0 0;
+    padding: 0;
+  }
+  & ol {
+    margin: 0;
+  }
+  & > * > *,
+  & > * > :first-child > * {
+    transition: opacity 0.15s;
+  }
+  & > [data-lit] > *,
+  & > [data-lit] > :first-child > * {
+    opacity: 0.28;
+  }
+  & > [data-lit] > :first-child,
+  & > [data-lit="size"] [data-part="size"],
+  & > [data-lit="status"] [data-part="status"],
+  & > [data-lit="steps"] > [data-part="steps"] {
+    opacity: 1;
+  }
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 30px;
+
+  & > div {
+    height: 6px;
+    flex: 1;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--welcome-track);
+  }
+  & i {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--primary);
+    transform-origin: 0 50%;
+    transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+
+    @starting-style {
+      transform: scaleX(0) !important;
+    }
+  }
+  &[data-failed] i {
+    background: var(--destructive);
+  }
+  & > span {
+    width: 40px;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+}
+.steps {
+  & li {
+    display: flex;
+    min-height: 42px;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted-foreground);
+    transition: color 0.2s;
+  }
+  & li:not([data-mark="none"]) {
+    color: var(--foreground);
+  }
+  & li:is([data-mark="now"], [data-mark="failed"]) {
+    font-weight: 500;
+  }
+  & em {
+    margin-inline-start: auto;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 19.5px;
+  }
+}
+.failure {
+  margin-inline-start: 26px;
+  color: var(--destructive-foreground);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.notes {
+  min-height: 330px;
+
+  & h3 {
+    height: 42px;
+    font-weight: 600;
+    line-height: 42px;
+  }
+  & ul,
+  & .awaited {
+    min-height: 30px;
+    margin-bottom: 10px;
+  }
+  & li {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 5px 0;
+    line-height: 20px;
+  }
+  & li > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & small {
+    max-width: 40%;
+    flex: none;
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.bone {
+  width: 58%;
+  height: 8px;
+  margin: 11px 0;
+  border-radius: 4px;
+  background: var(--welcome-track);
+}
+
+.resume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px 8px 12px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 19.5px;
+
+  & > button {
+    margin-inline-start: auto;
+    color: inherit;
+    font-size: 14px;
+  }
+}
+
+@container welcome (max-width: 930px) {
+  .page {
+    padding: 24px 28px;
+  }
+  .columns {
+    gap: 32px;
+  }
+}
+@container welcome (max-width: 790px) {
+  .columns,
+  .columns[data-memory] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .columns > section > p:not(.failure),
+  .notes {
+    min-height: 0;
+  }
+}
+@media (max-width: 767.98px) {
+  /* The menu and the title stay. */
+  .welcome {
+    top: var(--workspace-topbar-height);
+  }
+  .page {
+    margin: 0 auto;
+    padding: 16px 16px 0;
+  }
+  .head {
+    gap: 12px;
+    margin-bottom: 22px;
+
+    & > div:first-child {
+      width: 60px;
+      height: 60px;
+    }
+    & h1 {
+      font-size: 20px;
+    }
+  }
+  .node {
+    font-size: 13px;
+    line-height: 19.5px;
+  }
+  .legend dt {
+    width: 138px;
+  }
+  .progress {
+    margin-bottom: 18px;
+  }
+  .notes li {
+    flex-direction: column;
+    gap: 0;
+  }
+  .notes small {
+    max-width: 100%;
+  }
+  .footer {
+    position: sticky;
+    bottom: 0;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    padding: 12px 0 calc(16px + env(safe-area-inset-bottom));
+    background: var(--background);
+
+    & > span {
+      flex-basis: 100%;
+    }
+    & > button {
+      height: 40px;
+      flex: 1;
+    }
+    & > button:first-child:not(:only-child) {
+      flex: none;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome,
+  .progress i {
+    transition: none;
+  }
+  .rise,
+  .page[data-intro] {
+    animation: none;
+  }
+  .route path[data-hot] {
+    clip-path: none;
+    animation: none;
+  }
+}
