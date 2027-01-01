@@ -943,6 +943,8 @@ export const TaskCardUpdateInput = Schema.Struct({
   rework: Schema.optionalKey(Schema.Literal(true)),
   qa: Schema.optionalKey(
     Schema.Struct({
+      /** Plan version at QA assignment, including when rechecking the same commit. */
+      planVersion: TaskCardQa.fields.planVersion,
       verdict: TaskCardQa.fields.verdict,
       commits: Schema.optionalKey(TaskCardQa.fields.commits),
       unverified: Schema.optionalKey(Schema.Array(Line)),
