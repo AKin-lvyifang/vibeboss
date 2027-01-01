@@ -39,7 +39,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
-import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
+import { saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -84,7 +84,7 @@ function limitTone(left: number, ahead: boolean): UsageTone {
 }
 
 function openUsageLimits() {
-  saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
+  saveUsagePagePreferences({ metric: "limits" });
 }
 
 export function ThreadDetailsUsage({

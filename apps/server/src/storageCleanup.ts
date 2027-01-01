@@ -328,7 +328,6 @@ function worktreeSettlementChain(
     if (
       parent === undefined ||
       chain.some((member) => member.id === parent.id) ||
-      parent.projectId !== thread.projectId ||
       parent.lineage.rootThreadId !== thread.lineage.rootThreadId ||
       !threadIdle(parent, now, settings)
     )
@@ -2553,8 +2552,15 @@ const make = Effect.gen(function* () {
         )
           return keep("contains a project checkout");
         // Moving a project breaks its worktrees' Git link, which would read as a changed branch.
-        if (!eligible && !(yield* fs.exists(path.resolve(project.workspaceRoot))))
-          return keep("project folder is missing");
+        if (!eligible) {
+          const root = yield* fs.stat(path.resolve(project.workspaceRoot)).pipe(
+            Effect.catchIf(
+              (error) => error.reason._tag === "NotFound" || errorCode(error) === "ENOTDIR",
+              () => Effect.succeed(null),
+            ),
+          );
+          if (root?.type !== "Directory") return keep("project folder is missing");
+        }
         const changed = yield* branchChanged(worktreePath, thread.branch);
         if (changed === "unborn") return keep("branch ref is missing");
         // Only the merge rule can show that a detached commit on no branch survives removal.
@@ -2775,7 +2781,13 @@ const make = Effect.gen(function* () {
               if (parent === undefined || seen.has(parent.id)) break;
               seen.add(parent.id);
               child = parent;
-              if (parent.branch === null || parent.branch === thread.branch) continue;
+              // Another project's branch of the same name is unrelated work.
+              if (
+                parent.branch === null ||
+                parent.branch === thread.branch ||
+                parent.projectId !== thread.projectId
+              )
+                continue;
               const pullRequest = yield* gitManager.branchPullRequest(
                 { cwd: worktreePath, branch: parent.branch },
                 { refresh: true, retryFailure: trigger === "manual", includeHeadRepository: true },

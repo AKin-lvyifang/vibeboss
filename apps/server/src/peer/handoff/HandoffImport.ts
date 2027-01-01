@@ -218,17 +218,10 @@ const make = Effect.gen(function* () {
         : trimmed === "" || trimmed === "."
           ? `handoff-${input.handoffId}`
           : trimmed;
-      const preferred = path.join(parent, path.basename(input.repoRoot), name);
-      // An earlier move of the same branch may still have its checkout there.
-      const worktreePath = (yield* fileSystem
-        .exists(preferred)
-        .pipe(Effect.orElseSucceed(() => true)))
-        ? `${preferred}-${input.handoffId.slice(0, 8).replace(/[^a-zA-Z0-9_-]/g, "_")}`
-        : preferred;
       const applied = yield* git
         .apply({
           repoRoot: input.repoRoot,
-          worktreePath,
+          worktreePath: path.join(parent, path.basename(input.repoRoot), name),
           handoffId: input.handoffId,
           bundlePath,
           branch: input.bundle.branch,
@@ -251,7 +244,7 @@ const make = Effect.gen(function* () {
       if (input.projectRoot) {
         yield* owners
           .save({
-            worktreePath,
+            worktreePath: applied.worktreePath,
             projectRoot: input.projectRoot,
             repositoryPath: input.repoRoot,
             tip: input.bundle.tip,
@@ -268,10 +261,10 @@ const make = Effect.gen(function* () {
           );
       }
       return {
-        worktreePath,
+        worktreePath: applied.worktreePath,
         branch: applied.branch,
         undo: input.projectRoot
-          ? applied.undo.pipe(Effect.andThen(owners.forget(worktreePath)))
+          ? applied.undo.pipe(Effect.andThen(owners.forget(applied.worktreePath)))
           : applied.undo,
         commit: cleanupPendingUpload,
       } satisfies ThreadImportService.ImportedWorkspace;

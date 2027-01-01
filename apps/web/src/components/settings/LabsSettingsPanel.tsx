@@ -6,7 +6,6 @@ import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "~/vibeboss";
 import { ProactiveVisualsRow } from "../vibeboss/ProactiveVisualsRow";
 import { useAuth } from "@clerk/react";
 import { TriangleAlertIcon, XIcon } from "lucide-react";
-import { hiddenSettingInUse, hiddenSettingsVisible } from "@t3tools/client-runtime/hidden-settings";
 import { T, useGT, useMessages } from "gt-react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -33,6 +32,7 @@ import { useNotificationMode } from "./useNotificationMode";
 
 export function LabsSettingsPanel() {
   const subsection = useSettingsSubsection();
+  const folding = useClientSettings((settings) => settings.foldBackgroundUpdates);
   return (
     <SettingsPageContainer banner={<LabsNotice />}>
       <SettingsSection {...subsection("beta")}>
@@ -51,33 +51,12 @@ export function LabsSettingsPanel() {
         {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
         <DeleteOldToolCallsRow />
       </SettingsSection>
-      <HiddenSettingsSection />
+      {(!VIBEBOSS_HIDDEN_SETTING_ROWS.has("fold-background-updates") || folding) && (
+        <SettingsSection {...subsection("really-early")}>
+          <FoldBackgroundUpdatesRow />
+        </SettingsSection>
+      )}
     </SettingsPageContainer>
-  );
-}
-
-function HiddenSettingsSection() {
-  const subsection = useSettingsSubsection();
-  const visible = useClientSettings(hiddenSettingsVisible);
-  const canHide = useClientSettings((settings) => !hiddenSettingInUse(settings));
-  if (!visible) return null;
-  return (
-    <SettingsSection
-      {...subsection("hidden-settings")}
-      headerAction={
-        canHide ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            onClick={() => void updateClientSettings({ hiddenSettingsUnlocked: false })}
-          >
-            <T>Hide again</T>
-          </Button>
-        ) : null
-      }
-    >
-      <FoldBackgroundUpdatesRow />
-    </SettingsSection>
   );
 }
 

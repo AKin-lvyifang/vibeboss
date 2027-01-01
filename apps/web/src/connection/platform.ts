@@ -22,7 +22,10 @@ import {
   Persistence,
   PlatformConnectionSource,
 } from "@t3tools/client-runtime/platform";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
+import {
+  managedRelayCredentialWakeups,
+  managedRelaySessionAtom,
+} from "@t3tools/client-runtime/relay";
 import { clearIssueCommentDraftsEnvironment } from "@t3tools/client-runtime/state/issues";
 import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -51,6 +54,7 @@ import { clearComposerDraftsEnvironment } from "../composerDraftStore";
 import { requestSessionStateEffect } from "../environments/primary/auth";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
+import { ipcErrorMessage } from "../lib/ipcError";
 import {
   readPrimaryEnvironmentTarget,
   type PrimaryEnvironmentTarget,
@@ -171,9 +175,7 @@ const layerWakeups = Layer.effect(
             }),
         ).pipe(Effect.asVoid),
       ),
-      managedRelayAccountChanges(appAtomRegistry).pipe(
-        Stream.map(() => "credentials-changed" as const),
-      ),
+      managedRelayCredentialWakeups(appAtomRegistry),
       networkPathChanges,
     ],
     { concurrency: "unbounded" },
@@ -198,7 +200,7 @@ export function currentClientMetadata() {
 }
 
 function sshPreparationError(cause: unknown) {
-  const message = cause instanceof Error ? cause.message : String(cause);
+  const message = ipcErrorMessage(cause);
   if (message.toLowerCase().includes("cancel")) {
     return new ConnectionBlockedError({
       reason: "authentication",
@@ -442,7 +444,7 @@ export const resolveDesktopPrimaryBearerToken = Effect.fn(
       new ConnectionTransientError({
         reason: "remote-unavailable",
         ...translatableDetail(
-          msg`Could not load the desktop primary credential: ${{ cause: String(cause) }}`,
+          msg`Could not load the desktop primary credential: ${{ cause: ipcErrorMessage(cause) }}`,
         ),
       }),
   });
@@ -532,7 +534,9 @@ const layerCapabilities = Layer.effectContext(
           catch: (cause) =>
             new ConnectionTransientError({
               reason: "remote-unavailable",
-              detail: m(msg`Could not disconnect the SSH environment: ${{ cause: String(cause) }}`),
+              detail: m(
+                msg`Could not disconnect the SSH environment: ${{ cause: ipcErrorMessage(cause) }}`,
+              ),
             }),
         });
       }),

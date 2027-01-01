@@ -1,3 +1,4 @@
+import { handoffTargetProjects } from "@t3tools/client-runtime/handoff-request";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadHandoffProjectChoice } from "@t3tools/contracts/rpc";
@@ -52,10 +53,7 @@ export function useHandoffProject(
       .filter((project) => project.environmentId === targetId && project.isScratch)
       .map(({ id }) => id),
   );
-  const synced =
-    needsProject && !exact
-      ? projects.filter((project) => project.environmentId === targetId && !project.isScratch)
-      : [];
+  const synced = needsProject && !exact ? handoffTargetProjects(projects, targetId) : [];
   const candidates =
     needsProject && projectChoices
       ? [
