@@ -48,6 +48,8 @@ export type ThreadToastData = {
   threadId?: ThreadId | null;
   leadingIcon?: ReactNode;
   tooltipStyle?: boolean;
+  /** For a receipt with nothing to press: what it covers can still be clicked. */
+  clickThrough?: boolean;
   onClose?: (() => void) | undefined;
   dismissAfterVisibleMs?: number;
   /** No countdown bar: after an instant action it reads as the action still being in progress. */
@@ -726,6 +728,7 @@ function Toasts({ position }: { position: ToastPosition }) {
               {...(toast.data?.hideProgressBar ? { progressBar: false } : {})}
               className={cn(
                 "dropdown-glass absolute z-[calc(9999-var(--toast-index))] w-full overflow-visible select-none rounded-lg text-popover-foreground shadow-xl shadow-black/25",
+                toast.data?.clickThrough && "pointer-events-none **:pointer-events-none!",
                 "data-[position*=right]:right-0 data-[position*=right]:left-auto",
                 "data-[position*=left]:right-auto data-[position*=left]:left-0",
                 "data-[position*=center]:right-0 data-[position*=center]:left-0",

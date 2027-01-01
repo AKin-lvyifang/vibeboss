@@ -273,7 +273,8 @@ export function TaskDetailsDialog(props: {
   return (
     <Dialog open={entry !== null} onOpenChange={(open) => !open && props.onClose()}>
       <DialogPopup
-        className="max-h-[min(760px,100%)] max-w-150 overflow-hidden sm:self-center max-sm:max-h-[92dvh]"
+        // Margins center it. Aligning it instead leaves it no set height, and its text cannot scroll.
+        className="max-h-[min(760px,100%)] max-w-150 overflow-hidden sm:my-[max(0px,calc(50dvh-1rem-380px))] max-sm:max-h-[92dvh]"
         // The first button is a pull request, which would open its preview.
         initialFocus={() => headRef.current?.parentElement ?? true}
       >

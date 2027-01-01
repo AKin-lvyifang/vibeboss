@@ -36,6 +36,7 @@ import {
   type RunAttemptId,
   type RunId,
 } from "@t3tools/contracts/baseSchemas";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import type {
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
@@ -811,6 +812,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     subagentRequests,
     expandedAttemptIds: visibleExpandedAttemptIds,
     expandedWorkGroupIds: paintedExpandedWorkGroupIds,
+    flatWorkGroups: citationThreadRef !== null && isSuperAgent(citationThreadRef),
     isWorking,
     runlessWorkActive,
     activeTurnStartedAt,

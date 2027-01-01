@@ -32,6 +32,7 @@ import {
   type SlotStatus,
 } from "@t3tools/contracts/vibebossDemo";
 import { taskCardKey } from "@t3tools/client-runtime/vibeboss-task-cards";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import type { TaskCardSummary } from "@t3tools/contracts/vibebossTaskCards";
 import { VIBEBOSS_DEMO_PAGE_PARAM } from "@t3tools/shared/vibebossDemoPage";
 import { useNavigate } from "@tanstack/react-router";
@@ -77,6 +78,7 @@ import {
   useWantedDemos,
   type WantedDemos,
 } from "./VibeBossDemoPanelState";
+import { useTaskCardStore } from "./taskCards/taskCardStore";
 import {
   type DemoDraft,
   type DemoSource,
@@ -210,6 +212,7 @@ export function DemoPanel(props: DemoPanelProps) {
   const draftName = useDemoDraftName();
   const { threadRef, workspaceRoot, visible, taskCards = NO_CARDS } = props;
   const { environmentId, threadId } = threadRef;
+  const inSuperAgent = isSuperAgent(threadRef);
   const library = useDemoLibrary(threadRef, workspaceRoot, visible);
   const { tenSlots } = library;
   const navigate = useNavigate();
@@ -542,6 +545,20 @@ export function DemoPanel(props: DemoPanelProps) {
       return;
     }
     if (change.message === null) return;
+    const takeBack = () => void undo(before, selected, applied.layoutRevision);
+    if (inSuperAgent) {
+      const { notify, dismiss } = useTaskCardStore.getState();
+      notify(change.message, {
+        forMs: TOAST_MS,
+        undo: change.final
+          ? undefined
+          : () => {
+              dismiss();
+              takeBack();
+            },
+      });
+      return;
+    }
     const toastId = toastManager.add({
       type: "success",
       title: change.message,
@@ -553,7 +570,7 @@ export function DemoPanel(props: DemoPanelProps) {
               children: gt({ context: "verb, reverts a slot change" })`Undo`,
               onClick: () => {
                 toastManager.close(toastId);
-                void undo(before, selected, applied.layoutRevision);
+                takeBack();
               },
             },
           }),
@@ -664,8 +681,17 @@ export function DemoPanel(props: DemoPanelProps) {
       setPushed({ key, snapshot: reply });
     }
   };
-  const showSent = (title: string) =>
-    toastManager.add({ type: "success", title, timeout: TOAST_MS });
+  const showSent = (title: string) => {
+    if (inSuperAgent) useTaskCardStore.getState().notify(title, { forMs: TOAST_MS });
+    else {
+      toastManager.add({
+        type: "success",
+        title,
+        timeout: TOAST_MS,
+        data: { clickThrough: true },
+      });
+    }
+  };
 
   const sendAdoption = async (draft: DemoDraft, index: number, text: string) => {
     const home = homes.get(draft.key);

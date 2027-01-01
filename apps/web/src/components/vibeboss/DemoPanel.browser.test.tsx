@@ -1,3 +1,5 @@
+import "~/index.css";
+
 import { RegistryContext } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { AuthFilesystemReadScope, type AuthSessionState } from "@t3tools/contracts/auth";
@@ -270,6 +272,14 @@ it("switches drafts by number and keeps the note when adopting fails", async () 
   // The retry carries the first try's ID, so the thread hears it once.
   expect(adoptCalls[1]).toEqual(adoptCalls[0]);
   expect(adoptCalls[0]).toMatchObject({ input: { versionId: B, slot: 2, text: "Use 1" } });
+  // On a phone the receipt lies over the drafts, which must stay within reach.
+  const sent = (await vi.waitFor(() => {
+    const element = document.querySelector('[data-slot="toast-viewport"] [data-type="success"]');
+    expect(element).not.toBeNull();
+    return element;
+  })) as HTMLElement;
+  for (const part of [sent, ...sent.querySelectorAll("*")])
+    expect(getComputedStyle(part).pointerEvents).toBe("none");
 });
 
 it("keeps both versions from a displayed thread in the Super Agent library after adoption", async () => {
