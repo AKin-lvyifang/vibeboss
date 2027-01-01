@@ -30,6 +30,7 @@ import {
   isDemoReady,
   type SlotStatus,
 } from "@t3tools/contracts/vibebossDemo";
+import { taskCardKey } from "@t3tools/client-runtime/vibeboss-task-cards";
 import type { TaskCardSummary } from "@t3tools/contracts/vibebossTaskCards";
 import { VIBEBOSS_DEMO_PAGE_PARAM } from "@t3tools/shared/vibebossDemoPage";
 import { useNavigate } from "@tanstack/react-router";
@@ -66,6 +67,7 @@ import type { DemoNote } from "./DemoPageStage";
 import { DemoPanelView } from "./DemoPanelView";
 import type { DemoLibraryEntry, DemoLibraryGroup } from "./DemoVersionLibrary";
 import { canCaptureDemo, captureDemo, uploadDemoScreenshot } from "./demoScreenshot";
+import { useLiveChatTaskCards } from "./superAgent/chat/chatTaskCards";
 import { useDemoThreads, useExternalDemos } from "./useExternalDemos";
 import { useDemoLibrary } from "./VibeBossDemoLibrary";
 import { useDemoPanelState } from "./VibeBossDemoPanelState";
@@ -83,7 +85,15 @@ const TOAST_MS = 5000;
 /** The part of a task card its drafts show. */
 export type DemoTaskCard = Pick<
   TaskCardSummary,
-  "id" | "title" | "size" | "projectId" | "projectTitle" | "status" | "ask" | "leadThreadId"
+  | "id"
+  | "revision"
+  | "title"
+  | "size"
+  | "projectId"
+  | "projectTitle"
+  | "status"
+  | "ask"
+  | "leadThreadId"
 >;
 
 const NO_CARDS: ReadonlyMap<string, DemoTaskCard> = new Map();
@@ -174,13 +184,21 @@ interface PushedSnapshot {
   readonly snapshot: VibeBossDemoSnapshot;
 }
 
-export function DemoPanel(props: {
+export function LiveDemoPanel(props: Omit<DemoPanelProps, "taskCards">) {
+  const live = useLiveChatTaskCards();
+  const taskCards = new Map(live?.chat.entries.map(({ key, card }) => [key, card]));
+  return <DemoPanel {...props} taskCards={taskCards} />;
+}
+
+interface DemoPanelProps {
   readonly threadRef: ScopedThreadRef;
   readonly workspaceRoot: string | undefined;
   readonly visible: boolean;
-  /** Task cards the drafts belong to, by ID. */
+  /** Task cards by environment and ID. */
   readonly taskCards?: ReadonlyMap<string, DemoTaskCard>;
-}) {
+}
+
+export function DemoPanel(props: DemoPanelProps) {
   const gt = useGT();
   const agentName = useDemoAgentName();
   const draftName = useDemoDraftName();
@@ -193,6 +211,7 @@ export function DemoPanel(props: {
   const sheetLayout = useRightPanelSheetLayout();
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, { refresh: true });
   const arrange = useAtomCommand(vibeBossEnvironment.demoArrange);
+  const answer = useAtomCommand(vibeBossEnvironment.taskCards.answer);
   const adopt = useAtomCommand(vibeBossEnvironment.demoAdopt);
   const annotate = useAtomCommand(vibeBossEnvironment.demoAnnotate);
   const canArrange = useAtomValue(vibeBossEnvironment.demoArrange.permissionAtom(environmentId));
@@ -226,6 +245,7 @@ export function DemoPanel(props: {
     authorId ? scopeThreadRef(ref.environmentId, ThreadId.make(authorId)) : ref;
   const threads = useDemoThreads([
     threadRef,
+    ...library.others.map(({ ref }) => ref),
     ...statuses.map((entry) => authorRefOf(threadRef, entry.authorId)),
     ...positions.flatMap((position) => {
       if (!position?.environmentId || !position.threadId) return [];
@@ -247,7 +267,7 @@ export function DemoPanel(props: {
     const author = threads[scopedThreadKey(authorRef)];
     const projectId = card === null ? (owner ?? author)?.projectId : card.projectId;
     return {
-      key: card === null ? scopedThreadKey(ref) : `card:${card.id}`,
+      key: card === null ? scopedThreadKey(ref) : taskCardKey(ref.environmentId, card.id),
       title: card?.title ?? author?.title ?? owner?.title ?? gt`Demo`,
       icon: <DemoProjectIcon environmentId={ref.environmentId} projectId={projectId ?? null} />,
       size: card?.size ?? null,
@@ -264,7 +284,9 @@ export function DemoPanel(props: {
     position: NonNullable<DemoPosition>,
   ): DemoDraft => {
     const draftKey = draftKeyOf(threadRef, position);
-    const card = (details.taskCardId && taskCards.get(details.taskCardId)) || null;
+    const card =
+      (details.taskCardId && taskCards.get(taskCardKey(ref.environmentId, details.taskCardId))) ||
+      null;
     const authorRef = authorRefOf(ref, details.authorId);
     homes.set(draftKey, {
       ref,
@@ -323,7 +345,8 @@ export function DemoPanel(props: {
     // Work in progress, or a page on a server that keeps no versions.
     const ready = isDemoReady(entry.status);
     const authorRef = authorRefOf(threadRef, entry.authorId);
-    const card = (entry.taskCardId && taskCards.get(entry.taskCardId)) || null;
+    const card =
+      (entry.taskCardId && taskCards.get(taskCardKey(environmentId, entry.taskCardId))) || null;
     const draftKey = `${scopedThreadKey(threadRef)}:slot-${entry.slot}:${ready ? entry.status.version : "pending"}`;
     homes.set(draftKey, {
       ref: threadRef,
@@ -397,34 +420,40 @@ export function DemoPanel(props: {
   const groups: ReadonlyArray<DemoLibraryGroup> | null =
     library.versions === null
       ? null
-      : groupDemoVersions(library.versions).map((group) => {
-          const card = (group.taskCardId && taskCards.get(group.taskCardId)) || null;
-          return {
-            source: sourceOf(threadRef, threadRef, card),
-            entries: group.versions.map((version): DemoLibraryEntry => {
-              const entryKey = draftKeyOf(threadRef, { versionId: version.id });
-              if (!homes.has(entryKey)) {
-                homes.set(entryKey, {
-                  ref: threadRef,
-                  versionId: version.id,
-                  path: demoVersionPagePath(threadId, version.id),
-                  revision: version.id,
-                  screenshot: version,
-                  authorRef: authorRefOf(threadRef, version.authorId),
-                  card,
-                });
-              }
+      : [{ ref: threadRef, versions: library.versions }, ...library.others].flatMap(
+          ({ ref, versions: list }) =>
+            groupDemoVersions(list).map((group) => {
+              const card =
+                (group.taskCardId &&
+                  taskCards.get(taskCardKey(ref.environmentId, group.taskCardId))) ||
+                null;
               return {
-                key: entryKey,
-                author: version,
-                title: version.title,
-                draftNumber: version.draftNumber ?? null,
-                label: demoLabelFor(card, version.id),
-                seq: version.seq,
+                source: sourceOf(ref, ref, card),
+                entries: group.versions.map((version): DemoLibraryEntry => {
+                  const entryKey = draftKeyOf(ref, { versionId: version.id });
+                  if (!homes.has(entryKey)) {
+                    homes.set(entryKey, {
+                      ref,
+                      versionId: version.id,
+                      path: demoVersionPagePath(ref.threadId, version.id),
+                      revision: version.id,
+                      screenshot: version,
+                      authorRef: authorRefOf(ref, version.authorId),
+                      card,
+                    });
+                  }
+                  return {
+                    key: entryKey,
+                    author: version,
+                    title: version.title,
+                    draftNumber: version.draftNumber ?? null,
+                    label: demoLabelFor(card, version.id),
+                    seq: version.seq,
+                  };
+                }),
               };
             }),
-          };
-        });
+        );
   const freshCount = Math.max(0, (snapshot?.libraryRevision ?? 0) - (library.seenWhenOpened ?? 0));
   const freshKeys = new Set(
     library.open
@@ -523,12 +552,24 @@ export function DemoPanel(props: {
 
   const place = (draftKey: string, index: number) => {
     const from = drafts.findIndex((draft) => draft?.key === draftKey);
-    const versionId = homes.get(draftKey)?.versionId;
-    const position = positions[from] ?? (versionId ? { versionId } : null);
+    const home = homes.get(draftKey);
+    const position =
+      positions[from] ??
+      (home?.versionId
+        ? {
+            versionId: home.versionId,
+            ...(scopedThreadKey(home.ref) !== scopedThreadKey(threadRef) && home.ref),
+          }
+        : null);
     if (position === null) return;
     const slot = index + 1;
     const draft = drafts[from] ?? null;
-    const version = versionById.get(position.versionId);
+    const version =
+      position.threadId && home
+        ? external
+            .get(scopedThreadKey(home.ref))
+            ?.versions.find(({ id }) => id === position.versionId)
+        : versionById.get(position.versionId);
     const author = draft?.author ?? version;
     const seq = draft?.seq ?? version?.seq;
     const message =
@@ -590,6 +631,24 @@ export function DemoPanel(props: {
     const { ref, versionId } = home;
     const slot = (index + 1) as DemoSlot;
     return once(["adopt", draft.key, slot, text], async (requestId) => {
+      const { card } = home;
+      if (card?.ask?.gate === "ship") {
+        const { ask } = card;
+        const result = await answer({
+          environmentId: ref.environmentId,
+          input: {
+            id: card.id,
+            expectedRevision: card.revision,
+            clientRequestId: requestId,
+            askId: ask.id,
+            optionId: ask.agree ?? "ship",
+            ...(text && { text }),
+          },
+        });
+        if (result._tag !== "Success") return false;
+        showSent(gt`Sent to "${{ title: draft.source.title }}"`);
+        return true;
+      }
       const result = await adopt({
         environmentId: ref.environmentId,
         input: { threadId: ref.threadId, versionId, requestId, slot, ...(text && { text }) },

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { demoPositionsOf } from "@t3tools/client-runtime/vibeboss-demo-panel";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -14,6 +15,8 @@ import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { vibeBossEnvironment } from "~/state/vibeboss";
 import { hasUnseenDemoVersion } from "~/vibebossDemos";
+import { useLiveChatTaskCards } from "./superAgent/chat/chatTaskCards";
+import { useExternalDemos } from "./useExternalDemos";
 import { useDemoSnapshot } from "./VibeBossDemoStatuses";
 
 const INACTIVE_VERSIONS = Atom.make(
@@ -61,6 +64,23 @@ export function useDemoLibrary(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.vibebossDemoTenSlots === true,
   );
+  // The Super Agent offers the drafts its project leads are asking about.
+  const live = useLiveChatTaskCards();
+  const refs = new Map<string, ScopedThreadRef>();
+  if (visible && canRead && tenSlots && live?.chat.superAgent) {
+    for (const entry of live.chat.entries) {
+      for (const version of entry.card.ask?.demoVersions ?? []) {
+        const ref = scopeThreadRef(entry.environmentId, version.threadId);
+        if (scopedThreadKey(ref) !== scopedThreadKey(threadRef))
+          refs.set(scopedThreadKey(ref), ref);
+      }
+    }
+  }
+  const external = useExternalDemos([...refs.values()]);
+  const others = [...refs].flatMap(([id, ref]) => {
+    const demos = external.get(id);
+    return demos ? [{ ref, versions: demos.versions }] : [];
+  });
   const libraryRevision = supported ? snapshot?.libraryRevision : undefined;
   // Screenshots and task cards reach a version after it was handed in.
   const metadataRevision = tenSlots ? snapshot?.metadataRevision : undefined;
@@ -108,7 +128,11 @@ export function useDemoLibrary(
     snapshot,
     tenSlots,
     /** Null on servers that keep no versions; the panel then shows its slots only. */
-    versionCount: libraryRevision === undefined ? null : (snapshot?.versionCount ?? null),
+    versionCount:
+      libraryRevision === undefined || snapshot?.versionCount == null
+        ? null
+        : snapshot.versionCount + others.reduce((sum, group) => sum + group.versions.length, 0),
+    others,
     versions,
     open,
     /** Versions past this count arrived since the user last looked at the library. */

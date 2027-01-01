@@ -61,7 +61,7 @@ const LiveSuperWorkstation = lazyPanel(async () => ({
   default: (await import("../vibeboss/taskCards/LiveSuperWorkstation")).LiveSuperWorkstation,
 }));
 const DemoPanel = lazyPanel(async () => ({
-  default: (await import("../vibeboss/DemoPanel")).DemoPanel,
+  default: (await import("../vibeboss/DemoPanel")).LiveDemoPanel,
 }));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
