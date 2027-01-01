@@ -91,6 +91,14 @@ describe("the one line that says how a card goes", () => {
     );
   });
 
+  it("says where a card that has not started will stop, not its description again", () => {
+    const draft = card({ status: "draft", statusLine: "The island bends", asksAt: ["merge"] });
+    expect(taskCardStatusText(draft)).toBe("Stops to ask you: merge");
+    expect(taskCardStatusText({ ...draft, asksAt: [] })).toBe(
+      "Does not stop to ask you on the way",
+    );
+  });
+
   it("names who is at work", () => {
     expect(taskCardStatusText(card())).toBe("Project lead is setting things up");
     expect(taskCardStatusText(card({ autoStarted: true }))).toBe("Started by itself overnight");
@@ -252,6 +260,24 @@ it("words the answers the server offers itself", () => {
       }),
     ),
   ).toEqual(["View all three designs", "Design 1"]);
+  // The merge is tried again, not handed to someone.
+  const failed = (kind: "mergeFailed" | "shipFailed" | "noResult") =>
+    labels(
+      asking(
+        {
+          gate: "error",
+          cause: { kind },
+          options: [
+            { id: "retry", role: "primary" },
+            { id: "stop", role: "secondary" },
+          ],
+        },
+        { status: "error" },
+      ),
+    );
+  expect(failed("mergeFailed")).toEqual(["Stop for now", "Retry"]);
+  expect(failed("shipFailed")).toEqual(["Stop for now", "Retry"]);
+  expect(failed("noResult")).toEqual(["Stop for now", "Assign again"]);
   // A plan is approved, a command is allowed: the same answer reads differently.
   const approve = { id: "approve", label: null };
   expect(taskCardAnswerLabel(approve, { gate: "plan" })).toBe("Approve");

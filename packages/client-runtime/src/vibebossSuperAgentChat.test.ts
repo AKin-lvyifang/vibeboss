@@ -19,6 +19,7 @@ import {
   taskThreadCards,
   taskThreadEnd,
   taskThreadMessage,
+  superAgentChatRows,
 } from "./vibebossSuperAgentChat.ts";
 import { type TaskCardEntry, taskCardKey } from "./vibebossTaskCards.ts";
 
@@ -308,6 +309,17 @@ describe("the conversation of the Super Agent", () => {
     expect(chatDayStarts([...before, ...today], 2)).toEqual([before[0], today[0]]);
     // A conversation nobody touched today still says from when it is.
     expect(chatDayStarts(before, 2)).toEqual([before[0]]);
+  });
+
+  it("leaves out what the server told it and the prompt Codex logs as a tool", () => {
+    const rows = [
+      { item: { type: "user_message", createdBy: "user" } },
+      { item: { type: "user_message", createdBy: "system" } },
+      { item: { type: "dynamic_tool", toolName: "userMessage" } },
+      { item: { type: "dynamic_tool", toolName: "read_task_cards" } },
+      { item: { type: "assistant_message" } },
+    ];
+    expect(superAgentChatRows(rows)).toEqual([rows[0], rows[3], rows[4]]);
   });
 
   it("holds a message only when the Super Agent was moving", () => {

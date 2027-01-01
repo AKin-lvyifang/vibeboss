@@ -15,10 +15,12 @@ import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { MergedProjectIcon } from "../vibeboss/MergedProjectFolders";
+import { useAnyTaskAsks } from "../vibeboss/superAgent/TaskWaitingMark";
 import { SidebarProjectMemoryButton } from "../vibeboss/SidebarProjectMemoryButton";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+const NO_THREADS: readonly EnvironmentThreadShell[] = [];
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
 const FOLDER_DOT_CLASS_NAME = {
@@ -94,6 +96,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         })),
       )
     : null;
+  const taskAsks = useAnyTaskAsks(collapsed ? hiddenThreads : NO_THREADS);
   const hasCount = collapsed && hiddenThreads.length > 0;
   return (
     <li
@@ -182,7 +185,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             className="size-3 shrink-0 text-sidebar-muted-foreground"
           />
         ) : null}
-        {dot ? (
+        {collapsed && (dot === "attention" || taskAsks) ? (
+          <span className="shrink-0 text-xs font-medium text-warning-foreground">
+            {gt({ context: "thread status: waits on the user" })`Needs you`}
+          </span>
+        ) : dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>

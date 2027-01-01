@@ -46,6 +46,18 @@ async function reloadRightPanelStore() {
 }
 
 describe("rightPanelStore", () => {
+  it("opens a panel for the page without counting it as the user's action", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "super-workstation", true);
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe(
+      "super-workstation",
+    );
+    // Keyboard focus moves into the panel only when this number goes up.
+    expect(store.getUserActionRevision(refA)).toBe(0);
+    store.open(refA, "super-workstation");
+    expect(store.getUserActionRevision(refA)).toBe(1);
+  });
+
   it("opens a hosted side chat's panel actions in its parent's panel until unhosted", () => {
     const store = useRightPanelStore.getState();
     const unhost = hostRightPanel(refB, refA);

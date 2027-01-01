@@ -4,6 +4,7 @@ import { MessageId, ProjectId, RunId, ThreadId, TurnItemId } from "@t3tools/cont
 import {
   OrchestrationV2TurnItem,
   type OrchestrationV2Run,
+  OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
@@ -41,10 +42,14 @@ export interface ChatState {
     readonly member?: string;
     readonly parent?: string;
     readonly choice?: TaskCardThreadState["choice"];
+    /** The command its agent wants to run. */
+    readonly approval?: string;
     /** Who it sent work to, as the card at the top right lists them. */
     readonly team?: ReadonlyArray<readonly [name: string, title: string, status: Helper["status"]]>;
   };
   readonly draft?: string;
+  /** Where the Super Agent runs. The home computer unless it moved. */
+  readonly host?: "work";
   readonly toolsMissing?: boolean;
   readonly handover?: "preparing" | "failed";
   readonly running?: boolean;
@@ -53,10 +58,16 @@ export interface ChatState {
 }
 
 type Said =
-  | { readonly you: string; readonly id?: string; readonly by?: "agent"; readonly yesterday?: true }
+  | {
+      readonly you: string;
+      readonly id?: string;
+      readonly by?: "agent" | "system";
+      readonly yesterday?: true;
+    }
   | { readonly it: string; readonly streaming?: true }
   | { readonly did: Body; readonly recordId?: string }
-  | { readonly ran: string };
+  | { readonly ran: string }
+  | { readonly tool: string };
 
 /** The projects of the sample cards, so their icons show. */
 export const PROJECTS = ["VibeBoss", "EchoInk", "Tripplanner"].map((title) => ({
@@ -81,7 +92,8 @@ const draft = (key: Key, over: Partial<TaskCard> = {}): PlacedCard => {
     card: {
       ...card,
       status: "draft",
-      statusLine: null,
+      // The server repeats the description here.
+      statusLine: card.description,
       settledAt: null,
       finishedAt: null,
       activity: undefined,
@@ -134,6 +146,24 @@ const web1 = place("web1");
 const web2 = place("web2");
 const skill = place("skill");
 const cut = place("cut");
+const k1 = place("k1");
+const pick3 = place("k16").card;
+const STOP_OR_RETRY: Options = [
+  { id: "stop", role: "secondary" },
+  { id: "retry", role: "primary" },
+];
+type Options = NonNullable<TaskCard["ask"]>["options"];
+/** Something went wrong, in the words of the server's own question. */
+const failed = (cause: NonNullable<TaskCard["ask"]>["cause"], options: Options): ChatState =>
+  one("k18", {
+    status: cause?.kind === "quota" ? "confirm" : "error",
+    ask: { ...place("k18").card.ask!, question: null, cause: cause!, options },
+  });
+/** Its lead works on the computer the conversations open on. */
+const here = <State extends ChatState>(state: State): State => ({
+  ...state,
+  cards: state.cards?.map((placed) => ({ ...placed, environmentId: WORK })),
+});
 const at = (minute: number) =>
   DateTime.makeUnsafe(Date.parse("2026-12-23T01:00:00.000Z") + minute * 60_000);
 
@@ -167,7 +197,12 @@ const member = (
       title: "@QA：验收 · 灵动岛外接屏",
       member: "QA",
       parent: "k1-lead",
-      said: [{ you: "两块屏各展开 3 次，次次都要和设计稿对得上。" }],
+      said: [
+        {
+          you: "任务：灵动岛在外接屏上展开变形。你负责：按任务卡验一遍，写清通过没通过、哪些没验。只做这一件，做完把结果交回来。",
+        },
+        ...(state === "done" || state === "failed" ? [{ it: brief }] : []),
+      ],
     },
   };
 };
@@ -179,7 +214,7 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   },
   hd_open: { cards: [isl, trip], said: [{ you: "早" }], panel: true },
   hd_off: { cards: [isl], said: [{ you: "早" }], offline: true },
-  hd_failed: { cards: [isl], said: [{ you: "早" }], offline: true, handover: "failed" },
+  hd_failed: { cards: [isl], said: [{ you: "早" }], handover: "failed" },
   tools_missing: { cards: [isl], said: [{ you: "早" }], toolsMissing: true },
   empty: { cards: [], said: [] },
   talk: {
@@ -199,6 +234,7 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   busy: { cards: [], said: [{ you: "灵动岛那件怎么样了" }], moving: true },
   thinking: { cards: [], said: [{ you: "灵动岛那件怎么样了" }], running: true },
   moved: {
+    host: "work",
     cards: [isl],
     said: [{ you: "早" }, { did: { kind: "hostMoved", from: "主电脑", to: "公司电脑" } }],
   },
@@ -220,7 +256,8 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
       },
     ],
   },
-  draft: drafts(draft("isl")),
+  draft: drafts(draft("isl", { asksAt: ["merge"] })),
+  draft_bare: drafts(draft("isl", { asksAt: ["plan", "merge"] })),
   draft_long: drafts(draft("skill", { asksAt: ["plan", "pick", "merge"] })),
   draft_two: drafts(draft("web1"), draft("web2")),
   draft_v2: (() => {
@@ -243,12 +280,30 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
     said: [cards(place("k1")), { it: "中间说了一句" }, cards(place("k1"))],
   },
   on_flat: one("k1"),
-  on_none: one("k1", { steps: [], stepsTotal: 0, stepMarks: [] }),
+  on_none: one("k114"),
   on_phase: one("k113"),
+  on_wait: one("k114", { working: [], roles: [] }),
+  on_night: one("k114", { working: [], roles: [], autoStarted: true }),
+  provisional: here(lead("k114", [LEAD_SAID[0]!], { provisional: true })),
   back: one("k12"),
   resolving: one("k13"),
-  merging: one("k14"),
+  merging: one("k14", { working: [] }),
   ask_merge: one("k15"),
+  ask_ship: one("web2"),
+  ask_two: drafts(place("skill2"), place("pop2")),
+  step_ask: one("trip2", {
+    ask: {
+      id: "ask-step",
+      gate: "question",
+      question: "「出 A、B 两版首页」已完成，是否继续？",
+      detail: "两版都能点，用的同一份行程",
+      options: [
+        { id: "rework", label: "返工", role: "secondary" },
+        { id: "go", label: "继续", role: "primary" },
+      ],
+      askedAt: "2026-12-23T01:08:00.000Z",
+    },
+  }),
   pick3: one("k16"),
   approve: one("k17"),
   error: one("k18"),
@@ -260,7 +315,53 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   queue: one("k132"),
   stopped: one("k118"),
   hold: one("k119"),
-  later: one("k121"),
+  later: one("k120"),
+  no_quota: one("k121"),
+  web_hold: one("web2", {
+    status: "waiting",
+    ask: null,
+    waiting: { reason: "hold", note: "你说先不上线", autoStart: false },
+  }),
+  dropped: one("k118", { status: "dropped", statusLine: "不做了，和另一件重复", waiting: null }),
+  long: one("k114", { description: Array(6).fill(k1.card.description).join("") }),
+  draft_none: drafts(draft("isl", { asksAt: [] })),
+  // What the design left out.
+  quota: failed({ kind: "quota", who: "Claude" }, [
+    { id: "codex", label: "Codex", role: "secondary" },
+    { id: "antigravity", label: "Antigravity", role: "secondary" },
+  ]),
+  merge_failed: failed({ kind: "mergeFailed" }, STOP_OR_RETRY),
+  ship_failed: failed({ kind: "shipFailed" }, STOP_OR_RETRY),
+  pick1: one("k16", {
+    ask: {
+      ...pick3.ask!,
+      options: [pick3.ask!.options[0]!, pick3.ask!.options[1]!],
+      demoVersions: pick3.ask!.demoVersions!.slice(0, 1),
+    },
+  }),
+  pick6: one("k16", {
+    ask: {
+      ...pick3.ask!,
+      options: [
+        pick3.ask!.options[0]!,
+        ...[1, 2, 3, 4, 5, 6].map((each) => ({
+          id: `${each}`,
+          label: `第 ${each} 稿`,
+          role: "secondary" as const,
+        })),
+      ],
+    },
+  }),
+  finding: { cards: [isl], said: [{ you: "早" }], offline: true, draft: "灵动岛那件怎么样了" },
+  list: {
+    cards: [skill, trip, web1, web2],
+    said: [
+      { you: "都给我列一下" },
+      {
+        it: "有四件在等你：\n\n1. 技能页重做：三稿都出好了，建议第 2 稿\n2. 行程首页：建议 B\n3. 关于页的下载链接：等你批准上线\n4. 页脚入口：可以上线\n\n可以按编号一句话回复，也可以在右侧逐件点。",
+      },
+    ],
+  },
   log_ship: one("k11"),
   log_design: one("k130"),
   off_run: { ...one("k133"), offline: true },
@@ -292,6 +393,17 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
       { did: { kind: "confirmMany", cards: [skill, trip, web1, web2].map(ref) } },
     ],
   },
+  told: {
+    cards: [],
+    said: [
+      { you: "早" },
+      { it: "早。" },
+      { you: "任务有变化：#4 等用户确认", by: "system" },
+      { tool: "userMessage" },
+      { ran: "读取任务" },
+      { it: "灵动岛那件要你定一下合并。" },
+    ],
+  },
   mem: memory(false),
   mem_off: memory(true),
   answered: {
@@ -311,7 +423,7 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   in_empty: { cards: [], said: [{ you: "早" }] },
   in_long: { cards: [], said: [{ you: "早" }], draft: Array(12).fill("一行字").join("\n") },
   ses_run: lead("k1"),
-  ses_phase: lead("k113", [{ you: "#17 灵动岛", id: "card:k1:1" }]),
+  ses_phase: here(lead("k113", [LEAD_SAID[0]!])),
   ses_ask: lead("k15"),
   ses_approve: lead("k17"),
   ses_conflict: lead("k110"),
@@ -341,6 +453,10 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
     { you: "刚才那句作废：外接屏收起也要看", id: "withdraw:w1" },
   ]),
   ses_change: changed(),
+  team_off: team([
+    ["backend", "第 1 稿", "running"],
+    ["gpt-designer", "第 2 稿", "running"],
+  ]),
   team: team([
     ["backend", "第 1 稿", "running"],
     ["gpt-designer", "第 2 稿", "running"],
@@ -362,7 +478,10 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   role_run: member("running", "两块屏各展开 3 次"),
   role_done: member("done", "通过，次次都对得上"),
   role_stop: member("stopped", "已停下，做法改了"),
-  role_wait: member("running", "两块屏各展开 3 次", { status: "approve" }),
+  role_wait: (() => {
+    const state = member("running", "两块屏各展开 3 次", { status: "approve" });
+    return { ...state, thread: { ...state.thread!, approval: "pnpm run deploy --prod" } };
+  })(),
   role_fail: member("failed", "没通过：外接屏收起后还差一点"),
 };
 
@@ -470,8 +589,8 @@ function want(key: Key, state: "asking" | "declined" | "carded"): ChatState {
       title: placed.card.title,
       choice: state,
       said: [
-        { you: "导航栏在窄窗口会盖住标题，修一下" },
-        { it: "先看是哪个宽度开始盖住的。" },
+        { you: "侧栏的更新按钮点了没反应，修一下" },
+        { it: "先查清楚为什么点不到，再改。" },
         { did: { kind: "wantCard", state, ...(state === "carded" ? { card: ref(placed) } : {}) } },
       ],
     },
@@ -513,6 +632,52 @@ export const helpers = (
       updatedAt: at(index + 3),
     }),
   );
+const decodeRequest = Schema.decodeUnknownSync(OrchestrationV2RuntimeRequest);
+/** An agent of this thread stopped at a command and waits for a yes. */
+export function withApproval(thread: FakeThread, command: string): FakeThread {
+  const requestId = `${thread.id}-approval`;
+  const run = thread.runs.at(-1)!;
+  const time = at(60);
+  return {
+    ...thread,
+    items: [
+      ...thread.items,
+      decodeItem({
+        id: `${requestId}-item`,
+        threadId: thread.id,
+        runId: run.id,
+        nodeId: "root",
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: thread.items.length,
+        status: "waiting",
+        title: null,
+        startedAt: time,
+        completedAt: null,
+        updatedAt: time,
+        type: "approval_request",
+        requestId,
+        requestKind: "command",
+        prompt: command,
+      }),
+    ],
+    runtimeRequests: [
+      decodeRequest({
+        id: requestId,
+        nodeId: "root",
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: "session" },
+        createdAt: time,
+        resolvedAt: null,
+      }),
+    ],
+  };
+}
 const decodeItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
 
 /** A thread that says exactly this. A new run starts with every message to it. */
@@ -579,7 +744,7 @@ export function chatThread(
             attachments: [],
             inputIntent: "turn_start",
             createdBy: entry.by ?? "user",
-            creationSource: entry.by === "agent" ? "mcp" : "web",
+            creationSource: entry.by === "agent" ? "mcp" : entry.by === "system" ? "server" : "web",
           }
         : "it" in entry
           ? {
@@ -600,7 +765,14 @@ export function chatThread(
                   body: entry.did,
                 },
               }
-            : { ...base, type: "command_execution", input: entry.ran, output: "", exitCode: 0 };
+            : "tool" in entry
+              ? {
+                  ...base,
+                  type: "dynamic_tool",
+                  toolName: entry.tool,
+                  input: { text: "内置提示词" },
+                }
+              : { ...base, type: "command_execution", input: entry.ran, output: "", exitCode: 0 };
     return decodeItem(item);
   });
   const last = runs.at(-1);

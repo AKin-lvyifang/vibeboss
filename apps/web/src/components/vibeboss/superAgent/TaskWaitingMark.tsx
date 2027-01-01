@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { taskCardNeedsUser } from "@t3tools/client-runtime/vibeboss-task-cards";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TaskCardSize } from "@t3tools/contracts/vibebossTaskCards";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, useLocale } from "gt-react";
@@ -8,26 +10,61 @@ import { AlarmClockIcon, ClockIcon } from "lucide-react";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { vibeBossEnvironment } from "~/rpc/vibeboss";
 
-/** When each waiting task of a computer goes on, by its thread. Empty without a time. */
-const waitingThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get): ReadonlyMap<string, string> => {
+interface ThreadTask {
+  readonly asks: boolean;
+  readonly size: TaskCardSize;
+  /** When a waiting task goes on, empty without a time. Null when it does not wait. */
+  readonly waitsUntil: string | null;
+}
+
+/** The task each lead's thread of a computer works on. */
+const threadTasksAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): ReadonlyMap<string, ThreadTask> => {
     const feed = AsyncResult.getOrElse(
       get(vibeBossEnvironment.taskCards.feed({ environmentId, input: null })),
       () => null,
     );
     return new Map(
       [...(feed?.cards.values() ?? [])].flatMap((card) =>
-        card.status === "waiting" && card.leadThreadId !== null
-          ? [[card.leadThreadId, card.waiting?.until ?? ""] as const]
-          : [],
+        card.leadThreadId === null || card.status === "dropped"
+          ? []
+          : [
+              [
+                card.leadThreadId,
+                {
+                  asks: taskCardNeedsUser(card),
+                  size: card.size,
+                  waitsUntil: card.status === "waiting" ? (card.waiting?.until ?? "") : null,
+                },
+              ] as const,
+            ],
       ),
     );
-  }).pipe(Atom.withLabel(`web-task-waiting-threads:${environmentId}`)),
+  }).pipe(Atom.withLabel(`web-thread-tasks:${environmentId}`)),
 );
 
-/** Null when the thread's task does not wait. */
-export const useTaskWaiting = (environmentId: EnvironmentId, threadId: ThreadId) =>
-  useAtomValue(waitingThreadsAtom(environmentId)).get(threadId) ?? null;
+/** Null for a thread that leads no task. */
+export const useLedTask = (environmentId: EnvironmentId, threadId: ThreadId) =>
+  useAtomValue(threadTasksAtom(environmentId)).get(threadId) ?? null;
+
+const NOTHING_ASKS = Atom.make(false);
+const anyTaskAsksAtom = Atom.family((key: string) =>
+  Atom.make((get) =>
+    (JSON.parse(key) as ReadonlyArray<readonly [EnvironmentId, ThreadId]>).some(
+      ([environmentId, threadId]) => get(threadTasksAtom(environmentId)).get(threadId)?.asks,
+    ),
+  ).pipe(Atom.withLabel("web-any-thread-task-asks")),
+);
+
+/** Whether a task led by one of these threads waits on the user. */
+export const useAnyTaskAsks = (
+  threads: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly id: ThreadId }>,
+) =>
+  useAtomValue(
+    threads.length === 0
+      ? NOTHING_ASKS
+      : anyTaskAsksAtom(JSON.stringify(threads.map((one) => [one.environmentId, one.id]))),
+  );
 
 const DAY_MS = 86_400_000;
 
