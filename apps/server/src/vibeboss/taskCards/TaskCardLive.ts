@@ -271,7 +271,7 @@ const make = Effect.gen(function* () {
             "\n\n这是系统通知，不是用户的新要求。用户这一轮说的事还没做完的，先全部做完，再顺带说这件。"
           : m.text,
       attachments: m.attachments ?? [],
-      ...(superAgent ? { modelSelection: yield* superAgent.selection } : {}),
+      ...(superAgent ? { modelSelection: yield* superAgent.selection(undefined) } : {}),
       ...Actions.messageDelivery(m, !!thread.pendingRuntimeRequest),
     });
   }, Effect.mapError(undelivered));

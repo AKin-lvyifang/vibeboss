@@ -17,6 +17,8 @@ import { threadId } from "./Identity.ts";
 import * as TestClock from "effect/testing/TestClock";
 import * as Model from "../taskCards/TaskCardModel.ts";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import { OrchestratorProviderSelectionBusyError } from "../../orchestration-v2/Orchestrator.ts";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import * as Exit from "effect/Exit";
@@ -1046,17 +1048,45 @@ it.live("H6: retains image-only turns and restores the preferred provider on ret
     expect((yield* a.claim(request(2))).modelSelection).toEqual(preferred);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
-it.live("speaks with the model its settings show, not the one a page still had", () =>
+it.live("keeps the model picked in the conversation until the default changes", () =>
   Effect.gen(function* () {
     const a = yield* machine("A");
     yield* a.open();
     const chosen = { instanceId, model: "chosen" };
     yield* a.cards.agent.handlers[M.vibebossSuperAgentConfigure]({ modelSelection: chosen });
-    const stale = { instanceId, model: "stale" };
-    const sent = yield* a.host.intake({ ...message("next"), modelSelection: stale });
-    expect(sent.modelSelection).toEqual(chosen);
-    // Task notices skip the intake and ask for it themselves.
-    expect(yield* a.host.selection).toEqual(chosen);
+    // Task notices skip the intake and ask for the conversation's model themselves.
+    expect(yield* a.host.selection(undefined)).toEqual(chosen);
+    const picked = { instanceId, model: "picked" };
+    const sent = yield* a.host.intake({ ...message("next"), modelSelection: picked });
+    expect(sent.modelSelection).toEqual(picked);
+    // A pick in the conversation leaves the default alone.
+    expect((yield* a.state).modelSelection).toEqual(chosen);
+    yield* a.host.engine.dispatch({
+      type: "thread.model-selection.set",
+      commandId: CommandId.make("pick"),
+      threadId,
+      modelSelection: picked,
+    });
+    expect(yield* a.host.selection(undefined)).toEqual(picked);
+    // While a reply is being written, the new default waits for it to end.
+    const engine = a.host.engine as { dispatch: typeof a.host.engine.dispatch };
+    const real = engine.dispatch;
+    let refused = 0;
+    const applied = yield* Deferred.make<void>();
+    engine.dispatch = (command) => {
+      if (command.type !== "thread.model-selection.set") return real(command);
+      if (refused++ === 0)
+        return Effect.fail(
+          new OrchestratorProviderSelectionBusyError({ commandId: command.commandId, threadId }),
+        );
+      return real(command).pipe(Effect.tap(() => Deferred.succeed(applied, undefined)));
+    };
+    const later = { instanceId, model: "later" };
+    yield* a.cards.agent.handlers[M.vibebossSuperAgentConfigure]({ modelSelection: later });
+    expect(yield* a.host.selection(undefined)).toEqual(picked);
+    yield* Deferred.await(applied);
+    expect(yield* a.host.selection(undefined)).toEqual(later);
+    engine.dispatch = real;
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 it.live("H5: a stranded asking record does not block a new explicit request", () =>

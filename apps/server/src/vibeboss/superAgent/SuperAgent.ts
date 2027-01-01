@@ -76,6 +76,8 @@ export type Host = {
     SuperAgentError
   >;
   ensure: (selection: ModelSelection) => Effect.Effect<void, SuperAgentError>;
+  /** Gives the conversation this model, unless a newer choice comes first. */
+  follow: (selection: ModelSelection) => Effect.Effect<void, SuperAgentError>;
 };
 const notHost = () => new SuperAgentError({ code: "not_host", detail: "主电脑不在线。" });
 export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
@@ -233,11 +235,13 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
         )
           return yield* unavailable();
       }
-      return yield* update((current) => ({
+      const next = yield* update((current) => ({
         ...current,
         ...input,
         robotChosen: current.robotChosen || input.robot !== undefined,
       }));
+      if (input.modelSelection) yield* service?.host.follow(input.modelSelection) ?? Effect.void;
+      return next;
     }),
     [M.vibebossSuperAgentOpen]: () => (service ? open(service.host) : unavailable()),
     [M.vibebossSuperAgentClaimHost]: (input) => remote?.claim(input) ?? unavailable(),

@@ -138,7 +138,7 @@ export function pack(input: Input) {
 }
 export function needsFresh(input: {
   steering: boolean;
-  driverChanged: boolean;
+  hostChanged: boolean;
   compacts: boolean;
   age: number;
   chars: number;
@@ -147,7 +147,7 @@ export function needsFresh(input: {
   const { usage } = input;
   return (
     !input.steering &&
-    (input.driverChanged ||
+    (input.hostChanged ||
       (!input.compacts && input.age > day) ||
       (usage?.maxTokens ? usage.usedTokens > 0.6 * usage.maxTokens : input.chars > 400000))
   );

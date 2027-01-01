@@ -59,18 +59,6 @@ export const superAgentWaitingCountAtom = Atom.make((get) => {
 
 export const useSuperAgentWaitingCount = () => useAtomValue(superAgentWaitingCountAtom);
 
-const noModelAtom = Atom.make(null);
-const modelAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get) =>
-      AsyncResult.getOrElse(get(atoms.state({ environmentId, input: {} })), () => null)
-        ?.modelSelection ?? null,
-  ).pipe(Atom.withLabel(`web-super-agent-model:${environmentId}`)),
-);
-/** What its conversation sends with. The thread itself keeps the model of its last turn. */
-export const useSuperAgentModel = (environmentId: EnvironmentId | null) =>
-  useAtomValue(environmentId === null ? noModelAtom : modelAtom(environmentId));
-
 const statesAtom = environmentAtomList("web-super-agent-states", (environmentId) =>
   atoms.state({ environmentId, input: {} }),
 );

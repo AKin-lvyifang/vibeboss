@@ -526,8 +526,6 @@ export interface ChatComposerHandle {
 export interface ChatComposerProps {
   /** Instead of the usual words in an empty composer. */
   placeholder?: string | undefined;
-  /** The Super Agent has its own model, and nothing else to choose. */
-  superAgent?: { readonly controls: React.ReactNode } | undefined;
   /** Shown as a side chat or workflow thread in another thread's panel. */
   embedded: boolean;
   /** Runs on each edit of the message, but not of an answer to a question. */
@@ -602,6 +600,7 @@ export interface ChatComposerProps {
 
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
+  showContextUsage: boolean;
   contextWindow: ContextWindowSnapshot | null;
 
   resolvedTheme: "light" | "dark";
@@ -1499,7 +1498,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // so collapsing would leave the surface empty and squashed beneath it.
   const isComposerCollapsedMobile =
     isMobileViewport &&
-    props.superAgent === undefined &&
     keys.length === 0 &&
     !forceExpandedOnMobile &&
     !isComposerFocused &&
@@ -3468,16 +3466,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerControlsCollapsed = isComposerCollapsedMobile;
   // The collapsed mobile web composer keeps a second controls row inside the card.
   const showInlineRestingControls = isComposerCollapsedMobile;
-  const contextRing =
-    settings.showContextUsage && props.superAgent === undefined ? (
-      <VibeBossContextRing
-        key={`context-${composerDraftTargetKey}`}
-        anchor={composerSurfaceRef}
-        usage={props.contextWindow}
-        compactDisabled={compactDisabled}
-        onCompact={onCompactContext}
-      />
-    ) : null;
+  const contextRing = props.showContextUsage ? (
+    <VibeBossContextRing
+      key={`context-${composerDraftTargetKey}`}
+      anchor={composerSurfaceRef}
+      usage={props.contextWindow}
+      compactDisabled={compactDisabled}
+      onCompact={onCompactContext}
+    />
+  ) : null;
   const composerControlsHidden = showInlineRestingControls && !restingControlsVisible;
   // Popovers and menus stack above app modals, so one left open would cover Settings or Usage.
   const composerMenusClosed = composerControlsHidden || hiddenThread || speechInput.freezesEditor;
@@ -3512,7 +3509,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
-  const composerControls = props.superAgent?.controls ?? (
+  const composerControls = (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
         environmentId={environmentId}
@@ -5305,7 +5302,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {offeredPromptSuggestion}
                     </span>
                   ) : (
-                    gt`Ask anything...`
+                    (props.placeholder ?? gt`Ask anything...`)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}

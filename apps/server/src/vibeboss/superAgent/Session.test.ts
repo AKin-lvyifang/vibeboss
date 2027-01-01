@@ -268,7 +268,7 @@ it.effect(
         record: { body: { kind: "remembered", undone: true } },
       });
       expect(undone.chapters.manner).toEqual([]);
-      const trigger = (messageId: string, freshContext: boolean) =>
+      const trigger = (messageId: string, freshContext: boolean, text = "next") =>
         host.intake({
           threadId,
           messageId,
@@ -276,12 +276,20 @@ it.effect(
           type: "message.dispatch",
           dispatchMode: { type: "start_immediately" },
           freshContext,
-        } as Parameters<typeof host.intake>[0]);
+          text,
+          attachments: [],
+        } as unknown as Parameters<typeof host.intake>[0]);
       reads.length = 0;
       const turn = yield* trigger("second", false);
       expect.soft(reads.filter((r) => r.includes("messages"))).toHaveLength(0);
       expect(turn.freshContext).toBe(true);
       expect(yield* host.isAuto(turn.messageId)).toBe(true);
+      // Another agent in the same conversation takes the usual handoff, however full it was.
+      runs[0]!.providerInstanceId = ProviderInstanceId.make("other");
+      expect((yield* trigger("switched", false)).freshContext).toBe(false);
+      runs[0]!.providerInstanceId = instanceId;
+      // A new session would leave nothing to compact.
+      expect((yield* trigger("compact", false, "/compact")).freshContext).toBe(false);
       runs.push({
         ...runs[0]!,
         ordinal: 2,

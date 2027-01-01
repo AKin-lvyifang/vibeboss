@@ -3,8 +3,13 @@ import * as Replica from "./Replica.ts";
 import { HANDOVER_REFUSAL } from "../../orchestration-v2/UserFacingErrors.ts";
 import * as Tools from "./Tools.ts";
 import { CommandId, type MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import {
+  isCompactionCommandMessage,
+  type OrchestrationV2Command,
+} from "@t3tools/contracts/orchestrationV2";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -12,12 +17,17 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Config from "../../config.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { resolveRuntimeMode } from "../../mcp/delegatedTaskModes.ts";
-import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
+import {
+  OrchestratorProviderSelectionBusyError,
+  OrchestratorV2,
+} from "../../orchestration-v2/Orchestrator.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
@@ -58,6 +68,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
   const environment = yield* ServerEnvironment;
   const environmentId = yield* environment.getEnvironmentId;
   const sql = yield* SqlClient.SqlClient;
+  const scope = yield* Effect.scope;
   const env = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | Config.ServerConfig | ServerSettingsService
   >();
@@ -121,10 +132,45 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         .pipe(Effect.asVoid, Effect.mapError(Profile.failed));
     },
   });
+  const busyError = Schema.is(OrchestratorProviderSelectionBusyError);
+  let follows = 0;
+  /** A new default model reaches the conversation too, after the reply that is being written. */
+  const follow = Effect.fn("SuperAgent.follow")(function* (modelSelection: ModelSelection) {
+    const mine = ++follows;
+    const before = (yield* engine.getThreadShell(threadId))?.modelSelection;
+    if (!before) return;
+    const apply = Effect.gen(function* () {
+      const current = (yield* engine.getThreadShell(threadId))?.modelSelection;
+      // A later choice, here or in the conversation, wins over one that still waits.
+      if (mine !== follows || !current || !modelSelectionsEqual(current, before)) return;
+      if (modelSelectionsEqual(current, modelSelection)) return;
+      yield* engine.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(
+          "super-agent-model:" + mine + ":" + (yield* Clock.currentTimeMillis),
+        ),
+        threadId,
+        modelSelection,
+      });
+    });
+    yield* apply.pipe(
+      Effect.catchIf(busyError, () =>
+        apply.pipe(
+          Effect.retry({
+            while: busyError,
+            schedule: Schedule.spaced("2 seconds").pipe(Schedule.upTo({ duration: "1 day" })),
+          }),
+          Effect.catch((cause) => Effect.logWarning("Super Agent kept its model", cause)),
+          Effect.forkIn(scope),
+        ),
+      ),
+    );
+  }, Effect.mapError(Profile.failed));
   const local: import("./SuperAgent.ts").Host = {
     environmentId,
     label: environment.getDescriptor.pipe(Effect.map((d) => d.label)),
     choices,
+    follow,
     ensure: Effect.fn("SuperAgent.ensure")(function* (modelSelection) {
       yield* fs.makeDirectory(root, { recursive: true });
       const existing = yield* projects.getById(projectId);
@@ -137,7 +183,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         });
       else if (existing.value.workspaceRoot !== root)
         return yield* Profile.error("conflict", "专属项目目录已变化。");
-      if (yield* engine.getThreadShell(threadId)) return;
+      if (yield* engine.getThreadShell(threadId)) return yield* follow(modelSelection);
       const provider = (yield* registry.getProviders).find(
         (p) => p.instanceId === modelSelection.instanceId,
       );
@@ -185,33 +231,37 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     }>`SELECT pending,json_extract(pending,'$.merge') AS merge FROM vibeboss_super_agent_peer WHERE pending IS NOT NULL AND json_extract(pending,'$.retired') IS NULL LIMIT 1`;
     return row;
   });
-  /** What its settings show, or a usable one while that agent is not. */
-  const selection = Effect.gen(function* () {
-    const chosen = (yield* agent.state).modelSelection;
+  /** The conversation's model, or the default one while that agent cannot be used. */
+  const selection = Effect.fn("SuperAgent.selection")(function* (
+    asked: ModelSelection | undefined,
+  ) {
     const available = yield* choices;
-    const usable = available.drivers.some(
-      (d) => d.available && d.providerInstanceId === chosen?.instanceId,
-    );
-    const modelSelection = usable ? chosen : available.modelSelection;
+    const modelSelection =
+      [
+        asked ?? (yield* engine.getThreadShell(threadId))?.modelSelection,
+        (yield* agent.state).modelSelection,
+      ].find((choice) =>
+        available.drivers.some((d) => d.available && d.providerInstanceId === choice?.instanceId),
+      ) ?? available.modelSelection;
     return modelSelection ?? (yield* Profile.error("unavailable", "请先添加可用的智能体。"));
-  });
+  }, Effect.mapError(Profile.failed));
   const intake = Effect.fn("SuperAgent.intake")(function* (command: Command) {
     const config = yield* agent.state;
     if (config.handover?.phase === "preparing")
       return yield* Profile.error("conflict", HANDOVER_REFUSAL);
     if (config.host?.environmentId !== environmentId) return yield* Profile.notHost();
-    // A page sends the model of the thread, which is still the one before the settings changed.
     if (
       command.deliveryIntent !== "steer" &&
       command.dispatchMode.type !== "steer_active" &&
       config.modelSelection
     )
-      command = { ...command, modelSelection: yield* selection };
+      command = { ...command, modelSelection: yield* selection(command.modelSelection) };
     if (
       command.freshContext ||
       command.deliveryIntent === "steer" ||
       command.dispatchMode.type === "steer_active" ||
-      command.idleCompaction
+      command.idleCompaction ||
+      isCompactionCommandMessage({ ...command, role: "user" })
     )
       return command;
     if (yield* pending) {
@@ -226,6 +276,9 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     const previous = runs.at(-1);
     const selected = command.modelSelection ?? config.modelSelection;
     if (!previous || !selected) return command;
+    const hostChanged = Date.parse(config.host.claimedAt) > previous.requestedAt.epochMilliseconds;
+    // Another agent takes over with the usual handoff, as in any thread.
+    if (!hostChanged && previous.providerInstanceId !== selected.instanceId) return command;
     const provider = providerThreads.find((p) => p.id === previous.providerThreadId);
     const compact = turnItems
       .filter(
@@ -242,9 +295,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     const now = yield* Clock.currentTimeMillis;
     const context = {
       steering: false,
-      driverChanged:
-        previous.providerInstanceId !== selected.instanceId ||
-        Date.parse(config.host.claimedAt) > previous.requestedAt.epochMilliseconds,
+      hostChanged,
       age: now - (previous.completedAt ?? previous.requestedAt).epochMilliseconds,
       compacts: !!compact || provider?.driver === "codex" || provider?.driver === "claudeAgent",
       chars: 0,

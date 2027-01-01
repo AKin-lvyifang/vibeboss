@@ -225,13 +225,11 @@ import { useStore } from "zustand";
 import { superAgentChatRows } from "@t3tools/client-runtime/vibeboss-super-agent-chat";
 import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { ChatTaskCardScope } from "./vibeboss/superAgent/chat/ChatTaskCardScope";
-import { SuperAgentComposerControls } from "./vibeboss/superAgent/chat/SuperAgentComposerModel";
 import { SuperAgentHeader } from "./vibeboss/superAgent/chat/SuperAgentHeader";
 import {
   SuperAgentHostBar,
   type SuperAgentSender,
 } from "./vibeboss/superAgent/chat/SuperAgentHostBar";
-import { useSuperAgentModel } from "./vibeboss/superAgent/superAgentState";
 import { useSuperAgentSendStore } from "./vibeboss/superAgent/chat/superAgentSend";
 import { shallow } from "zustand/vanilla/shallow";
 import { useShallow } from "zustand/react/shallow";
@@ -655,7 +653,6 @@ export default function ChatView(props: ChatViewProps) {
   } = props;
   const embedded = parentPanel !== undefined;
   const superAgent = isSuperAgent({ threadId });
-  const superAgentModel = useSuperAgentModel(superAgent ? environmentId : null);
   const superAgentSenderRef = useRef<SuperAgentSender>(null);
   const superAgentFinding = useSuperAgentSendStore((state) => superAgent && state.finding);
   const view = useOwnerWindow();
@@ -1636,13 +1633,12 @@ export default function ChatView(props: ChatViewProps) {
   const selectedProviderByThreadId = composerModelSelectionApplies ? composerActiveProvider : null;
   // A handoff can start in the detail projection before the shell catches up.
   const composerThreadModelSelection =
-    superAgentModel ??
-    (serverProjection &&
+    serverProjection &&
     serverProjection.thread.modelSelection.instanceId !== activeThread?.modelSelection.instanceId &&
     serverLatestRun?.requestedAt &&
     serverLatestRun.requestedAt > (activeThread?.latestRun?.requestedAt ?? "")
       ? serverProjection.thread.modelSelection
-      : activeThread?.modelSelection);
+      : activeThread?.modelSelection;
   const threadProvider =
     composerThreadModelSelection?.instanceId ??
     activeProjectDefaultModelSelection?.instanceId ??
@@ -2495,6 +2491,8 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
   const detailsCardThread = embedded || superAgent ? null : activeThreadRef;
+  // The details card shows the context with this setting off, and the Super Agent has no card.
+  const showContextUsage = settings.showContextUsage || superAgent;
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
@@ -4725,14 +4723,6 @@ export default function ChatView(props: ChatViewProps) {
                                 embedded={embedded}
                                 {...(superAgent && {
                                   placeholder: gt`Give it to the Super Agent`,
-                                  superAgent: {
-                                    controls: (
-                                      <SuperAgentComposerControls
-                                        environmentId={environmentId}
-                                        threadId={threadId}
-                                      />
-                                    ),
-                                  },
                                 })}
                                 onPromptEdit={prepareWorktreeOnEdit}
                                 canOperateThread={canOperateThread}
@@ -4840,8 +4830,9 @@ export default function ChatView(props: ChatViewProps) {
                                 projectName={activeProject?.title}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}
+                                showContextUsage={showContextUsage}
                                 contextWindow={
-                                  settings.showContextUsage && contextWindowIsSelectedProviders
+                                  showContextUsage && contextWindowIsSelectedProviders
                                     ? activeContextWindow
                                     : null
                                 }

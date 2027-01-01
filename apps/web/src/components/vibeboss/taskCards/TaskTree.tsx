@@ -6,7 +6,7 @@ import {
   taskCardTree,
 } from "@t3tools/client-runtime/vibeboss-task-cards";
 import { T, useGT, Var } from "gt-react";
-import { CheckIcon, CircleMinusIcon, FolderIcon, XIcon } from "lucide-react";
+import { CheckIcon, FolderIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { Spinner } from "~/components/ui/spinner";
@@ -27,9 +27,9 @@ function RoleState(props: {
     case "done":
       return <CheckIcon aria-label={gt`Done`} role="img" />;
     case "failed":
-      return <XIcon aria-label={gt`Failed`} role="img" />;
+      return <XIcon aria-label={gt`Failed`} role="img" className="text-destructive" />;
     case "stopped":
-      return <CircleMinusIcon aria-label={gt`Stopped`} role="img" />;
+      return <XIcon aria-label={gt`Stopped`} role="img" className="text-destructive" />;
   }
 }
 

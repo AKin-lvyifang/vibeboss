@@ -151,7 +151,7 @@ it.effect("omits the dedicated project from pairing and refuses a pre-existing p
 it("never resets steering, respects successful compaction and differentiates a clear from an automatic fresh session", () => {
   const base = {
     steering: false,
-    driverChanged: false,
+    hostChanged: false,
     age: day * 2,
     compacts: true,
     chars: 300,
@@ -159,10 +159,10 @@ it("never resets steering, respects successful compaction and differentiates a c
   };
   expect(Delivery.needsFresh(base)).toBe(false);
   expect(Delivery.needsFresh({ ...base, compacts: false })).toBe(true);
-  expect(Delivery.needsFresh({ ...base, driverChanged: true })).toBe(true);
+  expect(Delivery.needsFresh({ ...base, hostChanged: true })).toBe(true);
   expect(Delivery.needsFresh({ ...base, usage: { usedTokens: 61, maxTokens: 100 } })).toBe(true);
   expect(Delivery.needsFresh({ ...base, usage: null, chars: 400001 })).toBe(true);
-  expect(Delivery.needsFresh({ ...base, steering: true, driverChanged: true })).toBe(false);
+  expect(Delivery.needsFresh({ ...base, steering: true, hostChanged: true })).toBe(false);
 });
 
 it("separates the project purpose from its latest activity even without a description", () => {

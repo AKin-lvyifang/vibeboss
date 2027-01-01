@@ -128,7 +128,7 @@ function End(props: {
 }
 
 /** How a task's thread says that a member was stopped. Null in a thread without a task. */
-export function useMemberStoppedText(): string | null {
+function useMemberStoppedText(): string | null {
   const gt = useGT();
   const task = useThreadTask();
   if (task === null) return null;
