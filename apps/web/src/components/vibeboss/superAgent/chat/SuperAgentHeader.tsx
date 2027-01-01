@@ -61,12 +61,12 @@ function SuperAgentHeaderView(props: SuperAgentHeaderViewProps) {
       <button
         type="button"
         className={`${css.headerButton} ${css.memory}`}
-        aria-label={gt`Global memory`}
+        aria-label={gt`Agent profile`}
         onClick={props.onOpenMemory}
       >
         <BookmarkIcon aria-hidden />
         <span className={css.wideOnly}>
-          <T>Global memory</T>
+          <T>Agent profile</T>
         </span>
       </button>
       {!props.panelOpen && (

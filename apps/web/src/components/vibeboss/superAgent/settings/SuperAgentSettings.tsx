@@ -182,7 +182,7 @@ export function SuperAgentSettingsView({
           </SettingLine>
         </div>
       </SettingsSection>
-      <SettingsSection title={gt`Global memory`}>
+      <SettingsSection title={gt`Agent profile`}>
         <SettingLink
           id="super-agent-memory"
           icon={<BrainIcon aria-hidden className="size-4" />}

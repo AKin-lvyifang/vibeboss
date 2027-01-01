@@ -17,6 +17,7 @@ import { textDirection } from "~/textDirection";
 import { LakeScene, PixelGlyph } from "./PixelPictures";
 import {
   editedIndex,
+  groupPassages,
   layoutPassage,
   type PassageEdit,
   type ProfileChapters,
@@ -40,6 +41,7 @@ function Pieces({ pieces }: { readonly pieces: readonly TextPiece[] }) {
     const key = offset;
     offset += piece.text.length;
     if (piece.marked) return <mark key={key}>{piece.text}</mark>;
+    if (piece.strong) return <strong key={key}>{piece.text}</strong>;
     return (
       <span key={key} className={piece.unbroken ? "whitespace-nowrap" : undefined}>
         {piece.text}
@@ -68,16 +70,7 @@ function PassageText({
       </>
     );
   }
-  return (
-    <>
-      <Pieces pieces={layout.first} />
-      {layout.rest.length > 0 ? (
-        <span className={styles.rest}>
-          <Pieces pieces={layout.rest} />
-        </span>
-      ) : null}
-    </>
-  );
+  return <Pieces pieces={layout.pieces} />;
 }
 
 function StoryHeading({
@@ -376,15 +369,22 @@ export function ProfileJournal({
   } else if (passages.length === 0) {
     body = <p className={cn(styles.prose, "cursor-auto")}>{emptyText}</p>;
   } else {
-    body = passages.map((passage, index) => (
-      // Passages have no state of their own, and keeping their place keeps the focus on it.
-      // oxlint-disable-next-line react/no-array-index-key
-      <div key={index} className={styles.passage}>
-        {passage.card === undefined ? null : (
-          <StoryHeading card={passage.card} onOpenTask={onOpenTask} />
-        )}
-        {renderPassage(passage, index)}
-      </div>
+    body = groupPassages(passages).map((group) => (
+      <section key={group.at} className={styles.group}>
+        {group.heading === undefined ? null : <h3 dir="auto">{group.heading}</h3>}
+        <ul>
+          {group.passages.map((passage, offset) => (
+            // Passages have no state of their own, and keeping their place keeps the focus on it.
+            // oxlint-disable-next-line react/no-array-index-key
+            <li key={offset} className={styles.passage}>
+              {passage.card === undefined ? null : (
+                <StoryHeading card={passage.card} onOpenTask={onOpenTask} />
+              )}
+              {renderPassage(passage, group.at + offset)}
+            </li>
+          ))}
+        </ul>
+      </section>
     ));
   }
 

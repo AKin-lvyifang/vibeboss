@@ -77,20 +77,12 @@
 }
 
 .main {
-  display: grid;
+  display: flex;
   flex: 1;
-  place-items: center;
-  align-content: center;
   min-height: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
   padding: clamp(12px, 3.8vh, 44px) clamp(16px, 4cqw, 56px) clamp(38px, calc(10vh - 24px), 100px);
-}
-/* `align-content: center` would push the top of a tall page out of reach. */
-@supports (align-content: safe center) {
-  .main {
-    align-content: safe center;
-  }
 }
 
 .book {
@@ -101,8 +93,13 @@
   isolation: isolate;
   display: grid;
   grid-template-columns: var(--left) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   width: min(100%, 1008px);
-  min-height: clamp(526px, 56cqw, 612px);
+  /* As tall as the window allows. The robot stays, and only the right page's text scrolls. */
+  height: 100%;
+  min-height: 500px;
+  max-height: 760px;
+  margin: auto;
   border-radius: var(--round);
   box-shadow: var(--leaf-shadow);
 }
@@ -604,16 +601,22 @@
 }
 
 .entry {
-  --leading: clamp(30px, 3.35cqw, 37px);
+  --leading: 27px;
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: calc(var(--leading) * 0.64);
+  flex: 1;
+  gap: 22px;
   min-width: 0;
-  margin-top: clamp(22px, 3.4cqw, 36px);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Out to the edge of the page, which leaves the pencils their room. */
+  margin-right: calc(0px - var(--outer));
+  padding: clamp(18px, 2.4cqw, 26px) var(--outer) 18px 0;
   outline: none;
   color: var(--ink);
-  font-size: clamp(16px, 1.56cqw, 17px);
+  font-size: 15px;
   line-height: var(--leading);
 }
 .entry[data-turned] {
@@ -630,24 +633,44 @@
     transform: none;
   }
 }
+.group {
+  flex: none;
+}
+.group h3 {
+  margin-bottom: 6px;
+  color: var(--foreground);
+  font-size: 16px;
+  font-weight: 650;
+}
+.group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
 .passage {
   position: relative;
   min-width: 0;
+  padding-left: 16px;
+}
+.passage::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--leading) / 2 - 2px);
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  background: var(--info);
 }
 .prose {
   position: relative;
   display: block;
   width: 100%;
   border-radius: 0;
-  background-image: repeating-linear-gradient(
-    transparent 0 calc(var(--leading) - 1px),
-    color-mix(in srgb, var(--line) 75%, transparent) calc(var(--leading) - 1px) var(--leading)
-  );
   cursor: text;
   letter-spacing: 0.015em;
   overflow-wrap: anywhere;
   text-align: start;
-  text-wrap: balance;
+  text-wrap: pretty;
   user-select: text;
   white-space: pre-wrap;
 }
@@ -696,7 +719,12 @@ button.prose::after {
 }
 /* Ruled lines while the text is on its way. */
 .blank {
+  flex: none;
   height: calc(var(--leading) * 2);
+  background-image: repeating-linear-gradient(
+    transparent 0 calc(var(--leading) - 1px),
+    color-mix(in srgb, var(--line) 75%, transparent) calc(var(--leading) - 1px) var(--leading)
+  );
 }
 .notice {
   display: flex;
@@ -808,11 +836,12 @@ button.prose::after {
 .foot {
   position: relative;
   display: grid;
-  flex: 1;
+  flex: none;
   align-items: end;
   justify-items: center;
-  min-height: clamp(85px, 10.5cqw, 119px);
-  padding-bottom: 22px;
+  height: clamp(74px, 8.6cqw, 96px);
+  border-top: 1px solid var(--line);
+  padding-bottom: 18px;
 }
 .folio {
   display: flex;
@@ -993,19 +1022,18 @@ button.prose::after {
   font-size: 15px;
   font-weight: bolder;
 }
-.record del {
-  display: block;
-  margin: 2px 0;
+.replaced {
   color: var(--muted-foreground);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  text-decoration: line-through;
 }
-.record p {
-  color: var(--ink);
-  font-size: 15px;
-  line-height: 1.75;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+.record :global(.chat-markdown) :is(h1, h2, h3) {
+  margin-block: 14px 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.record :global(.chat-markdown) > :first-child {
+  margin-top: 0;
 }
 
 @container (min-width: 656px) {
@@ -1020,17 +1048,6 @@ button.prose::after {
     right: -24px;
   }
 }
-@container (min-width: 750px) {
-  .rest {
-    display: block;
-  }
-}
-@container (max-width: 880px) {
-  .story + .prose .rest {
-    display: inline;
-  }
-}
-
 @container (max-width: 900px) {
   .book {
     --left: 33%;
@@ -1115,6 +1132,10 @@ button.prose::after {
     --outer: 22px;
     --scene: clamp(168px, 48cqw, 230px);
     grid-template-columns: 100%;
+    grid-template-rows: none;
+    height: auto;
+    min-height: 0;
+    max-height: none;
     max-width: 466px;
     margin-inline: auto;
   }
@@ -1207,10 +1228,10 @@ button.prose::after {
     width: 16px;
     height: 16px;
   }
+  /* One column: the whole page scrolls, robot and all. */
   .entry {
-    --leading: 30px;
-    gap: 18px;
-    margin-top: 20px;
+    flex: none;
+    overflow: visible;
   }
   .pencil {
     right: -16px;
@@ -1220,7 +1241,7 @@ button.prose::after {
     opacity: 0.55;
   }
   .foot {
-    min-height: 102px;
+    height: 102px;
   }
   .imprint {
     right: -4px;

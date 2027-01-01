@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   editedIndex,
+  groupPassages,
   layoutPassage,
   levelUpTimeline,
   meterFill,
@@ -21,6 +22,18 @@ describe("marks", () => {
     expect(stripMarks("你是==方哥==，==产品经理==")).toBe("你是方哥，产品经理");
   });
 
+  it("tells stressed words from marked ones, also after an edit", () => {
+    const source = "**合并**前==先问你==。";
+    expect(splitMarks(source)).toEqual([
+      { text: "合并", marked: false, strong: true },
+      { text: "前", marked: false },
+      { text: "先问你", marked: true },
+      { text: "。", marked: false },
+    ]);
+    expect(stripMarks(source)).toBe("合并前先问你。");
+    expect(restoreMarks("合并和发版前先问你。", source)).toBe("**合并**和发版前==先问你==。");
+  });
+
   it("puts marks back on the phrases an edit kept, and only on those", () => {
     const source = "你是==方哥==，==产品经理==。";
     expect(restoreMarks("产品经理方哥，方哥拍视频。", source)).toBe(
@@ -32,31 +45,10 @@ describe("marks", () => {
 });
 
 describe("layoutPassage", () => {
-  const text = (pieces: readonly { text: string }[]) => pieces.map((piece) => piece.text).join("");
-
-  it("breaks a long passage after its first sentence and keeps the marks", () => {
-    const layout = layoutPassage(
-      "==我先说结论==，再说为什么。你看不懂的词我不用，非用不可就当场解释一句。",
-      [],
-    );
-    if (layout.kind !== "prose") throw new Error("expected prose");
-    expect(text(layout.first)).toBe("我先说结论，再说为什么。");
-    expect(layout.first[0]).toEqual({ text: "我先说结论", marked: true });
-    expect(text(layout.rest)).toBe("你看不懂的词我不用，非用不可就当场解释一句。");
-  });
-
-  it.each([
-    "你是方哥，产品经理，没写过代码。业余做自己的软件，也拍视频。",
-    "你让我转话，我先听懂再补全，不原样照搬。",
-    "第一行写得很长很长很长很长很长很长很长。\n第二行也写得很长很长很长很长很长。",
-  ])("leaves %s in one piece", (passage) => {
-    expect(layoutPassage(passage, [])).toMatchObject({ kind: "prose", rest: [] });
-  });
-
   it("keeps a short clause that ends the first sentence on one line", () => {
     const layout = layoutPassage("你是==方哥==，产品经理，没写过代码。业余做自己的软件。", []);
     if (layout.kind !== "prose") throw new Error("expected prose");
-    expect(layout.first).toEqual([
+    expect(layout.pieces).toEqual([
       { text: "你是", marked: false },
       { text: "方哥", marked: true },
       { text: "，产品经理，", marked: false },
@@ -105,6 +97,22 @@ describe("experience", () => {
     const [, , , burst] = levelUpTimeline(superAgentLevel([]), superAgentLevel(["small"]));
     expect(burst!.level).toEqual({ level: 2, points: 0, target: 112 });
   });
+});
+
+it("groups neighbours under one heading and keeps their places in the chapter", () => {
+  const passages = [
+    { id: "a", text: "" },
+    { id: "b", text: "", group: "汇报" },
+    { id: "c", text: "", group: "汇报" },
+    { id: "d", text: "", group: "验收" },
+  ];
+  expect(
+    groupPassages(passages).map(({ at, heading, passages: own }) => [at, heading, own.length]),
+  ).toEqual([
+    [0, undefined, 1],
+    [1, "汇报", 2],
+    [3, "验收", 1],
+  ]);
 });
 
 describe("editedIndex", () => {

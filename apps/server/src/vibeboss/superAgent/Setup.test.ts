@@ -48,10 +48,11 @@ const env = makeMcpTestBaseLayer({
     }),
   ]),
 });
-const answer = (...items: { text: string; sourceId: number }[]) =>
-  Effect.succeed({ transcription: JSON.stringify({ items }) });
-const manner = { text: "我先报结论。", sourceId: 1 };
-const story = { text: "我们完成了周刊。", sourceId: 1 };
+const answer = (transcription: string) => Effect.succeed({ transcription });
+const manner = "## 怎么汇报\n- 我**先报结论**。\n- 我用表格。";
+const story = "**周刊上线**：weekly 已发布。";
+/** Both parts are written at the same time, so a fake model answers by what it was asked. */
+const asksForStory = (input: { prompt: string }) => input.prompt.includes("一起做成");
 const resetsAt = "2099-01-01T00:00:00.000Z";
 const failure = Effect.fail(
   new TextGenerationError({
@@ -78,8 +79,10 @@ const fixture = Effect.fn("Setup.fixture")(function* (personal = "", common = ""
   const controls = {
     available: true,
     exhausted: false,
-    generate: (() =>
-      answer(manner)) as TextGeneration["Service"]["generateTranscriptionPostProcessing"],
+    generate: ((input) =>
+      answer(
+        asksForStory(input) ? "- " + story : manner,
+      )) as TextGeneration["Service"]["generateTranscriptionPostProcessing"],
   };
   const prompts: TranscriptionPostProcessingInput[] = [];
   const install = Effect.gen(function* () {
@@ -195,18 +198,16 @@ it.effect(
       yield* f.project("empty", "# 现状\n");
       yield* f.host.profile.write({ path: "current.md", content: "private self" });
       const gate = yield* Deferred.make<void>();
-      f.controls.generate = () =>
-        f.prompts.length === 1
-          ? Deferred.await(gate).pipe(
-              Effect.andThen(
-                answer(
-                  manner,
-                  { sourceId: 5, text: "我先发报告。" },
-                  { sourceId: 6, text: "编造" },
-                ),
-              ),
-            )
-          : answer(...Array.from({ length: 6 }, (_, i) => ({ ...story, text: story.text + i })));
+      f.controls.generate = (input) =>
+        Deferred.await(gate).pipe(
+          Effect.andThen(
+            answer(
+              asksForStory(input)
+                ? "好的\n" + Array.from({ length: 6 }, (_, i) => `- ${story}${i}`).join("\n")
+                : "```markdown\n" + manner + "\n```",
+            ),
+          ),
+        );
       const ready = yield* Deferred.make<void>();
       const progress: number[] = [];
       const subscriber = yield* f.handlers[M.vibebossSuperAgentSubscribe]().pipe(
@@ -237,26 +238,28 @@ it.effect(
         ["projects", 1],
         ["saving", undefined],
       ]);
-      expect(state.notes.slice(0, 4).map((n) => [n.text, n.source.kind])).toEqual([
-        ["中文", "personal"],
-        ["直接", "personal"],
-        [manner.text, "personal"],
-        ["我先发报告。", "lessons"],
+      expect(state.notes.filter((n) => n.chapter === "manner")).toEqual([
+        { chapter: "manner", text: manner },
       ]);
-      expect(state.notes).toHaveLength(9);
-      expect(state.notes[4]?.source).toEqual({ kind: "project", title: "weekly" });
+      expect(state.notes.filter((n) => n.chapter === "story").map((n) => n.text)).toEqual(
+        Array.from({ length: 5 }, (_, i) => story + i),
+      );
       expect(f.prompts).toHaveLength(2);
+      const [forStory, forManner] = [
+        f.prompts.find(asksForStory)!,
+        f.prompts.find((p) => !asksForStory(p))!,
+      ];
       expect(f.prompts[0]!.modelSelection).toEqual({ instanceId, model: "mini" });
-      for (const s of ["中文", "简短", "先问", "active"]) expect(f.prompts[0]!.prompt).toContain(s);
-      for (const s of ["已发布", "已校对"]) expect(f.prompts[1]!.prompt).toContain(s);
+      for (const s of ["中文", "简短", "先问", "active"]) expect(forManner.prompt).toContain(s);
+      for (const s of ["已发布", "已校对"]) expect(forStory.prompt).toContain(s);
       expect(f.prompts.map((p) => p.prompt).join("")).not.toMatch(
         /unclassified|superseded|private |archived material/u,
       );
       const profile = yield* f.host.profile.get;
-      expect(profile.chapters.manner.map((p) => p.text)).toEqual([
-        "private self",
-        manner.text,
-        "我先发报告。",
+      expect(profile.chapters.manner.map((p) => [p.group, p.text])).toEqual([
+        [undefined, "private self"],
+        ["怎么汇报", "我**先报结论**。"],
+        ["怎么汇报", "我用表格。"],
       ]);
       expect(profile.chapters.story).toHaveLength(5);
       expect(profile.chapters.story[0]?.card).toBeUndefined();
@@ -296,8 +299,8 @@ it.effect("bounds the whole project input and gives each nonempty project room",
     for (let i = 0; i < 8; i++) expect(prompt).toContain("site" + i);
     expect(prompt).not.toContain("文".repeat(81));
     const material = prompt.split("\n").find((line) => line.startsWith("[{"))!;
-    const sizes = (JSON.parse(material) as Array<{ title: string; text: string }>).map(
-      (m) => Array.from(m.title + m.text).length,
+    const sizes = (JSON.parse(material) as Array<{ source: string; text: string }>).map(
+      (m) => Array.from(m.source + m.text).length,
     );
     expect(sizes.every((n) => n > 3600 && n <= 3750)).toBe(true);
     expect(sizes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(30000);
@@ -311,24 +314,20 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* fixture("简短");
       yield* f.project("weekly", "已发布");
-      f.controls.generate = () =>
-        f.prompts.length === 1 ? answer(manner) : Effect.succeed({ transcription: "not JSON" });
+      f.controls.generate = (input) => answer(asksForStory(input) ? "没有按格式回答" : manner);
       yield* f.start();
       const failed = yield* f.finished;
       expect(failed.failure).toEqual({ reason: "failed" });
-      expect(failed.finished.at(-1)?.step).toBe("lessons");
+      expect(failed.finished.at(-1)?.step).toBe("projects");
+      expect(failed.notes).toEqual([{ chapter: "manner", text: manner }]);
       expect((yield* f.enter()).setup).toMatchObject({ phase: "failed", entered: true });
       const resumed = yield* f.install;
       expect((yield* resumed.agent.state).setup?.entered).toBe(true);
-      f.controls.generate = () => answer(story);
+      f.controls.generate = () => answer("- " + story);
       expect((yield* resumed.start()).setup).toMatchObject({ phase: "running", entered: false });
-      expect((yield* resumed.finished).notes.map((n) => n.text)).toEqual([
-        "简短",
-        manner.text,
-        story.text,
-      ]);
+      expect((yield* resumed.finished).notes.map((n) => n.text)).toEqual([manner, story]);
       expect(f.prompts).toHaveLength(3);
-      expect(f.prompts[1]?.prompt).toBe(f.prompts[2]?.prompt);
+      expect(f.prompts[2]?.prompt).toBe(f.prompts.find(asksForStory)?.prompt);
     }).pipe(Effect.scoped, Effect.provide(env)),
 );
 
@@ -363,9 +362,9 @@ it.effect(
       const prior = "原".repeat(3988);
       yield* profile.write({ path: "current.md", content: prior });
       const notes: SuperAgentSetup["notes"] = [
-        { chapter: "manner", source: { kind: "rules" }, text: manner.text },
-        { chapter: "manner", source: { kind: "personal" }, text: "整条放不下的内容不能被截断。" },
-        { chapter: "story", source: { kind: "project", title: "weekly" }, text: story.text },
+        { chapter: "manner", text: "我先报结论。" },
+        { chapter: "manner", text: "整条放不下的内容不能被截断。" },
+        { chapter: "story", text: story },
       ];
       const retry = Effect.fn("Setup.retry")(function* (count: number) {
         yield* f.agent.update((s) => ({
@@ -394,8 +393,8 @@ it.effect(
       yield* retry(3);
       yield* retry(3);
       const result = yield* profile.get;
-      expect(result.chapters.manner.map((p) => p.text)).toEqual([prior, manner.text]);
-      expect(result.chapters.story.map((p) => p.text)).toEqual([story.text]);
+      expect(result.chapters.manner.map((p) => p.text)).toEqual([prior, "我先报结论。"]);
+      expect(result.chapters.story.map((p) => p.text)).toEqual([story]);
       const changes = yield* profile.history;
       expect(changes).toHaveLength(3);
       for (const change of changes.slice(0, 2))
@@ -408,4 +407,31 @@ it.effect(
       expect((yield* profile.get).chapters.story).toEqual([]);
       expect(f.prompts).toHaveLength(0);
     }).pipe(Effect.scoped, Effect.provide(env)),
+);
+
+it.effect("writes the first memory as headings and lists, and one undo takes all of it back", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("简短");
+    yield* f.start();
+    yield* f.finished;
+    const { profile } = f.host;
+    const file = f.host.root + "/.vibeboss-memory/current.md";
+    expect(yield* f.fs.readFileString(file)).toBe(manner);
+    const [change] = yield* profile.history;
+    expect(change).toMatchObject({ after: manner, undoable: true });
+    yield* profile.undo({
+      changeId: change!.id,
+      expectedRevision: (yield* profile.get).revision,
+    });
+    expect(yield* f.fs.readFileString(file)).toBe("");
+  }).pipe(Effect.scoped, Effect.provide(env)),
+);
+
+it.effect("takes a plain answer that there is nothing to write", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("简短");
+    f.controls.generate = () => answer("无");
+    yield* f.start();
+    expect(yield* f.finished).toMatchObject({ phase: "done", notes: [] });
+  }).pipe(Effect.scoped, Effect.provide(env)),
 );

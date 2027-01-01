@@ -7,6 +7,7 @@ import {
 import { part, plural, T, useGT } from "gt-react";
 import { useState } from "react";
 
+import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { TaskStepCheck } from "~/components/vibeboss/taskCards/parts";
@@ -15,22 +16,14 @@ import { useChapterLabels } from "../profile/profileLabels";
 import css from "./superAgentWelcome.module.css";
 import { useSetupFailureText } from "./superAgentWelcomeState";
 
-const PERCENT = [6, 22, 38, 54, 80, 100];
-const CHAPTERS: readonly SuperAgentChapter[] = ["about", "manner", "story"];
+/** Reading takes a moment. Writing the two parts is what takes the time. */
+const READ_PERCENT = 8;
+const PART_PERCENT = 30;
 
 /** Everything was read and there was nothing in it. */
 export const hasNoMemories = ({ finished, notes }: SuperAgentSetup) =>
   notes.length === 0 &&
   finished.filter(({ count }) => count === 0).length === SUPER_AGENT_SETUP_STEPS.length - 1;
-
-function useSourceLabels(): Readonly<Record<"personal" | "rules" | "lessons", string>> {
-  const gt = useGT();
-  return {
-    personal: gt`Personal memory`,
-    rules: gt`Common rules`,
-    lessons: gt`Pitfall memory`,
-  };
-}
 
 function useCountText() {
   const gt = useGT();
@@ -47,9 +40,11 @@ function Steps({ setup }: { readonly setup: SuperAgentSetup }) {
   const gt = useGT();
   const countText = useCountText();
   const labels = {
-    ...useSourceLabels(),
+    personal: gt`Personal memory`,
+    rules: gt`Common rules`,
+    lessons: gt`Pitfall memory`,
     projects: gt`Project memory`,
-    saving: gt`Write the first memory`,
+    saving: gt`Sum it up`,
   };
   const done = setup.phase === "done";
   const finished = new Map(setup.finished.map(({ step, count }) => [step, count]));
@@ -77,55 +72,41 @@ function Steps({ setup }: { readonly setup: SuperAgentSetup }) {
   );
 }
 
-const keyOf = (chapter: SuperAgentChapter, index: number) => `${chapter}:${index}`;
-const notesOf = ({ notes }: SuperAgentSetup, chapter: SuperAgentChapter) =>
-  notes.filter((note) => note.chapter === chapter);
-
+/** What it wrote, as one document: how it works, then what the two did together. */
 function Notes({ setup }: { readonly setup: SuperAgentSetup }) {
   const chapters = useChapterLabels();
-  const sources = useSourceLabels();
-  // What was there when the page opened stands still; only new ones rise in.
+  const textOf = (chapter: SuperAgentChapter) =>
+    setup.notes.filter((note) => note.chapter === chapter).map((note) => note.text);
+  const stories = textOf("story");
+  const parts = [
+    { chapter: "manner", text: textOf("manner").join("\n\n") },
+    {
+      chapter: "story",
+      text:
+        stories.length === 0
+          ? ""
+          : `## ${chapters.story}\n${stories.map((story) => `- ${story}`).join("\n")}`,
+    },
+  ] as const;
+  // What was there when the page opened stands still; only a new part rises in.
   const [seen] = useState(
-    () =>
-      new Set(
-        CHAPTERS.flatMap((chapter) =>
-          notesOf(setup, chapter).map((_, index) => keyOf(chapter, index)),
-        ),
-      ),
+    () => new Set(parts.filter(({ text }) => text !== "").map(({ chapter }) => chapter)),
   );
-  if (hasNoMemories(setup)) return setup.phase === "done" ? null : <div className={css.bone} />;
-  return CHAPTERS.map((chapter) => {
-    const notes = notesOf(setup, chapter);
-    if (notes.length === 0 && setup.phase === "done") return null;
-    return (
-      <div key={chapter}>
-        <h3>{chapters[chapter]}</h3>
-        {notes.length === 0 ? (
-          <div className={css.awaited}>
-            <div className={css.bone} />
-          </div>
-        ) : (
-          <ul>
-            {notes.map(({ text, source }, index) => {
-              const key = keyOf(chapter, index);
-              return (
-                <li
-                  key={key}
-                  className={seen.has(key) ? undefined : css.rise}
-                  style={{ animationDelay: `${index * 90}ms` }}
-                >
-                  <span dir="auto">{text}</span>
-                  <small dir="auto">
-                    {source.kind === "project" ? source.title : sources[source.kind]}
-                  </small>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+  return parts.map(({ chapter, text }) =>
+    text === "" ? (
+      setup.phase === "done" ? null : (
+        <div key={chapter} className={css.awaited} aria-hidden>
+          <div className={css.bone} />
+          <div className={css.bone} />
+          <div className={css.bone} />
+        </div>
+      )
+    ) : (
+      <div key={chapter} className={seen.has(chapter) ? undefined : css.rise}>
+        <ChatMarkdown text={text} cwd={undefined} />
       </div>
-    );
-  });
+    ),
+  );
 }
 
 export function WelcomeMemory(props: {
@@ -138,8 +119,13 @@ export function WelcomeMemory(props: {
   const gt = useGT();
   const failureText = useSetupFailureText();
   const { phase } = setup;
+  const empty = phase === "done" && hasNoMemories(setup);
   const percent =
-    phase === "done" ? 100 : PERCENT[Math.min(setup.finished.length, PERCENT.length - 1)]!;
+    phase === "done"
+      ? 100
+      : 2 +
+        setup.finished.length * READ_PERCENT +
+        new Set(setup.notes.map((note) => note.chapter)).size * PART_PERCENT;
   return (
     <>
       <div className={css.progress} data-failed={phase === "failed" || undefined}>
@@ -163,9 +149,16 @@ export function WelcomeMemory(props: {
             </p>
           )}
         </section>
-        <section className={css.notes}>
-          <Notes setup={setup} />
-        </section>
+        {empty ? null : (
+          <section
+            className={css.notes}
+            // A long document scrolls, so the keyboard has to reach it.
+            tabIndex={0}
+            aria-label={gt`Agent profile`}
+          >
+            <Notes setup={setup} />
+          </section>
+        )}
       </div>
       <footer className={css.footer}>
         {phase === "failed" && (

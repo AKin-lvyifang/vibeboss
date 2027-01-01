@@ -2491,8 +2491,6 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
   const detailsCardThread = embedded || superAgent ? null : activeThreadRef;
-  // The details card shows the context with this setting off, and the Super Agent has no card.
-  const showContextUsage = settings.showContextUsage || superAgent;
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
@@ -4688,7 +4686,7 @@ export default function ChatView(props: ChatViewProps) {
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving || superAgentFinding}
-                          aria-busy={queuedRunEdit.isSaving}
+                          aria-busy={queuedRunEdit.isSaving || superAgentFinding}
                         >
                           <div className="relative z-10">
                             {showProviderSubagentBar ? (
@@ -4830,9 +4828,8 @@ export default function ChatView(props: ChatViewProps) {
                                 projectName={activeProject?.title}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}
-                                showContextUsage={showContextUsage}
                                 contextWindow={
-                                  showContextUsage && contextWindowIsSelectedProviders
+                                  settings.showContextUsage && contextWindowIsSelectedProviders
                                     ? activeContextWindow
                                     : null
                                 }

@@ -88,11 +88,19 @@ function inWords(raw: string) {
   const said = lines.filter((line) => !line.startsWith("#"));
   return (said.length ? said : lines).map((line) => line.replace(mark, "")).join("\n");
 }
-export function passages(chapter: SuperAgentChapter, body: string) {
+/** The passages with the headings between them, which hold text but are not passages. */
+function segments(chapter: SuperAgentChapter, body: string) {
   const counts = new Map<string, number>();
+  let group: string | undefined;
   return Array.from(body.matchAll(patterns[chapter])).flatMap((match) => {
     const full = match[0].trim();
-    if (!full || /^#+\s+[^\n]+$/u.test(full)) return [];
+    if (!full) return [];
+    const heading = /^#+\s+([^\n]+)$/u.exec(full)?.[1]?.trim();
+    if (heading) {
+      group = heading;
+      const start = match.index + match[0].indexOf(full);
+      return [{ text: full, id: "", start, offset: start, heading: true }];
+    }
     const text = full.replace(chapter === "about" ? /^[-*]\s+/u : mark, "");
     const count = counts.get(text) ?? 0;
     counts.set(text, count + 1);
@@ -103,10 +111,14 @@ export function passages(chapter: SuperAgentChapter, body: string) {
         id: short(chapter + "\n" + count + "\n" + text),
         start,
         offset: start + full.length - text.length,
+        heading: false,
+        ...(group ? { group } : {}),
       },
     ];
   });
 }
+export const passages = (chapter: SuperAgentChapter, body: string) =>
+  segments(chapter, body).filter((s) => !s.heading);
 // Retain the smallest changed group of lines or entries, not an entire chapter snapshot.
 function difference(before: string, after: string, chapter: SuperAgentChapter) {
   const split = chapter === "story" ? /(?<=\n\n)/u : /(?<=\n)/u;
@@ -133,7 +145,7 @@ function locate(change: Change, body: string) {
   const text = raw.trim();
   const end = start + raw.length;
   // Never undo a substring of a passage that was later extended outside this page.
-  const entries = passages(change.chapter, body);
+  const entries = segments(change.chapter, body);
   const from = start + raw.indexOf(text);
   return (entries.some((p) => p.start === from || p.offset === from) &&
     entries.some((p) => p.offset + p.text.length === from + text.length)) ||
@@ -209,7 +221,7 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
       Effect.flatMap(Rules.resolvePaths, (paths) => History.readLog(paths.dir)),
     );
     for (const chapter of SuperAgentChapter.literals) {
-      for (const { text, id } of passages(chapter, bodies[chapter])) {
+      for (const { text, id, group } of passages(chapter, bodies[chapter])) {
         const number =
           chapter === "story" ? /(?:#|卡号[：: ]*|任务卡\s*)(\d+)/u.exec(text)?.[1] : undefined;
         const source = citations[id]?.card;
@@ -246,6 +258,7 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
         chapters[chapter].push({
           id,
           text,
+          ...(group ? { group } : {}),
           updatedAt: date,
           ...(stored.cardTitle
             ? {
@@ -418,8 +431,8 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
         id: c.id,
         chapter: c.chapter,
         heading: c.heading,
-        before: c.before,
-        after: c.after,
+        before: c.beforeRaw.trim(),
+        after: c.afterRaw.trim(),
         at: c.at,
         undone: c.undone,
         undoable: locate(c, bodies[c.chapter]) >= 0,

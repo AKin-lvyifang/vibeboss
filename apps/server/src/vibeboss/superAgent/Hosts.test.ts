@@ -2269,7 +2269,7 @@ it.live(
           phase: "running",
           entered: false,
           finished: [{ step: "personal", count: 2 }],
-          notes: [{ chapter: "about", source: { kind: "personal" }, text: "short" }],
+          notes: [{ chapter: "manner", text: "short" }],
         },
       }));
       const result = yield* a.claim(request(2));
@@ -2277,7 +2277,7 @@ it.live(
         phase: "failed",
         entered: false,
         finished: [{ step: "personal", count: 2 }],
-        notes: [{ chapter: "about", source: { kind: "personal" }, text: "short" }],
+        notes: [{ chapter: "manner", text: "short" }],
         failure: { reason: "interrupted" },
       });
       yield* a.cards.agent.handlers[M.vibebossSuperAgentSetup]({ action: "enter" });

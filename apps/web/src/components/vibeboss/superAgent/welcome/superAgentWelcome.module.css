@@ -19,6 +19,23 @@
     transform: translateY(-10px);
   }
 }
+.page[data-memory] {
+  display: flex;
+  height: 100%;
+  max-height: 760px;
+  min-height: 0;
+  flex-direction: column;
+
+  & .columns {
+    min-height: 0;
+    flex: 1;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  & .footer {
+    flex: none;
+    margin-top: 20px;
+  }
+}
 .scroll {
   display: flex;
   height: 100%;
@@ -340,39 +357,28 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+/* One document that scrolls in its own frame, so the button below never leaves the screen. */
 .notes {
-  min-height: 330px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
 
-  & h3 {
-    height: 42px;
-    font-weight: 600;
-    line-height: 42px;
+  & > div + div {
+    margin-top: 18px;
   }
-  & ul,
-  & .awaited {
-    min-height: 30px;
-    margin-bottom: 10px;
-  }
-  & li {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 5px 0;
-    line-height: 20px;
-  }
-  & li > span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  & small {
-    max-width: 40%;
-    flex: none;
-    overflow: hidden;
-    color: var(--muted-foreground);
-    font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+}
+.notes :global(.chat-markdown) :is(h1, h2, h3) {
+  margin-block: 18px 6px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.notes :global(.chat-markdown) > :first-child {
+  margin-top: 0;
 }
 .bone {
   width: 58%;
@@ -411,9 +417,13 @@
   .columns[data-memory] {
     grid-template-columns: minmax(0, 1fr);
   }
-  .columns > section > p:not(.failure),
-  .notes {
+  .columns > section > p:not(.failure) {
     min-height: 0;
+  }
+  /* One column: the steps in full, and the document takes what is left. */
+  .page[data-memory] .columns {
+    grid-template-rows: auto minmax(220px, 1fr);
+    gap: 16px;
   }
 }
 @media (max-width: 767.98px) {
@@ -447,12 +457,11 @@
   .progress {
     margin-bottom: 18px;
   }
-  .notes li {
-    flex-direction: column;
-    gap: 0;
+  .steps li {
+    min-height: 32px;
   }
-  .notes small {
-    max-width: 100%;
+  .notes {
+    padding: 14px 16px;
   }
   .footer {
     position: sticky;

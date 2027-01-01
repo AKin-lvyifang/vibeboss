@@ -30,7 +30,7 @@ function useHeadline(setup: SuperAgentSetup): readonly [title: string, text: str
     case "done":
       return hasNoMemories(setup)
         ? [gt`Ready to start`, gt`No earlier memories yet. It remembers more as you use it`]
-        : [gt`The first memory is ready`, gt`You can change it later in Global memory`];
+        : [gt`The first memory is ready`, gt`You can change it later in Agent profile`];
   }
 }
 
@@ -56,7 +56,7 @@ export function SuperAgentWelcome(props: {
     >
       {/* Another page starts at its top, and only the introduction rises in. */}
       <div key={intro ? "intro" : "memory"} className={css.scroll}>
-        <div className={css.page} data-intro={intro || undefined}>
+        <div className={css.page} data-intro={intro || undefined} data-memory={!intro || undefined}>
           <header className={css.head}>
             <div>
               <PixelRobot

@@ -7,19 +7,25 @@ import type {
 export interface TextPiece {
   readonly text: string;
   readonly marked: boolean;
+  /** Written `**so**`, for the words to read first. */
+  readonly strong?: boolean;
   /** Too short to be split over two lines. */
   readonly unbroken?: boolean;
 }
 
-const MARK = /==(\S(?:.*?\S)?)==/g;
+const MARK = /(==|\*\*)(\S(?:.*?\S)?)\1/g;
 
-/** `==word==` is what the Super Agent marked. Everything else is plain text. */
+/** `==word==` is what the Super Agent marked and `**word**` what it stressed. The rest is plain. */
 export function splitMarks(text: string): TextPiece[] {
   const pieces: TextPiece[] = [];
   let end = 0;
   for (const match of text.matchAll(MARK)) {
     if (match.index > end) pieces.push({ text: text.slice(end, match.index), marked: false });
-    pieces.push({ text: match[1]!, marked: true });
+    pieces.push(
+      match[1] === "=="
+        ? { text: match[2]!, marked: true }
+        : { text: match[2]!, marked: false, strong: true },
+    );
     end = match.index + match[0].length;
   }
   if (end < text.length) pieces.push({ text: text.slice(end), marked: false });
@@ -27,12 +33,12 @@ export function splitMarks(text: string): TextPiece[] {
 }
 
 export function stripMarks(text: string): string {
-  return text.replace(MARK, "$1");
+  return text.replace(MARK, "$2");
 }
 
 /** The editor shows no marks, so an edit puts them back on every marked phrase it kept. */
 export function restoreMarks(plain: string, source: string): string {
-  const phrases = splitMarks(source).filter((piece) => piece.marked);
+  const phrases = splitMarks(source).filter((piece) => piece.marked || piece.strong);
   let result = "";
   let rest = plain;
   while (rest !== "") {
@@ -43,7 +49,8 @@ export function restoreMarks(plain: string, source: string): string {
     }
     if (next === null) break;
     const [phrase] = phrases.splice(next.index, 1);
-    result += `${rest.slice(0, next.at)}==${phrase!.text}==`;
+    const sign = phrase!.marked ? "==" : "**";
+    result += `${rest.slice(0, next.at)}${sign}${phrase!.text}${sign}`;
     rest = rest.slice(next.at + phrase!.text.length);
   }
   return result + rest;
@@ -53,20 +60,10 @@ export type PassageLayout =
   | { readonly kind: "terms"; readonly lead: string; readonly terms: readonly string[] }
   | {
       readonly kind: "prose";
-      readonly first: readonly TextPiece[];
-      /** Starts on its own line where the page is wide. */
-      readonly rest: readonly TextPiece[];
+      readonly pieces: readonly TextPiece[];
     };
 
-// A line at the page's widest holds 33 full-width characters.
-const LINE_WIDTH = 32;
 const SENTENCE_END = /[。！？]/;
-
-function fullWidthLength(text: string): number {
-  let width = 0;
-  for (const char of text) width += char.codePointAt(0)! >= 0x2e80 ? 1 : 0.5;
-  return width;
-}
 
 /** The passage that lists the user's own words: a lead ending in a colon, then the words. */
 function layoutTerms(text: string, words: readonly string[]) {
@@ -110,34 +107,27 @@ function keepShortClause(pieces: readonly TextPiece[]): TextPiece[] {
   ].filter(({ text }) => text !== "");
 }
 
-/** A passage too long for one line breaks after its first sentence rather than mid-sentence. */
 export function layoutPassage(text: string, words: readonly string[]): PassageLayout {
-  const plain = stripMarks(text);
-  const terms = layoutTerms(plain, words);
-  if (terms !== null) return terms;
-  const pieces = splitMarks(text);
-  const sentenceEnd = plain.search(SENTENCE_END) + 1;
-  if (
-    sentenceEnd === 0 ||
-    sentenceEnd === plain.length ||
-    plain.includes("\n") ||
-    fullWidthLength(plain) <= LINE_WIDTH
-  ) {
-    return { kind: "prose", first: keepShortClause(pieces), rest: [] };
-  }
-  const first: TextPiece[] = [];
-  const rest: TextPiece[] = [];
-  let offset = 0;
-  for (const piece of pieces) {
-    const cut = Math.min(Math.max(sentenceEnd - offset, 0), piece.text.length);
-    if (cut > 0) first.push({ ...piece, text: piece.text.slice(0, cut) });
-    if (cut < piece.text.length) rest.push({ ...piece, text: piece.text.slice(cut) });
-    offset += piece.text.length;
-  }
-  return { kind: "prose", first, rest };
+  return (
+    layoutTerms(stripMarks(text), words) ?? {
+      kind: "prose",
+      pieces: keepShortClause(splitMarks(text)),
+    }
+  );
 }
 
 export type ProfileChapters = SuperAgentProfile["chapters"];
+
+/** Neighbours under the same heading stand together. `at` is the first one's place in the chapter. */
+export function groupPassages(passages: readonly SuperAgentPassage[]) {
+  const groups: { at: number; heading: string | undefined; passages: SuperAgentPassage[] }[] = [];
+  for (const [at, passage] of passages.entries()) {
+    const last = groups.at(-1);
+    if (last && last.heading === passage.group) last.passages.push(passage);
+    else groups.push({ at, heading: passage.group, passages: [passage] });
+  }
+  return groups;
+}
 
 export interface PassageEdit {
   readonly id: string;

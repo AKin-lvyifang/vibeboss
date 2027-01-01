@@ -600,7 +600,6 @@ export interface ChatComposerProps {
 
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
-  showContextUsage: boolean;
   contextWindow: ContextWindowSnapshot | null;
 
   resolvedTheme: "light" | "dark";
@@ -3466,7 +3465,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerControlsCollapsed = isComposerCollapsedMobile;
   // The collapsed mobile web composer keeps a second controls row inside the card.
   const showInlineRestingControls = isComposerCollapsedMobile;
-  const contextRing = props.showContextUsage ? (
+  const contextRing = settings.showContextUsage ? (
     <VibeBossContextRing
       key={`context-${composerDraftTargetKey}`}
       anchor={composerSurfaceRef}

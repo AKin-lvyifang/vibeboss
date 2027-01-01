@@ -65,10 +65,11 @@ const READ: SuperAgentSetup = {
     { step: "projects", count: 5 },
   ],
   notes: [
-    { chapter: "about", text: "Works as a product manager", source: { kind: "personal" } },
-    { chapter: "manner", text: "Ask before merging", source: { kind: "rules" } },
-    { chapter: "manner", text: "Never pick a design", source: { kind: "lessons" } },
-    { chapter: "story", text: "Push was fixed", source: { kind: "project", title: "EchoInk" } },
+    {
+      chapter: "manner",
+      text: "## Asking\n- **Merging** waits for you\n- Reports start with the result",
+    },
+    { chapter: "story", text: "**Push fixed**: EchoInk sends again" },
   ],
 };
 const DONE: SuperAgentSetup = {
@@ -167,20 +168,14 @@ it("walks its sample card up to the merge, which the user decides without any re
 it("shows what was read, also after a visit to another page", async () => {
   const { app, router, guide } = await openWelcome(READ);
   await using _app = app;
-  await expect.element(guide.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "80");
+  await expect.element(guide.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "94");
   for (const text of ["14 items", "9 items", "23 items", "5 projects"]) {
     await expect.element(guide.getByText(text, { exact: true })).toBeVisible();
   }
-  for (const [text, source] of [
-    ["Works as a product manager", "Personal memory"],
-    ["Ask before merging", "Common rules"],
-    ["Never pick a design", "Pitfall memory"],
-    ["Push was fixed", "EchoInk"],
-  ] as const) {
-    await expect
-      .element(guide.getByRole("listitem").filter({ hasText: text }))
-      .toHaveTextContent(`${text}${source}`);
-  }
+  for (const name of ["Asking", "Our story"])
+    await expect.element(guide.getByRole("heading", { name })).toBeVisible();
+  for (const text of ["Merging waits for you", "Push fixed: EchoInk sends again"])
+    await expect.element(guide.getByRole("listitem").filter({ hasText: text })).toBeVisible();
 
   await router.navigate({ to: "/super-agent", search: { page: "profile" } });
   await expect.element(guide).not.toBeInTheDocument();
@@ -199,6 +194,24 @@ it("lies over the tasks on a narrow window too, and gives them back at the end",
   await button("Get started").click();
   await expect.element(guide).not.toBeInTheDocument();
   await expect.element(tasks).toBeVisible();
+});
+
+it.each([
+  [1440, 900],
+  [1000, 560],
+  [390, 700],
+])("keeps the button on screen under a long document at %i by %i", async (width, height) => {
+  const { app, guide, button } = await openWelcome({
+    ...DONE,
+    notes: [
+      { chapter: "manner", text: `## Asking\n${"- One more rule to keep in mind\n".repeat(60)}` },
+    ],
+  });
+  await using _app = app;
+  await page.viewport(width, height);
+  await expect.element(button("Get started")).toBeInViewport({ ratio: 1 });
+  const document = guide.getByRole("region", { name: "Agent profile" }).element();
+  expect(document.scrollHeight).toBeGreaterThan(document.clientHeight);
 });
 
 it("goes in once, and leaves the cursor in the composer", async () => {
@@ -266,7 +279,9 @@ it("has nothing to show for someone without memories", async () => {
   await using _app = app;
   await expect.element(guide.getByText("Ready to start")).toBeVisible();
   await expect.element(guide.getByText("None", { exact: true })).toHaveLength(4);
-  await expect.element(guide.getByText("About you")).not.toBeInTheDocument();
+  await expect
+    .element(guide.getByRole("region", { name: "Agent profile" }))
+    .not.toBeInTheDocument();
   await expect.element(button("Get started")).toBeEnabled();
 });
 

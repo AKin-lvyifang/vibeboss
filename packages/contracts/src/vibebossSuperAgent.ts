@@ -110,17 +110,8 @@ export const SuperAgentSetup = Schema.Struct({
   finished: Schema.Array(
     Schema.Struct({ step: SuperAgentSetupStep, count: Schema.optionalKey(NonNegativeInt) }),
   ),
-  /** What it remembers so far, for the user to read along. */
-  notes: Schema.Array(
-    Schema.Struct({
-      chapter: SuperAgentChapter,
-      text: Schema.String,
-      source: Schema.Union([
-        Schema.Struct({ kind: Schema.Literals(["personal", "rules", "lessons"]) }),
-        Schema.Struct({ kind: Schema.Literal("project"), title: Schema.String }),
-      ]),
-    }),
-  ),
+  /** What it wrote so far, in Markdown: one note on how it works and one for each shared story. */
+  notes: Schema.Array(Schema.Struct({ chapter: SuperAgentChapter, text: Schema.String })),
   failure: Schema.optionalKey(
     Schema.Struct({
       reason: Schema.Literals(["quota", "unavailable", "interrupted", "failed"]),
@@ -173,8 +164,10 @@ export type SuperAgentState = typeof SuperAgentState.Type;
 
 export const SuperAgentPassage = Schema.Struct({
   id: Id,
-  /** `==word==` marks what to highlight. Nothing is highlighted without marks. */
+  /** `==word==` marks what to highlight and `**word**` what to stress. The rest is plain. */
   text: Schema.String,
+  /** The heading it stands under. Passages in a row with the same one belong together. */
+  group: Schema.optionalKey(Schema.String),
   updatedAt: Schema.optionalKey(IsoDateTime),
   /** Story passages open the card they came from. */
   card: Schema.optionalKey(

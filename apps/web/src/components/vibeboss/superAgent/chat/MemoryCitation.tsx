@@ -13,6 +13,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { type ChatTaskCards, useLiveChatTaskCards } from "./chatTaskCards";
+import { stripMarks } from "../profile/profile.logic";
 import css from "./superAgentChat.module.css";
 
 /** Sent within one reply when a citation opens, so the one open before it closes. */
@@ -91,7 +92,7 @@ function LiveCitation({
         // Below the whole paragraph, whichever part of it was clicked.
         createPortal(
           <span className={css.quote}>
-            <span>{cited.text}</span>
+            <span>{stripMarks(cited.text)}</span>
             <span>{said(cited.source, cited.at)}</span>
           </span>,
           block,

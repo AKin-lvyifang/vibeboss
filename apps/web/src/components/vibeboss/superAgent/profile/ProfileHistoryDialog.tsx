@@ -3,9 +3,10 @@ import { useGT } from "gt-react";
 import { CheckIcon, Undo2Icon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog";
-import { changeTime, stripMarks } from "./profile.logic";
+import { changeTime } from "./profile.logic";
 import { useChapterLabels } from "./profileLabels";
 import styles from "./SuperAgentProfile.module.css";
 
@@ -50,8 +51,12 @@ function Change({
         ) : null}
       </div>
       <strong>{change.chapter === "story" ? change.heading : labels[change.chapter]}</strong>
-      <del dir="auto">{stripMarks(change.before)}</del>
-      <p dir="auto">{stripMarks(change.after)}</p>
+      {change.before === "" ? null : (
+        <div className={styles.replaced}>
+          <ChatMarkdown text={change.before} cwd={undefined} />
+        </div>
+      )}
+      {change.after === "" ? null : <ChatMarkdown text={change.after} cwd={undefined} />}
     </section>
   );
 }

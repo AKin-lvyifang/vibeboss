@@ -1,7 +1,8 @@
 import type { SuperAgentLevel, SuperAgentRobot } from "@t3tools/contracts/vibebossSuperAgent";
 import type { TaskCardRef } from "@t3tools/contracts/vibebossTaskCards";
+import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { BookOpenIcon, HistoryIcon } from "lucide-react";
+import { ArrowLeftIcon, HistoryIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -44,6 +45,7 @@ export interface SuperAgentProfilePageProps {
 /** The Super Agent's notebook. Shows what it is given and reports what the user does. */
 export function SuperAgentProfilePage(props: SuperAgentProfilePageProps) {
   const gt = useGT();
+  const navigate = useNavigate();
   const { profile } = props;
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -56,10 +58,15 @@ export function SuperAgentProfilePage(props: SuperAgentProfilePageProps) {
     <div className={cn(styles.palette, styles.page)}>
       <WorkspacePageHeader electron={isElectron} className={styles.header}>
         <h1>
-          <BookOpenIcon aria-hidden />
-          {gt({
-            context: "page about the Super Agent: what it is like and what it knows",
-          })`Profile`}
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Back to the Super Agent`}
+            onClick={() => void navigate({ to: "/super-agent" })}
+          >
+            <ArrowLeftIcon aria-hidden />
+          </Button>
+          {gt`Agent profile`}
         </h1>
         <Button
           variant="ghost-muted"
