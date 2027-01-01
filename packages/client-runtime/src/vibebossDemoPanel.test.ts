@@ -27,6 +27,7 @@ import {
   placeDemoPosition,
   removeDemoPosition,
   sameDemoPositions,
+  showDemoPositions,
 } from "./vibebossDemoPanel.ts";
 
 const id = (letter: string) => `00000000-0000-4000-8000-00000000000${letter}`;
@@ -90,6 +91,21 @@ it("places a version once, trading places with the slot it came from", () => {
   // The same version id in another thread is another draft.
   expect(placeDemoPosition(positions, { ...outside, versionId: A }, 2)[0]).toEqual(local(A));
   expect(sameDemoPositions(positions, placeDemoPosition(positions, local(A), 0))).toBe(true);
+});
+
+it("shows the drafts of a question first and keeps the others and what is being made", () => {
+  const blank = [null, null, null];
+  expect(showDemoPositions(blank, [outside], new Set())).toEqual([outside, null, null]);
+  const positions = [local(A), null, local(B), outside];
+  expect(showDemoPositions(positions, [outside, local(C)], new Set([1]))).toEqual([
+    outside,
+    null,
+    local(C),
+    local(A),
+    local(B),
+  ]);
+  const ten = Array.from({ length: 10 }, (_, index) => local(`v${index}`));
+  expect(showDemoPositions(ten, [outside], new Set())).toEqual([outside, ...ten.slice(0, 9)]);
 });
 
 it("empties one of three slots, but takes a fourth away and closes the gap", () => {

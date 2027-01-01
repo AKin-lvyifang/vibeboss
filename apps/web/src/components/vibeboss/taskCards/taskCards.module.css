@@ -1971,6 +1971,11 @@ button.node {
     margin-right: 0;
   }
 }
+@media (max-width: 639.98px) {
+  [data-slot="dialog-popup"]:has(> .dialogHead) {
+    border-radius: 16px 16px 0 0;
+  }
+}
 @media (max-width: 430px) {
   .ideaBar > .segments svg {
     display: none;
@@ -1988,7 +1993,7 @@ button.node {
     height: 66px;
     padding: 10px 12px;
   }
-  .head .pr {
+  :is(.head, .chatCard) .pr {
     height: 28px;
   }
   .node {

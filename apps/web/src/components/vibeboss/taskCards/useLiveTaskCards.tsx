@@ -14,6 +14,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { type TaskCard, TaskCardError } from "@t3tools/contracts/vibebossTaskCards";
 import { useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -24,6 +25,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { AgentIcon, providerModelLabel } from "~/components/chat/VibeBossThreadTeam";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
+import { showDemosBeside } from "~/components/vibeboss/VibeBossDemoPanelState";
 import { readRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
 import { useClientSettings } from "~/hooks/useSettings";
 import { randomUUID } from "~/lib/utils";
@@ -346,8 +348,19 @@ export function useLiveTaskCards(threadRef: ScopedThreadRef | null): TaskCardSou
     },
     // Designs and plans live in the thread that made them.
     openView: ({ environmentId, card }, target) => {
-      const threadId = card.ask?.demoVersions?.[0]?.threadId ?? card.leadThreadId;
+      const versions = card.ask?.demoVersions;
+      const threadId = versions?.[0]?.threadId ?? card.leadThreadId;
       if (threadId === null) return;
+      // The Super Agent's own panel shows designs of other threads, so the user stays with it.
+      if (target === "demo" && threadRef !== null && isSuperAgent(threadRef)) {
+        showDemosBeside(threadRef, {
+          ref: scopeThreadRef(environmentId, threadId),
+          versionIds: versions?.map(({ versionId }) => versionId) ?? null,
+        });
+        useTaskCardStore.setState({ details: null });
+        useRightPanelStore.getState().open(threadRef, "demo");
+        return;
+      }
       const planFile = target === "plan" ? taskPlanFile(card) : null;
       if (planFile !== null) {
         useRightPanelStore.getState().openFile(scopeThreadRef(environmentId, threadId), planFile);

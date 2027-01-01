@@ -86,6 +86,10 @@ const record = (recordId: string, ids: ReadonlyArray<string>, planVersion?: numb
       ...(planVersion === undefined ? {} : { planVersion }),
     },
   }) satisfies TaskCardRecord;
+const sent = (recordId: string, ids: ReadonlyArray<string>, planVersion?: number) => {
+  const row = record(recordId, ids, planVersion);
+  return { ...row, body: { ...row.body, sent: "click" } } satisfies TaskCardRecord;
+};
 const lookup = (entries: ReadonlyArray<TaskCardEntry>) => (card: TaskCardRecordCard) =>
   entries.find((one) => one.key === taskCardKey(card.environmentId, card.id)) ?? null;
 
@@ -170,13 +174,37 @@ describe("cardRecordParts", () => {
     ]);
   });
 
-  it("folds several drafts into one line once they were sent and shown again", () => {
-    const drafts = record("r1", ["a", "b"]);
-    const places = taskCardPlaces([drafts, record("r2", ["a"]), record("r3", ["b"])]);
-    const find = lookup([entry("a"), entry("b")]);
+  it("folds drafts into one line once a later row says they were sent out", () => {
+    const one = record("r1", ["a"], 1);
+    const two = record("r2", ["b", "c"], 1);
+    const rows = [one, two, sent("r3", ["a"]), sent("r4", ["b", "c"]), record("r5", ["a"])];
+    const places = taskCardPlaces(rows);
+    const find = lookup([entry("a"), entry("b"), entry("c")]);
+    const parts = rows.map((row) => cardRecordParts(row, places, find));
+    expect(parts[0]).toMatchObject([{ kind: "sent", cards: [{ id: "a" }] }]);
+    expect(parts[1]).toMatchObject([{ kind: "sent", cards: [{ id: "b" }, { id: "c" }] }]);
+    expect(parts[2]).toMatchObject([{ kind: "folded" }]);
+    expect(parts[3]).toMatchObject([{ kind: "card" }, { kind: "card" }]);
+  });
+
+  it("keeps the drafts of a row that were not sent out, with their button", () => {
+    const drafts = record("r1", ["a", "b", "c"]);
+    const places = taskCardPlaces([drafts, sent("r2", ["a", "c"])]);
+    const find = lookup([entry("a"), entry("b", { status: "draft" }), entry("c")]);
     expect(cardRecordParts(drafts, places, find)).toMatchObject([
-      { kind: "sent", cards: [{ id: "a" }, { id: "b" }] },
+      { kind: "sent", cards: [{ id: "a" }, { id: "c" }] },
+      { kind: "card", card: { id: "b" }, draft: null },
     ]);
+  });
+
+  it("tells a draft that was sent out from one that was replaced before that", () => {
+    const first = record("r1", ["a"], 1);
+    const second = record("r2", ["a"], 2);
+    const places = taskCardPlaces([first, second, sent("r3", ["a"], 2)]);
+    // The plan changed once more while the task was under way.
+    const find = lookup([entry("a", { planVersion: 3 })]);
+    expect(cardRecordParts(first, places, find)).toMatchObject([{ kind: "replaced" }]);
+    expect(cardRecordParts(second, places, find)).toMatchObject([{ kind: "sent" }]);
   });
 
   it("sends several drafts with the button of the last one", () => {

@@ -18,6 +18,7 @@ import {
   placeDemoPosition,
   removeDemoPosition,
   sameDemoPositions,
+  showDemoPositions,
 } from "@t3tools/client-runtime/vibeboss-demo-panel";
 import { type EnvironmentId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -36,7 +37,7 @@ import { VIBEBOSS_DEMO_PAGE_PARAM } from "@t3tools/shared/vibebossDemoPage";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { FolderIcon, LayoutGrid } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { resolveAssetUrl, useAssetUrlState } from "~/assets/assetUrls";
@@ -70,7 +71,12 @@ import { canCaptureDemo, captureDemo, uploadDemoScreenshot } from "./demoScreens
 import { useLiveChatTaskCards } from "./superAgent/chat/chatTaskCards";
 import { useDemoThreads, useExternalDemos } from "./useExternalDemos";
 import { useDemoLibrary } from "./VibeBossDemoLibrary";
-import { useDemoPanelState } from "./VibeBossDemoPanelState";
+import {
+  showDemosBeside,
+  useDemoPanelState,
+  useWantedDemos,
+  type WantedDemos,
+} from "./VibeBossDemoPanelState";
 import {
   type DemoDraft,
   type DemoSource,
@@ -232,13 +238,17 @@ export function DemoPanel(props: DemoPanelProps) {
   const versions = library.versions ?? [];
   const versionById = new Map(versions.map((version) => [version.id, version]));
 
+  const wanted = useWantedDemos(threadRef);
   const external = useExternalDemos(
     visible
-      ? positions.flatMap((position) =>
-          position?.environmentId && position.threadId
-            ? [scopeThreadRef(position.environmentId, position.threadId)]
-            : [],
-        )
+      ? [
+          ...positions.flatMap((position) =>
+            position?.environmentId && position.threadId
+              ? [scopeThreadRef(position.environmentId, position.threadId)]
+              : [],
+          ),
+          ...(wanted === null ? [] : [wanted.ref]),
+        ]
       : [],
   );
   const authorRefOf = (ref: ScopedThreadRef, authorId: string | null | undefined) =>
@@ -549,6 +559,38 @@ export function DemoPanel(props: DemoPanelProps) {
           }),
     });
   };
+
+  const showWanted = ({ ref, versionIds }: WantedDemos, from: VibeBossDemoSnapshot) => {
+    const isOwn = scopedThreadKey(ref) === scopedThreadKey(threadRef);
+    const shown = (
+      versionIds ??
+      demoPositionsOf(from, tenSlots).flatMap((position) =>
+        position === null || position.threadId ? [] : [position.versionId],
+      )
+    ).map((versionId) => (isOwn ? { versionId } : { versionId, ...ref }));
+    const [first] = shown;
+    if (first === undefined) return;
+    const inProgress = new Set(
+      drafts.flatMap((draft, index) =>
+        draft !== null && positions[index] === null ? [index] : [],
+      ),
+    );
+    const next = showDemoPositions(positions, shown, inProgress);
+    const select = next.indexOf(first);
+    library.close();
+    if (sameDemoPositions(positions, next)) panel.select(select);
+    else void commit(next, { select, message: null });
+  };
+  const wantedFrom =
+    wanted === null ? null : (external.get(scopedThreadKey(wanted.ref))?.snapshot ?? null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a question about drafts opens this panel, which can place them only once both threads' drafts were read.
+  useEffect(() => {
+    if (!visible || wanted === null || snapshot === null) return;
+    const mayPlace = arrangeable && tenSlots;
+    if (mayPlace && wantedFrom === null) return;
+    showDemosBeside(threadRef, null);
+    if (mayPlace && wantedFrom !== null) showWanted(wanted, wantedFrom);
+  });
 
   const place = (draftKey: string, index: number) => {
     const from = drafts.findIndex((draft) => draft?.key === draftKey);

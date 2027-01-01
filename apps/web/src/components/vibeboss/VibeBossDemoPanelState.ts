@@ -1,4 +1,6 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { demoSelection } from "@t3tools/client-runtime/vibeboss-demo-panel";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 
 interface DemoPanelState {
@@ -34,3 +36,19 @@ export function useDemoPanelState(key: string, filled: ReadonlyArray<boolean>) {
     setNote: (note: string) => update(key, { note }),
   };
 }
+
+export interface WantedDemos {
+  /** The thread the drafts were handed in to. */
+  readonly ref: ScopedThreadRef;
+  /** Null means those its own panel shows. */
+  readonly versionIds: ReadonlyArray<string> | null;
+}
+
+/** Drafts a panel was asked to show, by the thread it is beside, until it has placed them. */
+const useWantedDemosStore = create<Readonly<Record<string, WantedDemos | null>>>(() => ({}));
+
+export const showDemosBeside = (panel: ScopedThreadRef, wanted: WantedDemos | null) =>
+  useWantedDemosStore.setState({ [scopedThreadKey(panel)]: wanted });
+
+export const useWantedDemos = (panel: ScopedThreadRef) =>
+  useWantedDemosStore((store) => store[scopedThreadKey(panel)] ?? null);

@@ -545,12 +545,16 @@ export const TaskCardRecord = Schema.Struct({
   recordId: Id,
   threadId: ThreadId,
   revision: NonNegativeInt,
+  /** The last click on this row did not get through. The row is as it was before it. */
+  deliveryError: Schema.optionalKey(Schema.Literals(["withdraw", "choose", "move"])),
   body: Schema.Union([
     /** One or more cards, drafts and ideas alike. */
     Schema.Struct({
       kind: Schema.Literal("cards"),
       cards: Schema.Array(RecordCard),
       planVersion: Schema.optionalKey(PositiveInt),
+      /** Shown because these drafts were sent out: with the button, or by what the user wrote. */
+      sent: Schema.optionalKey(Schema.Literals(["click", "reply"])),
     }),
     /** What the lead did to its card's steps, in its own thread. */
     Schema.Struct({
@@ -857,6 +861,8 @@ export const taskCardRpcs = [
         Schema.Struct({ kind: Schema.Literal("withdraw") }),
         Schema.Struct({ kind: Schema.Literal("resend") }),
         Schema.Struct({ kind: Schema.Literal("move"), card: TaskCardRef }),
+        /** The button on these drafts sent them out: shows them again, below the user's "OK". */
+        Schema.Struct({ kind: Schema.Literal("sent"), cards: Schema.Array(TaskCardRef) }),
       ]),
     }),
     success: TaskCardRecord,

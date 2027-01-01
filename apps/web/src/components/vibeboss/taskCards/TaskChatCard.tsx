@@ -183,7 +183,6 @@ export function TaskChatCard(props: {
             className={css.more}
             data-more
             data-steps={showsSteps || undefined}
-            tabIndex={-1}
             onClick={() => host.openDetails(entry)}
           >
             {steps.length === 0 || count <= 3
