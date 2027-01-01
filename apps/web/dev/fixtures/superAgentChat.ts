@@ -65,7 +65,11 @@ type Said =
       readonly yesterday?: true;
     }
   | { readonly it: string; readonly streaming?: true }
-  | { readonly did: Body; readonly recordId?: string }
+  | {
+      readonly did: Body;
+      readonly recordId?: string;
+      readonly deliveryError?: TaskCardRecord["deliveryError"];
+    }
   | { readonly ran: string }
   | { readonly tool: string };
 
@@ -76,9 +80,52 @@ export const PROJECTS = ["VibeBoss", "EchoInk", "Tripplanner"].map((title) => ({
 }));
 const projectOf = (title: string) => PROJECTS.find((each) => each.title === title)?.id ?? null;
 
+/** Ids of handed in drafts are uuids, and so are the options that pick one. */
+export const versionIdOf = (number: number) =>
+  `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
+function withVersions(card: TaskCard): TaskCard {
+  const versions = card.ask?.demoVersions;
+  if (!card.ask || !versions) return card;
+  const idOf = (id: string) =>
+    versions.some(({ versionId }) => versionId === id) ? versionIdOf(Number(id)) : id;
+  return {
+    ...card,
+    ask: {
+      ...card.ask,
+      options: card.ask.options.map((option) => ({ ...option, id: idOf(option.id) })),
+      demoVersions: versions.map((version) => ({
+        ...version,
+        threadId: card.leadThreadId ?? version.threadId,
+        versionId: idOf(version.versionId),
+      })),
+    },
+  };
+}
+/** The same steps before anyone started, as a card shows them right after it was sent out. */
+export function justSent(id: string): Partial<TaskCard> {
+  const [sample] = sampleCards({ now: "", cards: [id as Key] });
+  if (sample === undefined) return {};
+  const { steps, stepsTotal, leadThreadId, lead } = sample.card;
+  return {
+    stepsDone: 0,
+    stepsTotal,
+    leadThreadId,
+    lead,
+    steps: steps.map((step, index) => ({
+      ...step,
+      state: index === 0 ? "doing" : "todo",
+      ...(step.children && {
+        children: step.children.map((child) => ({ ...child, state: "todo" as const })),
+      }),
+    })),
+    stepMarks: Array.from({ length: stepsTotal }, (_, index) => (index === 0 ? "doing" : "todo")),
+  } as Partial<TaskCard>;
+}
+
 const place = (key: Key, over: Partial<TaskCard> = {}): PlacedCard => {
-  const [sample] = sampleCards({ now: "", cards: [key] });
-  if (sample === undefined) throw new Error(`No sample card ${key}`);
+  const [found] = sampleCards({ now: "", cards: [key] });
+  if (found === undefined) throw new Error(`No sample card ${key}`);
+  const sample = { ...found, card: withVersions(found.card) };
   return {
     environmentId: ENVIRONMENTS[sample.machine].id === HOME ? (HOME as typeof WORK) : WORK,
     card: { ...sample.card, projectId: projectOf(sample.card.projectTitle), ...over },
@@ -273,7 +320,11 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   })(),
   sent: {
     cards: [web1, web2],
-    said: [cards(web1, web2), { you: "派出去吧" }, cards(web1), cards(web2)],
+    said: [
+      cards(web1, web2),
+      { you: "派出去吧" },
+      { did: { kind: "cards", cards: [web1, web2].map(ref), sent: "reply" } },
+    ],
   },
   folded: {
     cards: [place("k1")],
@@ -383,7 +434,10 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   fwd: forward("sent"),
   fwd_off: forward("withdrawn"),
   fwd_lost: forward("undelivered"),
+  fwd_not_back: forward("sent", "withdraw"),
+  fwd_not_moved: forward("sent", "move"),
   choose: choose(null),
+  choose_lost: choose(null, "choose"),
   choose_got: choose(trip.card.id),
   choose_new: choose("new"),
   many: {
@@ -523,16 +577,23 @@ function changed(): ChatState {
     over,
   );
 }
-function forward(state: "sent" | "withdrawn" | "undelivered"): ChatState {
+type DeliveryError = TaskCardRecord["deliveryError"];
+function forward(
+  state: "sent" | "withdrawn" | "undelivered",
+  deliveryError?: DeliveryError,
+): ChatState {
   return {
     cards: [isl, trip, web2],
     said: [
       { you: "外接屏收起也要看" },
-      { did: { kind: "forward", card: ref(isl), text: "外接屏收起也要看", state } },
+      {
+        did: { kind: "forward", card: ref(isl), text: "外接屏收起也要看", state },
+        ...(deliveryError && { deliveryError }),
+      },
     ],
   };
 }
-function choose(picked: string | null): ChatState {
+function choose(picked: string | null, deliveryError?: DeliveryError): ChatState {
   const said: Said[] = [
     { you: "标题字号加大" },
     {
@@ -543,6 +604,7 @@ function choose(picked: string | null): ChatState {
         allowNew: true,
         picked: picked as never,
       },
+      ...(deliveryError && { deliveryError }),
     },
   ];
   if (picked === trip.card.id) {
@@ -762,6 +824,7 @@ export function chatThread(
                   recordId: entry.recordId ?? itemId,
                   threadId,
                   revision: 1,
+                  ...(entry.deliveryError && { deliveryError: entry.deliveryError }),
                   body: entry.did,
                 },
               }
@@ -778,6 +841,19 @@ export function chatThread(
   const last = runs.at(-1);
   if (running && last) runs[runs.length - 1] = { ...last, status: "running", completedAt: null };
   return { id: threadId, title, modelSelection: MODEL as never, runs, items, ...rest };
+}
+
+/** The row the server adds below the others once a button sent these drafts out. */
+export function sentRow(
+  cards: Extract<Body, { kind: "cards" }>["cards"],
+  recordId: string,
+  ordinal: number,
+) {
+  const { items } = chatThread(superAgentThreadId, "Super Agent", [
+    { you: "" },
+    { did: { kind: "cards", cards, sent: "click" }, recordId },
+  ]);
+  return { ...items[1]!, id: TurnItemId.make(recordId), ordinal };
 }
 
 export const superAgentThread = (state: ChatState) =>
