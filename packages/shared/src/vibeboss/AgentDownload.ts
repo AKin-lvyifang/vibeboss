@@ -18,7 +18,8 @@ interface Archive {
   readonly resumeInterrupted?: boolean;
   readonly fallbackUrl?: string;
   readonly exactBytes?: number | null;
-  readonly timeout: Duration.Input;
+  /** null keeps the per-request and idle deadlines but allows a continuously progressing transfer. */
+  readonly timeout: Duration.Input | null;
   readonly progress?: (bytes: number, total: number | null) => Effect.Effect<void>;
 }
 
@@ -194,7 +195,7 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
             archive,
             url,
             checksum,
-            index < backups.length ? canSwitch : undefined,
+            archive.timeout !== null && index < backups.length ? canSwitch : undefined,
             offset,
           ).pipe(Effect.result);
           if (result._tag === "Success") return;
@@ -213,12 +214,14 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
       return yield* previous ?? new DownloadError({ reason: "network" });
     },
     (effect, archive) =>
-      effect.pipe(
-        Effect.scoped,
-        Effect.timeoutOrElse({
-          duration: archive.timeout,
-          orElse: () => Effect.fail(new DownloadError({ reason: "network" })),
-        }),
-      ),
+      archive.timeout === null
+        ? Effect.scoped(effect)
+        : effect.pipe(
+            Effect.scoped,
+            Effect.timeoutOrElse({
+              duration: archive.timeout,
+              orElse: () => Effect.fail(new DownloadError({ reason: "network" })),
+            }),
+          ),
   );
 });

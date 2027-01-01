@@ -443,10 +443,8 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
               lookupLatestVersion: deepSeek.latest(hostEnv),
               managedUpdate: {
                 lockKey: installationId,
-                waitForSessions: true,
                 run: () =>
                   deepSeek.install(hostEnv).pipe(
-                    Effect.timeout("15 minutes"),
                     Effect.mapError((error) => new MaintenanceError({ message: error.message })),
                     Effect.asVoid,
                   ),

@@ -253,7 +253,9 @@ export function InstallAgentsPage(props: ActionPageProps) {
       const hint =
         pending &&
         (problem ??
-          (agent.key === "deepseek" && current?.phase === "running"
+          (agent.key === "deepseek" &&
+          current?.phase === "running" &&
+          current.downloadPercent === undefined
             ? deepSeekInstallHint(gt)
             : null));
       return (
@@ -267,8 +269,8 @@ export function InstallAgentsPage(props: ActionPageProps) {
           </div>
           {hint ? null : pending ? (
             <span className="mut">
-              {summary.indeterminate &&
-              agent.key === "antigravity" &&
+              {(agent.key === "deepseek" ||
+                (summary.indeterminate && agent.key === "antigravity")) &&
               current?.downloadPercent !== undefined ? (
                 `${current.downloadPercent}%`
               ) : (

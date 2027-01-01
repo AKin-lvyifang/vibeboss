@@ -106,7 +106,11 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
       },
       Effect.scoped,
       (effect, _command, args) =>
-        args[0] === "install" ? effect : effect.pipe(Effect.timeout("15 seconds")),
+        args[0] !== "install"
+          ? effect.pipe(Effect.timeout("15 seconds"))
+          : runtime
+            ? effect.pipe(Effect.timeout("45 minutes"))
+            : effect,
     );
 
     const node = yield* run("node", ["--version"]).pipe(Effect.orElseSucceed(() => ""));

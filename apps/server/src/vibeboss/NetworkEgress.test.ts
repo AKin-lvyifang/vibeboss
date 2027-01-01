@@ -104,3 +104,40 @@ it("limits Windows manual and PAC routing to the selected agent operations", asy
   expect(routeForAgent("codex", base, windows)).toBe(base);
   expect(routeForAgent("deepseek", base, windows)).toBe(base);
 });
+
+it("keeps the last usable Windows settings on failed reads, but honors explicit changes and disabled proxies", async () => {
+  const { makeWindowsSelection } = await import("./VibeBossWindowsProxy.ts");
+  const base = await selectEgress(
+    { networkEgressMode: "system", networkEgressProxyUrl: "" },
+    {},
+    async () => "",
+  );
+  let state: { server: string; pac: string } | undefined;
+  let unavailable = false;
+  const select = makeWindowsSelection(
+    async () => {
+      if (!state) throw new Error("unavailable");
+      return state;
+    },
+    async () => {
+      if (unavailable) throw new Error("PAC unavailable");
+      return "function FindProxyForURL(){return 'PROXY host:8080'}";
+    },
+  );
+  expect(await select(base, "system")).toBeUndefined();
+  state = { server: "127.0.0.1:1", pac: "" };
+  const manual = await select(base, "system");
+  expect(manual?.https).toBe("http://127.0.0.1:1");
+  state = undefined;
+  expect(await select(base, "system")).toEqual(manual);
+  expect(await select(base, "direct")).toBeUndefined();
+  state = { server: "", pac: "file:///local.pac" };
+  const pac = await select(base, "system");
+  expect(pac?.source).toBe("pac");
+  unavailable = true;
+  expect(await select(base, "system")).toEqual(pac);
+  state = { server: "", pac: "" };
+  expect(await select(base, "system")).toBeUndefined();
+  state = undefined;
+  expect(await select(base, "system")).toBeUndefined();
+});

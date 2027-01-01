@@ -75,7 +75,7 @@ export const verifyDeepSeek = Effect.fn("DeepSeek.verify")(
     return version;
   },
   Effect.scoped,
-  Effect.timeout("30 seconds"),
+  Effect.timeout("90 seconds"),
   Effect.mapError(() => startup),
 );
 
@@ -122,13 +122,17 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
   }, withDownloadRoute("deepseek-install"));
 
   const install = Effect.fn("DeepSeek.install")(
-    function* (env: NodeJS.ProcessEnv, verifying: Effect.Effect<void> = Effect.void) {
+    function* (
+      env: NodeJS.ProcessEnv,
+      report?: (
+        state: Pick<ProviderInstallState, "phase" | "downloadedBytes" | "totalBytes">,
+      ) => Effect.Effect<void>,
+    ) {
       const target = (windows ? "win" : platform) + "-" + arch;
       const checksum = digests[target];
       if (!checksum)
         return yield* Effect.fail(problem("other", "Unsupported platform for DeepSeek Harness."));
       const file = "node-" + nodeRelease + "-" + target + (windows ? ".zip" : ".tar.gz");
-      const previous = yield* paths.current;
       yield* fs.makeDirectory(paths.root, { recursive: true });
       let activated = false;
       const staging = yield* Effect.acquireRelease(
@@ -139,6 +143,7 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
             : fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
       );
       const runtime = paths.files(staging);
+      yield* fs.writeFileString(path.join(staging, ".installing"), String(process.pid));
       const archive = path.join(staging, file);
       yield* download({
         url: "https://cdn.npmmirror.com/binaries/node/" + nodeRelease + "/" + file,
@@ -146,7 +151,10 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
         checksum,
         path: archive,
         maxBytes: 80 * 1024 * 1024,
-        timeout: "5 minutes",
+        timeout: null,
+        resumeInterrupted: true,
+        progress: (downloadedBytes, totalBytes) =>
+          report?.({ phase: "downloading", downloadedBytes, totalBytes }) ?? Effect.void,
       }).pipe(
         Effect.catchTags({
           AgentDownloadError: (e) =>
@@ -157,21 +165,30 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
             ),
         }),
       );
-      const tar = yield* spawner.spawn(
-        ChildProcess.make(
-          cliArchiveTarCommand(platform, env),
-          ["-xf", archive, "-C", staging, "--strip-components", "1"],
-          {
-            env,
-            extendEnv: false,
-            stdin: "ignore",
-            stdout: "ignore",
-          },
-        ),
-      );
-      const [code, output] = yield* Effect.all(
-        [tar.exitCode, collectUint8StreamText({ stream: tar.stderr, maxBytes: 4096 })],
-        { concurrency: "unbounded" },
+      yield* report?.({ phase: "extracting", downloadedBytes: 0, totalBytes: null }) ?? Effect.void;
+      const [code, output] = yield* Effect.gen(function* () {
+        const tar = yield* spawner.spawn(
+          ChildProcess.make(
+            cliArchiveTarCommand(platform, env),
+            ["-xf", archive, "-C", staging, "--strip-components", "1"],
+            {
+              env,
+              extendEnv: false,
+              stdin: "ignore",
+              stdout: "ignore",
+            },
+          ),
+        );
+        return yield* Effect.all(
+          [tar.exitCode, collectUint8StreamText({ stream: tar.stderr, maxBytes: 4096 })],
+          { concurrency: "unbounded" },
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.timeoutOrElse({
+          duration: "3 minutes",
+          orElse: () => Effect.fail(problem("missing_executable", "Node.js extraction timed out.")),
+        }),
       );
       if (Number(code) !== 0)
         return yield* Effect.fail(
@@ -180,13 +197,16 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
             : problem("missing_executable", "Node.js could not be extracted."),
         );
       yield* fs.remove(archive);
+      yield* (
+        report?.({ phase: "downloading", downloadedBytes: 0, totalBytes: null }) ?? Effect.void
+      );
       const failure = yield* runNpm(runtime, env);
       if (failure && typeof failure !== "string") {
         if ("requiredNodeVersion" in failure || failure.failureReason === "missing_node_or_npm")
           return yield* Effect.fail(startup);
         return yield* Effect.fail(failure);
       }
-      yield* verifying;
+      yield* report?.({ phase: "verifying", downloadedBytes: 0, totalBytes: null }) ?? Effect.void;
       if (!(yield* fs.exists(runtime.script)))
         return yield* Effect.fail(
           problem("missing_executable", "DeepSeek Harness executable was not found."),
@@ -209,8 +229,8 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
         ),
         Effect.uninterruptible,
       );
-      if (previous)
-        yield* fs.remove(previous.prefix, { recursive: true, force: true }).pipe(Effect.ignore);
+      // A running ACP process can still import modules from the previous release.
+      yield* fs.remove(path.join(staging, ".installing"), { force: true }).pipe(Effect.ignore);
       return { executablePath: runtime.script, version };
     },
     withDownloadRoute("deepseek-install"),

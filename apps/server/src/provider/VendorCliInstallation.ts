@@ -1,3 +1,4 @@
+import { pruneDeepSeekReleases } from "./VibeBossDeepSeekRuntime.ts";
 import * as DeepSeek from "./VibeBossDeepSeekInstallation.ts";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
@@ -470,9 +471,18 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           output = "";
           if (driver === "deepseek" && managedDsh) {
             const result = yield* deepSeek
-              .install(
-                input.env,
-                update({ phase: "verifying", message: "Checking DeepSeek Harness." }),
+              .install(input.env, (stage) =>
+                update({
+                  ...stage,
+                  message:
+                    stage.phase === "verifying"
+                      ? "Checking DeepSeek Harness."
+                      : stage.phase === "extracting"
+                        ? "Extracting Node.js."
+                        : stage.totalBytes !== null
+                          ? "Downloading Node.js."
+                          : "Installing DeepSeek Harness.",
+                }),
               )
               .pipe(Effect.result);
             if (result._tag === "Failure") return yield* settle(result.failure);
@@ -541,9 +551,9 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           yield* runFallback(input.fallback);
         });
 
-        // The deadline covers both probes and all registry attempts, outside the retry handler.
+        // Managed DeepSeek bounds each stage separately, so a progressing download cannot consume the npm budget.
         const installation =
-          driver === "deepseek" || driver === "qoder-cn"
+          (driver === "deepseek" && !managedDsh) || driver === "qoder-cn"
             ? run.pipe(
                 Effect.timeoutOrElse({
                   duration: VibeBossNpmInstall.installTimeoutMs,
@@ -642,4 +652,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   });
 });
 
-export const layer = Layer.effect(VendorCliInstallation, make());
+export const layer = Layer.effect(
+  VendorCliInstallation,
+  make().pipe(Effect.tap(() => Effect.forkScoped(pruneDeepSeekReleases()))),
+);

@@ -7,10 +7,11 @@ import {
   PinnedEgress,
   type EgressRoute,
 } from "@t3tools/shared/VibeBossEgress";
-import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
+import * as NodeModule from "node:module";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as ChildProcess from "effect/process/ChildProcess";
+
 import { loadUndici } from "../outboundHttp.ts";
 import { readSystemPac } from "./SystemPac.ts";
 import { fetchWithDispatcher } from "./UndiciFetch.ts";
@@ -19,29 +20,72 @@ import type { selectEgress } from "./NetworkEgress.ts";
 type Selection = Awaited<ReturnType<typeof selectEgress>>;
 const scoped = new WeakMap<EgressRoute, EgressRoute>();
 
-// The interactive user's Internet Settings, not the machine-wide WinHTTP defaults.
-export const windowsProxyCommand = (env: NodeJS.ProcessEnv) =>
-  ChildProcess.make(
-    windowsPowerShellPath(env),
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      String.raw`
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$p = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-if ($p.ProxyEnable -eq 1) { [Console]::Write([string]$p.ProxyServer) }
-[Console]::WriteLine()
-[Console]::Write([string]$p.AutoConfigURL)`,
-    ],
-    { stdin: "ignore" },
-  );
+type ProxyReader = () => Promise<{ server: string; pac: string }>;
+
+// Match shell.makeWindowsPathReader's HKCU access without starting a shell on every refresh.
+const loadNative = NodeModule.createRequire(import.meta.url);
+function proxyValues() {
+  const koffi = loadNative("koffi") as typeof import("koffi");
+  const get = koffi
+    .load("advapi32.dll")
+    .func("__stdcall", "RegGetValueW", "int32", [
+      "intptr_t",
+      "str16",
+      "str16",
+      "uint32",
+      "void *",
+      "void *",
+      "void *",
+    ]);
+  return (name: string, dword = false) => {
+    const data = Buffer.alloc(dword ? 4 : 65536);
+    const size = Buffer.alloc(4);
+    size.writeUInt32LE(data.length);
+    const status = get(
+      -0x7fffffff,
+      String.raw`Software\Microsoft\Windows\CurrentVersion\Internet Settings`,
+      name,
+      dword ? 0x10 : 0x6,
+      null,
+      data,
+      size,
+    );
+    if (status === 2) return "";
+    if (status !== 0) throw new Error("Cannot read Windows Internet Settings");
+    return dword
+      ? String(data.readUInt32LE())
+      : data.toString("utf16le", 0, size.readUInt32LE()).replace(/\0+$/u, "").trim();
+  };
+}
+let readValue: ReturnType<typeof proxyValues> | undefined;
+export const WindowsProxyReader = Context.Reference<ProxyReader>("VibeBoss/WindowsProxyReader", {
+  defaultValue: () => async () => {
+    const read = (readValue ??= proxyValues());
+    return {
+      server: read("ProxyEnable", true) === "1" ? read("ProxyServer") : "",
+      pac: read("AutoConfigURL"),
+    };
+  },
+});
+
+export function makeWindowsSelection(read: ProxyReader, readPac = readSystemPac) {
+  let last: Selection | undefined;
+  return async (base: Selection, mode: NetworkEgressMode) => {
+    if (mode !== "system" || base.source !== "direct") return undefined;
+    try {
+      last = await selectWindowsEgress(base, mode, read, readPac);
+    } catch {
+      // A failed read is not evidence that the user disabled an existing proxy.
+      return last;
+    }
+    return last;
+  };
+}
 
 export async function selectWindowsEgress(
   base: Selection,
   mode: NetworkEgressMode,
-  read: () => Promise<{ server: string; pac: string }>,
+  read: ProxyReader,
   readPac = readSystemPac,
 ): Promise<Selection | undefined> {
   if (mode !== "system" || base.source !== "direct") return undefined;

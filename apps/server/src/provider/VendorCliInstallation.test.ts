@@ -1,3 +1,7 @@
+import { pruneDeepSeekReleases } from "./VibeBossDeepSeekRuntime.ts";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as TestClock from "effect/testing/TestClock";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -488,5 +492,139 @@ describe("DeepSeek private installation", () => {
         ),
         Effect.provide(testLayer),
       ),
+  );
+});
+
+describe("DeepSeek installation lifecycle", () => {
+  it.effect(
+    "prunes only inactive DeepSeek releases on startup and skips cleanup if the process list is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const root = path.join(home, ".vibeboss", "tools", "vendor", "deepseek");
+        const releases = [
+          "v-cur123",
+          "v-old123",
+          "v-tmp123",
+          "v-run123",
+          "v-new123",
+          "v-other",
+          "cache",
+        ];
+        for (const entry of releases)
+          yield* fs.makeDirectory(path.join(root, entry), { recursive: true });
+        yield* fs.writeFileString(path.join(root, "active"), "v-cur123");
+        yield* fs.writeFileString(path.join(root, "v-new123", ".installing"), String(process.pid));
+        const start = (running: string | undefined) =>
+          pruneDeepSeekReleases().pipe(
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.provideService(
+              HostProcess.Platform,
+              HostProcess.Platform.defaultValue() === "win32" ? "win32" : "darwin",
+            ),
+            Effect.updateService(ChildProcessSpawner.ChildProcessSpawner, (spawner) => ({
+              ...spawner,
+              string: () =>
+                running === undefined
+                  ? Effect.fail(
+                      PlatformError.systemError({
+                        _tag: "PermissionDenied",
+                        module: "ChildProcess",
+                        method: "spawn",
+                      }),
+                    )
+                  : Effect.succeed(running + "\ncomplete\n"),
+            })),
+          );
+        yield* start(undefined);
+        assert.isTrue(yield* fs.exists(path.join(root, "v-old123")));
+        yield* start(path.join(root, "v-run123", "bin", "node"));
+        const left = yield* fs.readDirectory(root);
+        assert.sameMembers(
+          [...left],
+          ["v-cur123", "v-run123", "v-new123", "v-other", "cache", "active"],
+        );
+        yield* start("no managed processes");
+        assert.isFalse(yield* fs.exists(path.join(root, "v-run123")));
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps a slow Node download alive after 15 minutes and reports real byte counts", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const first = yield* Deferred.make<void>();
+      let requests = 0;
+      const service = yield* VendorCliInstallation.make().pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            requests++;
+            const response = HttpClientResponse.fromWeb(
+              request,
+              new Response(null, { headers: { "content-length": "128" } }),
+            );
+            const body = Stream.fromIterable(Array.from({ length: 128 }, (_, n) => n)).pipe(
+              Stream.rechunk(1),
+              Stream.mapEffect((n) =>
+                (n === 0
+                  ? Deferred.succeed(first, undefined).pipe(Effect.asVoid)
+                  : Effect.sleep("10 seconds")
+                ).pipe(Effect.as(new Uint8Array([n]))),
+              ),
+            );
+            return Effect.succeed(Object.defineProperty(response, "stream", { value: body }));
+          }),
+        ),
+      );
+      const operation = yield* service.start({
+        driver: "deepseek",
+        env: { HOME: home, PATH: home, USERPROFILE: home },
+        resolveVersionCommand: Effect.undefined,
+      });
+      yield* Deferred.await(first);
+      yield* service.changes("deepseek").pipe(
+        Stream.filter((s) => s.downloadedBytes > 0),
+        Stream.runHead,
+      );
+      yield* TestClock.adjust("16 minutes");
+      const state = yield* service.state("deepseek");
+      assert.equal(requests, 1);
+      assert.equal(state.phase, "downloading");
+      assert.equal(state.totalBytes, 128);
+      assert.isAbove(state.downloadedBytes, 0);
+      assert.equal((yield* service.cancel("deepseek", operation.operationId!)).phase, "cancelled");
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(
+        HostProcess.Platform,
+        HostProcess.Platform.defaultValue() === "win32" ? "win32" : "darwin",
+      ),
+      Effect.provide(testLayer),
+    ),
+  );
+  it.effect("allows a cold dsh verification to continue beyond 30 seconds", () =>
+    Effect.gen(function* () {
+      const { verifyDeepSeek } = yield* Effect.promise(
+        () => import("./VibeBossDeepSeekInstallation.ts"),
+      );
+      const entered = yield* Deferred.make<void>();
+      const runner = ChildProcessSpawner.make(() =>
+        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+      );
+      const fiber = yield* verifyDeepSeek({ command: "dsh", args: ["--version"] }, {}, ".").pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, runner),
+        Effect.result,
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(entered);
+      yield* TestClock.adjust("45 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("45 seconds");
+      assert.equal((yield* Fiber.join(fiber))._tag, "Failure");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 });
