@@ -1933,6 +1933,7 @@ button.node {
   font-size: 13px;
   line-height: 19.5px;
   white-space: nowrap;
+  pointer-events: none;
   animation: notice-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   transform: translateX(-50%);
 
@@ -1944,6 +1945,7 @@ button.node {
     text-overflow: ellipsis;
   }
   & > button {
+    pointer-events: auto;
     height: 28px;
     flex: none;
     cursor: pointer;
