@@ -520,11 +520,23 @@ export function toCard(input: State): TaskCard {
   const state = status(card, current);
   const action = state === "running" ? activity(card) : undefined;
   const gates = visibleGates(card, steps);
-  // Keep each assignment for stats and cancellation. The tree and summary show the latest per step.
+  // Keep every assignment for stats. A designer can deliver several drafts on one step.
   const latest = new Map<string, TaskCardRole>();
-  for (const { title, designRun: _designRun, ...r } of card.roles) {
+  const failedDraft = new Map<string, string>();
+  for (const { title, designRun, ...r } of card.roles) {
     const member = namedMember(title) ?? r.threadId ?? r.taskId ?? latest.size;
-    latest.set(`${r.stepId ?? ""}:${member}`, r);
+    const step = r.stepId ?? "";
+    if (designRun === undefined) {
+      latest.set(`${step}:${member}`, r);
+      continue;
+    }
+    const group = `${step}:${r.name}`;
+    const previous = failedDraft.get(group);
+    if (previous) latest.delete(previous);
+    const draft = `draft:${step}:${r.threadId ?? r.taskId ?? latest.size}`;
+    if (r.state === "failed") failedDraft.set(group, draft);
+    else failedDraft.delete(group);
+    latest.set(draft, r);
   }
   const roles = [...latest.values()];
   const workers = roles.filter((r) => r.state === "running");

@@ -1,4 +1,4 @@
-import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_TASK_CARD_SETTINGS as defaults,
   TaskCardError,
@@ -423,4 +423,39 @@ it("covers individual PRs in a larger QA and permission set", () => {
   };
   expect(Model.mergeBlock(c, heads)).toBeNull();
   expect(Model.mergeBlock(c, [])).toBe("unknown_heads");
+});
+
+const assignment = (id: string, state: Model.Member["state"]): Model.Member => ({
+  name: "layout",
+  title: "@layout：设计 · 报头",
+  threadId: ThreadId.make(id),
+  stepId: "s1",
+  taskId: id,
+  state,
+});
+const design = (id: string, state: Model.Member["state"]): Model.Member => ({
+  ...assignment(id, state),
+  designRun: RunId.make("round"),
+});
+
+it("keeps both drafts from one member, including the unselected draft and only the latest revision", () => {
+  const roles = [
+    { ...design("red", "stopped"), notPicked: true as const },
+    design("blue", "done"),
+    { ...design("blue", "done"), taskId: "blue-v2" },
+  ];
+  expect(Model.toCard({ ...base(), roles }).roles).toMatchObject([
+    { taskId: "red", notPicked: true, state: "stopped" },
+    { taskId: "blue-v2", state: "done" },
+  ]);
+});
+
+it("replaces a failed draft on retry without discarding the other submitted draft", () => {
+  const roles = [design("red", "done"), design("failed", "failed"), design("retry", "running")];
+  expect(Model.toCard({ ...base(), roles }).roles.map((r) => r.taskId)).toEqual(["red", "retry"]);
+});
+
+it("keeps only the latest ordinary assignment to the same member on a step", () => {
+  const roles = [assignment("first", "done"), assignment("second", "running")];
+  expect(Model.toCard({ ...base(), roles }).roles.map((r) => r.taskId)).toEqual(["second"]);
 });
