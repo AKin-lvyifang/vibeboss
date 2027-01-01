@@ -1245,6 +1245,17 @@ it.effect.each([
   }).pipe(Effect.provide(db)),
 );
 
+it.effect("takes a local project's id for this computer and leaves other ids to the links", () =>
+  Effect.gen(function* () {
+    const { io, api } = yield* fixture;
+    const [project] = yield* io.projects;
+    const at = (value: string) =>
+      api.computer(EnvironmentId.make(value), () => Effect.succeed(EnvironmentId.make("linked")));
+    expect(yield* at(project!.id)).toBe(io.environmentId);
+    expect(yield* at("another")).toBe("linked");
+  }).pipe(Effect.provide(db)),
+);
+
 it.effect("refuses rework before changing a card when its conversation is archived", () =>
   Effect.gen(function* () {
     const { io, store, ops } = yield* fixture;

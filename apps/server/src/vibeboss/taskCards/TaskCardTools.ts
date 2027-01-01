@@ -1022,6 +1022,17 @@ export function make(store: Store, actions: Actions, io: Ports) {
     }
     return { cards: cards.map(details) };
   });
-  return { open, update, read, automatic, resolve, attach };
+  /**
+   * The computer a call is for. Agents put a project's id, or its computer's name, where the
+   * computer's id belongs, and give up on the card when told that computer is not linked.
+   */
+  const computer = Effect.fn("TaskCardTools.computer")(function* (
+    value: EnvironmentId,
+    named: (value: EnvironmentId) => Effect.Effect<EnvironmentId>,
+  ) {
+    const here = (yield* io.projects).some((x) => x.id === (value as string));
+    return here ? io.environmentId : yield* named(value);
+  });
+  return { open, update, read, automatic, resolve, attach, computer };
 }
 export type Api = ReturnType<typeof make>;

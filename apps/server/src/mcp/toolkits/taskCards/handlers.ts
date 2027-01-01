@@ -26,7 +26,11 @@ export const layer = Access.toLayer(
         .caller(scope.thread.threadId, scope.thread.subagent)
         .pipe(Effect.mapError(fail));
       const { environmentId } = input;
-      const to = environmentId && (yield* runtime.agent.environmentNamed(environmentId));
+      const to =
+        environmentId &&
+        (yield* runtime.tools
+          .computer(environmentId, runtime.agent.environmentNamed)
+          .pipe(Effect.mapError(fail)));
       return {
         i: to ? { ...input, environmentId: to } : input,
         by,
