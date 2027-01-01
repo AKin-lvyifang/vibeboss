@@ -465,7 +465,9 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
   ) {
     if (!c.leadThreadId) return yield* Model.invalid("任务尚未派出。");
     const reopen = rework && c.stage === "done";
-    if (rework && (c.stage === "active" || reopen)) yield* prepareRework(c);
+    // A repeated call must not undo a merge approved since.
+    if (rework && (c.stage === "active" || reopen) && !(yield* store.receipt("apply:" + id)))
+      yield* prepareRework(c);
     const body: Message = {
       id,
       threadId: c.leadThreadId,
