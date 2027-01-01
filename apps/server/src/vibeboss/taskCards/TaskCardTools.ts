@@ -348,6 +348,25 @@ function apply(
   };
 }
 
+export const openSources = Effect.fn("TaskCardTools.openSources")(function* (
+  p: Caller,
+  store: Store,
+  io: Ports,
+  cards: readonly Model.State[],
+  old?: Model.State,
+) {
+  const local = cards
+    .filter((s) => s.meta?.openedFrom?.threadId === p.threadId)
+    .sort((a, b) => b.number - a.number)[0];
+  const remoteAt = p.role === "super" && !p.remote ? yield* store.lastPeerOpen : undefined;
+  const since = remoteAt && (!local || remoteAt > local.createdAt) ? remoteAt : local?.createdAt;
+  const messages = old?.meta?.sources ?? (yield* io.origin(p.threadId, true, since)).messages;
+  const turn = old ? [] : (yield* io.origin(p.threadId)).messages;
+  const cut = messages.findLastIndex((m) => m.messageId === local?.meta?.openedFrom?.messageId);
+  const sources = old?.meta?.sources ?? Model.sources(messages.slice(cut + 1), turn).slice(-40);
+  return { messages, sources, since };
+});
+
 export function make(store: Store, actions: Actions, io: Ports) {
   const lock = KeyedLock.makeUnsafe<string>();
   const mine = (p: Caller) =>
@@ -528,19 +547,10 @@ export function make(store: Store, actions: Actions, io: Ports) {
       ).slice(0, 4);
       if (similar.length) return { similar: true, cards: similar.map(details) };
     }
-    const previous = (yield* mine(p))
-      .filter((s) => s.meta?.openedFrom?.threadId === p.threadId)
-      .sort((a, b) => b.number - a.number)[0];
-    const messages =
-      old?.meta?.sources ?? (yield* io.origin(p.threadId, true, previous?.createdAt)).messages;
-    const turn = old ? [] : (yield* io.origin(p.threadId)).messages;
-    const cut = messages.findLastIndex(
-      (m) => m.messageId === previous?.meta?.openedFrom?.messageId,
-    );
-    const sources = old?.meta?.sources ?? Model.sources(messages.slice(cut + 1), turn).slice(-40);
+    const { messages, sources, since } = yield* openSources(p, store, io, yield* mine(p), old);
     const at = yield* now;
     const recent =
-      i.allow && previous && !old ? (yield* io.origin(p.threadId, true)).messages : messages;
+      i.allow && since && !old ? (yield* io.origin(p.threadId, true)).messages : messages;
     const grants = old?.grants ? [...old.grants] : grant(undefined, i.allow, recent.slice(-40), at);
     if (!Array.isArray(grants)) return yield* grants;
     const source = sources.at(-1);

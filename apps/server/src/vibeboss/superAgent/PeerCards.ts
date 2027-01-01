@@ -349,10 +349,18 @@ export const make = Effect.fn("PeerCards.make")(function* (
       }
       let messages: readonly Model.Source[] = [];
       if (command.kind !== "read") {
-        const current = (yield* tools.io.origin(threadId)).messages;
+        const current =
+          command.kind === "open"
+            ? (yield* Tools.openSources(
+                p,
+                host.store,
+                tools.io,
+                yield* host.store.list(undefined, true),
+              )).sources
+            : (yield* tools.io.origin(threadId)).messages;
         const quoted = Tools.peerSources(current, command.input);
         if (!Array.isArray(quoted)) return yield* quoted;
-        // The text and a related image can be separate messages in the same turn.
+        // An open may refer to a picture sent in an earlier turn.
         messages =
           command.kind === "open" || command.input.tell || command.input.answer ? current : quoted;
       }
@@ -378,7 +386,7 @@ export const make = Effect.fn("PeerCards.make")(function* (
       if (!result) return yield* unavailable();
       return result;
     });
-    const result = yield* request.pipe(
+    const result: TaskCardToolResult = yield* request.pipe(
       Effect.catch((e) =>
         Effect.gen(function* () {
           if (command.kind !== "read" || e.code !== "unreachable") return yield* e;
@@ -403,6 +411,10 @@ export const make = Effect.fn("PeerCards.make")(function* (
       kind: c.kind,
     }));
     if (refs.length) {
+      if (command.kind === "open" && !result.similar) {
+        yield* sql`INSERT OR IGNORE INTO vibeboss_task_card_log(kind,at,request_id,state,body)
+          VALUES ('peerOpen',${result.cards[0]!.createdAt},${"opened:" + key},'done','{}')`;
+      }
       if (command.kind === "open" || (command.kind === "read" && command.input.show)) {
         const body =
           command.kind === "read"

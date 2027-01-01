@@ -1330,9 +1330,12 @@ it.live("S5b 10: a peer with only S5a is never sent task operations", () =>
   ),
 );
 
-it.live(
-  "S5b 6: transfers the actual image bytes via the signed handoff upload before dispatch",
-  () =>
+it.live.each([
+  { name: "S5b 6", earlierTurn: false },
+  { name: "R41 5", earlierTurn: true },
+])(
+  "$name: transfers the actual image bytes via the signed handoff upload before dispatch",
+  ({ earlierTurn }) =>
     forPair(
       Effect.gen(function* () {
         const a = yield* machine("A"),
@@ -1358,6 +1361,41 @@ it.live(
             attachment,
           })!;
         yield* fs.writeFile(path(a, image), png);
+        if (earlierTurn) {
+          const previous = yield* assign(a, b);
+          const old = {
+            ...a.source,
+            createdAt: previous.createdAt,
+            attachments: [{ ...image, id: "missing-old-image" }],
+          };
+          const earlier = {
+            ...a.source,
+            messageId: MessageId.make("previous-turn-image"),
+            text: "",
+            attachments: [image],
+            runId: RunId.make("previous-turn"),
+          };
+          a.source.messageId = MessageId.make("later-instruction");
+          a.source.runId = RunId.make("later-turn");
+          a.source.text = "放在左上角，开始吧";
+          a.io.origin = (_, recent, since) =>
+            Effect.succeed({
+              messages: recent
+                ? [...(since && since >= previous.createdAt ? [] : [old]), earlier, a.source]
+                : [a.source],
+            });
+          const next = yield* a.peer.tasks.run(inbox, {
+            kind: "open",
+            input: { ...order(b).input, clientRequestId: "second", notSameAs: [previous.id] },
+          });
+          const sent = b.sent.at(-1)?.attachments ?? [];
+          expect(sent.map((f) => f.name)).toEqual(["map.png"]);
+          expect(Buffer.from(yield* fs.readFile(path(b, sent[0]!)))).toEqual(png);
+          expect(
+            (yield* b.cards.store.get(next.cards[0]!.id)).meta?.sources?.map((m) => m.messageId),
+          ).toEqual(["previous-turn-image", "later-instruction"]);
+          return;
+        }
         a.source.attachments = [image];
         const c = yield* assign(a, b);
         const received = b.sent[0]?.attachments?.[0];
