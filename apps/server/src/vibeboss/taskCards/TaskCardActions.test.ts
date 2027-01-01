@@ -1689,10 +1689,17 @@ it.effect("picking one of a lead's own options settles the step that asked for i
       expectedRevision: 1,
       steps: [{ title: "选栏目", gate: "pick" }],
     });
-    yield* api.update(owner, {
-      card: 1,
-      ask: { gate: "pick", question: "选哪个", options: ["晨间", "午后"] },
-    });
+    // Seen from a real lead: the gate written where the time goes, so the click settled nothing.
+    const ask = { question: "选哪个", options: ["晨间", "午后"] };
+    const misplaced = yield* Effect.flip(
+      api.update(owner, { card: 1, ask: { ...ask, at: "pick", agree: "晨间" } }),
+    );
+    expect(misplaced.detail).toContain("gate");
+    const ungated = yield* Effect.flip(
+      api.update(owner, { card: 1, ask: { ...ask, agree: "晨间" } }),
+    );
+    expect(ungated.detail).toContain("gate");
+    yield* api.update(owner, { card: 1, ask: { ...ask, gate: "pick" } });
     expect((yield* store.get("a")).ask?.options.map((o) => o.label)).toEqual(["晨间", "午后"]);
     yield* ops.card({
       kind: "answer",

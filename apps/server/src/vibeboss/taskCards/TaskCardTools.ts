@@ -301,6 +301,15 @@ function apply(
     !i.ask.agree
   )
     return Model.invalid("自拟选项时请用 agree 填写表示同意的选项原文。");
+  // A gate left out or misplaced makes a plain question, and its answer would confirm no step.
+  if (i.ask?.at && Number.isNaN(Date.parse(i.ask.at)))
+    return Model.invalid(
+      "at 只写几点再问的时间。要用户确认某一步，用 gate 写 plan、pick、check 或 ship。",
+    );
+  if (i.ask?.agree && !i.ask.gate)
+    return Model.invalid(
+      "agree 只在要用户确认某一步时用，请同时用 gate 写 plan、pick、check 或 ship。普通问题不用写 agree。",
+    );
   if (i.ask?.agree && !i.ask.options?.includes(i.ask.agree))
     return Model.invalid("agree 必须是选项里的原文。");
   if (i.ask)
