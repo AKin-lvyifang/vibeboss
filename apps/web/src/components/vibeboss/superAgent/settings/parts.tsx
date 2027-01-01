@@ -88,12 +88,12 @@ export function SettingLink(props: {
       onClick={props.onOpen}
       className={cn(
         line,
-        "cursor-pointer rounded-xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "cursor-pointer flex-nowrap rounded-xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
       )}
     >
       <span className="-me-0.5 flex shrink-0 empty:hidden">{props.icon}</span>
       <span className={titleClass}>{props.title}</span>
-      <span className={quiet}>{props.detail}</span>
+      <span className={cn("shrink-0", quiet)}>{props.detail}</span>
       <ChevronRightIcon aria-hidden className="size-4 shrink-0" />
     </button>
   );

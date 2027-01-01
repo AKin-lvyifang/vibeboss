@@ -21,6 +21,7 @@ div:has(> .actions) {
 }
 
 .table {
+  container-type: inline-size;
   border-radius: 12px;
   background: var(--card);
 }
@@ -182,6 +183,21 @@ div:has(> .actions) {
     min-width: 60px;
     height: 32px;
     padding: 0 6px;
+  }
+}
+
+/* A phone also gives up room to the settings icons. The steps need it more than the buttons. */
+@container (max-width: 320px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) repeat(3, 58px);
+  }
+
+  .gate {
+    min-width: 54px;
+  }
+
+  .gate::before {
+    inset: -8px -2px;
   }
 }
 
