@@ -8505,6 +8505,48 @@
   "710520bb280d9aae": [["status", "select", { "completed": "Opened a Demo slot", "declined": "Declined to open a Demo slot", "failed": "Failed to open a Demo slot", "inProgress": "Opening a Demo slot", "other": "Opening a Demo slot", "stopped": "Stopped opening a Demo slot" }]],
   "41ba27c00634fcb7": [["status", "select", { "completed": "Reported Demo progress", "declined": "Declined to report Demo progress", "failed": "Failed to report Demo progress", "inProgress": "Reporting Demo progress", "other": "Reporting Demo progress", "stopped": "Stopped reporting Demo progress" }]],
   "7203c88a9dd707d3": [["status", "select", { "completed": "Submitted a Demo", "declined": "Declined to submit a Demo", "failed": "Failed to submit a Demo", "inProgress": "Submitting a Demo", "other": "Submitting a Demo", "stopped": "Stopped submitting a Demo" }]],
+  "d41c66d0004b724d": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Criação do cartão de tarefa concluída",
+        "declined": "Criação do cartão de tarefa recusada",
+        "failed": "Falha na operação “Criação do cartão de tarefa”",
+        "inProgress": "Criação do cartão de tarefa em andamento",
+        "stopped": "Criação do cartão de tarefa interrompida",
+        "other": "Criação do cartão de tarefa em andamento"
+      }
+    ]
+  ],
+  "f936419a0cd8f3d8": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Leitura dos cartões de tarefa concluída",
+        "declined": "Leitura dos cartões de tarefa recusada",
+        "failed": "Falha na operação “Leitura dos cartões de tarefa”",
+        "inProgress": "Leitura dos cartões de tarefa em andamento",
+        "stopped": "Leitura dos cartões de tarefa interrompida",
+        "other": "Leitura dos cartões de tarefa em andamento"
+      }
+    ]
+  ],
+  "ce0852ebf15d0976": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Atualização do cartão de tarefa concluída",
+        "declined": "Atualização do cartão de tarefa recusada",
+        "failed": "Falha na operação “Atualização do cartão de tarefa”",
+        "inProgress": "Atualização do cartão de tarefa em andamento",
+        "stopped": "Atualização do cartão de tarefa interrompida",
+        "other": "Atualização do cartão de tarefa em andamento"
+      }
+    ]
+  ],
   "a376ff31c8ce3c0a": [["status", "select", { "completed": "Read project memory", "declined": "Declined to read project memory", "failed": "Failed to read project memory", "inProgress": "Reading project memory", "other": "Reading project memory", "stopped": "Stopped reading project memory" }]],
   "b0f3872dd22533eb": [["status", "select", { "completed": "Wrote VibeBoss feedback", "declined": "Declined to write VibeBoss feedback", "failed": "Failed to write VibeBoss feedback", "inProgress": "Writing VibeBoss feedback", "other": "Writing VibeBoss feedback", "stopped": "Stopped writing VibeBoss feedback" }]],
   "883feb7997808d83": [["status", "select", { "completed": "Searched VibeBoss tools", "declined": "Declined to search VibeBoss tools", "failed": "Failed to search VibeBoss tools", "inProgress": "Searching VibeBoss tools", "other": "Searching VibeBoss tools", "stopped": "Stopped searching VibeBoss tools" }]],

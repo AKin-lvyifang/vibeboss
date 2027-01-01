@@ -13188,6 +13188,48 @@
   "710520bb280d9aae": [["status", "select", { "completed": "Opened a Demo slot", "declined": "Declined to open a Demo slot", "failed": "Failed to open a Demo slot", "inProgress": "Opening a Demo slot", "other": "Opening a Demo slot", "stopped": "Stopped opening a Demo slot" }]],
   "41ba27c00634fcb7": [["status", "select", { "completed": "Reported Demo progress", "declined": "Declined to report Demo progress", "failed": "Failed to report Demo progress", "inProgress": "Reporting Demo progress", "other": "Reporting Demo progress", "stopped": "Stopped reporting Demo progress" }]],
   "7203c88a9dd707d3": [["status", "select", { "completed": "Submitted a Demo", "declined": "Declined to submit a Demo", "failed": "Failed to submit a Demo", "inProgress": "Submitting a Demo", "other": "Submitting a Demo", "stopped": "Stopped submitting a Demo" }]],
+  "d41c66d0004b724d": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Création de la fiche de tâche terminée",
+        "declined": "Création de la fiche de tâche refusée",
+        "failed": "Échec de l’opération « Création de la fiche de tâche »",
+        "inProgress": "Création de la fiche de tâche en cours",
+        "stopped": "Création de la fiche de tâche interrompue",
+        "other": "Création de la fiche de tâche en cours"
+      }
+    ]
+  ],
+  "f936419a0cd8f3d8": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Lecture des fiches de tâche terminée",
+        "declined": "Lecture des fiches de tâche refusée",
+        "failed": "Échec de l’opération « Lecture des fiches de tâche »",
+        "inProgress": "Lecture des fiches de tâche en cours",
+        "stopped": "Lecture des fiches de tâche interrompue",
+        "other": "Lecture des fiches de tâche en cours"
+      }
+    ]
+  ],
+  "ce0852ebf15d0976": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Mise à jour de la fiche de tâche terminée",
+        "declined": "Mise à jour de la fiche de tâche refusée",
+        "failed": "Échec de l’opération « Mise à jour de la fiche de tâche »",
+        "inProgress": "Mise à jour de la fiche de tâche en cours",
+        "stopped": "Mise à jour de la fiche de tâche interrompue",
+        "other": "Mise à jour de la fiche de tâche en cours"
+      }
+    ]
+  ],
   "a376ff31c8ce3c0a": [["status", "select", { "completed": "Read project memory", "declined": "Declined to read project memory", "failed": "Failed to read project memory", "inProgress": "Reading project memory", "other": "Reading project memory", "stopped": "Stopped reading project memory" }]],
   "44a5f0722555b1ee": [["status", "select", { "completed": "Updated project memory", "declined": "Declined to update project memory", "failed": "Failed to update project memory", "inProgress": "Updating project memory", "other": "Updating project memory", "stopped": "Stopped updating project memory" }]],
   "7d15d31858b76216": [["status", "select", { "completed": "Searched pitfall memory", "declined": "Declined to search pitfall memory", "failed": "Failed to search pitfall memory", "inProgress": "Searching pitfall memory", "other": "Searching pitfall memory", "stopped": "Stopped searching pitfall memory" }]],

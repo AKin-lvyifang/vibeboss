@@ -13987,6 +13987,19 @@
   "710520bb280d9aae": [["status", "select", { "completed": "Opened a Demo slot", "declined": "Declined to open a Demo slot", "failed": "Failed to open a Demo slot", "inProgress": "Opening a Demo slot", "other": "Opening a Demo slot", "stopped": "Stopped opening a Demo slot" }]],
   "41ba27c00634fcb7": [["status", "select", { "completed": "Reported Demo progress", "declined": "Declined to report Demo progress", "failed": "Failed to report Demo progress", "inProgress": "Reporting Demo progress", "other": "Reporting Demo progress", "stopped": "Stopped reporting Demo progress" }]],
   "7203c88a9dd707d3": [["status", "select", { "completed": "Submitted a Demo", "declined": "Declined to submit a Demo", "failed": "Failed to submit a Demo", "inProgress": "Submitting a Demo", "other": "Submitting a Demo", "stopped": "Stopped submitting a Demo" }]],
+  "d41c66d0004b724d": [
+    ["status", "select", { "completed": "Tworzenie karty zadania zakończone", "declined": "Tworzenie karty zadania odrzucone", "failed": "Tworzenie karty zadania nie powiodło się", "inProgress": "Tworzenie karty zadania…", "stopped": "Tworzenie karty zadania zatrzymane", "other": "Tworzenie karty zadania…" }]
+  ],
+  "f936419a0cd8f3d8": [
+    ["status", "select", { "completed": "Odczytywanie kart zadań zakończone", "declined": "Odczytywanie kart zadań odrzucone", "failed": "Odczytywanie kart zadań nie powiodło się", "inProgress": "Odczytywanie kart zadań…", "stopped": "Odczytywanie kart zadań zatrzymane", "other": "Odczytywanie kart zadań…" }]
+  ],
+  "ce0852ebf15d0976": [
+    [
+      "status",
+      "select",
+      { "completed": "Aktualizowanie karty zadania zakończone", "declined": "Aktualizowanie karty zadania odrzucone", "failed": "Aktualizowanie karty zadania nie powiodło się", "inProgress": "Aktualizowanie karty zadania…", "stopped": "Aktualizowanie karty zadania zatrzymane", "other": "Aktualizowanie karty zadania…" }
+    ]
+  ],
   "a376ff31c8ce3c0a": [["status", "select", { "completed": "Read project memory", "declined": "Declined to read project memory", "failed": "Failed to read project memory", "inProgress": "Reading project memory", "other": "Reading project memory", "stopped": "Stopped reading project memory" }]],
   "44a5f0722555b1ee": [["status", "select", { "completed": "Updated project memory", "declined": "Declined to update project memory", "failed": "Failed to update project memory", "inProgress": "Updating project memory", "other": "Updating project memory", "stopped": "Stopped updating project memory" }]],
   "7d15d31858b76216": [["status", "select", { "completed": "Searched pitfall memory", "declined": "Declined to search pitfall memory", "failed": "Failed to search pitfall memory", "inProgress": "Searching pitfall memory", "other": "Searching pitfall memory", "stopped": "Stopped searching pitfall memory" }]],

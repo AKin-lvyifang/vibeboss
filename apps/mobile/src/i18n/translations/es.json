@@ -8553,6 +8553,48 @@
   "710520bb280d9aae": [["status", "select", { "completed": "Opened a Demo slot", "declined": "Declined to open a Demo slot", "failed": "Failed to open a Demo slot", "inProgress": "Opening a Demo slot", "other": "Opening a Demo slot", "stopped": "Stopped opening a Demo slot" }]],
   "41ba27c00634fcb7": [["status", "select", { "completed": "Reported Demo progress", "declined": "Declined to report Demo progress", "failed": "Failed to report Demo progress", "inProgress": "Reporting Demo progress", "other": "Reporting Demo progress", "stopped": "Stopped reporting Demo progress" }]],
   "7203c88a9dd707d3": [["status", "select", { "completed": "Submitted a Demo", "declined": "Declined to submit a Demo", "failed": "Failed to submit a Demo", "inProgress": "Submitting a Demo", "other": "Submitting a Demo", "stopped": "Stopped submitting a Demo" }]],
+  "d41c66d0004b724d": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Creación de la tarjeta de tarea completada",
+        "declined": "Creación de la tarjeta de tarea rechazada",
+        "failed": "Error en la operación «Creación de la tarjeta de tarea»",
+        "inProgress": "Creación de la tarjeta de tarea en curso",
+        "stopped": "Creación de la tarjeta de tarea detenida",
+        "other": "Creación de la tarjeta de tarea en curso"
+      }
+    ]
+  ],
+  "f936419a0cd8f3d8": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Lectura de las tarjetas de tarea completada",
+        "declined": "Lectura de las tarjetas de tarea rechazada",
+        "failed": "Error en la operación «Lectura de las tarjetas de tarea»",
+        "inProgress": "Lectura de las tarjetas de tarea en curso",
+        "stopped": "Lectura de las tarjetas de tarea detenida",
+        "other": "Lectura de las tarjetas de tarea en curso"
+      }
+    ]
+  ],
+  "ce0852ebf15d0976": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Actualización de la tarjeta de tarea completada",
+        "declined": "Actualización de la tarjeta de tarea rechazada",
+        "failed": "Error en la operación «Actualización de la tarjeta de tarea»",
+        "inProgress": "Actualización de la tarjeta de tarea en curso",
+        "stopped": "Actualización de la tarjeta de tarea detenida",
+        "other": "Actualización de la tarjeta de tarea en curso"
+      }
+    ]
+  ],
   "a376ff31c8ce3c0a": [["status", "select", { "completed": "Read project memory", "declined": "Declined to read project memory", "failed": "Failed to read project memory", "inProgress": "Reading project memory", "other": "Reading project memory", "stopped": "Stopped reading project memory" }]],
   "b0f3872dd22533eb": [["status", "select", { "completed": "Wrote VibeBoss feedback", "declined": "Declined to write VibeBoss feedback", "failed": "Failed to write VibeBoss feedback", "inProgress": "Writing VibeBoss feedback", "other": "Writing VibeBoss feedback", "stopped": "Stopped writing VibeBoss feedback" }]],
   "883feb7997808d83": [["status", "select", { "completed": "Searched VibeBoss tools", "declined": "Declined to search VibeBoss tools", "failed": "Failed to search VibeBoss tools", "inProgress": "Searching VibeBoss tools", "other": "Searching VibeBoss tools", "stopped": "Stopped searching VibeBoss tools" }]],

@@ -87,6 +87,27 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Create\nCreating\nCreated\ntask card",
+    {
+      detail: ({ status }) =>
+        msg`${select({ status }, { inProgress: "Creating task card", completed: "Created task card", failed: "Failed to create task card", declined: "Declined to create task card", stopped: "Stopped creating task card", other: "Creating task card" })}`,
+    },
+  ],
+  [
+    "Read\nReading\nRead\ntask cards",
+    {
+      detail: ({ status }) =>
+        msg`${select({ status }, { inProgress: "Reading task cards", completed: "Read task cards", failed: "Failed to read task cards", declined: "Declined to read task cards", stopped: "Stopped reading task cards", other: "Reading task cards" })}`,
+    },
+  ],
+  [
+    "Update\nUpdating\nUpdated\ntask card",
+    {
+      detail: ({ status }) =>
+        msg`${select({ status }, { inProgress: "Updating task card", completed: "Updated task card", failed: "Failed to update task card", declined: "Declined to update task card", stopped: "Stopped updating task card", other: "Updating task card" })}`,
+    },
+  ],
+  [
     "Read\nReading\nRead\nproject memory",
     {
       detail: ({ status }) =>
