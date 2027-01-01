@@ -196,17 +196,27 @@ it.effect(
         sharedRules: "- Fact",
         leadRules: "Leader secret",
       });
-      yield* host.profile.write({ path: "current.md", content: "Use diagrams" }, { runId, nodeId });
+      yield* host.profile.write(
+        { path: "current.md", content: "# Habits\n\n- Use **diagrams**" },
+        { runId, nodeId },
+      );
       const profile = yield* rpc[M.vibebossSuperAgentProfile]();
       const history = yield* rpc[M.vibebossSuperAgentProfileHistory]();
       expect(dispatched.at(-1)).toMatchObject({
         runId,
         nodeId,
-        record: { body: { kind: "remembered", changeId: history[0]?.id, undone: false } },
+        record: {
+          body: {
+            kind: "remembered",
+            changeId: history[0]?.id,
+            text: "Use diagrams",
+            undone: false,
+          },
+        },
       });
       expect(
         (yield* rpc[M.vibebossSuperAgentCitation]({ id: profile.chapters.manner[0]!.id })).text,
-      ).toBe("Use diagrams");
+      ).toBe("Use **diagrams**");
       yield* cards.store.create({
         id: "test",
         projectId: null,
@@ -230,7 +240,7 @@ it.effect(
       };
       const first = (yield* host.prepare(instanceId, target, { toolsMissing: true }))!;
       expect(first.note).toContain(SUPER_AGENT_ROLE);
-      expect(first.note).toContain("Use diagrams");
+      expect(first.note).toContain("Use **diagrams**");
       yield* host.prepare(instanceId, target, { messageId: MessageId.make("u") });
       expect.soft(reads.filter((r) => r.includes("messages"))).toHaveLength(0);
       expect

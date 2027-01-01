@@ -72,27 +72,43 @@ type Deps = {
 };
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 const short = (s: string) => hashOf(s).slice(0, 20);
+const mark = /^(?:#+|[-*+]|\d+[.)])[ \t]+/u;
+const paragraph =
+  /#+[ \t][^\n]*|\S[^\n]*(?:\r?\n(?![ \t]*(?:\r?\n|(?:#+|[-*+]|\d+[.)])[ \t]))[^\n]+)*/gu;
+// A story entry stays whole: its card number and its text belong together.
+const patterns: Record<SuperAgentChapter, RegExp> = {
+  manner: paragraph,
+  about: /[^\r\n]+/gu,
+  story: /\S[^\n]*(?:\r?\n(?![ \t]*\r?\n)[^\n]+)*/gu,
+};
+/** What changed, in words: no headings unless there is nothing else, no list marks. */
+function inWords(raw: string) {
+  const lines = raw.split("\n").flatMap((line) => line.trim() || []);
+  const said = lines.filter((line) => !line.startsWith("#"));
+  return (said.length ? said : lines).map((line) => line.replace(mark, "")).join("\n");
+}
 function passages(chapter: SuperAgentChapter, body: string) {
   const counts = new Map<string, number>();
-  const pattern = chapter === "about" ? /[^\r\n]+/gu : /\S[^\n]*(?:\r?\n(?![ \t]*\r?\n)[^\n]+)*/gu;
-  return Array.from(body.matchAll(pattern)).flatMap((match) => {
+  return Array.from(body.matchAll(patterns[chapter])).flatMap((match) => {
     const full = match[0].trim();
     if (!full || /^#+\s+[^\n]+$/u.test(full)) return [];
-    const text = chapter === "about" ? full.replace(/^[-*]\s+/u, "") : full;
+    const text = full.replace(chapter === "about" ? /^[-*]\s+/u : mark, "");
     const count = counts.get(text) ?? 0;
     counts.set(text, count + 1);
+    const start = match.index + match[0].indexOf(full);
     return [
       {
         text,
         id: short(chapter + "\n" + count + "\n" + text),
-        offset: match.index + match[0].indexOf(text),
+        start,
+        offset: start + full.length - text.length,
       },
     ];
   });
 }
-// Retain the smallest changed group of paragraphs, not an entire chapter snapshot.
+// Retain the smallest changed group of lines or entries, not an entire chapter snapshot.
 function difference(before: string, after: string, chapter: SuperAgentChapter) {
-  const split = chapter === "about" ? /(?<=\n)/u : /(?<=\n\n)/u;
+  const split = chapter === "story" ? /(?<=\n\n)/u : /(?<=\n)/u;
   const a = before.split(split),
     b = after.split(split);
   let start = 0;
@@ -118,7 +134,7 @@ function locate(change: Change, body: string) {
   // Never undo a substring of a passage that was later extended outside this page.
   const entries = passages(change.chapter, body);
   const from = start + raw.indexOf(text);
-  return (entries.some((p) => p.offset === from) &&
+  return (entries.some((p) => p.start === from || p.offset === from) &&
     entries.some((p) => p.offset + p.text.length === from + text.length)) ||
     (change.position &&
       (!start || body[start - 1] === "\n") &&
@@ -310,8 +326,8 @@ export const make = Effect.fn("SuperAgent.Profile")(function* (deps: Deps) {
       undone: false,
       undoable: true,
       ...diff,
-      before: diff.beforeRaw.trim(),
-      after: diff.afterRaw.trim(),
+      before: inWords(diff.beforeRaw),
+      after: inWords(diff.afterRaw),
       ...(position ? { position } : {}),
     };
     return yield* persist(data, change, body);

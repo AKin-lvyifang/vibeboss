@@ -100,7 +100,10 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     providers: registry.getProviders,
     remember: (change) => {
       if (!change.position) return Effect.void;
-      const text = (change.after || change.before).replaceAll(/\s+/gu, " ").slice(0, 300);
+      const text = (change.after || change.before)
+        .replaceAll(/\*\*|==/gu, "")
+        .replaceAll(/\s+/gu, " ")
+        .slice(0, 300);
       return engine
         .dispatch({
           type: "task_card.record",
