@@ -10,11 +10,7 @@ function SuperAgentComposerModelView({ config }: { readonly config: SuperAgentCo
   return (
     <div className={css.model}>
       <SuperAgentDriverIcon config={config} />
-      <SuperAgentModelSelects
-        config={config}
-        field="model"
-        className={`${css.modelPick} ${css.modelName}`}
-      />
+      <SuperAgentModelSelects config={config} field="model" className={css.modelPick!} />
       <SuperAgentModelSelects config={config} field="effort" className={css.modelPick!} />
     </div>
   );
@@ -28,7 +24,7 @@ export function SuperAgentComposerControls(props: {
   return (
     <div className={css.controls}>
       <SuperAgentComposerModelView config={useSuperAgentConfig()} />
-      <VibeBossKnowledgeControl {...props} projectId={null} size="sm" hidden={false} iconOnly />
+      <VibeBossKnowledgeControl {...props} projectId={null} size="sm" hidden={false} />
     </div>
   );
 }

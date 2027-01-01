@@ -36,7 +36,6 @@ import {
   type RunAttemptId,
   type RunId,
 } from "@t3tools/contracts/baseSchemas";
-import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import type {
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
@@ -97,11 +96,7 @@ import { Skeleton } from "../ui/skeleton";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { RulesGuideTimelineRow } from "../vibeboss/RulesGuideCards";
 import { useTasteInjections } from "../vibeboss/TasteInjectionLine";
-import {
-  ChatDayRow,
-  useChatDays,
-  useSuperAgentFoldLabel,
-} from "../vibeboss/superAgent/chat/ChatDays";
+import { ChatDayRow, useChatDays } from "../vibeboss/superAgent/chat/ChatDays";
 import { TaskThreadFoot, TaskThreadTop } from "../vibeboss/superAgent/chat/TaskThread";
 import { useMemoryProposalJump } from "../vibeboss/useMemoryProposalJump";
 import type { AssistantCitationRequest } from "./AssistantCitationSource";
@@ -812,7 +807,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     subagentRequests,
     expandedAttemptIds: visibleExpandedAttemptIds,
     expandedWorkGroupIds: paintedExpandedWorkGroupIds,
-    flatWorkGroups: citationThreadRef !== null && isSuperAgent(citationThreadRef),
     isWorking,
     runlessWorkActive,
     activeTurnStartedAt,
@@ -1707,10 +1701,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
       windowsHost={windowsHost}
     />
   );
-  const listHeaderSpace = topFadeEnabled ? TIMELINE_LIST_FADE_HEADER : TIMELINE_LIST_HEADER;
   const listHeaderLeadingContent =
     parentThreadLink === null ? (
-      listHeaderSpace
+      topFadeEnabled ? (
+        TIMELINE_LIST_FADE_HEADER
+      ) : (
+        TIMELINE_LIST_HEADER
+      )
     ) : (
       <div className="messages-timeline-row-frame">
         <div className="chat-content-lane pt-1 sm:pt-2">
@@ -1745,10 +1742,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <>
       {parentThreadLink === null ? listHeaderLeadingContent : null}
       {historyControls ? <TimelineHistoryControl {...historyControls} /> : null}
-      <TaskThreadTop
-        origin={parentThreadLink !== null ? listHeaderLeadingContent : null}
-        space={parentThreadLink !== null ? listHeaderSpace : null}
-      />
+      {parentThreadLink !== null ? listHeaderLeadingContent : null}
+      <TaskThreadTop />
     </>
   );
 
@@ -2535,8 +2530,6 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
     ctx.onToggleTurnFold(row.runId),
   );
-  const superAgentLabel = useSuperAgentFoldLabel(ctx.threadRef, row.workedFor);
-  const label = superAgentLabel ?? row.label;
 
   return (
     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
@@ -2546,7 +2539,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           loading={loading}
           onToggle={toggle}
           agents={row.agents}
-          label={error ? `${label} · ${error}` : label}
+          label={error ? `${row.label} · ${error}` : row.label}
         />
         <TimelineRowTimestamp
           createdAt={row.createdAt}

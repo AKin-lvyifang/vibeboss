@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts/vibeboss";
 import { isSyncMemberUnconfigured } from "@t3tools/contracts/vibebossSync";
 import { T, useGT } from "gt-react";
-import { PlusIcon, UserRoundIcon, WaypointsIcon, XIcon } from "lucide-react";
+import { PlusIcon, WaypointsIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { SettingsInertControl } from "../settings/settingsLayout";
@@ -154,8 +154,7 @@ export function RolesSection({
             <SuperAgentRow config={superAgent} />
             <tr className={roleRow}>
               <Cell field="name">
-                <span className="flex items-center gap-2 font-medium">
-                  <UserRoundIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                <span className="font-medium">
                   <T>Lead</T>
                 </span>
               </Cell>

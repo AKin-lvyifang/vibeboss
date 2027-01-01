@@ -34,15 +34,11 @@ function Lane({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/**
- * Above the first message: the task the user started in this very thread. `origin` says where the
- * thread came from. The header of a member's thread does that already, so `space` stands there.
- */
-export function TaskThreadTop(props: { readonly origin: ReactNode; readonly space: ReactNode }) {
+/** Above the first message: the task the user started in this very thread. */
+export function TaskThreadTop() {
   const task = useThreadTask();
   const [open, setOpen] = useState(false);
-  if (task === null) return props.origin;
-  if (task.member || task.entry.card.origin !== "lead") return props.space;
+  if (task === null || task.member || task.entry.card.origin !== "lead") return null;
   return (
     <WithChatTaskCards>
       <Lane>
@@ -193,13 +189,4 @@ function SentCard(props: { readonly cardId: string; readonly fallback: ReactNode
 export function TaskThreadLights() {
   const task = useThreadTask();
   return task && <TaskSizeLights size={task.entry.card.size} />;
-}
-
-/** Whom the next message goes to. Undefined in a thread without a task. */
-export function useTaskThreadPlaceholder(): string | undefined {
-  const gt = useGT();
-  const task = useThreadTask();
-  if (task === null) return undefined;
-  if (!task.member) return gt`Reply to the project lead`;
-  return task.role === null ? undefined : gt`Reply to ${{ member: task.role.name }}`;
 }

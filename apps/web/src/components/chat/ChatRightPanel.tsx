@@ -56,7 +56,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     widthStorageKey: besideSuperAgent ? SUPER_AGENT_DEMO_WIDTH_STORAGE_KEY : widthStorageKey,
     ...(besideSuperAgent && { tabDefaultWidth: SUPER_AGENT_DEMO_DEFAULT_WIDTH }),
     ...(tabs.activeSurfaceId === "super-workstation" && {
-      defaultWidth: SUPER_WORKSTATION_DEFAULT_WIDTH,
+      tabDefaultWidth: SUPER_WORKSTATION_DEFAULT_WIDTH,
     }),
   });
   const previewState = useThreadPreviewState(threadRef);

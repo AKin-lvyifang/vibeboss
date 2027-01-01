@@ -55,14 +55,3 @@ export function ChatDayRow({ day }: { readonly day: number }) {
     </div>
   );
 }
-
-/** What its folded work reads as. Undefined anywhere else, and for a turn that was cut short. */
-export function useSuperAgentFoldLabel(
-  threadRef: ScopedThreadRef | null,
-  duration: string | undefined,
-): string | undefined {
-  const gt = useGT();
-  return duration !== undefined && threadRef !== null && isSuperAgent(threadRef)
-    ? gt`Handled in ${{ duration }}`
-    : undefined;
-}

@@ -115,10 +115,6 @@ export const ChatHeader = memo(function ChatHeader({
   const gt = useGT();
   const m = useMessages();
   const task = useThreadTask();
-  // A narrow header keeps the task and drops the project it is in.
-  const projectCrumb = task === null ? "" : "max-sm:hidden";
-  const originCrumb = task?.member === true ? "max-sm:hidden" : "";
-  const shownTitle = task?.role?.name ?? activeThreadTitle;
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(activeProject, projectGroupingSettings);
@@ -347,7 +343,7 @@ export const ChatHeader = memo(function ChatHeader({
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className={cn("shrink", projectCrumb)}>
+            <WorkspaceBreadcrumbItem className="shrink">
               {onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={
@@ -380,14 +376,14 @@ export const ChatHeader = memo(function ChatHeader({
                 </SharedTooltipTrigger>
               )}
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator className={projectCrumb}>
+            <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
         {originTitle !== null ? (
           <>
-            <WorkspaceBreadcrumbItem className={originCrumb}>
+            <WorkspaceBreadcrumbItem>
               <SharedTooltipTrigger
                 render={
                   <button
@@ -397,7 +393,7 @@ export const ChatHeader = memo(function ChatHeader({
                     onContextMenu={handleOriginContextMenu}
                     className={cn(
                       "inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                      task?.member && "gap-3 text-xs font-normal",
+                      task?.member && "gap-2",
                     )}
                     data-abandons-rename
                   />
@@ -419,7 +415,7 @@ export const ChatHeader = memo(function ChatHeader({
                 ) : null}
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator className={originCrumb}>
+            <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
@@ -467,8 +463,8 @@ export const ChatHeader = memo(function ChatHeader({
                   <TaskThreadLights />
                 </span>
               ) : null}
-              <h2 className="min-w-0" dir={textDirection(shownTitle)}>
-                <WorkspaceBreadcrumbText>{shownTitle}</WorkspaceBreadcrumbText>
+              <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
+                <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>
               <ChevronDownIcon
                 aria-hidden

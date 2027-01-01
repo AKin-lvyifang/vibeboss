@@ -18,6 +18,7 @@ import { ComposerContextId, type ResponseContextRecord } from "@t3tools/contract
 import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
   createRef,
@@ -293,6 +294,72 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
 
 const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";
+
+it("draws messages, thinking and folded work in the Super Agent's conversation as in any other", async () => {
+  const runId = RunId.make("run-1");
+  const command = (id: string) =>
+    work(id, {
+      runId,
+      label: "Ran rg",
+      command: "rg task",
+      requestKind: "command",
+      tone: "tool",
+      toolLifecycleStatus: "completed",
+    });
+  const asked = message("Look into it", { runId, inputIntent: "turn_start" }, "asked");
+  const replied = message("Done", { runId, role: "assistant" }, "replied");
+  const run = { runId, startedAt: CREATED_AT };
+  const drawn = async (threadId: string, entries: Entry[], props: Partial<TimelineProps>) => {
+    await using screen = await renderElement(
+      <div data-super-agent-chat={threadId === superAgentThreadId || undefined} className="h-full">
+        <MessagesTimeline
+          {...baseProps()}
+          routeThreadKey={`environment-local:${threadId}`}
+          timelineEntries={entries}
+          {...props}
+        />
+      </div>,
+    );
+    const rows = () =>
+      [...screen.container.querySelectorAll<HTMLElement>("[data-timeline-row-kind]")].map(
+        (row) => ({
+          kind: row.dataset.timelineRowKind,
+          text: row.textContent?.replace(/\d+s/gu, "0s"),
+          height: row.getBoundingClientRect().height,
+          styles: [row, ...row.querySelectorAll("div, button, span")].map((element) => {
+            const { fontSize, lineHeight, padding, borderBottomWidth } = getComputedStyle(element);
+            return [fontSize, lineHeight, padding, borderBottomWidth].join(" ");
+          }),
+        }),
+      );
+    const before = rows();
+    const [fold] = screen.buttons(/^Worked for|^Handled in/u);
+    if (fold) await click(fold);
+    return { before, after: rows() };
+  };
+  const same = async (entries: Entry[], props: Partial<TimelineProps>) => {
+    const other = await drawn(`other-${entries.length}`, entries, props);
+    expect(other.before.length).toBeGreaterThan(0);
+    expect(await drawn(superAgentThreadId, entries, props)).toEqual(other);
+    return other;
+  };
+
+  const settled = await same([asked, command("first"), command("second"), replied], {
+    latestRun: { ...run, status: "completed", completedAt: "2026-03-17T19:12:33.000Z" },
+  });
+  expect(settled.after.map(({ kind }) => kind)).toEqual([
+    "message",
+    "turn-fold",
+    "work-toggle",
+    "message",
+  ]);
+  await same([asked], {
+    isWorking: true,
+    runningRunId: runId,
+    activeTurnStartedAt: CREATED_AT,
+    latestRun: { ...run, status: "running", completedAt: null },
+  });
+});
 
 it("opens Edit on the first destination prompt and only offers a conversation rewind", async () => {
   const props = baseProps();

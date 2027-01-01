@@ -420,7 +420,6 @@ import { useFreshSessionArmed } from "./freshSessionArms";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { VIBEBOSS_WRAPPED } from "~/vibeboss";
 import { ComputerFileAttachButton } from "../vibeboss/ComputerFilePicker";
-import { useTaskThreadPlaceholder } from "../vibeboss/superAgent/chat/TaskThread";
 import { VibeBossContextRing } from "../vibeboss/VibeBossContextRing";
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
@@ -3336,7 +3335,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
-  const taskPlaceholder = useTaskThreadPlaceholder();
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offer =
     phase !== "running" &&
@@ -5307,7 +5305,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {offeredPromptSuggestion}
                     </span>
                   ) : (
-                    (taskPlaceholder ?? gt`Ask anything...`)
+                    gt`Ask anything...`
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
@@ -5513,7 +5511,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? gt`Enable a provider in Settings to send a message`
                               : (offeredPromptSuggestion ??
                                 props.placeholder ??
-                                taskPlaceholder ??
                                 m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     offerId={offer?.runId ?? null}
@@ -5609,7 +5606,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 className={cn(
                   "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
                   pendingUserInputs.length > 0 && "pt-2",
-                  props.superAgent !== undefined && "px-3 pt-1 pb-3",
                   showMobilePendingAnswerActions &&
                     keys.length === 0 &&
                     speechInput.state.phase === "idle" &&

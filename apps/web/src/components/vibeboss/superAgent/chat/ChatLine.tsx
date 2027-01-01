@@ -1,10 +1,8 @@
 import type { TaskCardEntry } from "@t3tools/client-runtime/vibeboss-task-cards";
 import type { TaskCardRecordCard } from "@t3tools/contracts/vibebossTaskCards";
-import { T } from "gt-react";
 import { FolderIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Spinner } from "~/components/ui/spinner";
 import { TaskSizeLights } from "~/components/vibeboss/taskCards/parts";
 import { useTaskCardHost } from "~/components/vibeboss/taskCards/taskCardHost";
 
@@ -25,15 +23,6 @@ export function ChatLine(props: {
       )}
       {props.children}
     </div>
-  );
-}
-
-/** The Super Agent has the message and has not said anything yet. */
-export function ThinkingLine() {
-  return (
-    <ChatLine icon={<Spinner aria-hidden role="presentation" size="md" />}>
-      <T context="the agent works on its reply">Thinking</T>
-    </ChatLine>
   );
 }
 

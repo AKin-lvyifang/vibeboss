@@ -26,8 +26,6 @@ import ChatMarkdown from "../ChatMarkdown";
 import { escapeAsterisksOutsideMath } from "~/markdown/wordsHast";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
 import { ChevronDownIcon, ChevronRightIcon, Minimize2Icon, XIcon } from "lucide-react";
-import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
-import { ThinkingLine } from "../vibeboss/superAgent/chat/ChatLine";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
@@ -403,7 +401,7 @@ export function WorkDisclosure({
 }
 
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
-  const { onToggleWorkGroup, threadRef } = use(TimelineRowCtx);
+  const { onToggleWorkGroup } = use(TimelineRowCtx);
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
@@ -420,9 +418,6 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     <T>Working...</T>
   );
   const agents = row.agents;
-  // Its thinking line says so already.
-  const says = agents || shimmer || backgroundWorktreeSetup;
-  if (!says && threadRef && isSuperAgent(threadRef)) return null;
   return (
     <div className="border-b border-border/60 pb-2 pt-1 select-none">
       <div
@@ -522,9 +517,6 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     providerStarting,
   } = use(TimelineRowActivityCtx);
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
-  if (ctx.threadRef && isSuperAgent(ctx.threadRef) && !row.groupId && !row.label) {
-    return <ThinkingLine />;
-  }
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
   const label =

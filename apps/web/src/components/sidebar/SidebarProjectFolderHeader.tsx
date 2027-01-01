@@ -83,7 +83,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const [touched, setTouched] = useState(false);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
-  const dot = hasHiddenThreads
+  const threadDot = hasHiddenThreads
     ? resolveSidebarFolderDot(
         hiddenThreads.map((thread) => ({
           ...thread,
@@ -96,7 +96,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         })),
       )
     : null;
-  const taskAsks = useAnyTaskAsks(collapsed ? hiddenThreads : NO_THREADS);
+  // A task that asks is one more reason for the dot a waiting thread has.
+  const dot = useAnyTaskAsks(collapsed ? hiddenThreads : NO_THREADS) ? "attention" : threadDot;
   const hasCount = collapsed && hiddenThreads.length > 0;
   return (
     <li
@@ -185,11 +186,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             className="size-3 shrink-0 text-sidebar-muted-foreground"
           />
         ) : null}
-        {collapsed && (dot === "attention" || taskAsks) ? (
-          <span className="shrink-0 text-xs font-medium text-warning-foreground">
-            {gt({ context: "thread status: waits on the user" })`Needs you`}
-          </span>
-        ) : dot ? (
+        {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>

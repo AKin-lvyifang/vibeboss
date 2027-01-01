@@ -23,7 +23,6 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   useKnowledgeOverview,
   useOrganizeKnowledgeNow,
@@ -75,8 +74,6 @@ export function VibeBossKnowledgeControl(props: {
   readonly projectId: ProjectId | null;
   readonly size: ComposerControlSize;
   readonly hidden: boolean;
-  /** Shows only the icon; what is loaded moves into its tooltip. */
-  readonly iconOnly?: boolean;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -176,53 +173,38 @@ export function VibeBossKnowledgeControl(props: {
     if (saved) bumpKnowledgeUpdates();
   };
 
-  const label = loading
-    ? knowledgeChipLabel({
-        local: selected,
-        allLocal: selected.length === categories.length,
-        cloud: activeCloud,
-        hasCloud: libraries.length > 0,
-        text: {
-          everything: gt`All knowledge`,
-          allLocal: gt`All local`,
-          local: gt({ context: "knowledge kept on this computer" })`Local`,
-          cloud: gt({ context: "knowledge kept in the cloud" })`Cloud`,
-        },
-      })
-    : null;
-  const trigger = (
-    <MenuTrigger
-      render={
-        <ComposerControl
-          size={props.size}
-          className={props.iconOnly ? "w-7 px-0" : ""}
-          aria-label={loading ? gt`Knowledge: loaded` : gt`Knowledge: not loaded`}
-        />
-      }
-    >
-      <ComposerControlIcon
-        icon={LibraryIcon}
-        size={props.size}
-        {...(loading && !props.iconOnly ? { className: "text-primary" } : {})}
-      />
-      {label !== null && !props.iconOnly ? (
-        <span data-composer-control-label className="max-w-32 truncate">
-          {label}
-        </span>
-      ) : null}
-    </MenuTrigger>
-  );
-
   return (
     <Menu open={open} onOpenChange={setOpen}>
-      {props.iconOnly ? (
-        <Tooltip>
-          <TooltipTrigger render={trigger} />
-          <TooltipPopup>{label ?? gt`Knowledge: not loaded`}</TooltipPopup>
-        </Tooltip>
-      ) : (
-        trigger
-      )}
+      <MenuTrigger
+        render={
+          <ComposerControl
+            size={props.size}
+            aria-label={loading ? gt`Knowledge: loaded` : gt`Knowledge: not loaded`}
+          />
+        }
+      >
+        <ComposerControlIcon
+          icon={LibraryIcon}
+          size={props.size}
+          {...(loading ? { className: "text-primary" } : {})}
+        />
+        {loading ? (
+          <span data-composer-control-label className="max-w-32 truncate">
+            {knowledgeChipLabel({
+              local: selected,
+              allLocal: selected.length === categories.length,
+              cloud: activeCloud,
+              hasCloud: libraries.length > 0,
+              text: {
+                everything: gt`All knowledge`,
+                allLocal: gt`All local`,
+                local: gt({ context: "knowledge kept on this computer" })`Local`,
+                cloud: gt({ context: "knowledge kept in the cloud" })`Cloud`,
+              },
+            })}
+          </span>
+        ) : null}
+      </MenuTrigger>
       <MenuPopup align="start" {...menuProps}>
         <MenuCheckboxItem
           variant="switch"

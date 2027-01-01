@@ -1259,13 +1259,8 @@ describe("deriveMessagesTimelineRows", () => {
         sourceItemId: item.id,
         item,
       }));
-    const viewedImages = (
-      settled: boolean,
-      expandedRunIds?: ReadonlySet<RunId>,
-      flatWorkGroups = false,
-    ) => {
+    const viewedImages = (settled: boolean, expandedRunIds?: ReadonlySet<RunId>) => {
       const rows = deriveMessagesTimelineRows({
-        flatWorkGroups,
         timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
           visibleTurnItems: items(settled),
           optimisticMessages: [],
@@ -1295,9 +1290,6 @@ describe("deriveMessagesTimelineRows", () => {
     // A settled turn's fold keeps hiding its work, images included, until it is opened.
     expect(viewedImages(true)).toEqual([]);
     expect(viewedImages(true, new Set([runId]))).toEqual([{ after: "work-toggle", paths }]);
-    // The Super Agent's conversation lists the work itself once the turn is open.
-    expect(viewedImages(true, undefined, true)).toEqual([]);
-    expect(viewedImages(true, new Set([runId]), true)).toEqual([{ after: "work", paths }]);
   });
 
   it("reuses one activity row for initial thinking and the latest tool", () => {
