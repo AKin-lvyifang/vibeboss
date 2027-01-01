@@ -30,6 +30,8 @@ import { ProjectionStoreReadError } from "../orchestration-v2/ProjectionStore.ts
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as SettingsService from "../serverSettings.ts";
 import * as Generation from "../textGeneration/TextGeneration.ts";
+import { VibeBossError } from "@t3tools/contracts/vibeboss";
+import { CLASSIFY, RELATED } from "./TastePrompts.ts";
 import * as Judge from "./JudgeModel.ts";
 import { readMessages } from "./PersonalMemory.ts";
 import { atomic } from "./RulesVersions.ts";
@@ -40,7 +42,7 @@ import { packPicks, packWithRelations } from "./TastePicks.ts";
 import { backfillQuestions } from "./TasteQuestions.ts";
 import * as Recall from "./TasteRecall.ts";
 import * as Store from "./TasteStore.ts";
-import { assess, extract, extractOrDefer, pendingMessages, settle, start } from "./TasteWorker.ts";
+import { assess, makeRound, extract, pendingMessages, settle, start } from "./TasteWorker.ts";
 import * as TurnMemory from "./TurnMemory.ts";
 import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
 
@@ -1263,66 +1265,598 @@ const extractionFixture = Effect.gen(function* () {
   return { db, row };
 });
 
+const epoch = "1970-01-01T00:00:00.000Z";
+const projection = Effect.gen(function* () {
+  const { db, row } = yield* extractionFixture;
+  const root = (yield* Config.ServerConfig).stateDir;
+  yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
+  yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT,project_id TEXT)`;
+  yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT,completed_at TEXT)`;
+  yield* db`INSERT INTO orchestration_v2_projection_threads(thread_id,title,payload_json,project_id) VALUES ('team','Team','{}','p')`;
+  yield* db`INSERT INTO orchestration_v2_projection_runs VALUES ('run','completed','{"rootNodeId":"root"}',${epoch})`;
+  yield* db`INSERT INTO vibeboss_taste_state VALUES (1,${epoch},1)`;
+  const add = (id: string, text = row.text, at = epoch) =>
+    db`INSERT INTO orchestration_v2_projection_messages VALUES (${id},'team','run','user',${at},${JSON.stringify({ text, createdBy: "user" })})`;
+  return {
+    db,
+    row,
+    root,
+    add,
+    seen: db`SELECT message_id FROM vibeboss_taste_messages ORDER BY message_id`,
+  };
+});
+const workerServices = Layer.mergeAll(
+  extractionServices,
+  SettingsService.layerTest({ tasteMemoryEnabled: true }),
+  Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+);
+type Packet = { messages: { n: number; user: string; previous: string | null }[] };
+const packet = (prompt: string) => JSON.parse(prompt.split("\n")[1]!) as Packet;
+const emptyBatch = '{"results":[]}';
+const unavailable = new VibeBossError({ detail: "No credit" });
+
+it.effect("batches three messages on the ten-minute timer without another completion", () =>
+  Effect.gen(function* () {
+    const { add, root, db } = yield* projection;
+    for (const id of ["1", "2", "3"]) yield* add(id, "Message " + id);
+    yield* db`UPDATE orchestration_v2_projection_runs SET completed_at='1970-01-01T01:00:00.000Z'`;
+    const calls: Packet[] = [];
+    const called = yield* Deferred.make<void>();
+    yield* start().pipe(
+      Effect.provide(
+        Layer.mock(Generation.TextGeneration)({
+          generateTranscriptionPostProcessing: ({ prompt }) =>
+            Effect.gen(function* () {
+              calls.push(packet(prompt));
+              yield* Deferred.succeed(called, undefined);
+              return { transcription: emptyBatch };
+            }),
+        }),
+      ),
+    );
+    yield* TestClock.adjust("1 hour");
+    yield* Recall.refresh(root);
+    yield* TestClock.adjust("9 minutes");
+    expect(calls).toHaveLength(0);
+    yield* TestClock.adjust("1 minute");
+    yield* Deferred.await(called);
+    expect(calls.map((c) => c.messages.map((m) => m.user))).toEqual([
+      ["Message 1", "Message 2", "Message 3"],
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(workerServices)),
+);
+
+it.effect("drains 80 corrections as 60 and 20 without another waiting period", () =>
+  Effect.gen(function* () {
+    const { db, root, add, seen } = yield* projection;
+    for (let i = 0; i < 80; i++) yield* add(String(i), "Message " + i);
+    const sizes: number[] = [];
+    const tick = makeRound(db, root, (prompt) =>
+      Effect.sync(() => {
+        sizes.push(packet(prompt).messages?.length ?? 1);
+        return emptyBatch;
+      }),
+    );
+    yield* TestClock.adjust("9 minutes");
+    yield* tick(DEFAULT_SERVER_SETTINGS);
+    expect(sizes).toEqual([]);
+    yield* TestClock.adjust("1 minute");
+    yield* tick(DEFAULT_SERVER_SETTINGS);
+    expect(sizes).toEqual([60, 20]);
+    expect(yield* seen).toHaveLength(80);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("counts previous text in the batch limit and sends an oversized message intact", () =>
+  Effect.gen(function* () {
+    const { db, row } = yield* extractionFixture;
+    const users = ["a".repeat(59_999), "b", "c".repeat(60_001) + "仅限本次", "d"];
+    const sent: Packet["messages"][] = [];
+    yield* extract(
+      db,
+      DEFAULT_SERVER_SETTINGS,
+      (prompt) =>
+        Effect.sync(() => {
+          sent.push(packet(prompt).messages);
+          return emptyBatch;
+        }),
+      users.map((text, i) => ({
+        ...row,
+        text,
+        message_id: String(i),
+        previous: i === 0 ? "a" : null,
+      })),
+    );
+    expect(sent.map((batch) => batch.map(({ user }) => user))).toEqual(users.map((user) => [user]));
+    expect(sent[0]![0]).toMatchObject({ previous: "a", n: 1 });
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("retries the entire stale catalog after ten minutes even for an empty answer", () =>
+  Effect.gen(function* () {
+    const { db, root, add, seen } = yield* projection;
+    yield* add("one");
+    yield* add("two");
+    let calls = 0;
+    const tick = makeRound(db, root, (prompt) =>
+      Effect.gen(function* () {
+        if (!prompt.includes('"messages":')) return yield* unavailable;
+        if (++calls === 1) yield* Store.create(db, fields).pipe(Effect.orDie);
+        else expect(prompt).toContain(fields.title);
+        return emptyBatch;
+      }),
+    )(DEFAULT_SERVER_SETTINGS);
+    yield* TestClock.adjust("10 minutes");
+    yield* tick;
+    yield* TestClock.adjust("9 minutes");
+    yield* tick;
+    expect(calls).toBe(1);
+    expect(yield* seen).toEqual([]);
+    yield* TestClock.adjust("1 minute");
+    yield* tick;
+    expect(calls).toBe(2);
+    expect(yield* seen).toHaveLength(2);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("isolates rejected changes but rolls back the batch on database failure", () =>
+  Effect.gen(function* () {
+    const { db, root, row, add, seen } = yield* projection;
+    const old = yield* Store.create(
+      db,
+      { ...fields, exception: "长".repeat(400) },
+      { threadId: row.thread_id, threadTitle: row.title, at: epoch, quote: "原要求" },
+    );
+    yield* add("a", "第一条");
+    yield* add("b", "再追加一个例外");
+    yield* add("c", "第三条");
+    const result = (n: number, title: string) => ({
+      n,
+      kind: "new",
+      fields: { ...fields, title },
+      quote: title,
+      scriptable: null,
+    });
+    const answer = JSON.stringify({
+      results: [
+        result(1, "第一条"),
+        { n: 2, kind: "merge", id: old.id, quote: "再追加一个例外", exception: "再追加一个例外" },
+        result(3, "第三条"),
+      ],
+    });
+    const tick = makeRound(db, root, (prompt) =>
+      prompt.includes('"messages":') ? Effect.succeed(answer) : Effect.fail(unavailable),
+    )(DEFAULT_SERVER_SETTINGS);
+    yield* db`CREATE TRIGGER broken_outbox BEFORE INSERT ON vibeboss_memory_outbox
+      WHEN (SELECT count(*) FROM vibeboss_memory_outbox)=1 BEGIN SELECT RAISE(ABORT,'write failed'); END`;
+    yield* TestClock.adjust("10 minutes");
+    yield* tick;
+    expect(yield* seen).toEqual([]);
+    expect(yield* Store.entries(db)).toEqual([old]);
+    expect(yield* db`SELECT id FROM vibeboss_memory_proposals`).toEqual([]);
+    expect(yield* db`SELECT id FROM vibeboss_memory_outbox`).toEqual([]);
+    yield* db`DROP TRIGGER broken_outbox`;
+    yield* TestClock.adjust("30 minutes");
+    yield* tick;
+    expect(yield* seen).toHaveLength(3);
+    expect(yield* Store.get(db, old.id)).toEqual(old);
+    expect(yield* Store.entries(db)).toHaveLength(3);
+    expect(yield* db`SELECT id FROM vibeboss_memory_outbox`).toHaveLength(2);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+const rejectScreen: typeof fetch = async () =>
+  Response.json({ answers: { correction: { type: "noul", noul: 0.1 } } });
+it.effect("marks screened and excluded messages once without calling the memory model", () =>
+  Effect.gen(function* () {
+    const { db, root, add, seen } = yield* projection;
+    for (const [i, text] of [" ", "/help", "帮我梳理主控规则", "谢谢", "继续"].entries())
+      yield* add(String(i), text);
+    const { tracer, requests } = captureRequests();
+    const screen = vi.fn(rejectScreen);
+    const ask = vi.fn(() => Effect.succeed(emptyBatch));
+    const tick = makeRound(
+      db,
+      root,
+      ask,
+    )(settings).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, screen),
+      Effect.withTracer(tracer),
+    );
+    yield* TestClock.adjust("10 minutes");
+    yield* tick;
+    yield* TestClock.adjust("10 minutes");
+    yield* tick;
+    expect(screen).toHaveBeenCalledTimes(2);
+    expect(requests().map((r) => r.remainingMs)).toEqual([8000, 8000]);
+    expect(ask).not.toHaveBeenCalled();
+    expect(yield* seen).toHaveLength(5);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "retries young messages after the oldest was screened out and resets the backoff on success",
+  () =>
+    Effect.gen(function* () {
+      const { db, root, add, seen } = yield* projection;
+      yield* db`INSERT INTO orchestration_v2_projection_runs VALUES ('later','completed','{}','1970-01-01T00:09:00.000Z')`;
+      yield* add("old", "继续");
+      yield* add("young", "以后都要标单位", "1970-01-01T00:09:00.000Z");
+      yield* db`UPDATE orchestration_v2_projection_messages SET run_id='later' WHERE message_id='young'`;
+      const screen = vi.fn(rejectScreen);
+      const calls: string[] = [];
+      const tick = makeRound(db, root, (prompt) => {
+        calls.push(prompt);
+        if (calls.length === 1 || calls.length === 4) return Effect.fail(unavailable);
+        return Effect.succeed(calls.length === 2 ? "{}" : emptyBatch);
+      })(settings).pipe(Effect.provideService(FetchHttpClient.Fetch, screen));
+      yield* TestClock.adjust("10 minutes");
+      yield* tick;
+      expect(yield* seen).toEqual([{ message_id: "old" }]);
+      yield* add("new", "继续");
+      yield* TestClock.adjust("29 minutes");
+      for (let i = 0; i < 5; i++) yield* tick;
+      expect(calls).toHaveLength(1);
+      expect(screen).toHaveBeenCalledTimes(1);
+      yield* TestClock.adjust("1 minute");
+      yield* tick;
+      expect(calls).toHaveLength(2);
+      expect(screen).toHaveBeenCalledTimes(2);
+      yield* TestClock.adjust("59 minutes");
+      yield* tick;
+      expect(calls).toHaveLength(2);
+      yield* TestClock.adjust("1 minute");
+      yield* tick;
+      expect(calls).toHaveLength(3);
+      expect(yield* seen).toHaveLength(3);
+      yield* add("later", "以后保持单层展示");
+      yield* db`UPDATE orchestration_v2_projection_runs SET completed_at='1970-01-01T01:40:00.000Z'`;
+      yield* TestClock.adjust("9 minutes");
+      yield* tick;
+      expect(calls).toHaveLength(3);
+      yield* TestClock.adjust("1 minute");
+      yield* tick;
+      yield* TestClock.adjust("30 minutes");
+      yield* tick;
+      expect(calls).toHaveLength(5);
+      expect(yield* seen).toHaveLength(4);
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect.each(["classification", "questions", "links"] as const)(
+  "stops at a failed %s request for six hours without pausing extraction",
+  (kind) =>
+    Effect.gen(function* () {
+      const { db, root, add } = yield* projection;
+      for (let i = 0; i < 2; i++) yield* Store.create(db, { ...fields, title: String(i) });
+      if (kind === "classification") yield* db`UPDATE vibeboss_taste_entries SET scene_checked=0`;
+      if (kind === "links")
+        yield* db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.judgment',json('{"entryVersion":1,"ruleVersion":1,"question":"Writing labels?"}'))`;
+      const calls: string[] = [];
+      const tick = makeRound(db, root, (prompt) => {
+        if (prompt.includes('"messages":')) {
+          calls.push("extract");
+          return Effect.succeed(emptyBatch);
+        }
+        calls.push(
+          prompt.startsWith(CLASSIFY)
+            ? "classification"
+            : prompt.startsWith(RELATED)
+              ? "links"
+              : "questions",
+        );
+        return Effect.fail(unavailable);
+      })(DEFAULT_SERVER_SETTINGS);
+      yield* TestClock.adjust("10 minutes");
+      yield* tick;
+      expect(calls).toEqual([kind]);
+      yield* add("late");
+      yield* TestClock.adjust("30 minutes");
+      yield* tick;
+      yield* TestClock.adjust("329 minutes");
+      yield* tick;
+      expect(calls).toEqual([kind, "extract"]);
+      yield* TestClock.adjust("1 minute");
+      yield* tick;
+      expect(calls).toEqual([kind, "extract", kind]);
+    }).pipe(Effect.provide(extractionServices)),
+);
+it.effect("adds both exceptions in message order and drops stale questions and links", () =>
+  Effect.gen(function* () {
+    const { db, root, row, add, seen } = yield* projection;
+    const entry = yield* Store.create(db, fields, {
+      threadId: row.thread_id,
+      threadTitle: row.title,
+      at: epoch,
+      quote: "原要求",
+    });
+    const peer = yield* Store.create(db, { ...fields, title: "字号" });
+    const exceptions = ["无障碍标签", "登录按钮"];
+    for (const [i, text] of exceptions.entries()) yield* add(String(i), text + "除外");
+    const tick = makeRound(db, root, (prompt) => {
+      if (!prompt.includes('"messages":')) return Effect.fail(unavailable);
+      return Effect.succeed(
+        JSON.stringify({
+          results: exceptions
+            .map((exception, i) => ({
+              n: i + 1,
+              kind: "merge",
+              id: entry.id,
+              quote: exception + "除外",
+              exception,
+              question: "排除" + exception + "吗？",
+              generalUi: false,
+              related: [{ id: peer.id, reason: "字号" }],
+            }))
+            .reverse(),
+        }),
+      );
+    })(DEFAULT_SERVER_SETTINGS);
+    yield* TestClock.adjust("10 minutes");
+    yield* tick;
+    expect(yield* Store.get(db, entry.id)).toMatchObject({
+      exception: "无障碍标签；登录按钮",
+      version: 3,
+      weeklyHits: [{ corrections: 2 }],
+    });
+    expect(
+      yield* db`SELECT json_extract(body,'$.judgment') q,json_extract(body,'$.linksChecked') l FROM vibeboss_taste_entries WHERE id=${entry.id}`,
+    ).toEqual([{ q: null, l: null }]);
+    expect(yield* Links.connected(db, entry.id)).toEqual([]);
+    expect(yield* db`SELECT id FROM vibeboss_memory_outbox`).toHaveLength(2);
+    expect(yield* seen).toHaveLength(2);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("retries only malformed and duplicate numbers once, without losing good rows", () =>
+  Effect.gen(function* () {
+    const { db, root, add, seen } = yield* projection;
+    for (const id of ["a", "b", "c", "d"]) yield* add(id, "按钮" + id);
+    const calls: string[][] = [];
+    const tick = makeRound(db, root, (prompt) => {
+      const { messages } = packet(prompt);
+      if (!messages) return Effect.succeed(emptyBatch);
+      calls.push(messages.map((m) => m.user));
+      const results = messages.flatMap(({ n, user }): object[] => {
+        const good = {
+          n,
+          kind: "new",
+          quote: user,
+          scriptable: null,
+          fields,
+          question: "设计按钮吗？",
+          related: [],
+        };
+        if (user === "按钮b") return [{ ...good, fields: undefined }];
+        if (user === "按钮c") return [good, good];
+        if (user === "按钮d") return [{ ...good, quote: "按钮a" }];
+        return [good];
+      });
+      return Effect.succeed(JSON.stringify({ results: [{ n: 999, kind: "new" }, ...results] }));
+    })(DEFAULT_SERVER_SETTINGS);
+    yield* TestClock.adjust("10 minutes");
+    yield* tick;
+    expect(yield* seen).toEqual([{ message_id: "a" }, { message_id: "d" }]);
+    expect(yield* Store.entries(db)).toHaveLength(1);
+    yield* TestClock.adjust("10 minutes");
+    yield* tick;
+    expect(yield* seen).toHaveLength(4);
+    yield* TestClock.adjust("10 minutes");
+    yield* tick;
+    expect(calls).toEqual([
+      ["按钮a", "按钮b", "按钮c", "按钮d"],
+      ["按钮b", "按钮c"],
+    ]);
+    expect(yield* db`SELECT id FROM vibeboss_memory_proposals`).toHaveLength(1);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "caps backoff at six hours and never charges a transport failure as a malformed reply",
+  () =>
+    Effect.gen(function* () {
+      const { db, root, add, seen } = yield* projection;
+      yield* add("one");
+      yield* Store.create(db, fields);
+      const ask = vi.fn(() => Effect.fail(unavailable));
+      const tick = makeRound(db, root, ask)(DEFAULT_SERVER_SETTINGS);
+      yield* TestClock.adjust("10 minutes");
+      yield* tick;
+      let attempts = 1;
+      for (const minutes of [30, 60, 120, 240, 360, 360]) {
+        yield* TestClock.adjust((minutes - 1) * 60_000);
+        yield* tick;
+        expect(ask).toHaveBeenCalledTimes(attempts);
+        yield* TestClock.adjust("1 minute");
+        yield* tick;
+        expect(ask).toHaveBeenCalledTimes(++attempts);
+      }
+      expect(yield* seen).toEqual([]);
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("shrinks unreadable batches until the backlog with a bad 40th message is drained", () =>
+  Effect.gen(function* () {
+    const { db, root, add, seen } = yield* projection;
+    for (let i = 1; i <= 90; i++) yield* add(String(i).padStart(2, "0"), i === 40 ? "bad" : "good");
+    const sizes: number[] = [];
+    let singles = 0;
+    const tick = makeRound(db, root, (prompt) => {
+      const { messages } = packet(prompt);
+      sizes.push(messages.length);
+      if (!messages.some((m) => m.user === "bad")) return Effect.succeed(emptyBatch);
+      if (messages.length === 1 && ++singles === 2) return Effect.fail(unavailable);
+      return Effect.succeed("{");
+    })(DEFAULT_SERVER_SETTINGS);
+    for (const count of [0, 30, 30, 37, 37, 39, 39, 90]) {
+      yield* TestClock.adjust("6 hours");
+      yield* tick;
+      expect(yield* seen).toHaveLength(count);
+    }
+    expect(sizes).toEqual([60, 30, 30, 15, 7, 7, 3, 1, 1, 1, 1, 1, 50]);
+    for (let i = 1; i <= 60; i++) yield* add("fresh" + i, "good");
+    yield* TestClock.adjust("10 minutes");
+    yield* tick;
+    expect(sizes.at(-1)).toBe(60);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "restores full batches and the ten-minute wait after the last bad message is skipped",
+  () =>
+    Effect.gen(function* () {
+      const { db, root, add, seen } = yield* projection;
+      yield* add("bad");
+      const sizes: number[] = [];
+      const tick = makeRound(db, root, (prompt) => {
+        const { messages } = packet(prompt);
+        sizes.push(messages.length);
+        return Effect.succeed(messages.length === 1 ? "{" : emptyBatch);
+      })(DEFAULT_SERVER_SETTINGS);
+      yield* TestClock.adjust("10 minutes");
+      yield* tick;
+      yield* TestClock.adjust("30 minutes");
+      yield* tick;
+      expect(yield* seen).toHaveLength(1);
+      for (let i = 1; i <= 60; i++) yield* add("fresh" + i, "good");
+      yield* db`UPDATE orchestration_v2_projection_runs SET completed_at='1970-01-01T00:40:00.000Z'`;
+      yield* tick;
+      expect(sizes).toEqual([1, 1]);
+      yield* TestClock.adjust("10 minutes");
+      yield* tick;
+      expect(sizes).toEqual([1, 1, 60]);
+      expect(yield* seen).toHaveLength(61);
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("defers busy screens for ten minutes but still extracts on service errors", () =>
+  Effect.gen(function* () {
+    const { db, root, add, seen } = yield* projection;
+    for (let i = 1; i <= 101; i++) yield* add(String(i).padStart(3, "0"), "继续" + i);
+    const screen = vi.fn(rejectScreen).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const sent: string[][] = [];
+    const tick = makeRound(db, root, (prompt) =>
+      Effect.sync(() => {
+        sent.push(packet(prompt).messages.map((m) => m.user));
+        return emptyBatch;
+      }),
+    )({ ...settings, judgeModel: { ...settings.judgeModel, apiKey: "busy-test" } }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, screen),
+    );
+    yield* TestClock.adjust("10 minutes");
+    const next = yield* tick;
+    expect(sent).toEqual([["继续1"]]);
+    expect(yield* seen).toHaveLength(100);
+    expect(next).toBe(20 * 60_000);
+    yield* TestClock.adjust("9 minutes");
+    yield* tick;
+    expect(screen).toHaveBeenCalledTimes(100);
+    yield* TestClock.adjust("1 minute");
+    yield* tick;
+    expect(screen).toHaveBeenCalledTimes(101);
+    expect(yield* seen).toHaveLength(101);
+    expect(sent).toHaveLength(1);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("wakes a paused extraction immediately only when the memory model changes", () =>
+  Effect.gen(function* () {
+    const { add } = yield* projection;
+    yield* add("one");
+    yield* TestClock.adjust("10 minutes");
+    const first = yield* Deferred.make<void>(),
+      second = yield* Deferred.make<void>();
+    let calls = 0;
+    yield* start().pipe(
+      Effect.provide(
+        Layer.mock(Generation.TextGeneration)({
+          generateTranscriptionPostProcessing: () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(++calls === 1 ? first : second, undefined);
+              return { transcription: calls === 1 ? "{" : emptyBatch };
+            }),
+        }),
+      ),
+    );
+    yield* Deferred.await(first);
+    const service = yield* SettingsService.ServerSettingsService;
+    yield* service.updateSettings({ tasteRelationRecallEnabled: true });
+    yield* TestClock.adjust("1 minute");
+    expect(calls).toBe(1);
+    yield* service.updateSettings({
+      memoryModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "different" },
+    });
+    yield* TestClock.adjust("1 second");
+    yield* Deferred.await(second);
+    expect(calls).toBe(2);
+  }).pipe(Effect.scoped, Effect.provide(workerServices)),
+);
+
+type ExtractArgs = Parameters<typeof extract>;
+const extractOne = (
+  db: ExtractArgs[0],
+  settings: ExtractArgs[1],
+  ask: ExtractArgs[2],
+  row: ExtractArgs[3][number],
+) => extract(db, settings, ask, [row]);
+const singleResult = (decision: object) =>
+  "kind" in decision && decision.kind === "skip"
+    ? emptyBatch
+    : JSON.stringify({ results: [{ n: 1, ...decision }] });
+
 it.effect("only treats an invalid category as final when every other new field is valid", () =>
   Effect.gen(function* () {
     const { db, row } = yield* extractionFixture;
     yield* TestClock.setTime(Date.parse(row.created_at));
     const valid = { kind: "new", fields, quote: row.text, scriptable: null };
+    for (const reply of ["{", "{}", "null", "[]", '{"results":{}}']) {
+      const result = yield* Effect.result(
+        extractOne(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), row),
+      );
+      expect(result._tag).toBe("Failure");
+    }
     const malformed = {
-      "broken JSON": "{",
-      "empty object": "{}",
-      null: "null",
-      array: "[]",
-      "unknown kind": JSON.stringify({ kind: "other" }),
-      "missing fields": JSON.stringify({ ...valid, fields: undefined }),
+      "unknown kind": singleResult({ kind: "other" }),
+      "missing fields": singleResult({ ...valid, fields: undefined }),
       ...Object.fromEntries(
         ["title", "avoid", "want", "recallWhen"].map((key) => [
           "missing " + key,
-          JSON.stringify({ ...valid, fields: { ...fields, [key]: undefined } }),
+          singleResult({ ...valid, fields: { ...fields, [key]: undefined } }),
         ]),
       ),
-      "missing new quote": JSON.stringify({ ...valid, quote: undefined }),
-      "missing scriptable": JSON.stringify({ ...valid, scriptable: undefined }),
-      "bad scene and missing want": JSON.stringify({
+      "missing new quote": singleResult({ ...valid, quote: undefined }),
+      "missing scriptable": singleResult({ ...valid, scriptable: undefined }),
+      "bad scene and missing want": singleResult({
         ...valid,
         fields: { ...fields, scene: "other", want: undefined },
       }),
-      "missing match id": JSON.stringify({ kind: "match", quote: row.text }),
-      "missing match quote": JSON.stringify({ kind: "match", id: "entry" }),
+      "missing match id": singleResult({ kind: "match", quote: row.text }),
+      "missing match quote": singleResult({ kind: "match", id: "entry" }),
     };
     for (const [id, reply] of Object.entries(malformed)) {
-      yield* extractOrDefer(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), {
+      yield* extractOne(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), {
         ...row,
         message_id: id,
       });
     }
-    const retryIds = Object.keys(malformed).sort();
-    expect(
-      yield* db`SELECT message_id,retry_at FROM vibeboss_taste_retries ORDER BY message_id`,
-    ).toEqual(retryIds.map((id) => ({ message_id: id, retry_at: "2026-11-30T12:10:00.000Z" })));
     expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([]);
     for (const scene of [undefined, null, "design"]) {
-      const reply = JSON.stringify({ ...valid, fields: { ...fields, scene } });
+      const reply = singleResult({ ...valid, fields: { ...fields, scene } });
       const id = "invalid-scene-" + String(scene);
-      yield* extractOrDefer(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), {
+      yield* extractOne(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), {
         ...row,
         message_id: id,
       });
       expect(yield* db`SELECT 1 FROM vibeboss_taste_messages WHERE message_id=${id}`).toHaveLength(
         1,
       );
-      expect(yield* db`SELECT 1 FROM vibeboss_taste_retries WHERE message_id=${id}`).toHaveLength(
-        0,
-      );
     }
     expect(yield* Store.entries(db)).toHaveLength(0);
     yield* TestClock.adjust("10 minutes");
-    yield* extractOrDefer(
-      db,
-      DEFAULT_SERVER_SETTINGS,
-      () => Effect.succeed(JSON.stringify(valid)),
-      { ...row, message_id: "missing want" },
-    );
+    yield* extractOne(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(singleResult(valid)), {
+      ...row,
+      message_id: "missing want",
+    });
     expect(
       yield* db`SELECT 1 FROM vibeboss_taste_messages WHERE message_id='missing want'`,
     ).toHaveLength(1);
@@ -1345,11 +1879,11 @@ it.effect(
       const ask = (decision: object) => () =>
         Effect.sync(() => {
           calls++;
-          return JSON.stringify(decision);
+          return singleResult(decision);
         });
       const make = ask({ kind: "new", fields, quote: row.text, scriptable: null });
-      yield* extract(db, DEFAULT_SERVER_SETTINGS, make, row);
-      yield* extract(db, DEFAULT_SERVER_SETTINGS, make, row);
+      yield* extractOne(db, DEFAULT_SERVER_SETTINGS, make, row);
+      yield* extractOne(db, DEFAULT_SERVER_SETTINGS, make, row);
       expect(calls).toBe(1);
       const [entry] = yield* Store.entries(db);
       const traces = db<{
@@ -1358,19 +1892,19 @@ it.effect(
       expect(yield* traces).toHaveLength(1);
       expect(entry).toMatchObject({ author: "model", editedByUser: false, weeklyHits: [] });
       const match = ask({ kind: "match", id: entry!.id, quote: row.text });
-      yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
-      yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
+      yield* extractOne(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
+      yield* extractOne(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
       expect(yield* Store.get(db, entry!.id)).toMatchObject({
         version: 1,
         weeklyHits: [],
         sources: entry!.sources,
       });
-      yield* extract(db, DEFAULT_SERVER_SETTINGS, ask({ kind: "skip" }), {
+      yield* extractOne(db, DEFAULT_SERVER_SETTINGS, ask({ kind: "skip" }), {
         ...row,
         message_id: "skip",
       });
       expect(yield* traces).toHaveLength(1);
-      yield* extract(
+      yield* extractOne(
         db,
         DEFAULT_SERVER_SETTINGS,
         ask({ kind: "new", fields, quote: "not in the message", scriptable: null }),
@@ -1382,20 +1916,20 @@ it.effect(
       const pretendMatch = (prompt: string) =>
         Effect.sync(() => {
           expect(prompt.split("\n").at(-1)).not.toContain('"id":"old"');
-          return JSON.stringify({ kind: "match", id: "old", quote: row.text });
+          return singleResult({ kind: "match", id: "old", quote: row.text });
         });
-      yield* extract(db, DEFAULT_SERVER_SETTINGS, pretendMatch, {
+      yield* extractOne(db, DEFAULT_SERVER_SETTINGS, pretendMatch, {
         ...row,
         message_id: "legacy-match",
       });
       expect((yield* Store.get(db, "old"))?.weeklyHits).toEqual([]);
-      yield* extract(db, DEFAULT_SERVER_SETTINGS, make, {
+      yield* extractOne(db, DEFAULT_SERVER_SETTINGS, make, {
         ...row,
         message_id: "new-with-legacy",
       });
       // Even if the model labels the same rule "new", do not duplicate the active entry.
       expect(yield* Store.entries(db)).toHaveLength(2);
-      yield* extract(
+      yield* extractOne(
         db,
         DEFAULT_SERVER_SETTINGS,
         ask({
@@ -1416,7 +1950,14 @@ it.effect(
           Effect.orDie,
           Effect.andThen(make()),
         );
-      yield* extractOrDefer(db, DEFAULT_SERVER_SETTINGS, race, { ...row, message_id: "m4" });
+      expect(
+        yield* Effect.result(
+          extractOne(db, DEFAULT_SERVER_SETTINGS, race, { ...row, message_id: "m4" }),
+        ),
+      ).toMatchObject({ _tag: "Failure", failure: "catalogChanged" });
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_messages WHERE message_id='m4'`).toHaveLength(
+        0,
+      );
       expect(yield* Store.entries(db)).toEqual([]);
     }).pipe(Effect.provide(extractionServices)),
 );
@@ -1528,7 +2069,7 @@ it.effect("filters guest forwards at the projection query before preference extr
     const db = yield* SqlClient.SqlClient;
     yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
     yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT,project_id TEXT)`;
-    yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT)`;
+    yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT,completed_at TEXT)`;
     yield* db`INSERT INTO orchestration_v2_projection_threads(thread_id,title,deleted_at,payload_json) VALUES ('team','Team',NULL,'{}')`;
     yield* db`INSERT INTO orchestration_v2_projection_runs(run_id,status) VALUES ('run','completed')`;
     const at = "1970-01-01T00:00:00.000Z";
@@ -1815,29 +2356,28 @@ it.effect("conflicting correction is retried once against the new catalog", () =
   Effect.gen(function* () {
     const { db, row } = yield* extractionFixture;
     const existing = yield* Store.create(db, fields);
-    const reply = JSON.stringify({
+    const reply = singleResult({
       kind: "new",
       fields: { ...fields, title: "Another rule" },
       quote: row.text,
       scriptable: null,
     });
-    yield* extractOrDefer(
-      db,
-      DEFAULT_SERVER_SETTINGS,
-      () =>
-        Store.change(db, {
-          id: existing.id,
-          expectedVersion: 1,
-          fields: { ...fields, title: "Hand edit" },
-        }).pipe(Effect.orDie, Effect.as(reply)),
-      row,
+    const stale = yield* Effect.result(
+      extractOne(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        () =>
+          Store.change(db, {
+            id: existing.id,
+            expectedVersion: 1,
+            fields: { ...fields, title: "Hand edit" },
+          }).pipe(Effect.orDie, Effect.as(reply)),
+        row,
+      ),
     );
+    expect(stale).toMatchObject({ _tag: "Failure", failure: "catalogChanged" });
     expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([]);
-    expect(yield* db`SELECT message_id FROM vibeboss_taste_retries`).toEqual([
-      { message_id: row.message_id },
-    ]);
-    yield* TestClock.adjust("10 minutes");
-    const retry = extractOrDefer(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), row);
+    const retry = extractOne(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), row);
     yield* retry;
     yield* retry;
     expect((yield* Store.entries(db)).map((e) => e.title)).toEqual(["Another rule", "Hand edit"]);
@@ -1855,7 +2395,7 @@ it.effect.each(["skip", "match"] as const)(
       const a = yield* Store.create(db, fields);
       const b = yield* Store.create(db, { ...fields, title: "Another" });
       let attempts = 0;
-      const run = extractOrDefer(
+      const run = extractOne(
         db,
         DEFAULT_SERVER_SETTINGS,
         () =>
@@ -1866,15 +2406,17 @@ it.effect.each(["skip", "match"] as const)(
                 expectedVersion: 1,
                 fields: { ...fields, title: "Changed" },
               }).pipe(Effect.orDie);
-              return JSON.stringify({ kind, id: a.id, quote: row.text });
+              return singleResult({ kind, id: a.id, quote: row.text });
             }
-            return JSON.stringify({ kind: "match", id: b.id, quote: row.text });
+            return singleResult({ kind: "match", id: b.id, quote: row.text });
           }),
         row,
       );
-      yield* run;
+      expect(yield* Effect.result(run)).toMatchObject({
+        _tag: "Failure",
+        failure: "catalogChanged",
+      });
       expect(yield* db`SELECT 1 FROM vibeboss_taste_messages`).toHaveLength(0);
-      expect(yield* db`SELECT 1 FROM vibeboss_taste_retries`).toHaveLength(1);
       yield* run;
       yield* run;
       expect(attempts).toBe(2);
@@ -1920,14 +2462,13 @@ it.effect("long correction keeps the final qualifier past 1200 and 6000 characte
     const tails: string[] = [];
     for (const n of [1500, 6500]) {
       const text = row.text + "文".repeat(n) + "仅限本次，<按钮>里的字不要改。";
-      yield* extract(
+      yield* extractOne(
         db,
         DEFAULT_SERVER_SETTINGS,
         (prompt) =>
           Effect.sync(() => {
-            const data = JSON.parse(prompt.split("\n").at(-1)!) as { user: string };
-            tails.push(data.user.slice(-16));
-            return JSON.stringify({ kind: "skip" });
+            tails.push(packet(prompt).messages[0]!.user.slice(-16));
+            return singleResult({ kind: "skip" });
           }),
         { ...row, text, message_id: String(n) },
       );
@@ -1940,22 +2481,24 @@ it.effect("rechecks a changed match before crediting its new version", () =>
   Effect.gen(function* () {
     const { db, row } = yield* extractionFixture;
     const existing = yield* Store.create(db, fields);
-    const match = JSON.stringify({ kind: "match", id: existing.id, quote: row.text });
-    yield* extractOrDefer(
-      db,
-      DEFAULT_SERVER_SETTINGS,
-      () =>
-        Store.change(db, {
-          id: existing.id,
-          expectedVersion: 1,
-          fields: { ...fields, title: "Changed" },
-        }).pipe(Effect.orDie, Effect.as(match)),
-      row,
+    const match = singleResult({ kind: "match", id: existing.id, quote: row.text });
+    const stale = yield* Effect.result(
+      extractOne(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        () =>
+          Store.change(db, {
+            id: existing.id,
+            expectedVersion: 1,
+            fields: { ...fields, title: "Changed" },
+          }).pipe(Effect.orDie, Effect.as(match)),
+        row,
+      ),
     );
+    expect(stale).toMatchObject({ _tag: "Failure", failure: "catalogChanged" });
     expect(yield* db`SELECT 1 FROM vibeboss_taste_messages`).toHaveLength(0);
-    expect(yield* db`SELECT 1 FROM vibeboss_taste_retries`).toHaveLength(1);
     expect((yield* Store.get(db, existing.id))?.sources).toEqual([]);
-    yield* extractOrDefer(
+    yield* extractOne(
       db,
       DEFAULT_SERVER_SETTINGS,
       (prompt) =>
@@ -1973,82 +2516,61 @@ it.effect("rechecks a changed match before crediting its new version", () =>
   }).pipe(Effect.provide(extractionServices)),
 );
 
-it.effect(
-  "prioritizes new corrections over backfill, cancels on disable and resumes on enable",
-  () =>
-    Effect.gen(function* () {
-      const { db, row } = yield* extractionFixture;
-      const root = (yield* Config.ServerConfig).stateDir;
-      yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
-      yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT,project_id TEXT)`;
-      yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT)`;
-      yield* db`INSERT INTO orchestration_v2_projection_threads(thread_id,title,payload_json) VALUES ('team','Team','{}')`;
-      yield* db`INSERT INTO orchestration_v2_projection_runs(run_id,status) VALUES ('run','completed')`;
-      const entry = yield* Store.create(db, fields);
-      const first = yield* Deferred.make<void>(),
-        second = yield* Deferred.make<void>(),
-        stopped = yield* Deferred.make<void>(),
-        resumed = yield* Deferred.make<void>();
-      const calls: string[] = [];
-      const settingsService = yield* SettingsService.ServerSettingsService;
-      yield* start().pipe(
-        Effect.provide(
-          Layer.mock(Generation.TextGeneration)({
-            generateTranscriptionPostProcessing: ({ prompt }) =>
-              Effect.gen(function* () {
-                if (prompt.includes(row.text)) {
-                  calls.push("correction");
-                  return { transcription: JSON.stringify({ kind: "skip" }) };
-                }
-                calls.push("questions");
-                if (calls.length === 1) {
-                  yield* Deferred.succeed(first, undefined);
-                  return yield* Effect.never;
-                }
-                if (calls.length === 3) {
-                  yield* Deferred.succeed(second, undefined);
-                  return yield* Effect.never.pipe(
-                    Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
-                  );
-                }
-                yield* Deferred.succeed(resumed, undefined);
-                return {
-                  transcription: JSON.stringify({
-                    questions: [{ id: entry.id, question: "Writing labels?" }],
-                  }),
-                };
-              }),
-          }),
-        ),
-      );
-      yield* Deferred.await(first);
-      const payload = JSON.stringify({ text: row.text, createdBy: "user" });
-      yield* db`INSERT INTO orchestration_v2_projection_messages VALUES ('new','team','run','user','1970-01-01T00:00:00.001Z',${payload})`;
-      yield* Recall.refresh(root);
-      yield* Deferred.await(second);
-      expect(calls).toEqual(["questions", "correction", "questions"]);
-      expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([
-        { message_id: "new" },
-      ]);
-      yield* settingsService.updateSettings({ tasteMemoryEnabled: false });
-      yield* Deferred.await(stopped);
-      expect(Recall.active(root)).toBeUndefined();
-      expect(
-        yield* db`SELECT 1 FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment') IS NOT NULL`,
-      ).toHaveLength(0);
-      yield* settingsService.updateSettings({ tasteMemoryEnabled: true });
-      yield* Deferred.await(resumed);
-      expect(calls).toEqual(["questions", "correction", "questions", "questions"]);
-    }).pipe(
-      Effect.scoped,
+it.effect("keeps backfill running on a new turn, cancels on disable and resumes on enable", () =>
+  Effect.gen(function* () {
+    const { db, root, add } = yield* projection;
+    const entry = yield* Store.create(db, fields);
+    const first = yield* Deferred.make<void>(),
+      stopped = yield* Deferred.make<void>(),
+      resumed = yield* Deferred.make<void>(),
+      extracted = yield* Deferred.make<Packet>();
+    let calls = 0;
+    yield* start().pipe(
       Effect.provide(
-        Layer.mergeAll(
-          extractionServices,
-          SettingsService.layerTest({ tasteMemoryEnabled: true }),
-          Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
-        ),
+        Layer.mock(Generation.TextGeneration)({
+          generateTranscriptionPostProcessing: ({ prompt }) =>
+            Effect.gen(function* () {
+              if (prompt.includes("The messages array")) {
+                yield* Deferred.succeed(extracted, packet(prompt));
+                return { transcription: emptyBatch };
+              }
+              if (++calls === 1) {
+                yield* Deferred.succeed(first, undefined);
+                return yield* Effect.never.pipe(
+                  Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+                );
+              }
+              yield* Deferred.succeed(resumed, undefined);
+              return {
+                transcription: JSON.stringify({
+                  questions: [{ id: entry.id, question: "Writing labels?" }],
+                }),
+              };
+            }),
+        }),
       ),
-    ),
+    );
+    yield* Deferred.await(first);
+    yield* add("new");
+    yield* Recall.refresh(root);
+    yield* TestClock.adjust("1 minute");
+    expect(yield* Deferred.isDone(stopped)).toBe(false);
+    expect(calls).toBe(1);
+    const service = yield* SettingsService.ServerSettingsService;
+    yield* service.updateSettings({ tasteMemoryEnabled: false });
+    yield* Deferred.await(stopped);
+    expect(Recall.active(root)).toBeUndefined();
+    expect(
+      yield* db`SELECT 1 FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment') IS NOT NULL`,
+    ).toHaveLength(0);
+    yield* service.updateSettings({ tasteMemoryEnabled: true });
+    yield* Deferred.await(resumed);
+    expect(calls).toBe(2);
+    yield* add("later", "Message", "1970-01-01T00:05:00.000Z");
+    yield* Recall.refresh(root);
+    yield* TestClock.adjust("10 minutes");
+    expect((yield* Deferred.await(extracted)).messages.map((m) => m.user)).toEqual(["Message"]);
+  }).pipe(Effect.scoped, Effect.provide(workerServices)),
 );
 
 it.effect(
@@ -2076,10 +2598,10 @@ it.effect(
         quote: original.title,
       });
       const send = Effect.fn(function* (text: string, proposal: object) {
-        yield* extract(
+        yield* extractOne(
           db,
           DEFAULT_SERVER_SETTINGS,
-          () => Effect.succeed(JSON.stringify({ id: old.id, quote: text, ...proposal })),
+          () => Effect.succeed(singleResult({ id: old.id, quote: text, ...proposal })),
           { ...row, message_id: text + JSON.stringify(proposal), text },
         );
         expect((yield* Store.get(db, old.id))?.supersededBy).toBeUndefined();
@@ -2156,7 +2678,7 @@ it.effect(
         { text: quote, answer: { ...flip, quote: "以后要改用嵌套卡片" } },
       ];
       for (const [i, { text, answer }] of cases.entries())
-        yield* extract(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(JSON.stringify(answer)), {
+        yield* extractOne(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(singleResult(answer)), {
           ...row,
           text,
           message_id: String(i),
@@ -2169,7 +2691,26 @@ it.effect(
         node_id: NodeId.make("n"),
         run_id: RunId.make("r"),
       };
+      yield* TestClock.setTime(Date.parse(row.created_at) + 1000);
+      const hand = yield* Store.change(db, {
+        id: old.id,
+        expectedVersion: 1,
+        fields: { ...target, recallWhen: "设计卡片和列表" },
+      });
+      yield* extractOne(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        () =>
+          Effect.succeed(
+            singleResult({ ...flip, fields: { ...flip.fields, recallWhen: hand.recallWhen } }),
+          ),
+        { ...row, text: quote, message_id: "before-edit" },
+      );
+      expect(yield* Store.entries(db)).toEqual([hand]);
+      yield* Store.change(db, { id: old.id, expectedVersion: 2, fields: target });
+      correction.created_at = "2026-11-30T12:00:02.000Z";
       const fetch = vi.fn<typeof globalThis.fetch>();
+      const later = { ...correction, message_id: "after-swap", text: "以后打印预览除外" };
       yield* extract(
         db,
         settings,
@@ -2177,19 +2718,28 @@ it.effect(
           Effect.sync(() => {
             expect(prompt).toContain(old.recallWhen);
             return JSON.stringify({
-              ...flip,
-              related: [
-                { id: old.id, reason: "same" },
-                { id: "fake", reason: "not real" },
+              results: [
+                {
+                  n: 1,
+                  ...flip,
+                  related: [
+                    { id: old.id, reason: "same" },
+                    { id: "fake", reason: "not real" },
+                  ],
+                },
+                { n: 2, kind: "merge", id: old.id, quote: later.text, exception: "打印预览" },
               ],
             });
           }),
-        correction,
+        [correction, later],
       ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      expect(
+        yield* db`SELECT 1 FROM vibeboss_taste_messages WHERE message_id=${later.message_id}`,
+      ).toHaveLength(0);
       expect(fetch).not.toHaveBeenCalled();
       const [active] = (yield* Store.list(db, true, true)).entries;
       expect(active).toMatchObject({ title: flip.fields.title, version: 1, editedByUser: false });
-      expect(yield* Store.get(db, old.id)).toMatchObject({ supersededBy: active!.id, version: 2 });
+      expect(yield* Store.get(db, old.id)).toMatchObject({ supersededBy: active!.id, version: 4 });
       expect(yield* Links.detail(db, active!.id, true)).toMatchObject({ relations: [] });
       expect(Recall.rank(yield* Store.entries(db), "设计卡片").map((r) => r.entry.id)).toEqual([
         active!.id,
@@ -2210,12 +2760,12 @@ it.effect(
         },
       });
       const message = "以后取消使用子卡片";
-      yield* extract(
+      yield* extractOne(
         db,
         DEFAULT_SERVER_SETTINGS,
         () =>
           Effect.succeed(
-            JSON.stringify({
+            singleResult({
               ...flip,
               quote: message,
               subject: "子卡片",
@@ -2235,10 +2785,10 @@ it.effect(
     Effect.gen(function* () {
       const { db, row } = yield* extractionFixture;
       const send = (message_id: string, text: string, answer: object) =>
-        extract(
+        extractOne(
           db,
           DEFAULT_SERVER_SETTINGS,
-          () => Effect.succeed(JSON.stringify({ ...answer, quote: text })),
+          () => Effect.succeed(singleResult({ ...answer, quote: text })),
           {
             ...row,
             message_id,
@@ -2306,10 +2856,7 @@ it.effect(
   "disabling memory interrupts a pending relation batch and resumes only unchecked versions",
   () =>
     Effect.gen(function* () {
-      const { db } = yield* extractionFixture;
-      yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
-      yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT,project_id TEXT)`;
-      yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT)`;
+      const { db } = yield* projection;
       for (let i = 0; i < 9; i++) yield* Store.create(db, { ...fields, title: "Button " + i });
       yield* db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.judgment',json('{"entryVersion":1,"ruleVersion":1,"question":"Writing labels?"}'))`;
       const pending = yield* Deferred.make<void>(),
@@ -2350,14 +2897,5 @@ it.effect(
       yield* Deferred.await(resumed);
       expect(batches.map((ids) => ids.length)).toEqual([8, 1, 1]);
       expect(batches[1]).toEqual(batches[2]);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          extractionServices,
-          SettingsService.layerTest({ tasteMemoryEnabled: true }),
-          Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(workerServices)),
 );

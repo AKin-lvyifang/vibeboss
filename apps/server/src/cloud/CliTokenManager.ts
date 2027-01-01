@@ -27,6 +27,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { buildConnectAuthorizeRequestUrl } from "@t3tools/shared/connectAuth";
+import { oauthCallbackOptions } from "@t3tools/shared/oauthCallback";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
@@ -539,7 +540,7 @@ export const make = Effect.gen(function* () {
       disableLogger: true,
     }).pipe(
       Layer.provide(
-        NodeHttpServer.layer(NodeHttp.createServer, {
+        NodeHttpServer.layer(() => NodeHttp.createServer(oauthCallbackOptions), {
           host: "127.0.0.1",
           port: metadata.loopbackPort,
           disablePreemptiveShutdown: true,

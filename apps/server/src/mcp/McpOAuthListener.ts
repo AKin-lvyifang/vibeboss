@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- OAuth redirects must use an OS-assigned loopback port.
 import * as NodeHttp from "node:http";
+import { oauthCallbackOptions } from "@t3tools/shared/oauthCallback";
 import * as Effect from "effect/Effect";
 
 export const listen = (state: string, port = 0) =>
@@ -16,7 +17,7 @@ export const listen = (state: string, port = 0) =>
     >();
     let redirectUri = "";
     let received = false;
-    const server = NodeHttp.createServer((request, response) => {
+    const server = NodeHttp.createServer(oauthCallbackOptions, (request, response) => {
       response.setHeader("cache-control", "no-store");
       response.setHeader("connection", "close");
       response.setHeader("content-type", "text/plain; charset=utf-8");

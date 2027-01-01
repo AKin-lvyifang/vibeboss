@@ -559,15 +559,14 @@ const make = Effect.gen(function* () {
       HttpClientRequest.post(endpoint).pipe(HttpClientRequest.bodyText(body, "application/json")),
     ).pipe(Effect.mapError(() => fail(server, `Couldn't reach ${server.name}'s sign-in server.`)));
     const clientId = stringOf(response.body?.client_id);
-    if (clientId === undefined || (method !== "none" && !stringOf(response.body?.client_secret))) {
+    // GitLab advertises secret auth but registers public clients for loopback redirects.
+    const registered = stringOf(response.body?.token_endpoint_auth_method) ?? method;
+    const issuedClientSecret =
+      registered === "none" ? undefined : stringOf(response.body?.client_secret);
+    if (clientId === undefined || (registered !== "none" && !issuedClientSecret)) {
       return yield* fail(server, `${server.name} didn't register VibeBoss as a client.`);
     }
-    return {
-      clientId,
-      issuedClientSecret: stringOf(response.body?.client_secret),
-      basic:
-        (stringOf(response.body?.token_endpoint_auth_method) ?? method) === "client_secret_basic",
-    };
+    return { clientId, issuedClientSecret, basic: registered === "client_secret_basic" };
   });
 
   // Only the most recent non-secret results survive their listeners. A status request may
