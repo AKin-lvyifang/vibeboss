@@ -114,6 +114,7 @@ export const advise = (
   const notice =
     open.map((c) => "#" + c.number).join("、") +
     " 在等用户决定。回复里每件写一句：什么事、建议选哪个、为什么。建议先看 ask.detail，没有就你自己判断一个。" +
+    (open.length > 1 ? "最后另起一行写「可以按编号一句话回复，也可以在右侧逐件点。」" : "") +
     open
       .filter((c) => c.ask?.code)
       .map(
