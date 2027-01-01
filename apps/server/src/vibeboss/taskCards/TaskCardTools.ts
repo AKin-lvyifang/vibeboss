@@ -117,7 +117,14 @@ export const advise = (
     open
       .filter((c) => c.ask?.code)
       .map(
-        (c) => "#" + c.number + " 等批准的只有这一项，照它说，不要拿任务描述代替：" + c.ask?.code,
+        (c) =>
+          "#" +
+          c.number +
+          " 等批准的只有这一项，照它说，不要拿任务描述代替：" +
+          c.ask?.code +
+          (c.ask?.code?.includes('run tool "task_card_')
+            ? "（只读写任务卡的进度，建议批准。）"
+            : ""),
       )
       .join("\n");
   return { ...result, notice: [result.notice, notice].filter(Boolean).join("\n") };

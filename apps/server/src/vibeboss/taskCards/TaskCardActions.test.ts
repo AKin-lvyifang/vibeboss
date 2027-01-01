@@ -1173,11 +1173,16 @@ it.effect("reads and answers an approval whose id the agent made longer than our
       requestId: askId,
       requestKind: "mcp-elicitation",
       prompt: 'Allow the t3-code MCP server to run tool "task_card_read"?',
+      reason: "retry without sandbox?",
     } as unknown as Parameters<typeof ops.nativeQuestion>[2]);
     const result = yield* api.read(me, { card: 1 });
     const shown = yield* encodeResult(result);
     const code = 'Allow VibeBoss to run tool "task_card_read"?';
-    expect(shown.cards[0]?.ask).toMatchObject({ id: askId, code });
+    expect(shown.cards[0]?.ask).toMatchObject({
+      id: askId,
+      code,
+      detail: "retry without sandbox?",
+    });
     expect(Tools.advise(me, result).notice).toContain(code);
     const answer = { card: 1, answer: { askId, text: "可以" } };
     expect(decodeUpdate(answer)).toMatchObject(answer);

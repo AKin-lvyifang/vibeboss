@@ -358,6 +358,10 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
                 ).slice(0, 6000),
               }
             : {}),
+          // Tells a second request for the same command from the first.
+          ...(item.type === "approval_request" && item.reason?.trim()
+            ? { detail: item.reason.slice(0, 6000) }
+            : {}),
           options: multiple
             ? []
             : question
