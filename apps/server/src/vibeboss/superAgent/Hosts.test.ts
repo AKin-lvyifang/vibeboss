@@ -431,7 +431,7 @@ const message = (id: string) => ({
   createdBy: "user" as const,
   creationSource: "web" as const,
 });
-const firstNote = Effect.fn("Hosts.firstNote")(function* (machine: Machine) {
+const firstNote = Effect.fn("Hosts.firstNote")(function* (machine: Pick<Machine, "host">) {
   const cmd = yield* machine.host.intake(message("next"));
   expect(cmd.freshContext).toBe(true);
   return yield* machine.host.prepare(
@@ -1701,6 +1701,166 @@ it.live(
             b.sent.filter((m) => m.text.endsWith("23:00 自动开始，之前确认过要做。")),
           ).toHaveLength(1);
         }).pipe(Effect.provide(TestClock.layer()));
+      }),
+    ),
+);
+
+it.live(
+  "R41 10: progress, read and PR sync cannot replay a question or completion on either computer",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        for (const node of [b, a]) {
+          const { id } = yield* work(node, "notification-" + node.id);
+          const count = () =>
+            a.sent.filter((m) => m.text.includes("notification-" + node.id)).length;
+          const sync = () => a.peer.exchange(b.id);
+          yield* ask(node, id);
+          yield* sync();
+          yield* sync();
+          expect(count()).toBe(1);
+          for (let i = 1; i <= 5; i++) {
+            yield* node.cards.store.change({ kind: "step", input: { id } }, (c) => ({
+              ...c,
+              unread: true,
+              steps: [...c.steps, { id: String(i), title: "step", state: "done", ask: false }],
+            }));
+            yield* sync();
+          }
+          yield* node.cards.store.change({ kind: "markRead", input: { id } }, (c) => ({
+            ...c,
+            unread: false,
+          }));
+          yield* sync();
+          yield* node.cards.store.change({ kind: "sync", input: { id } }, (c) => ({
+            ...c,
+            pullRequests: [
+              {
+                host: "github.com",
+                repository: "team/app",
+                number: 1,
+                headSha: "one",
+                state: "open",
+                title: "PR",
+                url: "url",
+                headBranch: "dev",
+                baseBranch: "main",
+                checks: null,
+                changedFiles: null,
+                additions: null,
+                deletions: null,
+              },
+            ],
+          }));
+          yield* sync();
+          expect(count()).toBe(1);
+          yield* node.cards.store.change({ kind: "question", input: { id } }, (c) => ({
+            ...c,
+            ask: { ...c.ask!, id: "q2" },
+          }));
+          yield* sync();
+          expect(count()).toBe(2);
+          yield* done(node, id);
+          yield* sync();
+          yield* node.cards.store.change({ kind: "update", input: { id } }, (c) => ({
+            ...c,
+            unread: false,
+          }));
+          yield* sync();
+          expect(count()).toBe(3);
+        }
+      }),
+    ),
+);
+it.live.each(["read-only", "expired"] as const)(
+  "R41 8: ignore %s peers when electing the first host",
+  (access) =>
+    forPair(
+      Effect.gen(function* () {
+        const a = yield* machine("A"),
+          b = yield* machine("B");
+        if (access === "read-only") {
+          const token = yield* a.auth.issuePairingCredential({ access, purpose: "peer-link" });
+          yield* b.links.link({ url: a.url, pairingCode: token.credential, access });
+        } else {
+          yield* pair(b, a);
+          yield* Context.get(
+            b.ctx,
+            SqlClient.SqlClient,
+          )`UPDATE peer_environment_links SET expires_at='2000-01-01T00:00:00.000Z'`;
+        }
+        expect((yield* b.open()).host?.environmentId).toBe(b.id);
+        expect((yield* a.state).host).toBeNull();
+      }),
+    ),
+);
+
+it.live(
+  "R41 11: file-only message preserves original id, time and file location after a move",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const messageId = MessageId.make("only-file");
+        const createdAt = "2026-12-01T10:00:00.000Z";
+        yield* Context.get(a.ctx, EventSinkV2).write({
+          events: importedMessageEvents({
+            prefix: "test",
+            threadId,
+            index: 0,
+            messageId,
+            message: {
+              role: "user",
+              text: "",
+              createdAt,
+              attachments: [
+                {
+                  type: "file",
+                  id: "only",
+                  name: "报价.pdf",
+                  mimeType: "application/pdf",
+                  sizeBytes: 2,
+                },
+              ],
+            },
+          }),
+        });
+        expect(
+          (yield* a.host.projections.getMessagesById(threadId, [messageId])).has(messageId),
+        ).toBe(true);
+        yield* b.claim(request(1));
+        expect((yield* Replica.messages(b.host, 2)).recent).toMatchObject([
+          { id: messageId, createdAt, text: "（文件 报价.pdf 在A电脑上）" },
+        ]);
+      }),
+    ),
+);
+it.live(
+  "R41 9: memory reconciliation survives an immediate return move until delivery succeeds",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        a.net.online = b.net.online = false;
+        yield* a.host.profile.write({ path: "current.md", content: "home workflow" });
+        yield* a.stop;
+        yield* b.claim(request(1, true));
+        yield* b.host.profile.write({ path: "current.md", content: "office workflow" });
+        const back = yield* a.restart;
+        a.net.online = b.net.online = true;
+        yield* back.peer.exchange(b.id);
+        yield* back.claim(request(2));
+        const readMerge = Context.get(a.ctx, SqlClient.SqlClient)<{
+          merge: string | null;
+        }>`SELECT json_extract(pending,'$.merge') AS merge FROM vibeboss_super_agent_peer WHERE peer=${b.id}`;
+        expect((yield* readMerge)[0]?.merge).toContain("home workflow");
+        const first = yield* firstNote(back);
+        expect(first?.note).toContain("home workflow");
+        expect(first?.note).toContain("office workflow");
+        expect((yield* readMerge)[0]?.merge).toContain("office workflow");
+        yield* first!.accepted;
+        expect((yield* readMerge)[0]?.merge).toBeNull();
       }),
     ),
 );

@@ -175,7 +175,14 @@ export const make = Effect.fn("SuperAgent.stage")(function* (host: Replica.Local
   const supplement = Effect.fn("SuperAgent.supplement")(
     function* (transfer: Transfer) {
       const { snapshot } = transfer;
-      const merge = yield* memory(snapshot, false);
+      const [old] = yield* sql<{
+        merge: string | null;
+      }>`SELECT json_extract(pending,'$.merge') AS merge FROM vibeboss_super_agent_peer WHERE peer=${snapshot.host.environmentId}`;
+      const merge = [
+        ...new Set(
+          [old?.merge, snapshot.pendingMerge, yield* memory(snapshot, false)].filter(Boolean),
+        ),
+      ].join("\n");
       yield* append(transfer);
       if (merge || transfer.entries.length)
         yield* sql`UPDATE vibeboss_super_agent_peer SET pending=${json({ reset: true, merge })} WHERE peer=${snapshot.host.environmentId}`;
