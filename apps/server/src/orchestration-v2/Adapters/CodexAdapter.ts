@@ -1902,6 +1902,12 @@ const CODEX_T3_MCP_SERVER = "t3-code";
 // `t3-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
 const CODEX_T3_DIRECT_MCP_SERVER = "t3-code-direct";
 // The names this adapter registers VibeBoss's MCP server under, and so the ones Codex gives for it.
+/** Keeping the user's task cards up to date never asks; commands, edits and other tools still do. */
+const CODEX_TASK_CARD_TOOLS: ReadonlySet<string> = new Set([
+  "task_card_open",
+  "task_card_read",
+  "task_card_update",
+]);
 const CODEX_T3_MCP_SERVERS: ReadonlySet<string> = new Set([
   CODEX_T3_MCP_SERVER,
   CODEX_T3_DIRECT_MCP_SERVER,
@@ -7984,6 +7990,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   }
                 : undefined;
             if (projectApproval !== undefined) {
+              if (CODEX_TASK_CARD_TOOLS.has(projectApproval.tool)) return acceptance;
               const key = codexMcpToolApprovalKey(projectApproval);
               const remembered = yield* serverSettings.getSettings.pipe(
                 Effect.map((settings) =>
