@@ -23,6 +23,8 @@ export function usePreviewPanelInlineSize(
     readonly enabled?: boolean | undefined;
     readonly widthStorageKey?: string | undefined;
     readonly defaultWidth?: number | undefined;
+    /** The default of the tab in front. Applies only while given, and may be the wider one. */
+    readonly tabDefaultWidth?: number | undefined;
     readonly container?: HTMLElement | null | undefined;
   } = {},
 ): PreviewPanelInlineSize {
@@ -34,8 +36,9 @@ export function usePreviewPanelInlineSize(
   const [comfortableWidth, setComfortableWidth] = useState(Infinity);
   // A default that follows the window may shrink with it, but not grow.
   const nextDefaultWidth = options.defaultWidth ?? PREVIEW_PANEL_DEFAULT_WIDTH;
-  const [defaultWidth, setDefaultWidth] = useState(nextDefaultWidth);
-  if (nextDefaultWidth < defaultWidth) setDefaultWidth(nextDefaultWidth);
+  const [keptDefaultWidth, setKeptDefaultWidth] = useState(nextDefaultWidth);
+  if (nextDefaultWidth < keptDefaultWidth) setKeptDefaultWidth(nextDefaultWidth);
+  const defaultWidth = options.tabDefaultWidth ?? keptDefaultWidth;
   const { width, keepWidth, handlers } = useResizableWidth({
     storageKey: options.widthStorageKey ?? PREVIEW_PANEL_WIDTH_STORAGE_KEY,
     defaultWidth,
