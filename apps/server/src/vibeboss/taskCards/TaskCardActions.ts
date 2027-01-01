@@ -565,7 +565,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         const fresh = messages.filter(
           (m) => !s.meta?.sources?.some((old) => old.messageId === m.messageId),
         );
-        if (!rework && !s.undelivered && !fresh.length) return s;
+        // A question from the agent may have no matching user quote.
+        if (!rework && !s.undelivered && (!source || !fresh.length)) return s;
         const next =
           rework && (s.stage === "active" || reopen)
             ? Model.rework(s, at, s.stage === "active")
