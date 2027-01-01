@@ -340,8 +340,8 @@ export const TaskCardQa = Schema.Struct({
   reportPath: Schema.optionalKey(Schema.String),
   /** Checked by the lead itself instead of a QA member. Small cards only. */
   selfChecked: Schema.Boolean,
-  /** Filled in by the server: what was tested. Newer commits or a newer plan need another look. */
-  heads: Schema.Array(Schema.Struct({ ...ThreadPullRequestKey.fields, headSha: Schema.String })),
+  /** Commit IDs from the QA report, including each tested layer. */
+  commits: Schema.Array(TrimmedNonEmptyString),
   planVersion: PositiveInt,
   at: IsoDateTime,
 });
@@ -571,6 +571,7 @@ export const TaskCardRecord = Schema.Struct({
       kind: Schema.Literal("choose"),
       question: Line,
       tell: Schema.optionalKey(Text),
+      messageIds: Schema.optionalKey(Schema.Array(MessageId)),
       cards: Schema.Array(RecordCard),
       allowNew: Schema.Boolean,
       picked: Schema.NullOr(Schema.Union([TaskCardId, Schema.Literal("new")])),
@@ -938,9 +939,12 @@ export const TaskCardUpdateInput = Schema.Struct({
   ),
   /** A sentence from the user for the card's lead. */
   tell: Schema.optionalKey(Text),
+  /** Invalidate previous QA when the user asks for changes. */
+  rework: Schema.optionalKey(Schema.Literal(true)),
   qa: Schema.optionalKey(
     Schema.Struct({
       verdict: TaskCardQa.fields.verdict,
+      commits: Schema.optionalKey(TaskCardQa.fields.commits),
       unverified: Schema.optionalKey(Schema.Array(Line)),
       reportPath: Schema.optionalKey(Schema.String),
       selfChecked: Schema.optionalKey(Schema.Boolean),

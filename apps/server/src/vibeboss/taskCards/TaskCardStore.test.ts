@@ -294,7 +294,7 @@ it.effect("attributes actions and counts a failed QA and user rework once each",
       ...c,
       qa: {
         verdict: "failed",
-        heads: [],
+        commits: [],
         at,
         planVersion: c.planVersion,
         unverified: [],

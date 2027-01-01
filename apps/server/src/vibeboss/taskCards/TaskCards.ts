@@ -31,6 +31,8 @@ type Access = {
 type Execute<T> = (op: Store.Operation) => Effect.Effect<T, TaskCardError>;
 export interface Executor {
   card: Execute<TaskCard>;
+  settlePending?: (c: Model.State) => Effect.Effect<Model.State, TaskCardError>;
+  cancelMerge?: (c: Model.State) => Effect.Effect<void, TaskCardError>;
   choice?: (threadId: ThreadId, cardId?: string) => Effect.Effect<void, TaskCardError>;
   record: Execute<TaskCardRecord>;
   recover: (
@@ -97,8 +99,11 @@ export function connection(
     [M.vibebossTaskCardsMarkRead]: (input) =>
       change("markRead", input, (c) => ({ ...c, unread: false })).pipe(Effect.map(Model.summary)),
     [M.vibebossTaskCardsSettle]: ({ ids, settled }) => store.settle(ids, settled),
-    [M.vibebossTaskCardsSetAsk]: (input) =>
-      change("setAsk", input, (c) => {
+    [M.vibebossTaskCardsSetAsk]: Effect.fnUntraced(function* (
+      input: Payload<"vibebossTaskCardsSetAsk">,
+    ) {
+      let cancel = false;
+      const updated = yield* store.change({ kind: "setAsk", input, by: "user" }, (c, at) => {
         const target = input.target;
         const gate =
           "gate" in target
@@ -110,8 +115,14 @@ export function connection(
             code: "forbidden",
             detail: "修改合并或发版确认需要仓库写入权限。",
           });
-        return Model.setAsk(c, target, input.ask);
-      }),
+        cancel = input.ask && gate === "merge";
+        return Model.setAsk(c, target, input.ask, at);
+      });
+      if (cancel && executor?.cancelMerge) yield* executor.cancelMerge(updated);
+      return Model.toCard(
+        executor?.settlePending ? yield* executor.settlePending(updated) : updated,
+      );
+    }),
     [M.vibebossTaskCardsMove]: (input) =>
       executor && input.to !== "start"
         ? external(input.to, input)
@@ -155,10 +166,10 @@ export function connection(
     ) {
       const settings = yield* store.settings;
       const title = input.projectId ? yield* access.projectTitle(input.projectId) : "";
-      return yield* change("saveIdea", input, (c) => {
+      return yield* change("saveIdea", input, (c, at) => {
         if (c.stage !== "idea" || !c.idea) return Model.invalid("只能编辑未派出的想法。");
         const projectId = input.projectId === undefined ? c.projectId : input.projectId;
-        const resized = Model.resize(c, input.size ?? c.size, settings, projectId);
+        const resized = Model.resize(c, input.size ?? c.size, settings, at, projectId);
         return {
           ...resized,
           title: input.title ?? c.title,

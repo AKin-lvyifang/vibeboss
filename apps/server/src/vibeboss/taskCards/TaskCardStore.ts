@@ -52,8 +52,10 @@ const parse = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const state = (r: Body) => parse(r.body) as Model.State;
 const failure = (error: unknown) =>
   Model.isError(error) ? error : new TaskCardError({ code: "failed", detail: "任务卡读写失败。" });
-const conflict = () =>
-  new TaskCardError({ code: "conflict", detail: "任务卡已更新，请刷新后重试。" });
+const revisionChanged = "任务卡已更新，请刷新后重试。";
+const conflict = () => new TaskCardError({ code: "conflict", detail: revisionChanged });
+export const isRevisionConflict = (e: TaskCardError) =>
+  e.code === "conflict" && e.detail === revisionChanged;
 const missing = () => new TaskCardError({ code: "not_found", detail: "找不到任务卡。" });
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 const toSummary = (s: Model.State) => Model.summary(Model.toCard(s));
@@ -97,7 +99,7 @@ export const make = Effect.gen(function* () {
   // A click can answer the host's notification without creating a chat message.
   const lastButtonReply = sql<{ seq: number }>`SELECT l.seq FROM vibeboss_task_card_log l
     JOIN vibeboss_task_cards c ON l.card_id=c.id
-    WHERE l.kind IN ('merging','apply-answer') AND json_extract(l.body,'$.by')='user'
+    WHERE l.kind IN ('merging','apply-answer','apply-adopt') AND json_extract(l.body,'$.by')='user'
       AND json_extract(c.body,'$.followed')=1
     ORDER BY l.seq DESC LIMIT 1`.pipe(
     Effect.map((rows) => rows[0]?.seq),
@@ -132,7 +134,7 @@ export const make = Effect.gen(function* () {
   const thread = Effect.fn("TaskCardStore.thread")(function* (threadId: ThreadId) {
     const rows = yield* sql<{
       id: string;
-    }>`SELECT DISTINCT c.id FROM vibeboss_task_cards c JOIN vibeboss_task_card_threads t ON c.id=t.card_id WHERE t.thread_id=${threadId} ORDER BY c.number`;
+    }>`SELECT DISTINCT c.id FROM vibeboss_task_cards c JOIN vibeboss_task_card_threads t ON c.id=t.card_id WHERE t.thread_id=${threadId} AND json_extract(c.body,'$.startedAt') IS NOT NULL ORDER BY c.number`;
     const [pref] =
       yield* sql<Body>`SELECT body FROM vibeboss_task_card_prefs WHERE scope=${"thread:" + threadId}`;
     const choice: TaskCardThreadState["choice"] = rows.length
@@ -215,11 +217,7 @@ export const make = Effect.gen(function* () {
           yield* putPref("thread:" + id, { ...pref, assignments: [...assignments, assignment] });
       }),
     );
-  const endDeferred = (
-    threadId: ThreadId,
-    taskId: string,
-    status: Model.State["roles"][number]["state"],
-  ) =>
+  const updateDeferred = (threadId: ThreadId, taskId: string, patch: Partial<Model.Member>) =>
     transaction(
       Effect.gen(function* () {
         const pref = yield* awaiting(threadId);
@@ -228,7 +226,7 @@ export const make = Effect.gen(function* () {
           yield* putPref("thread:" + threadId, {
             ...pref,
             assignments: pref.assignments.map((a) =>
-              a === matching ? { ...a, role: { ...a.role, state: status } } : a,
+              a === matching ? { ...a, role: { ...a.role, ...patch } } : a,
             ),
           });
       }),
@@ -292,8 +290,8 @@ export const make = Effect.gen(function* () {
     if (!updated.length) return yield* conflict();
     if (old.leadThreadId !== card.leadThreadId) yield* bindLead(card);
     if (card.roles !== old.roles) {
-      for (const role of card.roles) {
-        if (!role.taskId) continue;
+      for (const [index, role] of card.roles.entries()) {
+        if (!role.taskId || role === old.roles[index]) continue;
         const binding =
           yield* sql`INSERT INTO vibeboss_task_card_threads(task_id,card_id,thread_id,environment_id,step_id,role,ended_at,created_at)
           VALUES(${role.taskId},${card.id},${role.threadId ?? null},${card.meta?.remote?.[role.taskId] ?? null},${role.stepId ?? null},${role.name},${role.state === "running" ? null : at},${at})
@@ -385,7 +383,8 @@ export const make = Effect.gen(function* () {
           kind === "prSync";
         const next =
           !keepUndo && result.undo === current.undo ? Struct.omit(result, ["undo"]) : result;
-        const card = yield* write(current, next, at, cmd);
+        const card =
+          kind === "forward" && result === current ? current : yield* write(current, next, at, cmd);
         if (kind !== "rework" && card.qa?.verdict === "failed" && card.qa !== current.qa)
           yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,state,body) VALUES(${card.id},${at},'rework','done',${json({ by: cmd.by ?? "server" })})`;
         yield* sql`INSERT INTO vibeboss_task_card_log(card_id,at,kind,request_id,fingerprint,state,result,body)
@@ -514,7 +513,7 @@ export const make = Effect.gen(function* () {
     return row
       ? (
           parse(row.body) as {
-            input: { source?: Model.Source; attachments?: Model.Source["attachments"] };
+            input: { source?: Model.Source; messages?: readonly Model.Source[] };
           }
         ).input
       : undefined;
@@ -621,7 +620,7 @@ export const make = Effect.gen(function* () {
     thread,
     choose,
     defer,
-    endDeferred,
+    updateDeferred,
     settings,
     lastButtonReply,
     saveSettings,

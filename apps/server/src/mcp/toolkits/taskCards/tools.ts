@@ -31,17 +31,18 @@ export const toolkit = Toolkit.make(
     ...common,
     parameters: TaskCardOpenInput,
     description:
-      "Create a task card. Super Agent: dispatch to project, or save idea / confirmFirst. Lead: track this thread. Check similar cards before retrying with notSameAs.",
+      "Create a task card. Super Agent: dispatch to project, or save idea / confirmFirst. Lead: track this thread. similar: true means no card was made: check those cards, then retry with notSameAs if this is another task.",
   }).annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients),
   Tool.make("task_card_update", {
     ...common,
     parameters: TaskCardUpdateInput,
     description:
-      "Update progress, steps, QA, ask or report. Send size and expectedRevision with steps. Super Agent: tell, answer, follow, allow, revoke or send. Quote the user verbatim.",
+      "Update progress, steps, QA, ask or report. Send size and expectedRevision with steps. qa.commits: SHAs actually tested per QA report, not current PR tips. Super Agent: tell, answer, follow, allow, revoke or send. Quote the user verbatim. Add rework: true to tell only for requested changes. For custom plan, check or ship options set agree to the exact approval label.",
   }).annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients),
   Tool.make("task_card_read", {
     ...common,
     parameters: TaskCardReadInput,
-    description: "Find tasks, plans, progress or ideas. Show cards, confirmMany or choose in chat.",
+    description:
+      "Find tasks, plans, progress or ideas. Show cards, confirmMany or choose in chat. For choose, put the message to forward in tell. Omit tell to only report the choice to the Super Agent.",
   }).annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients),
 );

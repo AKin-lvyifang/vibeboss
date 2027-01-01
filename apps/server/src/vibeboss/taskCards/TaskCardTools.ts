@@ -1,6 +1,7 @@
 import type { EnvironmentId, ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
 import type {
   TaskCardOpenInput,
+  TaskCardGate,
   TaskCardReadInput,
   TaskCardUpdateInput,
   TaskCardStep,
@@ -8,10 +9,13 @@ import type {
   TaskCard,
 } from "@t3tools/contracts/vibebossTaskCards";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import { namedMember } from "../SyncMembers.ts";
 import { tokenize } from "../KnowledgeIndex.ts";
 import * as Model from "./TaskCardModel.ts";
 import type { Store } from "./TaskCardStore.ts";
@@ -31,6 +35,8 @@ type Assignment = {
   threadId?: ThreadId;
   role?: string | undefined;
   name?: string | undefined;
+  brief?: string | undefined;
+  record?: OrchestrationV2Subagent | undefined;
   environmentId?: EnvironmentId | undefined;
 };
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -40,17 +46,39 @@ const uuid = Effect.flatMap(SecureRandom.SecureRandom, (r) => r.uuidV4()).pipe(
 const denied = () => error("forbidden", "Only the owning lead may modify this card.");
 const matches = (c: Model.State, id: string | number) => c.id === id || c.number === id;
 const live = (c: Model.State) => c.stage === "active" || c.stage === "waiting";
-const canContinue = (c: Model.State) =>
-  c.waiting?.reason === "paused" || c.waiting?.reason === "blocked";
-const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
-function verified(sources: readonly Model.Source[], quote: string) {
+const { clean, verified } = Model;
+function approvalSource(
+  sources: readonly Model.Source[],
+  quote: string,
+  ...cutoffs: (string | undefined)[]
+) {
   const key = clean(quote);
-  return key
-    ? (sources.findLast((s) => clean(s.text) === key) ??
-        (Array.from(key).length >= 2
-          ? sources.findLast((s) => clean(s.text).includes(key))
-          : undefined))
-    : undefined;
+  const source =
+    key &&
+    sources.findLast((s) => !s.messageId.startsWith("answer:") && clean(s.text).includes(key));
+  if (!source) return error("forbidden", "找不到对应的用户原话。");
+  if (
+    cutoffs.some(
+      (at) => at && (!source.createdAt || Date.parse(source.createdAt) <= Date.parse(at)),
+    )
+  )
+    return error("forbidden", "用户后来改过主意，请重新问。");
+  // Compare as before, but preserve the original clause boundaries and wording for retries.
+  const text = clean(source.text);
+  const first = text.indexOf(key);
+  const boundaries = new Set([0]);
+  let offset = 0,
+    original = "";
+  for (const part of source.text.split(/(?<=[，。、！？；：,.!?;:…\r\n\u2028\u2029])/u)) {
+    const start = offset;
+    offset += clean(part).length;
+    if (start < first + key.length && offset > first) original += part;
+    boundaries.add(offset);
+  }
+  for (const start of boundaries) {
+    if (boundaries.has(start + key.length) && text.startsWith(key, start)) return source;
+  }
+  return error("forbidden", "请完整引用用户原话后重试。原句为「" + original.trim() + "」");
 }
 function rank(cards: readonly Model.State[], query?: string) {
   if (!query) return cards;
@@ -78,8 +106,8 @@ function grant(
 ) {
   const grants: Model.State["grants"][number][] = [];
   for (const a of input ?? []) {
-    const m = verified(sources, a.quote);
-    if (!m) return error("forbidden", "No matching user message for approval.");
+    const m = approvalSource(sources, a.quote, c?.meta?.revokedAt?.[a.gate]);
+    if (Model.isError(m)) return m;
     const { environmentId, threadId, messageId, runId } = m;
     grants.push({
       gate: a.gate,
@@ -122,15 +150,15 @@ function apply(
 ): Model.State | ReturnType<typeof Model.invalid> {
   const start = new Set(i.start ?? []),
     finish = new Map(i.finish?.map((f) => [f.step, f]));
-  let invalid = false,
-    shipped = false;
+  let invalid = false;
+  const completed: TaskCardGate[] = [];
   const update = (s: TaskCardStep): TaskCardStep => {
     if (s.state === "cut" || s.state === "done") return s;
     if (s.children?.length) return { ...s, children: s.children.map(update) };
     const f = finish.get(s.id);
     if (f) {
       if (s.gate === "merge" || (s.gate && Model.needsAnswer(c, s.gate, s))) invalid = true;
-      if (s.gate === "ship") shipped = true;
+      if (s.gate) completed.push(s.gate);
       finish.delete(s.id);
       start.delete(s.id);
       return { ...s, state: "done", doneAt: at, ...(f.note ? { note: f.note } : {}) };
@@ -140,13 +168,19 @@ function apply(
   };
   const steps = i.start || i.finish ? c.steps.map(update) : c.steps;
   if (start.size || finish.size || invalid)
-    return Model.invalid("Step is missing, completed, or needs a confirmed action.");
+    return Model.invalid("步骤不存在、已结束或需要确认。可用 allow 引用用户刚才的回答。");
+  if (
+    i.qa &&
+    !i.qa.commits?.length &&
+    c.pullRequests.some((p) => p.state !== "closed" && p.state !== "merged")
+  )
+    return Model.invalid("有打开的 PR，请用 qa.commits 填写 QA 报告里实际验过的提交号。");
   const qa = i.qa
     ? {
         ...i.qa,
         unverified: i.qa.unverified ?? [],
         selfChecked: i.qa.selfChecked ?? false,
-        heads: Model.currentHeads(c),
+        commits: i.qa.commits ?? [],
         at,
         planVersion: c.planVersion,
       }
@@ -170,7 +204,7 @@ function apply(
       : (i.state ??
         (i.progress?.state === "waiting"
           ? "waiting"
-          : advancing && canContinue(c)
+          : (advancing || i.ask || i.report) && Model.canContinue(c)
             ? "active"
             : c.stage));
   if (
@@ -181,6 +215,14 @@ function apply(
   let ask = c.ask;
   if (i.ask?.gate === "merge")
     return Model.invalid("请用 pull_request_merge 提交要合并的 PR 和提交号。");
+  if (i.ask?.gate === "pick")
+    i = { ...i, ask: Struct.omit(i.ask, ["options", "agree", "recommended"]) };
+  if (
+    i.ask?.options?.length &&
+    (i.ask.gate === "plan" || i.ask.gate === "check" || i.ask.gate === "ship") &&
+    !i.ask.agree
+  )
+    return Model.invalid("自拟选项时请用 agree 填写表示同意的选项原文。");
   if (i.ask?.agree && !i.ask.options?.includes(i.ask.agree))
     return Model.invalid("agree 必须是选项里的原文。");
   if (i.ask)
@@ -236,7 +278,10 @@ function apply(
       ],
     };
   else if (stage === "done" || stage === "dropped" || i.state === "running") ask = null;
-  const note = i.progress?.note ?? i.reason;
+  const note =
+    i.qa?.verdict === "passed" && !Model.tested(i.qa.commits ?? [], Model.currentHeads(c))
+      ? Model.qaMismatch
+      : (i.progress?.note ?? i.reason);
   const idea = c.idea
     ? {
         ...c.idea,
@@ -249,9 +294,9 @@ function apply(
         ...(i.findings ? { findings: i.findings } : {}),
       }
     : null;
+  c = Model.consume(c, at, completed);
   return {
     ...Struct.omit(c, ["unrecorded", "reason"]),
-    ...(shipped ? { grants: c.grants.filter((g) => g.gate !== "ship" || g.scope !== "once") } : {}),
     steps,
     ask,
     qa,
@@ -397,8 +442,20 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (prior) return yield* store.get(prior.id);
     const binding = yield* resolve(p, input, task.threadId);
     const c = binding.card ? yield* store.get(binding.card) : yield* automatic(p, task.role);
-    const role = {
-      name: task.name ?? task.role ?? "member",
+    const previous = task.threadId
+      ? c?.roles.findLast((r) => r.threadId === task.threadId)
+      : undefined;
+    const title = previous?.title ?? task.name?.trim();
+    const brief = task.brief?.trim() || title?.match(/[:：](.*)/u)?.[1]?.trim();
+    const role: Model.Member = {
+      ...(previous
+        ? Struct.omit(previous, ["stepId", "notPicked", "brief", "planDone", "planTotal"])
+        : {}),
+      name: previous?.name ?? namedMember(title) ?? title ?? task.role ?? "member",
+      ...(title ? { title } : {}),
+      ...(brief ? { brief } : {}),
+      ...(task.record ? Model.agentFields(task.record) : {}),
+      ...(task.role === "design" ? { designRun: p.runId ?? null } : {}),
       taskId: task.taskId,
       state: "running" as const,
       ...(task.threadId ? { threadId: task.threadId } : {}),
@@ -412,8 +469,8 @@ export function make(store: Store, actions: Actions, io: Ports) {
     return yield* store.change(
       { kind: "bind", input: { id, clientRequestId: "bind:" + task.taskId } },
       (s) => ({
-        ...Struct.omit(s, ["reason"]),
-        ...(canContinue(s) ? { stage: "active" as const, waiting: null } : {}),
+        ...(s.steps.length ? Struct.omit(s, ["reason"]) : s),
+        ...(Model.canContinue(s) ? { stage: "active" as const, waiting: null } : {}),
         lead: { ...s.lead, ...p.lead, running: true },
         meta: {
           ...s.meta,
@@ -454,17 +511,20 @@ export function make(store: Store, actions: Actions, io: Ports) {
       .filter((s) => s.meta?.openedFrom?.threadId === p.threadId)
       .sort((a, b) => b.number - a.number)[0];
     const messages =
-      old?.meta?.sources ??
-      (yield* io.origin(p.threadId, true, previous?.createdAt ?? "")).messages;
+      old?.meta?.sources ?? (yield* io.origin(p.threadId, true, previous?.createdAt)).messages;
+    const turn = old ? [] : (yield* io.origin(p.threadId)).messages;
     const cut = messages.findLastIndex(
       (m) => m.messageId === previous?.meta?.openedFrom?.messageId,
     );
-    const sources = old?.meta?.sources ?? messages.slice(cut + 1);
+    const sources = old?.meta?.sources ?? Model.sources(messages.slice(cut + 1), turn).slice(-40);
     const at = yield* now;
-    const grants = old?.grants ? [...old.grants] : grant(undefined, i.allow, messages, at);
+    const recent =
+      i.allow && previous && !old ? (yield* io.origin(p.threadId, true)).messages : messages;
+    const grants = old?.grants ? [...old.grants] : grant(undefined, i.allow, recent.slice(-40), at);
     if (!Array.isArray(grants)) return yield* grants;
     const source = sources.at(-1);
     const lead = p.role === "lead";
+    const asking = lead && !i.idea && (yield* store.thread(p.threadId)).choice === "asking";
     const c = yield* store.create(
       {
         id: yield* uuid,
@@ -500,6 +560,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
       requestId,
       grants.length ? "user" : "agent",
     );
+    if (asking) yield* actions.choice(p.threadId, c.id);
     let latest = yield* store.get(c.id);
     if (!old)
       yield* actions.show(
@@ -520,11 +581,14 @@ export function make(store: Store, actions: Actions, io: Ports) {
 
   const update = Effect.fn("TaskCardTools.update")(function* (p: Caller, i: TaskCardUpdateInput) {
     if (p.role === "member") return yield* denied();
-    if (i.qa && io.refresh && p.role === "lead") yield* io.refresh(p.threadId);
     const owned = yield* mine(p);
     const id = i.card ?? (yield* resolve(p, {})).card;
-    const c = id !== undefined ? owned.find((x) => matches(x, id)) : undefined;
-    if (!c) return yield* denied();
+    const before = id !== undefined ? owned.find((x) => matches(x, id)) : undefined;
+    if (!before) return yield* denied();
+    const c =
+      i.qa && io.refresh && p.role === "lead"
+        ? yield* io.refresh(p.threadId).pipe(Effect.andThen(store.get(before.id)))
+        : before;
     if (p.role === "super") {
       const allowed = [
         "card",
@@ -532,6 +596,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
         "clientRequestId",
         "answer",
         "tell",
+        "rework",
         "send",
         "allow",
         "revoke",
@@ -549,7 +614,16 @@ export function make(store: Store, actions: Actions, io: Ports) {
         );
       if (Object.keys(i).some((k) => !allowed.includes(k))) return yield* denied();
     }
-    if ((i.steps || i.size) && i.expectedRevision !== c.revision)
+    if (i.rework && (p.role !== "super" || !i.tell))
+      return yield* Model.invalid("rework 需要由 Super Agent 随 tell 一起提交。");
+    // A QA refresh can advance the revision on its own. Preserve the guard for concurrent edits.
+    const withoutPrSync = (s: Model.State) =>
+      Struct.omit(s, ["pullRequests", "revision", "updatedAt"]);
+    if (
+      (i.steps || i.size) &&
+      (i.expectedRevision !== before.revision ||
+        (before.revision !== c.revision && !Equal.equals(withoutPrSync(before), withoutPrSync(c))))
+    )
       return yield* error("conflict", "Read the latest card first: " + encode(details(c)));
     if (i.steps && !i.size) return yield* Model.invalid("Send size with the plan.");
     const key = i.clientRequestId ?? (yield* uuid);
@@ -561,27 +635,54 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const current = yield* io.origin(p.threadId);
     const origin =
       i.allow || i.answer?.quote || i.tell ? yield* io.origin(p.threadId, true) : current;
-    const sources = [...(c.meta?.sources ?? []), ...origin.messages];
+    const sources = Model.sources(c.meta?.sources, origin.messages);
     const grants = grant(c, i.allow, sources, yield* now);
     if (!Array.isArray(grants)) return yield* grants;
+    const requiresApproval = i.answer && c.ask && ["merge", "ship", "approve"].includes(c.ask.gate);
     const source = i.answer?.quote
-      ? verified(sources, i.answer.quote)
+      ? requiresApproval
+        ? approvalSource(
+            sources,
+            i.answer.quote,
+            c.ask?.askedAt,
+            c.ask?.gate === "merge" || c.ask?.gate === "ship"
+              ? c.meta?.revokedAt?.[c.ask.gate]
+              : undefined,
+          )
+        : verified(sources, i.answer.quote)
       : i.tell
-        ? verified(sources, i.tell)
+        ? verified(current.messages, i.tell)
         : undefined;
+    if (Model.isError(source)) return yield* source;
     if (i.answer?.quote && !source)
       return yield* error("forbidden", "The quoted answer is missing.");
+    const messages = Model.sources(
+      current.messages,
+      sources.filter(
+        (m) =>
+          m.messageId === source?.messageId ||
+          grants.some((g) => g.source?.messageId === m.messageId),
+      ),
+    );
     const by = source || grants.length ? "user" : "agent";
     if (i.answer && (!c.ask || c.ask.id !== i.answer.askId))
-      return yield* error("conflict", "问题已失效。");
-    if (i.answer && c.ask && !source && ["merge", "ship", "approve"].includes(c.ask.gate))
-      return yield* denied();
+      return yield* error("conflict", "这个问题已经有回答，或换成新的了。接着做，不用再记一次。");
+    if (requiresApproval && !source) return yield* denied();
     const draft = c.stage === "idea" || c.stage === "draft";
     const patch =
       draft ||
+      (i.answer && c.ask?.gate === "merge") ||
       Object.keys(i).some(
         (k) =>
-          !["card", "expectedRevision", "clientRequestId", "answer", "tell", "send"].includes(k),
+          ![
+            "card",
+            "expectedRevision",
+            "clientRequestId",
+            "answer",
+            "tell",
+            "rework",
+            "send",
+          ].includes(k),
       );
     if (
       io.cancelMerge &&
@@ -608,11 +709,11 @@ export function make(store: Store, actions: Actions, io: Ports) {
               ...Struct.omit(i, ["expectedRevision"]),
               id: c.id,
               clientRequestId: "update:" + key,
-              ...(i.steps || i.size ? { expectedRevision: c.revision } : {}),
+              ...(i.steps || i.size || grants.length ? { expectedRevision: c.revision } : {}),
             },
           },
           (s, at) => {
-            if (i.steps && s.stage === "done") s = Model.rework(s);
+            if (i.steps && s.stage === "done") s = Model.rework(s, at);
             let next = i.steps
               ? Model.replan(
                   s,
@@ -626,11 +727,11 @@ export function make(store: Store, actions: Actions, io: Ports) {
                   at,
                 )
               : i.size
-                ? Model.resize(s, i.size, settings)
+                ? Model.resize(s, i.size, settings, at)
                 : s;
             if (Model.isError(next)) return next;
             for (const gate of i.revoke ?? []) {
-              next = Model.setAsk(next, { gate }, true, true);
+              next = Model.setAsk(next, { gate }, true, at, true);
               if (Model.isError(next)) return next;
             }
             const changed = apply(
@@ -686,8 +787,8 @@ export function make(store: Store, actions: Actions, io: Ports) {
                       }
                     : {}),
                   ...(p.runId && p.role === "lead" ? { lastRun: p.runId } : {}),
-                  ...(draft
-                    ? { sources: Model.sources(changed.meta?.sources, current.messages) }
+                  ...(draft || i.answer || grants.length
+                    ? { sources: Model.sources(changed.meta?.sources, messages) }
                     : {}),
                   ...(schedule ? { scheduledAsk: question } : {}),
                 },
@@ -702,8 +803,15 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (updated.waiting?.reason === "time") yield* actions.scheduleAsk(updated);
     if (i.answer) {
       if (!updated.ask || updated.ask.id !== i.answer.askId)
-        return yield* error("conflict", "The question has expired");
+        return yield* error("conflict", "这个问题已经有回答，或换成新的了。接着做，不用再记一次。");
 
+      const answered = yield* actions.card({
+        kind: "answer",
+        cardId: updated.id,
+        by: source ? "user" : "agent",
+        requestId: key,
+        input: { ...i.answer, optionId: i.answer.option, source, messages, grants },
+      });
       if (!source)
         yield* actions.show(
           p.threadId,
@@ -716,30 +824,11 @@ export function make(store: Store, actions: Actions, io: Ports) {
           },
           updated.id,
         );
-      return {
-        cards: [
-          {
-            ...(yield* actions.card({
-              kind: "answer",
-              cardId: updated.id,
-              by: source ? "user" : "agent",
-              requestId: key,
-              input: { ...i.answer, optionId: i.answer.option, source },
-            })),
-            askId: null,
-          },
-        ],
-      };
+      return { cards: [{ ...answered, askId: null }] };
     }
     if (i.tell) {
       const result = yield* Effect.result(
-        actions.forward(
-          updated,
-          "forward:" + key,
-          i.tell,
-          source,
-          current.messages.flatMap((m) => m.attachments),
-        ),
+        actions.forward(updated, "forward:" + key, i.tell, { source, messages, rework: i.rework }),
       );
       yield* actions.show(
         p.threadId,
@@ -753,13 +842,16 @@ export function make(store: Store, actions: Actions, io: Ports) {
         updated.id,
       );
       if (result._tag === "Failure") return yield* result.failure;
-      return { cards: [details(result.success)] };
+      return {
+        cards: [details(patch ? yield* actions.settlePending(result.success) : result.success)],
+      };
     }
     if (i.send && Model.needsAnswer(updated, "dispatch"))
       return yield* error("needs_answer", "请先引用用户同意派出的原话。");
     if (i.send) return { cards: [details(yield* actions.dispatch(updated, key))] };
-    yield* actions.notify(updated);
-    return { cards: [card] };
+    const settled = patch ? yield* actions.settlePending(updated) : updated;
+    yield* actions.notify(settled);
+    return { cards: [details(settled)] };
   });
   const read = Effect.fn("TaskCardTools.read")(function* (p: Caller, i: TaskCardReadInput) {
     const all = yield* mine(p);
@@ -794,6 +886,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
               kind: i.show,
               cards: refs,
               ...(i.tell ? { tell: i.tell } : {}),
+              messageIds: (yield* io.origin(p.threadId)).messages.map((m) => m.messageId),
               question: i.tell?.slice(0, 300) ?? i.query ?? "?",
               allowNew: true,
               picked: null,

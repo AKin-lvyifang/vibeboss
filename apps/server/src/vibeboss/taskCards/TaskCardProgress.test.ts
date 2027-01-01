@@ -9,6 +9,9 @@ import * as Tools from "./TaskCardTools.ts";
 import * as Store from "./TaskCardStore.ts";
 import * as Model from "./TaskCardModel.ts";
 import * as Progress from "./TaskCardProgress.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { layerMemory } from "../../persistence/Sqlite.ts";
+import * as Stats from "./TaskCardStats.ts";
 const db = NodeSqliteClient.layer({ filename: ":memory:" });
 const threadId = ThreadId.make("lead"),
   projectId = ProjectId.make("project"),
@@ -18,7 +21,9 @@ const fixture = Effect.gen(function* () {
   yield* ensureVibeBossSchema();
   const store = yield* Store.make;
   const sent: Actions.Message[] = [];
+  const versions: { threadId: ThreadId; versionId: string; label: string }[] = [];
   const io: Actions.Ports = {
+    versions: () => Effect.succeed(versions),
     environmentId: EnvironmentId.make("local"),
     projects: Effect.succeed([]),
     origin: () => Effect.succeed({ messages: [] }),
@@ -55,8 +60,8 @@ const fixture = Effect.gen(function* () {
       size: "small",
     });
   });
-  const event = (type: string, payload: object) =>
-    flow.observe({ type, threadId, payload } as OrchestrationV2DomainEvent);
+  const event = (type: string, payload: object, target = threadId) =>
+    flow.observe({ type, threadId: target, payload } as OrchestrationV2DomainEvent);
   const commit = (id = "c", exitCode = 0) =>
     event("turn-item.updated", {
       id,
@@ -77,6 +82,7 @@ const fixture = Effect.gen(function* () {
     flow.note(threadId, id, user, taskIds);
   return {
     setup,
+    versions,
     live,
     flow,
     api,
@@ -93,6 +99,120 @@ const fixture = Effect.gen(function* () {
     read: store.get("a"),
   };
 });
+it.effect("keeps the latest assignment per step on the card and counts every delegation", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup;
+    const child = ThreadId.make("dev");
+    const name = "@backend：开发 · 网络出口统一";
+    const bind = (taskId: string, brief: string) =>
+      f.api.attach(
+        caller,
+        { step: "s1" },
+        { taskId, threadId: child, brief, ...(taskId === "a1" ? { name } : {}) },
+      );
+    const card = f.read.pipe(Effect.map(Model.toCard));
+    yield* bind("a1", "统一出口");
+    expect((yield* card).roles).toMatchObject([
+      { name: "backend", brief: "统一出口", state: "running" },
+    ]);
+    const agent = { driver: "codex", providerInstanceId: "dev-profile", model: "actual" };
+    const update = f.event("subagent.updated", {
+      id: "a1",
+      origin: "app_owned",
+      status: "running",
+      ...agent,
+      model: "requested",
+      executedModel: "actual",
+    });
+    yield* update;
+    const assigned = yield* card;
+    expect(assigned.roles).toMatchObject([{ ...agent, name: "backend", brief: "统一出口" }]);
+    const plan = (steps: string[]) =>
+      f.event(
+        "plan.updated",
+        { kind: "todo_list", steps: steps.map((status) => ({ status })) },
+        child,
+      );
+    yield* update;
+    yield* plan([]);
+    expect((yield* card).revision).toBe(assigned.revision);
+    const list = ["completed", "running", "pending", "pending"];
+    yield* plan(["running", "pending", "pending", "pending"]);
+    expect((yield* card).roles[0]).toMatchObject({ planDone: 0, planTotal: 4 });
+    yield* plan(list);
+    const row = { ...agent, name: "backend", planDone: 1, planTotal: 4 };
+    const planned = yield* card;
+    expect(planned.roles).toMatchObject([{ ...row, brief: "统一出口" }]);
+    yield* plan(list);
+    expect((yield* card).revision).toBe(planned.revision);
+    yield* bind("a2", "核查两条线路");
+    const follow = yield* card;
+    expect(follow.roles).toMatchObject([
+      { ...agent, name: "backend", brief: "核查两条线路", taskId: "a2", state: "running" },
+    ]);
+    expect([follow.roles[0]?.planDone, follow.roles[0]?.planTotal]).toEqual([undefined, undefined]);
+    expect(Model.summary(follow).working.filter((w) => !w.lead)).toEqual([
+      { name: "backend", doing: "核查两条线路" },
+    ]);
+    yield* f.task("a1", "completed");
+    expect((yield* card).roles[0]?.state).toBe("running");
+    yield* f.task("a2", "completed");
+    expect((yield* card).roles).toMatchObject([
+      { ...agent, name: "backend", brief: "核查两条线路", state: "done" },
+    ]);
+    expect(Model.summary(yield* card).working.some((w) => w.name === "backend")).toBe(false);
+    yield* f.api.attach(caller, { step: "s1" }, { name: "联调: 复查", taskId: "b" });
+    expect((yield* card).roles[1]).toMatchObject({ name: "联调: 复查", brief: "复查" });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO orchestration_v2_projection_subagents
+      (subagent_id,thread_id,parent_node_id,provider,driver,child_thread_id,origin,status,started_at,updated_at,payload_json)
+      SELECT task_id,'lead','node','codex','codex',thread_id,'app_owned','completed',created_at,created_at,
+        json_object('title',CASE WHEN task_id='b' THEN '联调: 复查' ELSE ${name} END)
+      FROM vibeboss_task_card_threads WHERE role!='lead'`;
+    const stats = yield* Stats.make;
+    expect((yield* stats({ days: 7, utcOffsetMinutes: 480 })).roles).toMatchObject([
+      { name: "backend", assigned: 2, threads: 1 },
+      { name: "other", assigned: 1 },
+    ]);
+  }).pipe(Effect.provide(layerMemory)),
+);
+it.effect("tracks a remote agent's actual model even when its state is unchanged", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup;
+    const child = ThreadId.make("peer-child");
+    yield* f.api.attach(
+      caller,
+      { step: "s1" },
+      {
+        taskId: "remote",
+        threadId: child,
+        environmentId: EnvironmentId.make("peer"),
+        name: "@QA：两块屏各展开 3 次",
+      },
+    );
+    const agent = { driver: "codex", providerInstanceId: "peer-profile", model: "model" };
+    yield* f.event("subagent.updated", {
+      id: "remote",
+      origin: "app_owned",
+      status: "running",
+      remoteChild: { threadId: child },
+      ...agent,
+    });
+    const c = Model.toCard(yield* f.read);
+    expect(c.roles).toMatchObject([{ ...agent, name: "QA", brief: "两块屏各展开 3 次" }]);
+    expect(c.working).toContainEqual({ name: "QA", doing: "两块屏各展开 3 次" });
+    yield* f.event("subagent.updated", {
+      id: "remote",
+      origin: "app_owned",
+      status: "completed",
+      ...agent,
+      executedModel: "actual",
+    });
+    expect((yield* f.read).roles[0]).toMatchObject({ model: "actual", state: "done" });
+  }).pipe(Effect.provide(db)),
+);
 it.effect("batches successful commits, waits for turn end and stops asking after a finish", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -156,8 +276,10 @@ it.effect("ticks only a successful commit for one unambiguous ordinary remaining
     expect(f.sent).toHaveLength(0);
     yield* f.commit("bad", 1);
     expect(Model.currentStep((yield* f.read).steps)?.id).toBe("s2");
+    yield* f.api.update(caller, { reason: "正在测试" });
     yield* f.commit("ok");
     yield* f.commit("ok");
+    expect((yield* f.read).reason).toBeUndefined();
     yield* f.end();
     expect(Model.toCard(yield* f.read).stepsDone).toBe(2);
     expect(f.sent[0]?.text).toContain("report");
@@ -189,8 +311,12 @@ it.effect(
       yield* f.end();
       yield* f.stop("Stopped for task card #2");
       expect((yield* f.read).stage).toBe("active");
+      yield* f.api.update(caller, { reason: "等待回复" });
       yield* f.stop();
-      expect(yield* f.read).toMatchObject({ stage: "waiting", waiting: { reason: "paused" } });
+      expect(yield* f.read).toMatchObject({
+        stage: "waiting",
+        waiting: { reason: "paused", note: "等待回复" },
+      });
       yield* f.note("next");
       expect((yield* f.read).stage).toBe("waiting");
       yield* f.ops.card({ kind: "resume", requestId: "go", cardId: "a", input: { to: "resume" } });
@@ -239,7 +365,7 @@ it.effect.each([0, 1, 2] as const)(
       yield* f.store.saveSettings({ kind: "retries", retries });
       for (let i = 0; i <= retries; i++) {
         const id = "t" + i;
-        yield* f.bind(id);
+        yield* f.api.attach(caller, { step: "s1" }, { taskId: id, name: "@QA：验收" });
         yield* f.task(id, "failed");
         yield* f.task(id, "failed");
         if (i < retries) {
@@ -251,7 +377,12 @@ it.effect.each([0, 1, 2] as const)(
       }
       expect(Model.toCard(yield* f.read)).toMatchObject({
         status: "error",
-        ask: { options: [{ id: "retry" }, { id: "stop" }] },
+        ask: {
+          question: null,
+          cause: { kind: "noResult", who: "QA" },
+          detail: "测试中断",
+          options: [{ id: "retry" }, { id: "stop" }],
+        },
       });
       expect(f.sent).toHaveLength(0);
     }).pipe(Effect.provide(db)),
@@ -275,8 +406,70 @@ it.effect(
       yield* f.end("f2", "failed");
       expect(f.sent).toHaveLength(2);
       yield* f.end("f3", "failed");
-      expect(Model.toCard(yield* f.read)).toMatchObject({ status: "error", statusLine: "出错了" });
+      const failed = Model.toCard(yield* f.read);
+      expect(failed).toMatchObject({ status: "error", ask: { question: null, detail: "出错了" } });
+      expect(failed.ask?.cause).toEqual({ kind: "noResult" });
     }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "numbers missing designs within a round, then asks the lead to pick only returned drafts",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* f.setup;
+      yield* f.store.saveSettings({ kind: "retries", retries: 0 });
+      const assign = (taskId: string, run = runId) =>
+        f.api.attach(
+          { ...caller, runId: run },
+          { step: "s1" },
+          { taskId, role: "design", name: "@" + taskId, threadId: ThreadId.make(taskId) },
+        );
+      yield* assign("old", RunId.make("old-round"));
+      yield* f.task("old", "completed");
+      for (const id of ["one", "two"]) {
+        yield* assign(id);
+        f.versions.push({ threadId, versionId: id, label: id });
+        yield* f.task(id, "completed");
+      }
+      yield* assign("three");
+      yield* f.task("three", "failed");
+      const { ask } = yield* f.read;
+      expect(ask).toMatchObject({
+        question: null,
+        detail: "测试中断",
+        cause: { kind: "draftMissing", draft: 3 },
+        demoVersions: f.versions,
+        options: [
+          { id: "retry", role: "primary" },
+          { id: "useReturned", role: "secondary" },
+        ],
+      });
+      yield* f.ops.card({
+        kind: "answer",
+        cardId: "a",
+        requestId: "choose",
+        input: { askId: ask?.id, optionId: "useReturned" },
+      });
+      expect(yield* f.read).toMatchObject({ ask: null, picks: [], stage: "active" });
+      expect(f.sent.at(-1)?.text).toBe("#1 只用已交回的稿子，请发起选稿");
+    }).pipe(Effect.provide(db)),
+);
+it.effect("offers to stop when no other designer has returned a draft", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup;
+    yield* f.store.saveSettings({ kind: "retries", retries: 0 });
+    yield* f.api.attach(
+      caller,
+      { step: "s1" },
+      { taskId: "one", role: "design", name: "@A: first" },
+    );
+    yield* f.task("one", "failed");
+    expect((yield* f.read).ask).toMatchObject({
+      cause: { kind: "noResult", who: "A" },
+      options: [{ id: "retry" }, { id: "stop" }],
+    });
+  }).pipe(Effect.provide(db)),
 );
 it.effect("leaves uncarded threads untouched and keeps the original idea number on dispatch", () =>
   Effect.gen(function* () {
@@ -452,5 +645,28 @@ it.effect("finish wins when both start and finish name one step", () =>
     yield* f.setup;
     yield* f.api.update(caller, { start: ["s1"], finish: [{ step: "s1" }] });
     expect((yield* f.read).steps[0]?.state).toBe("done");
+  }).pipe(Effect.provide(db)),
+);
+it.effect.each(["question", "report"] as const)("resumes after Stop on only a %s", (what) =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup;
+    yield* f.store.change({ kind: "follow", input: { id: "a" } }, (s) => ({
+      ...s,
+      followed: true,
+    }));
+    if (what === "report") yield* f.api.update(caller, { finish });
+    yield* f.api.update(caller, { reason: "已准备" });
+    yield* f.stop();
+    expect((yield* f.read).stage).toBe("waiting");
+    yield* f.api.update(
+      caller,
+      what === "report" ? { report } : { ask: { question: "需要调整吗" } },
+    );
+    const c = yield* f.read;
+    expect(Model.toCard(c).status).toBe(what === "report" ? "done" : "confirm");
+    expect(c.waiting).toBeNull();
+    if (what === "question") expect(c.reason).toBe("已准备");
+    expect(f.sent.at(-1)?.text).toContain(what === "report" ? "已完成" : "等用户确认");
   }).pipe(Effect.provide(db)),
 );

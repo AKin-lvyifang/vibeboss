@@ -44,10 +44,24 @@ export type Message = {
   text: string;
   attachments?: Model.Source["attachments"];
   user?: boolean;
+  system?: boolean;
   releaseQueue?: boolean;
   runtime?: Model.Meta["runtime"];
   decision?: string;
 };
+export function messageDelivery(m: Message, pending: boolean) {
+  if (m.system)
+    return {
+      mode: pending ? "queue" : "auto",
+      createdBy: "system",
+      creationSource: "server",
+    } as const;
+  return {
+    mode: "auto",
+    createdBy: m.user ? "user" : "agent",
+    creationSource: m.user ? (m.releaseQueue ? "web" : "server") : "mcp",
+  } as const;
+}
 type Stop = {
   card: Model.State;
   tasks: string[];
@@ -58,16 +72,25 @@ type Stop = {
 type Prepared =
   | { threadId: ThreadId; create: Result<void>; lead?: Model.State["lead"] }
   | { quota: string; alternatives: readonly { id: string; label: string }[] };
+type Origin = {
+  source?: Model.Source | undefined;
+  messages?: readonly Model.Source[] | undefined;
+  grants?: Model.State["grants"] | undefined;
+};
+type Selection = Origin & { by?: Store.Actor };
 export interface Ports {
   environmentId: EnvironmentId;
   projects: Result<readonly { id: ProjectId; title: string }[]>;
   superThread: Result<ThreadId | null>;
   prepare: (card: Model.State, id: string, provider?: string) => Result<Prepared>;
-  adopt?: (input: import("@t3tools/contracts/vibebossDemo").VibeBossDemoAdoptInput) => Result<void>;
+  adopt?: (
+    input: import("@t3tools/contracts/vibebossDemo").VibeBossDemoAdoptInput,
+    context: Selection,
+  ) => Result<void>;
   checkFile?: (thread: ThreadId, file: string) => Result<void>;
   origin: (
     id: ThreadId,
-    recent?: boolean,
+    recent?: boolean | readonly MessageId[],
     since?: string,
   ) => Result<{ messages: readonly Model.Source[] }>;
   send: (m: Message) => Result<void>;
@@ -88,8 +111,13 @@ export interface Ports {
     id: string,
     runId?: RunId,
   ) => Result<void>;
-  versions?: (threadId: ThreadId, cardId: string) => Result<readonly TaskCardDemoVersion[]>;
+  versions?: (
+    threadId: ThreadId,
+    cardId: string,
+    excludeAuthor?: string,
+  ) => Result<readonly TaskCardDemoVersion[]>;
   cancelMerge?: (card: Model.State) => Result<void>;
+  settlePending?: (card: Model.State) => Result<Model.State>;
   recoverFile?: (id: string) => Result<unknown>;
   refresh?: (threadId: ThreadId) => Result<void>;
   pr?: (card: Model.State, op: Store.Operation) => Result<TaskCard>;
@@ -115,7 +143,7 @@ const reply: Readonly<Record<string, string>> = {
   retry: "再试一次",
   stop: "先停下",
   ship: "可以发版",
-  useReturned: "就用已经交回的",
+  useReturned: "只用已交回的稿子，请发起选稿",
   merge: "合并",
   hold: "暂不合并",
   resolve: "解决冲突",
@@ -125,7 +153,7 @@ const reply: Readonly<Record<string, string>> = {
   viewDrafts: "查看稿件",
 };
 type Designer = { authorId: string | null; taskId?: string };
-type Input = {
+type Input = Origin & {
   expectedRevision?: number;
   selected?: Designer;
   rejected?: readonly Designer[];
@@ -135,9 +163,7 @@ type Input = {
   optionId?: string;
   versionId?: string;
   askId?: string;
-  source?: Model.Source;
   chosen?: string;
-  byAgent?: boolean;
 };
 export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.Store, io: Ports) {
   const scope = yield* Effect.scope;
@@ -158,6 +184,10 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
             : row.target === "record"
               ? io.record(row.body as TaskCardRecord)
               : io.send(row.body as Message);
+        if (row.target === "notice") {
+          yield* send.pipe(Effect.catch(Effect.logWarning));
+          return yield* store.ack(id);
+        }
         yield* send.pipe(
           Effect.tapError((e) =>
             Effect.gen(function* () {
@@ -223,11 +253,16 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       conflict: "有冲突",
       done: "已完成",
     }[status as "confirm" | "check" | "approve" | "error" | "conflict" | "done"];
-    const message: Message = { id, threadId, text: "任务有变化：#" + c.number + " " + label };
-    yield* store.queue(c.id, { id, target: "message", body: message });
+    const message: Message = {
+      id,
+      threadId,
+      system: true,
+      text: "任务有变化：#" + c.number + " " + label,
+    };
+    yield* store.queue(c.id, { id, target: "notice", body: message });
     yield* store.complete(id, true);
     yield* delivery(id);
-  });
+  }, Effect.catch(Effect.logWarning));
   const nativeQuestion = Effect.fn("TaskCardActions.nativeQuestion")(function* (
     c: Model.State,
     threadId: ThreadId,
@@ -392,63 +427,88 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         input: { id: c.id, expectedRevision: c.revision, clientRequestId: "apply:" + key },
         delivery: { id, target: "message", body: message },
       },
-      (s, at) => ({
-        ...Struct.omit(s, ["undelivered", "undo"]),
-        stage: "active",
-        leadThreadId: target.threadId,
-        lead: target.lead ?? s.lead,
-        startedAt: s.startedAt ?? at,
-        waiting: null,
-        ask: null,
-        settledAt: null,
-        meta: { ...s.meta, dispatches: count },
-      }),
+      (s, at) =>
+        Model.consume(
+          {
+            ...Struct.omit(s, ["undelivered", "undo"]),
+            stage: "active",
+            leadThreadId: target.threadId,
+            lead: target.lead ?? s.lead,
+            startedAt: s.startedAt ?? at,
+            waiting: null,
+            ask: null,
+            settledAt: null,
+            meta: { ...s.meta, dispatches: count },
+          },
+          at,
+          ["dispatch"],
+        ),
     );
     yield* delivery(id);
     return updated;
+  });
+  const prepareRework = Effect.fn("TaskCardActions.prepareRework")(function* (c: Model.State) {
+    if (c.leadThreadId && io.running) yield* io.running(c.leadThreadId);
+    if (io.cancelMerge) yield* io.cancelMerge(c);
   });
   const forward = Effect.fn("TaskCardActions.forward")(function* (
     c: Model.State,
     id: string,
     text: string,
-    source?: Model.Source,
-    attachments: Model.Source["attachments"] = [],
+    {
+      source,
+      messages = source ? [source] : [],
+      rework,
+      user = !!source,
+    }: Origin & { rework?: boolean | undefined; user?: boolean } = {},
   ) {
     if (!c.leadThreadId) return yield* Model.invalid("任务尚未派出。");
-    if (source && c.stage === "done" && io.running) yield* io.running(c.leadThreadId);
+    const reopen = rework && c.stage === "done";
+    if (rework && (c.stage === "active" || reopen)) yield* prepareRework(c);
     const body: Message = {
       id,
       threadId: c.leadThreadId,
-      text: "#" + c.number + " " + (source ? "" : "Super Agent：") + text,
-      attachments: source?.attachments ?? attachments,
-      ...(source ? { user: true } : {}),
+      text:
+        "#" +
+        c.number +
+        " " +
+        (user ? "" : "Super Agent：") +
+        text +
+        (c.stage === "done" && !reopen ? "\n这张卡已完成，要改就先重列步骤" : ""),
+      attachments: messages.flatMap((m) => m.attachments),
+      ...(user ? { user: true } : {}),
     };
     const updated = yield* store.change(
       {
         kind: "forward",
-        by: source ? "user" : "agent",
+        by: user ? "user" : "agent",
         input: {
           id: c.id,
           clientRequestId: "apply:" + id,
+          rework,
           text,
           ...(source ? { source } : {}),
-          attachments: body.attachments,
+          messages,
         },
         delivery: { id, target: "message", body },
       },
-      (s) => {
-        const next = source && s.stage === "done" ? Model.rework(s) : s;
+      (s, at) => {
+        if (!rework && !s.undelivered) return s;
+        const next =
+          rework && (s.stage === "active" || reopen)
+            ? Model.rework(s, at, s.stage === "active")
+            : s;
         return {
           ...Struct.omit(next, ["undelivered"]),
-          ...(source
-            ? { meta: { ...next.meta, sources: Model.sources(next.meta?.sources, [source]) } }
-            : {}),
+          meta: { ...next.meta, sources: Model.sources(next.meta?.sources, messages) },
         };
       },
     );
     yield* delivery(id);
     return updated;
   });
+  const settlePending = (c: Model.State) =>
+    c.meta?.pendingMerges?.length && io.settlePending ? io.settlePending(c) : Effect.succeed(c);
   const execute = Effect.fn("TaskCardActions.execute")(function* (op: Store.Operation) {
     const { cardId, kind, requestId: key } = op;
     if (!cardId) return yield* Model.invalid("Missing card");
@@ -521,7 +581,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
               interrupt,
               ...(runId ? { runId } : {}),
               ...(text && c.leadThreadId
-                ? { message: { id, threadId: c.leadThreadId, text } }
+                ? { message: { id, threadId: c.leadThreadId, text, user: true } }
                 : {}),
             } satisfies Stop,
           },
@@ -538,8 +598,9 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       return Model.toCard(updated);
     }
     const undo = kind === "undo";
-    const rework = kind === "rework";
     const answer = kind === "answer";
+    const rework =
+      kind === "rework" || (answer && c.ask?.gate === "check" && input.optionId === "rework");
 
     if (undo || to === "resume" || to === "restore") {
       if (to === "resume" && c.waiting?.reason === "time" && c.meta?.scheduledAsk)
@@ -593,7 +654,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       return Model.toCard(updated);
     }
     if (!c.leadThreadId) return yield* Model.invalid("任务还没有主控会话。");
-    if (rework && io.running) yield* io.running(c.leadThreadId);
+    if (rework) yield* prepareRework(c);
     if (!answer && !rework && kind !== "comment" && kind !== "adopt")
       return yield* Model.invalid("Unsupported action");
     const option = c.ask?.options.find((o) => o.id === input.optionId);
@@ -602,12 +663,23 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       return yield* Model.invalid("Invalid answer");
     if (answer && version && c.ask?.gate === "pick") {
       if (!io.adopt) return yield* error("unavailable", "暂时无法采用稿件。");
-      yield* io.adopt({
-        threadId: c.leadThreadId,
-        requestId: key,
-        versionId: version.versionId,
-        ...(input.text ? { text: input.text } : {}),
-      });
+      const latest = io.versions
+        ? (yield* io.versions(c.leadThreadId, c.id)).find(
+            (v) =>
+              v.versionId === version.versionId ||
+              (version.draftNumber !== undefined && v.draftNumber === version.draftNumber),
+          )
+        : version;
+      if (!latest) return yield* Model.invalid("这份稿件已移出面板。");
+      yield* io.adopt(
+        {
+          threadId: c.leadThreadId,
+          requestId: key,
+          versionId: latest.versionId,
+          ...(input.text ? { text: input.text } : {}),
+        },
+        { by, source: input.source, messages: input.messages, grants: input.grants },
+      );
       return Model.toCard(yield* store.get(c.id));
     }
     const text =
@@ -645,10 +717,12 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
             environmentId: io.environmentId,
             threadId: c.leadThreadId,
             messageId: MessageId.make("answer:" + key),
+            createdAt: at,
             text,
             attachments: [],
           }
         : undefined);
+    const messages = input.messages ?? (source ? [source] : []);
     const delay = rework && (c.stage === "done" || c.ask?.gate === "check");
     const body: Message = {
       id: kind + ":" + key,
@@ -667,7 +741,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
             ...(input.optionId ? { decision: input.optionId } : {}),
           }
         : {}),
-      ...(input.source ? { attachments: input.source.attachments } : {}),
+      ...(messages.length ? { attachments: messages.flatMap((m) => m.attachments) } : {}),
     };
     const d = { id, target: "message", body, ...(delay ? { notBefore: addSeconds(at, 15) } : {}) };
     const updated = yield* store.change(
@@ -694,8 +768,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           ...cleared,
           ...(roles ? { roles } : {}),
           picks,
-          ...(source
-            ? { meta: { ...s.meta, sources: Model.sources(s.meta?.sources, [source]) } }
+          ...(messages.length
+            ? { meta: { ...s.meta, sources: Model.sources(s.meta?.sources, messages) } }
             : {}),
         };
         if (answer && s.ask?.gate === "error" && input.optionId === "retry") {
@@ -708,7 +782,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           };
         }
         if (rework) {
-          const next = Model.rework(change);
+          const next = Model.rework(change, at);
           return delay ? Model.withUndo(s, next, at, id) : next;
         }
         if (answer || kind === "adopt") {
@@ -718,7 +792,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
               s.ask?.gate === "approve" &&
               Model.currentStep(s.steps)?.gate === "ship")
           )
-            return Model.holdShip(change);
+            return Model.holdShip(change, at);
           if (input.optionId === "reject" || input.optionId === "stop")
             return {
               ...change,
@@ -734,21 +808,27 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
             approved === "ship"
               ? approved
               : undefined;
-          const accepts =
-            by === "user" && input.optionId === "accept" && s.qa?.verdict === "needsUser";
           const agrees =
             kind === "adopt" ||
             !!version ||
             input.optionId === "accept" ||
             input.optionId === "ship" ||
             !!(s.ask?.agree && input.optionId === s.ask.agree);
-          if (gate && !agrees && by === "user") {
-            return Model.setAsk(
-              { ...change, stage: "active", waiting: null, ask: null, unread: false },
-              { gate },
-              true,
-              true,
-            );
+          const resolved: Model.State = {
+            ...change,
+            stage: "active",
+            waiting: null,
+            ask: null,
+            unread: false,
+            qa:
+              gate === "check" && s.qa?.verdict === "needsUser"
+                ? agrees && by === "user"
+                  ? { ...s.qa, verdict: "passed" }
+                  : null
+                : change.qa,
+          };
+          if (gate && !agrees && by === "user" && !input.grants?.some((g) => g.gate === gate)) {
+            return Model.setAsk(resolved, { gate }, true, at, true);
           }
           const grants =
             gate &&
@@ -760,22 +840,16 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
                   {
                     gate,
                     quote: source?.text.slice(0, 6000) || text,
-                    ...(source ? { source: Struct.omit(source, ["attachments", "text"]) } : {}),
+                    ...(source
+                      ? { source: Struct.omit(source, ["attachments", "text", "createdAt"]) }
+                      : {}),
                     scope: "once" as const,
                     heads: Model.currentHeads(s),
                     at,
                   },
                 ]
               : s.grants;
-          return {
-            ...change,
-            grants,
-            ...(accepts && s.qa ? { qa: { ...s.qa, verdict: "passed" as const } } : {}),
-            ask: null,
-            waiting: null,
-            stage: "active",
-            unread: false,
-          };
+          return { ...resolved, grants };
         }
         return change;
       },
@@ -787,7 +861,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         .pipe(
           Effect.catch((cause) => Effect.logWarning("Could not stop unselected Demo tasks", cause)),
         );
-    return Model.toCard(updated);
+    return Model.toCard(yield* settlePending(updated));
   });
 
   const record = Effect.fn("TaskCardActions.record")(function* (op: Store.Operation) {
@@ -806,60 +880,70 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     if (body.kind === "forward" && body.state === "withdrawn" && action.kind === "withdraw")
       return row;
     if (body.kind === "choose" && action.kind === "choose" && !body.picked) {
-      if (
-        (action.card && !body.cards.some((c) => c.id === action.card?.id)) ||
-        (!action.card && !body.allowNew)
-      )
+      const selected = body.cards.find((c) => c.id === action.card?.id);
+      if ((action.card && !selected) || (!action.card && !body.allowNew))
         return yield* Model.invalid("Invalid choice");
       const pick = action.card?.id ?? "new";
-      const message = body.tell ?? body.question;
-      if (action.card) {
-        const source = (yield* io.origin(threadId, true)).messages.findLast((m) =>
-          m.text.includes(message),
-        );
-        yield* forward(yield* store.get(pick), "choice:" + op.requestId, message, source);
+      const messages = body.messageIds?.length
+        ? (yield* io.origin(threadId, body.messageIds)).messages
+        : [];
+      if (action.card && body.tell) {
+        yield* forward(yield* store.get(pick), "choice:" + op.requestId, body.tell, {
+          source: Model.verified(messages, body.tell),
+          messages,
+        });
       } else
         yield* io.send({
-          id: "new:" + op.requestId,
+          id: "choice:" + op.requestId,
           threadId,
-          text: "这是一件新的事，请建卡：" + message,
+          text: selected
+            ? "用户选了 #" + selected.number
+            : "这是一件新的事，请建卡" + (body.tell ? "：" + body.tell : ""),
+          attachments: messages.flatMap((m) => m.attachments),
           user: true,
         });
       next.body = { ...body, picked: pick };
     } else if (body.kind === "forward" && action.kind !== "choose") {
       const c = yield* store.get(body.card.id);
       const original = yield* store.forwarded(recordId);
-      const source = original?.source;
+      const ids = new Set(
+        (original?.messages ?? (original?.source ? [original.source] : [])).map((m) => m.messageId),
+      );
       const target = action.card ? yield* store.get(action.card.id) : c;
       if (action.kind !== "withdraw") {
         if (!target.leadThreadId) return yield* Model.invalid("目标任务尚未派出。");
-        yield* forward(target, "move:" + op.requestId, body.text, source, original?.attachments);
+        yield* forward(target, "move:" + op.requestId, body.text, original);
       }
       if (body.state === "undelivered") yield* store.ack("forward:" + recordId);
       if (action.kind !== "resend" && (action.kind === "withdraw" || target.id !== c.id)) {
-        if (source) {
+        if (ids.size) {
           const from = (g: Model.State["grants"][number]) =>
-            g.source?.messageId === source.messageId;
+            g.source && ids.has(g.source.messageId);
           const revoked = c.grants.filter(from).map((g) => g.gate);
           if (revoked.includes("merge") && io.cancelMerge) yield* io.cancelMerge(c);
-          yield* store.change({ kind: "withdraw", input: { id: c.id } }, (s) => {
-            let next: Model.State = {
-              ...s,
-              meta: {
-                ...s.meta,
-                sources: (s.meta?.sources ?? []).filter((m) => m.messageId !== source.messageId),
-              },
-            };
-            for (const gate of revoked) {
-              const pinned = Model.setAsk(next, { gate }, true, true);
-              if (Model.isError(pinned)) return pinned;
-              next = pinned;
-            }
-            return next;
-          });
+          yield* store.change(
+            { kind: "withdraw", input: { id: c.id, expectedRevision: c.revision } },
+            (s, at) => {
+              let next: Model.State = {
+                ...s,
+                meta: {
+                  ...s.meta,
+                  sources: (s.meta?.sources ?? []).filter((m) => !ids.has(m.messageId)),
+                },
+              };
+              for (const gate of revoked) {
+                const pinned = Model.setAsk(next, { gate }, true, at, true);
+                if (Model.isError(pinned)) return pinned;
+                next = pinned;
+              }
+              return next;
+            },
+          );
         }
         if (!(yield* store.cancel("forward:" + recordId)) && body.state === "sent")
-          yield* forward(c, "withdraw:" + op.requestId, "刚才那句作废：" + body.text);
+          yield* forward(c, "withdraw:" + op.requestId, "刚才那句作废：" + body.text, {
+            user: true,
+          });
       }
       next.body =
         action.kind === "withdraw"
@@ -878,7 +962,11 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       draftNumber,
       selected,
       rejected,
-    }: {
+      by,
+      source,
+      messages,
+      grants,
+    }: Selection & {
       draftNumber?: number;
       selected?: Designer;
       rejected?: readonly Designer[];
@@ -892,9 +980,13 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         return yield* Model.invalid("这份稿件不属于该任务卡的主控会话。");
       yield* execute({
         kind: "adopt",
+        by: by ?? "user",
         requestId: "demo:" + adoption.requestId,
         cardId: c.id,
         input: {
+          source,
+          messages,
+          grants,
           text: c.ask?.gate === "pick" ? message : message.replace(/^采用第 /, "改为采用第 "),
           versionId: adoption.versionId,
           chosen: draftNumber ? `第 ${draftNumber} 稿` : String(adoption.slot),
@@ -967,10 +1059,16 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       );
     }
     for (const card of yield* store.list(undefined))
-      yield* reconcile(card).pipe(Effect.catchCause(Effect.logWarning));
+      yield* settlePending(card).pipe(
+        Effect.flatMap(reconcile),
+        Effect.catchCause(Effect.logWarning),
+      );
   });
   return {
     nativeQuestion,
+    settlePending,
+    versions: io.versions,
+    cancelMerge: (c: Model.State) => io.cancelMerge?.(c) ?? Effect.void,
     scheduleAsk,
     card: execute,
     choice,

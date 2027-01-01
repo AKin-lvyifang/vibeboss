@@ -64,6 +64,10 @@ export function withHeader(content: string, title: string, kind: "task" | "spec"
 
 export const taskCardLine = /^<!-- vibeboss-task-card [^\r\n]+ #\d+ -->$/mu;
 export const isCardTask = (content: string) => taskCardLine.test(content);
+export function taskProgressLine(content: string) {
+  const { lines, first } = header(content);
+  return lines[first] ?? "";
+}
 export function taskProgress(content: string) {
   const h = header(content);
   const match = PROGRESS.exec(h.line);

@@ -1629,10 +1629,22 @@ const make = Effect.gen(function* () {
           });
         }
         const target = yield* resolveTarget({ url: created.url }, project);
-        if (cards && input.card !== undefined)
-          yield* cards.merge
-            .sync(thread.id, { ...identityOf(target), projectId: project.id }, false, input.card)
-            .pipe(Effect.mapError((e) => new PullRequestForgeError({ detail: e.detail })));
+        const cardNote =
+          cards && input.card !== undefined
+            ? yield* cards.merge
+                .sync(
+                  thread.id,
+                  { ...identityOf(target), projectId: project.id },
+                  false,
+                  input.card,
+                )
+                .pipe(
+                  Effect.asVoid,
+                  Effect.catch((e) =>
+                    Effect.succeed("PR 已创建，任务卡暂未同步，请勿重复创建。" + e.detail),
+                  ),
+                )
+            : undefined;
         yield* linkToThread(thread, target);
         // Best effort: the PR is open either way, and a plain chain still merges layer by layer.
         // A PR just opened into the default branch has nothing below it to stack on.
@@ -1650,6 +1662,7 @@ const make = Effect.gen(function* () {
                 .pipe(Effect.result);
         const stack = stacked !== null && Result.isSuccess(stacked) ? stacked.success : null;
         const notes = [
+          ...(cardNote ? [cardNote] : []),
           ...(stacked !== null && Result.isFailure(stacked)
             ? [`It is open, but not in a native stack: ${stacked.failure.message}`]
             : []),

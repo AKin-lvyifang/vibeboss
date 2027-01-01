@@ -217,11 +217,12 @@ it.effect(
       yield* sql`INSERT INTO orchestration_v2_projection_subagents
       (subagent_id,thread_id,parent_node_id,provider,driver,child_thread_id,origin,status,started_at,updated_at,payload_json)
       SELECT task_id,'lead','node','driver','driver',thread_id,'app_owned','completed',created_at,${now},
-        json_object('model','requested','executedModel','actual') FROM vibeboss_task_card_threads WHERE role!='lead'`;
+        json_object('title','@'||role||'：任务','model','requested','executedModel','actual') FROM vibeboss_task_card_threads WHERE role!='lead'`;
       yield* sql`INSERT INTO orchestration_v2_projection_subagents
       (subagent_id,thread_id,parent_node_id,provider,driver,child_thread_id,origin,status,started_at,updated_at,payload_json)
       VALUES ('f','lead','node','driver','driver',NULL,'app_owned','completed',${start},${now},
         '{"title":"@qa: verify","model":"check","remoteChild":{"threadId":"remote"}}')`;
+      yield* sql`UPDATE vibeboss_task_card_threads SET role='@backend：实现' WHERE task_id='a'`;
       const result = yield* stats(week);
       expect(result.roles).toEqual([
         expect.objectContaining({ name: "backend", assigned: 3, threads: 1, reworked: 1 }),

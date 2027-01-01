@@ -32,6 +32,7 @@ type Params = {
   card?: string | number;
   step?: string;
   taskId?: string;
+  brief?: string;
   threadId?: ThreadId;
   environmentId?: EnvironmentId;
   items?: { kind: string }[];
@@ -105,6 +106,7 @@ export const guard = Effect.fn("TaskCards.guard")(function* (
     const binding = yield* runtime.tools
       .attach(p, input, {
         taskId: result.taskId,
+        brief: input.brief,
         threadId: input.threadId,
         environmentId: input.environmentId,
       })
