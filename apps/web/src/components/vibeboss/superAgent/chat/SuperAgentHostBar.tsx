@@ -16,7 +16,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { HostOfflineBar, useSuperAgentTakeover } from "../HostOfflineBar";
 import css from "../hostOfflineBar.module.css";
 import { useClaimSuperAgentHost, useSuperAgentComputers } from "../superAgentState";
-import { useSuperAgentSendStore } from "./superAgentSend";
+import { useSendOnceReached, useSuperAgentSendStore } from "./superAgentSend";
 
 function SuperAgentNoticeBar(props: {
   readonly text: string;
@@ -92,7 +92,6 @@ export function SuperAgentHostBar(props: {
     useTaskCardStore.getState().notify(text, { forMs }),
   );
   const notice = useSuperAgentNotice();
-  const sendsFrom = useSuperAgentSendStore((state) => state.sendsFrom);
   const held = useSuperAgentSendStore((state) => state.held !== null && state.finding);
 
   const moveTo = (next: EnvironmentId, from: ScopedThreadRef) => {
@@ -132,13 +131,7 @@ export function SuperAgentHostBar(props: {
     const timer = setTimeout(sendHeldStable, sawMove ? 0 : NEWS_OF_MOVE_MS);
     return () => clearTimeout(timer);
   }, [held, moving, sendHeldStable]);
-  const sends = sendsFrom === environmentId && ready;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends what waited for a computer, once that computer's conversation is on screen
-  useEffect(() => {
-    if (!sends) return;
-    useSuperAgentSendStore.setState({ sendsFrom: null });
-    onSend();
-  }, [sends, onSend]);
+  useSendOnceReached(ready ? environmentId : null, onSend);
 
   if (bar !== null) return <HostOfflineBar {...bar} />;
   return notice === null ? null : <SuperAgentNoticeBar {...notice} />;
