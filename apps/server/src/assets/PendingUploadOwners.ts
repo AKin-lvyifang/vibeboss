@@ -27,4 +27,12 @@ export class PendingUploadOwners extends Context.Service<
   Effect.Success<typeof make>
 >()("t3/assets/PendingUploadOwners") {}
 
-export const layer = Layer.effect(PendingUploadOwners, make);
+// Upload preparation in MCP and claims on a linked peer share one server-scoped registry.
+export const layer = Layer.effect(
+  PendingUploadOwners,
+  Effect.serviceOption(PendingUploadOwners).pipe(
+    Effect.flatMap((existing) =>
+      existing._tag === "Some" ? Effect.succeed(existing.value) : make,
+    ),
+  ),
+);

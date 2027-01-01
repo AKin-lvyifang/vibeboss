@@ -13,6 +13,7 @@ import {
   type TaskCard,
 } from "@t3tools/contracts/vibebossTaskCards";
 import { VibeBossError } from "@t3tools/contracts/vibeboss";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
@@ -46,6 +47,7 @@ export type Message = {
   user?: boolean;
   system?: boolean;
   releaseQueue?: boolean;
+  autoNight?: string;
   runtime?: Model.Meta["runtime"];
   decision?: string;
 };
@@ -70,7 +72,12 @@ type Stop = {
   message?: Message;
 };
 type Prepared =
-  | { threadId: ThreadId; create: Result<void>; lead?: Model.State["lead"] }
+  | {
+      threadId: ThreadId;
+      create: Result<void>;
+      lead?: Model.State["lead"];
+      usageLimits?: ServerProviderUsageLimits | undefined;
+    }
   | { quota: string; alternatives: readonly { id: string; label: string }[] };
 type Origin = {
   source?: Model.Source | undefined;
@@ -82,6 +89,7 @@ export interface Ports {
   environmentId: EnvironmentId;
   projects: Result<readonly { id: ProjectId; title: string }[]>;
   superThread: Result<ThreadId | null>;
+  notifyLinked?: Effect.Effect<boolean>;
   prepare: (card: Model.State, id: string, provider?: string) => Result<Prepared>;
   adopt?: (
     input: import("@t3tools/contracts/vibebossDemo").VibeBossDemoAdoptInput,
@@ -165,6 +173,18 @@ type Input = Origin & {
   askId?: string;
   chosen?: string;
 };
+type Automatic = { time: string; night: string; keepQuotaPercent: number };
+function failedStart(c: Model.State, night: string, e: TaskCardError): Model.State {
+  const note = e.detail.slice(0, 300).trim() || e.code;
+  return {
+    ...c,
+    stage: "waiting",
+    waiting: { reason: "user", autoStart: true, note },
+    unread: true,
+    lead: c.lead ? { ...c.lead, running: false } : null,
+    meta: { ...Struct.omit(c.meta ?? {}, ["automatic"]), failedNight: night },
+  };
+}
 export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.Store, io: Ports) {
   const scope = yield* Effect.scope;
   const locks = yield* KeyedLock.make<string>();
@@ -191,6 +211,13 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         yield* send.pipe(
           Effect.tapError((e) =>
             Effect.gen(function* () {
+              const night = row.target === "message" && (row.body as Message).autoNight;
+              if (night && row.cardId) {
+                yield* store.change({ kind: "dispatchFailure", input: { id: row.cardId } }, (c) =>
+                  c.autoStarted && c.stage === "active" ? failedStart(c, night, e) : c,
+                );
+                return yield* store.ack(id);
+              }
               if (row.cardId)
                 yield* store.change({ kind: "delivery", input: { id: row.cardId } }, (c) => ({
                   ...c,
@@ -224,6 +251,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
   const recordCard = (c: Model.State) => ref(c, io.environmentId);
   const show = (threadId: ThreadId, recordId: string, body: TaskCardRecord["body"], cardId = "") =>
     publish({ threadId, recordId, body, revision: 1 }, cardId);
+  const queueNotice = (cardId: string, message: Message) =>
+    store.queue(cardId, { id: message.id, target: "notice", body: { ...message, system: true } });
   const notify = Effect.fn("TaskCardActions.notify")(function* (c: Model.State) {
     const { status } = Model.toCard(c);
     if (
@@ -231,6 +260,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       !["confirm", "check", "approve", "error", "conflict", "done"].includes(status)
     )
       return;
+    if (io.notifyLinked && (yield* io.notifyLinked)) return;
     const threadId = yield* io.superThread;
     if (!threadId || threadId === c.leadThreadId) return;
     const owner = (yield* io.origin(threadId, true)).messages.at(-1)?.messageId ?? "initial";
@@ -256,10 +286,9 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const message: Message = {
       id,
       threadId,
-      system: true,
       text: "任务有变化：#" + c.number + " " + label,
     };
-    yield* store.queue(c.id, { id, target: "notice", body: message });
+    yield* queueNotice(c.id, message);
     yield* store.complete(id, true);
     yield* delivery(id);
   }, Effect.catch(Effect.logWarning));
@@ -361,26 +390,60 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     c: Model.State,
     key: string,
     provider?: string,
+    auto?: Automatic,
   ) {
     const replay = yield* store.receipt("apply:" + key);
-    if (replay) return replay;
+    // A replay of an hourly check must count the current state (the card may have been paused).
+    if (replay) return auto ? c : replay;
     if (!["draft", "idea", "waiting"].includes(c.stage) && c.ask?.cause?.kind !== "quota")
       return yield* Model.invalid("任务已经派出。");
     const count = (c.meta?.dispatches ?? 0) + 1;
     const id = "card:" + c.id + ":" + count;
-    const target = c.leadThreadId
-      ? { threadId: c.leadThreadId, create: Effect.void, lead: c.lead }
-      : yield* io.prepare(c, id, provider).pipe(
-          Effect.tapError((e) =>
-            store.change({ kind: "dispatchFailure", input: { id: c.id } }, (s) => ({
-              ...s,
-              stage: "waiting",
-              waiting: { reason: "blocked", autoStart: false },
-              unread: true,
-              undelivered: e.detail.slice(0, 300),
-            })),
-          ),
-        );
+    const failure = (e: TaskCardError) =>
+      store.change(
+        {
+          kind: "dispatchFailure",
+          input: { id: c.id, ...(auto ? { expectedRevision: c.revision } : {}) },
+        },
+        (s) =>
+          auto
+            ? failedStart(s, auto.night, e)
+            : {
+                ...s,
+                stage: "waiting",
+                waiting: { reason: "blocked", autoStart: false },
+                unread: true,
+                undelivered: e.detail.slice(0, 300),
+              },
+      );
+    if (
+      auto &&
+      (!c.waiting?.autoStart || c.stage !== "waiting" || c.meta?.failedNight === auto.night)
+    )
+      return c;
+    if (auto && c.leadThreadId && !c.lead?.providerInstanceId) return c;
+    const target: Prepared =
+      c.leadThreadId && !auto
+        ? { threadId: c.leadThreadId, create: Effect.void, lead: c.lead }
+        : yield* io
+            .prepare(c, id, c.leadThreadId ? c.lead?.providerInstanceId : provider)
+            .pipe(Effect.tapError(failure));
+    if (auto) {
+      if ("quota" in target) return c;
+      const limits = target.usageLimits;
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      if (
+        !limits?.windows.length ||
+        limits.needsUsageAccess ||
+        limits.unavailable ||
+        !limits.windows.every(
+          (w) =>
+            w.usedPercent <= 100 - auto.keepQuotaPercent &&
+            (!w.resetsAt || Date.parse(w.resetsAt) > now),
+        )
+      )
+        return c;
+    }
     if ("quota" in target) {
       yield* store.change({ kind: "quota", input: { id: c.id } }, (s, at) => ({
         ...s,
@@ -403,21 +466,12 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         "Provider quota exhausted. Choose another available provider.",
       );
     }
-    yield* target.create.pipe(
-      Effect.tapError((e) =>
-        store.change({ kind: "dispatchFailure", input: { id: c.id } }, (s) => ({
-          ...s,
-          stage: "waiting",
-          waiting: { reason: "blocked", autoStart: false },
-          unread: true,
-          undelivered: e.detail.slice(0, 300),
-        })),
-      ),
-    );
+    if (!c.leadThreadId) yield* target.create.pipe(Effect.tapError(failure));
     const message: Message = {
       id,
-      threadId: target.threadId,
-      text: firstMessage(c),
+      threadId: c.leadThreadId ?? target.threadId,
+      text: firstMessage(c) + (auto ? "\n\n" + auto.time + " 自动开始，之前确认过要做。" : ""),
+      ...(auto ? { autoNight: auto.night } : {}),
       attachments: c.meta?.sources?.flatMap((m) => m.attachments) ?? [],
     };
     const updated = yield* store.change(
@@ -432,13 +486,14 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           {
             ...Struct.omit(s, ["undelivered", "undo"]),
             stage: "active",
-            leadThreadId: target.threadId,
+            ...(auto ? { autoStarted: true } : {}),
+            leadThreadId: message.threadId,
             lead: target.lead ?? s.lead,
             startedAt: s.startedAt ?? at,
             waiting: null,
             ask: null,
             settledAt: null,
-            meta: { ...s.meta, dispatches: count },
+            meta: { ...s.meta, dispatches: count, ...(auto ? { automatic: true } : {}) },
           },
           at,
           ["dispatch"],
@@ -1077,6 +1132,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     dispatch,
     forward,
     notify,
+    notice: (cardId: string, message: Message) =>
+      queueNotice(cardId, message).pipe(Effect.andThen(delivery(message.id))),
     show,
     recordCard,
     adopt,

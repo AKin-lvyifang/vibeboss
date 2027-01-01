@@ -57,11 +57,14 @@ export function importedMessageEvents(input: {
   readonly prefix: string;
   readonly threadId: ThreadId;
   readonly index: number;
+  /** A returning conversation keeps its original ids and explicit context boundaries. */
+  readonly messageId?: MessageId;
+  readonly freshContext?: boolean;
   readonly message: ImportedHistoryMessage;
 }): ReadonlyArray<OrchestrationV2DomainEvent> {
   const ordinal = input.index + 1;
   const suffix = String(input.index).padStart(6, "0");
-  const messageId = MessageId.make(`${input.threadId}:${suffix}`);
+  const messageId = input.messageId ?? MessageId.make(`${input.threadId}:${suffix}`);
   const turnItemId = TurnItemId.make(`${input.prefix}:turn-item:${input.threadId}:${suffix}`);
   const at = DateTime.makeUnsafe(input.message.createdAt);
   const common = {
@@ -122,6 +125,7 @@ export function importedMessageEvents(input: {
           type: "user_message",
           messageId,
           inputIntent: "turn_start",
+          ...(input.freshContext ? { freshContext: true } : {}),
           text: input.message.text,
           attachments: input.message.attachments ?? [],
           ...(context ? { context } : {}),

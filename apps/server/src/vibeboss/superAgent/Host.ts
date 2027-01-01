@@ -1,3 +1,6 @@
+import * as Semaphore from "effect/Semaphore";
+import * as Replica from "./Replica.ts";
+import { HANDOVER_REFUSAL } from "../../orchestration-v2/UserFacingErrors.ts";
 import * as Tools from "./Tools.ts";
 import { CommandId, type MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -114,49 +117,47 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         .pipe(Effect.asVoid, Effect.mapError(Profile.failed));
     },
   });
-  agent.connect(
-    {
-      environmentId,
-      label: environment.getDescriptor.pipe(Effect.map((d) => d.label)),
-      choices,
-      ensure: Effect.fn("SuperAgent.ensure")(function* (modelSelection) {
-        yield* fs.makeDirectory(root, { recursive: true });
-        const existing = yield* projects.getById(projectId);
-        if (Option.isNone(existing))
-          yield* projects.bootstrap({
-            commandId: CommandId.make("open:" + projectId),
-            projectId,
-            title: "Super Agent",
-            workspaceRoot: root,
-          });
-        else if (existing.value.workspaceRoot !== root)
-          return yield* Profile.error("conflict", "专属项目目录已变化。");
-        if (yield* engine.getThreadShell(threadId)) return;
-        const provider = (yield* registry.getProviders).find(
-          (p) => p.instanceId === modelSelection.instanceId,
-        );
-        const runtimeMode = yield* resolveRuntimeMode(
-          (yield* settings.getSettings).defaultRuntimeMode,
-          undefined,
-          { modelSelection, supportedRuntimeModes: provider?.supportedRuntimeModes },
-        );
-        yield* launches.launch({
-          threadId,
-          commandId: CommandId.make("open:" + threadId),
-          title: "Super Agent",
-          titleRenamed: true,
+  const local: import("./SuperAgent.ts").Host = {
+    environmentId,
+    label: environment.getDescriptor.pipe(Effect.map((d) => d.label)),
+    choices,
+    ensure: Effect.fn("SuperAgent.ensure")(function* (modelSelection) {
+      yield* fs.makeDirectory(root, { recursive: true });
+      const existing = yield* projects.getById(projectId);
+      if (Option.isNone(existing))
+        yield* projects.bootstrap({
+          commandId: CommandId.make("open:" + projectId),
           projectId,
-          modelSelection,
-          runtimeMode,
-          interactionMode: "default",
-          workspaceStrategy: { type: "root" },
-          createdBy: "user",
-          creationSource: "server",
+          title: "Super Agent",
+          workspaceRoot: root,
         });
-      }, Effect.mapError(Profile.failed)),
-    },
-    profile,
-  );
+      else if (existing.value.workspaceRoot !== root)
+        return yield* Profile.error("conflict", "专属项目目录已变化。");
+      if (yield* engine.getThreadShell(threadId)) return;
+      const provider = (yield* registry.getProviders).find(
+        (p) => p.instanceId === modelSelection.instanceId,
+      );
+      const runtimeMode = yield* resolveRuntimeMode(
+        (yield* settings.getSettings).defaultRuntimeMode,
+        undefined,
+        { modelSelection, supportedRuntimeModes: provider?.supportedRuntimeModes },
+      );
+      yield* launches.launch({
+        threadId,
+        commandId: CommandId.make("open:" + threadId),
+        title: "Super Agent",
+        titleRenamed: true,
+        projectId,
+        modelSelection,
+        runtimeMode,
+        interactionMode: "default",
+        workspaceStrategy: { type: "root" },
+        createdBy: "user",
+        creationSource: "server",
+      });
+    }, Effect.mapError(Profile.failed)),
+  };
+  agent.connect(local, profile);
   const visible = projects
     .listShells()
     .pipe(
@@ -164,16 +165,34 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     );
   const autoFile = (messageId: string) =>
     path.join(stateDir, "vibeboss", "super-agent-resets", Memory.hashOf(messageId));
+  const admission = (yield* Semaphore.make(1)).withPermits(1);
+  const pending = Effect.gen(function* () {
+    const [row] = yield* sql<{
+      pending: string;
+      merge: string | null;
+    }>`SELECT pending,json_extract(pending,'$.merge') AS merge FROM vibeboss_super_agent_peer WHERE pending IS NOT NULL AND json_extract(pending,'$.retired') IS NULL LIMIT 1`;
+    return row;
+  });
   const intake = Effect.fn("SuperAgent.intake")(function* (command: Command) {
     const config = yield* agent.state;
+    if (config.handover?.phase === "preparing")
+      return yield* Profile.error("conflict", HANDOVER_REFUSAL);
     if (config.host?.environmentId !== environmentId) return yield* Profile.notHost();
     if (
       command.deliveryIntent !== "steer" &&
       command.dispatchMode.type !== "steer_active" &&
-      !command.modelSelection &&
       config.modelSelection
-    )
-      command = { ...command, modelSelection: config.modelSelection };
+    ) {
+      const selected = command.modelSelection ?? config.modelSelection;
+      const available = yield* choices;
+      const modelSelection = available.drivers.some(
+        (d) => d.available && d.providerInstanceId === selected.instanceId,
+      )
+        ? selected
+        : available.modelSelection;
+      if (!modelSelection) return yield* Profile.error("unavailable", "请先添加可用的智能体。");
+      command = { ...command, modelSelection };
+    }
     if (
       command.freshContext ||
       command.deliveryIntent === "steer" ||
@@ -181,6 +200,10 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
       command.idleCompaction
     )
       return command;
+    if (yield* pending) {
+      yield* atomic(autoFile(command.messageId), "auto").pipe(Effect.provide(env));
+      return { ...command, freshContext: true };
+    }
     const { runs, providerThreads, turnItems } = yield* projections.getThreadRecords(
       threadId,
       ["runs", "providerThreads", "turnItems"],
@@ -233,36 +256,22 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     yield* atomic(autoFile(command.messageId), "auto").pipe(Effect.provide(env));
     return { ...command, freshContext: true };
   }, Effect.mapError(Profile.failed));
+  const isAuto = (id: MessageId) => fs.exists(autoFile(id)).pipe(Effect.orElseSucceed(() => false));
   const recent = Effect.fn("SuperAgent.recent")(function* (currentId: MessageId) {
+    const rows = yield* Replica.messages({ engine, projections, local, isAuto }, 20, currentId);
+    return rows.recent.map((m) => m.role + ": " + m.text);
+  });
+  const includeRecent = Effect.fn("SuperAgent.includeRecent")(function* (messageId: MessageId) {
+    if (yield* isAuto(messageId)) return true;
     const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
-    const current = runs.find((r) => r.userMessageId === currentId);
-    if (!current) return [];
-    const boundary = runs.findLast((r) => r.ordinal <= current.ordinal && r.freshContext);
-    if (!boundary || !(yield* fs.exists(autoFile(boundary.userMessageId)))) return [];
-    if (
-      runs.some(
-        (r) =>
-          r.ordinal >= boundary.ordinal && r.ordinal < current.ordinal && r.status === "completed",
-      )
-    )
-      return [];
-    const previous = [];
-    for (const run of runs.toReversed()) {
-      if (run.ordinal >= boundary.ordinal) continue;
-      previous.push(run.id);
-      if (
-        previous.length === 20 ||
-        (run.freshContext && !(yield* fs.exists(autoFile(run.userMessageId))))
-      )
-        break;
-    }
-    if (!previous.length) return [];
-    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
-      messageRunIds: previous,
-      messageRoles: ["user", "assistant"],
-      recentMessageLimit: 20,
-    });
-    return messages.map((m) => m.role + ": " + m.text);
+    const current = runs.find((r) => r.userMessageId === messageId);
+    if (!current || current.freshContext) return false;
+    const last = runs.findLast(
+      (r) => r.ordinal < current.ordinal && (r.freshContext || r.status === "completed"),
+    );
+    return (
+      !!last?.freshContext && last.status !== "completed" && (yield* isAuto(last.userMessageId))
+    );
   });
   const prepare = Effect.fn("SuperAgent.delivery")(
     function* (
@@ -334,6 +343,9 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
           return item ? line + "（编号 " + item.id + "）" : line;
         })
         .join("\n");
+      const moved = options.messageId && !options.steer ? yield* pending : null;
+      const includeMoved =
+        moved && options.messageId && (yield* fs.exists(autoFile(options.messageId)));
       const pack = Delivery.pack({
         chapters,
         common,
@@ -343,14 +355,30 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         now,
         projects: projectList,
         cards,
-        recent: options.messageId ? yield* recent(options.messageId) : [],
+        remote: yield* agent.remoteCards,
+        recent:
+          options.messageId && !options.steer && (yield* includeRecent(options.messageId))
+            ? yield* recent(options.messageId)
+            : [],
       });
-      return yield* RuleDelivery.prepare(
+      if (moved?.merge) pack.sections.story += "\n" + moved.merge;
+      const delivery = yield* RuleDelivery.prepare(
         { ...pack, steer: !!options.steer },
         { threadId, instanceId, providerThreadId: target.providerThreadId },
         target,
-        !!options.recovered,
+        !!options.recovered || !!includeMoved,
       );
+      if (!moved || !delivery) return delivery;
+      return {
+        ...delivery,
+        accepted: delivery.accepted.pipe(
+          Effect.andThen(
+            sql`UPDATE vibeboss_super_agent_peer SET pending=NULL WHERE pending=${moved.pending}`.pipe(
+              Effect.ignore,
+            ),
+          ),
+        ),
+      };
     },
     Effect.provide(env),
     Effect.mapError(Profile.failed),
@@ -372,6 +400,12 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     yield* Tools.fallback(runtime.tools.open, yield* visible, true, message);
   });
   return {
+    engine,
+    admission,
+    local,
+    store,
+    agent,
+    root,
     finalReply,
     stateDir,
     projections,
@@ -379,6 +413,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     prepare,
     intake,
     visible,
-    isAuto: (id: MessageId) => fs.exists(autoFile(id)).pipe(Effect.orElseSucceed(() => false)),
+    isAuto,
+    recent,
   };
 });

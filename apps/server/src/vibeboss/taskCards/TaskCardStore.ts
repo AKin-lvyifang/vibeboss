@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Prefs from "./TaskCardPreferences.ts";
 import * as Model from "./TaskCardModel.ts";
 
 type Body = { body: string };
@@ -108,7 +109,7 @@ export const make = Effect.gen(function* () {
   const settings = Effect.gen(function* () {
     const rows = yield* sql<
       Body & { scope: string }
-    >`SELECT scope,body FROM vibeboss_task_card_prefs WHERE scope NOT LIKE 'thread:%' ORDER BY scope`;
+    >`SELECT scope,body FROM vibeboss_task_card_prefs WHERE scope NOT LIKE 'thread:%' AND scope!=':sync' ORDER BY scope`;
     const global = rows.find((r) => r.scope === "*");
     const defaults = global ? (parse(global.body) as TaskCardSettings) : DEFAULT_TASK_CARD_SETTINGS;
     return {
@@ -120,15 +121,28 @@ export const make = Effect.gen(function* () {
   }).pipe(Effect.mapError(failure));
   const putPref = (scope: string, body: unknown) =>
     sql`INSERT INTO vibeboss_task_card_prefs(scope,body) VALUES(${scope},${json(body)}) ON CONFLICT(scope) DO UPDATE SET body=excluded.body`;
-  const saveSettings = (patch: TaskCardSettingsPatch) =>
+  const edits = Effect.gen(function* () {
+    const [row] = yield* sql<Body>`SELECT body FROM vibeboss_task_card_prefs WHERE scope=':sync'`;
+    return row ? yield* Prefs.decode(row.body) : [];
+  }).pipe(Effect.mapError(failure));
+  const mergeSettings = (changes: typeof Prefs.Edits.Type, self?: EnvironmentId) =>
     transaction(
       Effect.gen(function* () {
-        const next = Model.patchSettings(yield* settings, patch);
+        const current = yield* settings;
+        const merged = Prefs.merge(current, yield* edits, changes, self);
+        if (!merged) return current;
+        const { next } = merged;
+        yield* putPref(":sync", merged.edits);
         yield* putPref("*", { ...next, projects: [] });
-        yield* sql`DELETE FROM vibeboss_task_card_prefs WHERE scope!='*' AND scope NOT LIKE 'thread:%'`;
+        yield* sql`DELETE FROM vibeboss_task_card_prefs WHERE scope NOT IN ('*',':sync') AND scope NOT LIKE 'thread:%'`;
         for (const project of next.projects) yield* putPref(project.projectId, project);
         return next;
       }),
+    );
+  const saveSettings = (patch: TaskCardSettingsPatch) =>
+    now.pipe(
+      Effect.flatMap((at) => mergeSettings([{ patch, at, writer: null }])),
+      Effect.tap(() => notify({ ids: [] })),
     );
 
   const thread = Effect.fn("TaskCardStore.thread")(function* (threadId: ThreadId) {
@@ -254,7 +268,23 @@ export const make = Effect.gen(function* () {
     at: string,
     change?: { applying?: string; verifiedQuote?: string; replanned?: boolean; by?: Actor },
   ) {
-    const next = Model.normalize(incoming);
+    let next = Model.normalize(incoming);
+    if (
+      old.autoStarted &&
+      (next.stage !== "active" ||
+        change?.replanned ||
+        (next.steps !== old.steps &&
+          next.steps.some(
+            (step) =>
+              step.state === "doing" ||
+              step.state === "done" ||
+              step.children?.some((child) => child.state === "doing" || child.state === "done"),
+          )) ||
+        (!old.steps.length && next.steps.length))
+    )
+      next = Struct.omit(next, ["autoStarted"]);
+    if (next.meta?.automatic && (next.stage === "done" || next.stage === "dropped"))
+      next = { ...next, meta: Struct.omit(next.meta, ["automatic"]) };
     const draftChanged =
       old.stage === "draft" &&
       old.description !== next.description &&
@@ -624,6 +654,8 @@ export const make = Effect.gen(function* () {
     settings,
     lastButtonReply,
     saveSettings,
+    edits,
+    mergeSettings,
     change,
     settle,
     settled,

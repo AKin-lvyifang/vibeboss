@@ -341,6 +341,8 @@ export const make = Effect.gen(function* () {
       linkClientPairing: true,
       linkFileSync: true,
       linkFileSyncGzip: true,
+      linkSuperAgentV1: true,
+      linkSuperAgentCardsV1: true,
       linkPairingForLink: true,
       threadImport: true,
       runScopedThreadWait: true,

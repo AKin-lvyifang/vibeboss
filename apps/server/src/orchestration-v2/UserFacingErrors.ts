@@ -24,7 +24,9 @@ const backgroundWorkRefusals: ReadonlySet<string> = new Set(
 );
 
 /** Read from the text because command receipts replay a rejection as text alone. */
+export const HANDOVER_REFUSAL = "正在更换 Super Agent 主机，请在切换完成后重发。";
 export function dispatchErrorCode(detail: string | undefined): string | undefined {
+  if (detail === HANDOVER_REFUSAL) return "super_agent_handover";
   return detail !== undefined && backgroundWorkRefusals.has(detail)
     ? ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE
     : undefined;

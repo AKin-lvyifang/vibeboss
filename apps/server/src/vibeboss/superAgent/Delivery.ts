@@ -44,6 +44,11 @@ interface Input {
     TaskCardSummary,
     "number" | "title" | "updatedAt" | "projectId" | "status" | "activity"
   >[];
+  remote?: readonly {
+    environmentId?: string;
+    label: string;
+    cards: readonly import("./Replica.ts").Card[];
+  }[];
   recent?: readonly string[];
 }
 function recentExcerpt(messages: readonly string[]) {
@@ -63,7 +68,13 @@ export function pack(input: Input) {
   );
   const active = projects.filter((p) => p.lastActivityAt >= since || activeIds.has(p.id));
   const numbered = (items: typeof chapters.about) =>
-    items.map((p) => p.text + "（编号 " + p.id + "）").join("\n\n");
+    items
+      .map((p) => {
+        const owner =
+          p.card?.ref && input.remote?.find((r) => r.environmentId === p.card?.ref?.environmentId);
+        return (owner ? owner.label + " " : "") + p.text + "（编号 " + p.id + "）";
+      })
+      .join("\n\n");
   const index = chapters.about.map((p, i) => i + 1 + " → 编号 " + p.id).join("，");
   const about = input.files
     ? index
@@ -82,6 +93,20 @@ export function pack(input: Input) {
       labels[c.status === "running" ? (c.activity ?? c.status) : c.status] +
       "]",
   );
+  for (const remote of input.remote ?? [])
+    for (const card of remote.cards)
+      cardLines.push(
+        remote.label +
+          " #" +
+          card.number +
+          " " +
+          card.projectTitle +
+          " " +
+          card.title +
+          " [" +
+          labels[card.status === "running" ? (card.activity ?? card.status) : card.status] +
+          "]",
+      );
   const sections = {
     role: SUPER_AGENT_ROLE,
     manner: "我怎么做事\n" + clip(numbered(chapters.manner), 4000),

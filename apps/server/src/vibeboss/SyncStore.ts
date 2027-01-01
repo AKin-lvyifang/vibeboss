@@ -41,17 +41,8 @@ interface StoredRecord {
 export type Cached = { entry: Entry; modified: string | null };
 export const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
-export const makeStore = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const config = yield* ServerConfig.ServerConfig;
-  const root = path.join(config.stateDir, "vibeboss", "sync");
-  const save = Effect.fn("Sync.save")(function* (state: Persisted) {
-    yield* sql`INSERT INTO vibeboss_sync_group(key,value) VALUES ('settings',${json(state)})
-      ON CONFLICT(key) DO UPDATE SET value=excluded.value`;
-  });
-  const register = Effect.fn("Sync.register")(function* (
+export const bindPeerSession = (sql: SqlClient.SqlClient) =>
+  Effect.fn("Sync.register")(function* (
     session: string,
     environmentId: EnvironmentId,
     initial: boolean,
@@ -65,6 +56,18 @@ export const makeStore = Effect.gen(function* () {
     if (bound?.value !== environmentId)
       return yield* new SyncError({ reason: "identity_mismatch" });
   });
+
+export const makeStore = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const config = yield* ServerConfig.ServerConfig;
+  const root = path.join(config.stateDir, "vibeboss", "sync");
+  const save = Effect.fn("Sync.save")(function* (state: Persisted) {
+    yield* sql`INSERT INTO vibeboss_sync_group(key,value) VALUES ('settings',${json(state)})
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value`;
+  });
+  const register = bindPeerSession(sql);
   const [settings] = yield* sql<{
     value: string;
   }>`SELECT value FROM vibeboss_sync_group WHERE key='settings'`;

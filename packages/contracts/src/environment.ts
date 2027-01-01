@@ -244,6 +244,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** The environment exposes the device sync protocol. */
   linkFileSync: Schema.optionalKey(Schema.Boolean),
   linkFileSyncGzip: Schema.optionalKey(Schema.Boolean),
+  linkSuperAgentV1: Schema.optionalKey(Schema.Boolean),
+  linkSuperAgentCardsV1: Schema.optionalKey(Schema.Boolean),
   /** `t3_thread_wait` with `untilDelegatedWorkSettled` names the waited run's own answer as
       `resultRun`, never a run another send started or its restart. */
   runScopedThreadWait: Schema.optionalKey(Schema.Boolean),

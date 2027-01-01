@@ -27,6 +27,7 @@ export type Caller = {
   title: string;
   role: "super" | "lead" | "member";
   runId?: RunId;
+  remote?: boolean;
   lead?: Model.State["lead"];
 };
 type Binding = { card?: number | string | undefined; step?: string | undefined };
@@ -80,6 +81,39 @@ function approvalSource(
   }
   return error("forbidden", "请完整引用用户原话后重试。原句为「" + original.trim() + "」");
 }
+// Use the same quotation rules at both ends. The caller cannot supply message provenance.
+export function peerSources(
+  messages: readonly Model.Source[],
+  i: TaskCardOpenInput | TaskCardUpdateInput,
+) {
+  const selected = new Set<Model.Source>();
+  const quotes = (i.allow ?? []).map((a) => a.quote);
+  if ("answer" in i && i.answer?.quote) quotes.push(i.answer.quote);
+  if ("tell" in i && i.tell) quotes.push(i.tell);
+  for (const quote of quotes) {
+    const source = verified(messages, quote);
+    if (!source) return error("forbidden", "请引用用户本人在本次对话中的原话。");
+    selected.add(source);
+  }
+  return [...selected];
+}
+export const readRecordBody = Effect.fn("TaskCardTools.readRecordBody")(function* (
+  i: TaskCardReadInput,
+  refs: readonly ReturnType<Actions["recordCard"]>[],
+  io: Ports,
+  threadId: ThreadId,
+) {
+  if (i.show !== "choose") return { kind: i.show ?? "cards", cards: refs } as const;
+  return {
+    kind: i.show,
+    cards: refs,
+    ...(i.tell ? { tell: i.tell } : {}),
+    messageIds: (yield* io.origin(threadId)).messages.map((m) => m.messageId),
+    question: i.tell?.slice(0, 300) ?? i.query ?? "?",
+    allowNew: true,
+    picked: null,
+  } as const;
+});
 function rank(cards: readonly Model.State[], query?: string) {
   if (!query) return cards;
   const words = new Set(tokenize(query).split(" ").filter(Boolean));
@@ -635,7 +669,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const current = yield* io.origin(p.threadId);
     const origin =
       i.allow || i.answer?.quote || i.tell ? yield* io.origin(p.threadId, true) : current;
-    const sources = Model.sources(c.meta?.sources, origin.messages);
+    const sources = p.remote ? origin.messages : Model.sources(c.meta?.sources, origin.messages);
     const grants = grant(c, i.allow, sources, yield* now);
     if (!Array.isArray(grants)) return yield* grants;
     const requiresApproval = i.answer && c.ask && ["merge", "ship", "approve"].includes(c.ask.gate);
@@ -654,6 +688,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
         ? verified(current.messages, i.tell)
         : undefined;
     if (Model.isError(source)) return yield* source;
+    if (p.remote && i.tell && !source) return yield* denied();
     if (i.answer?.quote && !source)
       return yield* error("forbidden", "The quoted answer is missing.");
     const messages = Model.sources(
@@ -880,18 +915,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (ids.length && !cards.length) return yield* denied();
     if (i.show && cards.length) {
       const refs = cards.map(actions.recordCard);
-      const body =
-        i.show === "choose"
-          ? {
-              kind: i.show,
-              cards: refs,
-              ...(i.tell ? { tell: i.tell } : {}),
-              messageIds: (yield* io.origin(p.threadId)).messages.map((m) => m.messageId),
-              question: i.tell?.slice(0, 300) ?? i.query ?? "?",
-              allowNew: true,
-              picked: null,
-            }
-          : { kind: i.show, cards: refs };
+      const body = yield* readRecordBody(i, refs, io, p.threadId);
       yield* actions.show(p.threadId, yield* uuid, body, cards[0]!.id);
     }
     return { cards: cards.map(details) };

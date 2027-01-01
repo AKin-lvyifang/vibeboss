@@ -70,6 +70,10 @@ export type Meta = {
   scheduledAsk?: NonNullable<State["ask"]>;
   openedFrom?: { threadId: ThreadId; messageId?: Source["messageId"] };
   dispatches?: number;
+  // The badge expires on first progress. Admission counts the origin until settlement.
+  automatic?: boolean;
+  queuedAt?: string;
+  failedNight?: string;
   lastRun?: RunId;
   remote?: Record<string, EnvironmentId>;
   runtime?: { requestId: string; questionId?: string; threadId: ThreadId; multiple?: boolean };
@@ -775,6 +779,7 @@ export function move(card: State, to: Move, at: string, reason?: string): State 
         {
           ...next,
           stage: "waiting",
+          ...(queued ? { meta: { ...card.meta, queuedAt: at } } : {}),
           waiting: {
             reason: queued ? "user" : "paused",
             ...(reason ? { note: reason } : {}),

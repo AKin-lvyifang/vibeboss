@@ -141,7 +141,7 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
  * has already checked every command whose payload shows a provider sign-out; a queued edit
  * that keeps its attachments is the one case decided here.
  */
-export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
+const dispatch = Effect.fn("ThreadMessageIntake.dispatch")(function* (
   incoming: OrchestrationV2Command,
   sender: { readonly managesProviders: boolean },
 ) {
@@ -340,6 +340,17 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       ),
     );
 }, Effect.scoped);
+
+// Do not let a handover freeze the timeline between admission and the command receipt.
+export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
+  incoming: OrchestrationV2Command,
+  sender: { readonly managesProviders: boolean },
+) {
+  const send = dispatch(incoming, sender);
+  if (incoming.type !== "message.dispatch" || !isSuperAgent(incoming)) return yield* send;
+  const host = SuperRuntime.get((yield* ServerConfig.ServerConfig).stateDir);
+  return yield* host ? host.admission(send) : send;
+});
 
 class AttachmentSendConflictError extends Schema.TaggedError<AttachmentSendConflictError>()(
   "AttachmentSendConflictError",
