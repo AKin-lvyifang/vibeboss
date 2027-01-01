@@ -293,11 +293,14 @@ export function useLiveTaskCards(threadRef: ScopedThreadRef | null): TaskCardSou
       online: false,
     };
   const providersOf = ({ environmentId }: TaskCardEntry) => providers.get(environmentId) ?? [];
-  const openThread = (environmentId: EnvironmentId, threadId: ThreadId) =>
+  const openThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    // The details are kept outside the page, so they would stay on top of the conversation.
+    useTaskCardStore.setState({ details: null });
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
     });
+  };
 
   return {
     entries,

@@ -20,6 +20,8 @@ import { ThreadPullRequestKey } from "./threadPullRequest.ts";
 
 const short = (limit: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(limit));
 const Id = short(128);
+/** Agents make up the ids of their own requests, at any length. One too long would stop every card. */
+const AskId = TrimmedNonEmptyString;
 const Line = short(300);
 const Text = short(6000);
 
@@ -170,7 +172,7 @@ export const TaskCardAskOption = Schema.Struct({
 });
 /** The one question a card is stopped on. */
 export const TaskCardAsk = Schema.Struct({
-  id: Id,
+  id: AskId,
   gate: Schema.Literals([...TASK_CARD_GATES, "question", "approve", "error"]),
   /** An agent's own wording. Null when the server asks; clients then word it from gate and cause. */
   question: Schema.NullOr(Line),
@@ -760,7 +762,7 @@ export const taskCardRpcs = [
   Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsAnswer, {
     payload: Schema.Struct({
       ...Change,
-      askId: Id,
+      askId: AskId,
       optionId: Schema.optionalKey(short(64)),
       /** The design picked when the question offers some. */
       versionId: Schema.optionalKey(Schema.String),
@@ -941,7 +943,7 @@ export const TaskCardUpdateInput = Schema.Struct({
   /** Without a quote it counts as the Super Agent's own answer, which cannot merge or ship. */
   answer: Schema.optionalKey(
     Schema.Struct({
-      askId: Id,
+      askId: AskId,
       text: Line,
       quote: Schema.optionalKey(Text),
       option: Schema.optionalKey(short(64)),

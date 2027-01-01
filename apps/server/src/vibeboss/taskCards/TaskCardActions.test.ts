@@ -4,6 +4,7 @@ import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contract
 import {
   TaskCardError,
   TaskCardRecord,
+  TaskCardToolResult,
   TaskCardUpdateInput,
   TASK_CARD_METHODS,
   taskCardRecordText,
@@ -1156,6 +1157,25 @@ it.effect("notifies for grouped questions without permitting a proxy answer", ()
       }),
     );
     expect(sent).toHaveLength(1);
+  }).pipe(Effect.provide(db)),
+);
+
+const encodeResult = Schema.encodeEffect(TaskCardToolResult);
+it.effect("reads and answers an approval whose id the agent made longer than our own ids", () =>
+  Effect.gen(function* () {
+    const { api, store, ops } = yield* fixture;
+    const c = yield* store.create(active);
+    const askId = "mcp-approval:" + "x".repeat(200);
+    yield* ops.nativeQuestion(c, lead, {
+      type: "approval_request",
+      requestId: askId,
+      prompt: "printf green > a.txt",
+    } as unknown as Parameters<typeof ops.nativeQuestion>[2]);
+    const result = yield* api.read(me, { card: 1 });
+    const shown = yield* encodeResult(result);
+    expect(shown.cards[0]?.ask?.id).toBe(askId);
+    const answer = { card: 1, answer: { askId, text: "可以" } };
+    expect(decodeUpdate(answer)).toMatchObject(answer);
   }).pipe(Effect.provide(db)),
 );
 
