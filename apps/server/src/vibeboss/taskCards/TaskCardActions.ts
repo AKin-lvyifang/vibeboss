@@ -90,7 +90,12 @@ export interface Ports {
   projects: Result<readonly { id: ProjectId; title: string }[]>;
   superThread: Result<ThreadId | null>;
   notifyLinked?: Effect.Effect<boolean>;
-  prepare: (card: Model.State, id: string, provider?: string) => Result<Prepared>;
+  prepare: (
+    card: Model.State,
+    id: string,
+    provider?: string,
+    refreshUsage?: boolean,
+  ) => Result<Prepared>;
   adopt?: (
     input: import("@t3tools/contracts/vibebossDemo").VibeBossDemoAdoptInput,
     context: Selection,
@@ -421,7 +426,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       c.leadThreadId && !auto
         ? { threadId: c.leadThreadId, create: Effect.void, lead: c.lead }
         : yield* io
-            .prepare(c, id, c.leadThreadId ? c.lead?.providerInstanceId : provider)
+            .prepare(c, id, c.leadThreadId ? c.lead?.providerInstanceId : provider, !!auto)
             .pipe(Effect.tapError(failure));
     if (auto) {
       if ("quota" in target) return c;
@@ -429,6 +434,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       if (
         !limits?.windows.length ||
+        // A failed probe can leave a previous snapshot. Providers may cache a probe for five minutes.
+        !(Date.parse(limits.checkedAt) >= now - 5 * 60_000) ||
         limits.needsUsageAccess ||
         limits.unavailable ||
         !limits.windows.every(

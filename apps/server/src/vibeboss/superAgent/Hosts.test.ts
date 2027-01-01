@@ -122,6 +122,7 @@ const machine = Effect.fn("Hosts.machine")(function* (
     loseCommit: false,
     loseCard: false,
     autoPosts: 0,
+    refreshed: [] as string[],
     failNotice: false,
     fallback: "",
     probeAt: 0,
@@ -227,16 +228,19 @@ const machine = Effect.fn("Hosts.machine")(function* (
       const extraSources: Source[] = [];
       const io: Actions.Ports = {
         environmentId: descriptor.environmentId,
-        prepare: (_c, id) =>
-          Effect.succeed({
-            threadId: ThreadId.make("lead-" + id),
-            usageLimits: {
-              checkedAt: "2026-12-31T12:00:00.000Z",
-              windows: [{ id: "w", kind: "weekly" as const, label: "W", usedPercent: 30 }],
-            },
-            create: Effect.sync(() => {
-              starts.push(id);
-            }),
+        prepare: (card, id, _provider, automatic) =>
+          Effect.gen(function* () {
+            if (automatic) net.refreshed.push(card.id);
+            return {
+              threadId: ThreadId.make("lead-" + id),
+              usageLimits: {
+                checkedAt: yield* Actions.now,
+                windows: [{ id: "w", kind: "weekly" as const, label: "W", usedPercent: 30 }],
+              },
+              create: Effect.sync(() => {
+                starts.push(id);
+              }),
+            };
           }),
         origin: () => Effect.sync(() => ({ messages: [source, ...extraSources] })),
         send: (m) =>
@@ -1664,6 +1668,8 @@ it.live(
           yield* TestClock.adjust("1 hour");
           yield* a.peer.tick;
           expect(a.net.autoPosts).toBe(2);
+          expect(a.net.refreshed).toEqual([]);
+          expect(b.net.refreshed).toEqual([remote.id]);
           expect(b.starts).toHaveLength(1);
           expect(b.sent.filter((m) => m.threadId !== threadId)).toHaveLength(1);
           yield* TestClock.adjust("1 hour");

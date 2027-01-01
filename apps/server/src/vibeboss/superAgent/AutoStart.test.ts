@@ -49,32 +49,37 @@ const fixture = Effect.fn("night")(function* (options: Partial<SuperAgentAutoSta
   }));
   const sent: Actions.Message[] = [],
     attempts: string[] = [];
+  const refreshed: string[] = [];
+  const checkedAt = new Map<string, string>();
   const quota = new Map<string, number[]>();
   const fail = new Set<string>();
   const failedMessages = new Set<string>();
   const io: Actions.Ports = {
     environmentId: env,
-    prepare: (c, id) =>
-      Effect.succeed({
-        threadId: ThreadId.make("lead-" + id),
-        lead: { running: true, providerInstanceId: ProviderInstanceId.make(c.id) },
-        usageLimits: {
-          checkedAt: now,
-          ...(c.id === "first" ? { zeroSpendCap: true } : {}),
-          windows: (quota.get(c.id) ?? [10]).map((usedPercent, i) => ({
-            id: String(i),
-            label: String(i),
-            kind: "weekly" as const,
-            usedPercent,
-          })),
-        },
-        create: Effect.sync(() => {
-          attempts.push(c.id);
-        }).pipe(
-          Effect.andThen(() =>
-            fail.has(c.id) ? Effect.fail(Actions.error("failed", "项目不可用")) : Effect.void,
+    prepare: (c, id, _provider, automatic) =>
+      Effect.gen(function* () {
+        if (automatic) refreshed.push(c.id);
+        return {
+          threadId: ThreadId.make("lead-" + id),
+          lead: { running: true, providerInstanceId: ProviderInstanceId.make(c.id) },
+          usageLimits: {
+            checkedAt: checkedAt.get(c.id) ?? (yield* Actions.now),
+            ...(c.id === "first" ? { zeroSpendCap: true } : {}),
+            windows: (quota.get(c.id) ?? [10]).map((usedPercent, i) => ({
+              id: String(i),
+              label: String(i),
+              kind: "weekly" as const,
+              usedPercent,
+            })),
+          },
+          create: Effect.sync(() => {
+            attempts.push(c.id);
+          }).pipe(
+            Effect.andThen(() =>
+              fail.has(c.id) ? Effect.fail(Actions.error("failed", "项目不可用")) : Effect.void,
+            ),
           ),
-        ),
+        };
       }),
     send: (m) =>
       failedMessages.has(m.threadId)
@@ -141,6 +146,8 @@ const fixture = Effect.fn("night")(function* (options: Partial<SuperAgentAutoSta
     ask,
     sent,
     quota,
+    refreshed,
+    checkedAt,
     fail,
     failedMessages,
     attempts,
@@ -419,5 +426,29 @@ it.effect(
       yield* at("02T00:00:00");
       yield* f.tick;
       expect(f.attempts).toEqual(["manual", "first", "mid", "low"]);
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "R41 7: skip yesterday and 301s-old snapshots, allow 300s, refresh only queued leads",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture({ maxAtOnce: 1 });
+      yield* f.executor.dispatch(yield* f.add("manual"), "by-user");
+      yield* at("01T23:00:00");
+      yield* f.tick;
+      expect(f.refreshed).toEqual([]);
+      yield* f.add("yesterday", "high");
+      yield* f.add("tooOld", "high");
+      yield* f.add("exact", "medium");
+      yield* f.add("later", "low");
+      yield* at("02T00:00:00");
+      f.checkedAt.set("yesterday", "2026-12-31T12:00:00");
+      f.checkedAt.set("tooOld", "2027-01-01T23:54:59");
+      f.checkedAt.set("exact", "2027-01-01T23:55:00");
+      yield* f.tick;
+      expect(f.attempts).toEqual(["manual", "exact"]);
+      expect(f.refreshed.toSorted()).toEqual(["exact", "tooOld", "yesterday"]);
+      expect((yield* f.store.get("yesterday")).waiting?.autoStart).toBe(true);
     }).pipe(Effect.provide(db)),
 );

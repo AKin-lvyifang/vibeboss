@@ -1,5 +1,6 @@
 import * as Progress from "./TaskCardProgress.ts";
 import * as TaskCardTurn from "./TaskCardTurn.ts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import {
   CommandId,
@@ -153,6 +154,7 @@ const make = Effect.gen(function* () {
     card: Model.State,
     id: string,
     override?: string,
+    refreshUsage = false,
   ) {
     const project = card.projectId
       ? Option.getOrUndefined(yield* projects.getById(card.projectId))
@@ -171,6 +173,8 @@ const make = Effect.gen(function* () {
     const configured = (yield* rules.pipe(Effect.provide(resources))).lead.providerInstanceId;
     const fallback = defaults.defaultModelSelection ?? (yield* agent.state).modelSelection;
     const target = override || configured || fallback?.instanceId;
+    if (refreshUsage && target)
+      yield* providers.refreshUsageLimits(ProviderInstanceId.make(target));
     const list = (yield* providers.getProviders).filter((p) => p.enabled && p.installed);
     const provider = list.find((p) => p.instanceId === target);
     if (!provider)
