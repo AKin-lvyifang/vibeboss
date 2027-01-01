@@ -1677,3 +1677,20 @@ it.effect("TaskCardTools.read hides unrelated cards from members just like missi
     }
   }).pipe(Effect.provide(db)),
 );
+
+it.effect(
+  "TaskCardTools.read rejects truncated choices before publishing and allows paraphrases",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, io, timeline } = yield* fixture;
+      yield* store.create(active);
+      io.origin = () => Effect.succeed({ messages: [msg("请不要现在上线。")] });
+      const read = (tell: string) => api.read(me, { card: 1, show: "choose", tell });
+      expect(yield* Effect.flip(read("现在上线"))).toMatchObject({ code: "forbidden" });
+      expect(timeline).toHaveLength(0);
+      yield* read("用户希望先暂缓发布。");
+      expect(timeline.map((r) => r.body)).toMatchObject([
+        { kind: "choose", tell: "用户希望先暂缓发布。" },
+      ]);
+    }).pipe(Effect.provide(db)),
+);

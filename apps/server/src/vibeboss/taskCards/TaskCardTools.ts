@@ -101,11 +101,16 @@ export const readRecordBody = Effect.fn("TaskCardTools.readRecordBody")(function
   threadId: ThreadId,
 ) {
   if (i.show !== "choose") return { kind: i.show ?? "cards", cards: refs } as const;
+  const { messages } = yield* io.origin(threadId);
+  if (i.tell) {
+    const source = Model.tellSource(messages, i.tell);
+    if (Model.isError(source)) return yield* source;
+  }
   return {
     kind: i.show,
     cards: refs,
     ...(i.tell ? { tell: i.tell } : {}),
-    messageIds: (yield* io.origin(threadId)).messages.map((m) => m.messageId),
+    messageIds: messages.map((m) => m.messageId),
     question: i.tell?.slice(0, 300) ?? i.query ?? "?",
     allowNew: true,
     picked: null,
