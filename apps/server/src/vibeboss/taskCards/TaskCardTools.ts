@@ -651,16 +651,20 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const sources = Model.sources(c.meta?.sources, origin.messages);
     const grants = grant(c, i.allow, sources, yield* now);
     if (!Array.isArray(grants)) return yield* grants;
-    const requiresApproval = i.answer && c.ask && ["merge", "ship", "approve"].includes(c.ask.gate);
+    const retryMerge = c.ask?.cause?.kind === "mergeFailed" && i.answer?.option === "retry";
+    const requiresApproval =
+      i.answer && c.ask && (retryMerge || ["merge", "ship", "approve"].includes(c.ask.gate));
     const source = i.answer?.quote
       ? requiresApproval
         ? approvalSource(
             sources,
             i.answer.quote,
             c.ask?.askedAt,
-            c.ask?.gate === "merge" || c.ask?.gate === "ship"
-              ? c.meta?.revokedAt?.[c.ask.gate]
-              : undefined,
+            retryMerge
+              ? c.meta?.revokedAt?.merge
+              : c.ask?.gate === "merge" || c.ask?.gate === "ship"
+                ? c.meta?.revokedAt?.[c.ask.gate]
+                : undefined,
           )
         : verified(sources, i.answer.quote)
       : i.tell

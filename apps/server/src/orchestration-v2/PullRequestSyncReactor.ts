@@ -30,7 +30,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
@@ -41,7 +40,6 @@ import * as GitManager from "../git/GitManager.ts";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
-import { Runtime as CardRuntime } from "../vibeboss/taskCards/TaskCardRuntime.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -524,7 +522,6 @@ export class PullRequestSyncReactor extends Context.Service<
 /** @public */
 export const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
-  const cards = Option.getOrUndefined(yield* Effect.serviceOption(CardRuntime));
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
@@ -691,7 +688,6 @@ export const make = Effect.gen(function* () {
           stack: nextStack,
         });
       }
-      return changed;
     }, Effect.withSpan("PullRequestSyncReactor.syncEntry"));
 
     const syncGroup = Effect.fnUntraced(function* (key: string, entries: ReadonlyArray<LinkEntry>) {
@@ -805,15 +801,6 @@ export const make = Effect.gen(function* () {
         (entry) =>
           syncEntry(entry, fields, fetchedStack, summary).pipe(
             persistence.withPermits(1),
-            // Changed snapshots emit a domain event. Unchanged ones still need to settle
-            // lost merge responses, outside the projection write semaphore.
-            Effect.tap((changed) =>
-              !changed && cards
-                ? cards.merge
-                    .unchanged(entry.thread.id, referenceOf(entry))
-                    .pipe(Effect.catchCause(Effect.logWarning))
-                : Effect.void,
-            ),
             Effect.catchCause((cause) => {
               if (!Cause.hasInterruptsOnly(cause)) retryStacks.add(key);
               return logSkipped("pull request sync skipped", { threadId: entry.thread.id, key })(

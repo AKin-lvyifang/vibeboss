@@ -298,9 +298,23 @@ it("rejects new work under a completed phase instead of silently dropping it", (
   ).toBeInstanceOf(TaskCardError);
 });
 it("puts conflict ahead of the old merge prompt and shows resolving without stale buttons", () => {
-  const card = {
+  const card: Model.State = {
     ...planned(),
-    ask: { id: "a", gate: "merge" as const, question: null, options: [], askedAt: at },
+    ask: { id: "a", gate: "merge", question: null, options: [], askedAt: at },
+    meta: {
+      merges: [
+        {
+          ...heads[0]!,
+          projectId,
+          id: "a",
+          state: "asking",
+          approved: false,
+          expectedHeadSha: "one",
+          pins: [{ number: 1, headSha: "one", baseBranch: "main" }],
+          planVersion: 1,
+        },
+      ],
+    },
   };
   const pr = {
     ...heads[0]!,
@@ -313,6 +327,15 @@ it("puts conflict ahead of the old merge prompt and shows resolving without stal
     additions: null,
     deletions: null,
   };
+  expect(
+    Model.toCard({
+      ...card,
+      pullRequests: [
+        { ...pr, number: 2, state: "conflict" },
+        { ...pr, state: "open" },
+      ],
+    }),
+  ).toMatchObject({ status: "confirm", ask: { id: "a" }, pullRequest: { number: 1 } });
   expect(Model.toCard({ ...card, pullRequests: [{ ...pr, state: "conflict" }] })).toMatchObject({
     status: "conflict",
     ask: null,

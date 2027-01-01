@@ -518,7 +518,6 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const prior = yield* store.receipt(id);
     if (prior) return Model.toCard(prior);
     const by = op.by ?? "user";
-    if (c.meta?.merge?.submitted === key && io.pr) return yield* io.pr(c, op);
     if (kind === "answer") {
       if (input.versionId && (yield* store.receipt("apply:demo:" + key))) return Model.toCard(c);
       if (!c.ask || c.ask.id !== input.askId) return yield* error("conflict", "原问题已失效。");
@@ -539,7 +538,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       (kind === "answer" && c.ask?.cause?.kind === "quota")
     )
       return Model.toCard(yield* dispatch(c, key, input.optionId));
-    if (kind === "pullRequest" || (kind === "answer" && c.ask?.gate === "merge")) {
+    const retryMerge = c.ask?.cause?.kind === "mergeFailed" && input.optionId === "retry";
+    if (kind === "pullRequest" || (kind === "answer" && (c.ask?.gate === "merge" || retryMerge))) {
       if (!io.pr) return yield* error("unavailable", "Pull request service unavailable");
       return yield* io.pr(c, op);
     }

@@ -41,7 +41,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerActivation from "../serverActivation.ts";
-import { Runtime as CardRuntime } from "../vibeboss/taskCards/TaskCardRuntime.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -479,17 +478,8 @@ describe("PullRequestSyncReactor", () => {
     }),
   );
 
-  it.effect("checks task card receipts without dispatching unchanged host snapshots", () =>
+  it.effect("dispatches nothing when the host snapshot is unchanged", () =>
     Effect.gen(function* () {
-      const receipts: [ThreadId, number][] = [];
-      const cards = {
-        merge: {
-          unchanged: (thread: ThreadId, ref: ThreadPullRequestKey) =>
-            Effect.sync(() => {
-              receipts.push([thread, ref.number]);
-            }),
-        },
-      } as unknown as CardRuntime["Service"];
       const fixture = yield* makeHarness({
         threads: [makeSyncThread("one", { pullRequests: [makeLink(42)] })],
         summary: (input) => Effect.succeed(makeSummary(input, { updatedAt: NOW })),
@@ -499,15 +489,13 @@ describe("PullRequestSyncReactor", () => {
         const reactor = yield* startAndSweep(fixture);
         const firstSweep = yield* Ref.get(fixture.syncCommands);
         assert.strictEqual(firstSweep.length, 1);
-        assert.deepStrictEqual(receipts, []);
 
         yield* sweepAgain(fixture, reactor);
 
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
         assert.strictEqual((yield* Ref.get(fixture.stackCalls)).length, 1);
         assert.strictEqual((yield* Ref.get(fixture.syncCommands)).length, 1);
-        assert.deepStrictEqual(receipts, [[ThreadId.make("one"), 42]]);
-      }).pipe(Effect.provide(fixture.layer), Effect.provideService(CardRuntime, cards));
+      }).pipe(Effect.provide(fixture.layer));
     }),
   );
 

@@ -614,9 +614,11 @@ it.effect.each([false, true])(
           input: { askId: c.ask?.id, optionId: "merge" },
         });
       }
-      expect(f.actions).toHaveLength(early ? 2 : 0);
+      expect(f.actions).toHaveLength(early ? 1 : 0);
       f.change({});
-      yield* f.api.sync(threadId, other);
+      if (!early) yield* f.api.sync(threadId, other);
+      expect(f.actions.map((a) => a.number)).toEqual([4]);
+      yield* f.api.sync(threadId, other, true);
       yield* f.api.sync(threadId, ref);
       expect(f.actions.map((a) => a.number)).toEqual([4, 2]);
       f.change({ pending: true });
@@ -778,7 +780,7 @@ const waitForChecks = Effect.gen(function* () {
   const tools = yield* fakeTools(f, () => "合之前再改一下", true);
   yield* f.api.before(threadId, f.request);
   const c = yield* f.store.get("a");
-  expect(c.meta?.pendingMerges).toHaveLength(1);
+  expect(waiting(c)).toHaveLength(1);
   return { ...f, tools, c };
 });
 it.effect("QA records the tested commit, even if a newer one is already on the PR", () =>
@@ -824,9 +826,9 @@ it.effect.each(["failed", "needsUser", "revoke"] as const)(
       const c = yield* f.store.get("a");
       if (verdict === "needsUser") {
         expect(c.ask?.gate).toBe("check");
-        expect(c.meta?.pendingMerges).toHaveLength(1);
+        expect(waiting(c)).toHaveLength(1);
       } else {
-        expect(c.meta?.pendingMerges?.length ?? 0).toBe(0);
+        expect(waiting(c).length).toBe(0);
         if (verdict === "failed") expect(c.meta?.wake?.text).toContain("QA");
       }
     }).pipe(Effect.provide(db)),
@@ -842,7 +844,7 @@ it.effect(
       yield* f.tools.update(inbox, { tell: "合之前再改一下", rework: true });
       const updated = yield* f.store.get("a");
       expect(updated).toMatchObject({ qa: null, steps: c.steps, reworkCount: c.reworkCount + 1 });
-      expect(updated.meta?.pendingMerges).toBeUndefined();
+      expect(updated.meta?.merges).toBeUndefined();
       f.change({});
       yield* f.api.sync(threadId, ref);
       expect(f.actions).toEqual([]);
@@ -1072,7 +1074,7 @@ it.effect.each([
         const inspect = f.ports.inspect;
         f.ports.inspect = () => error("unreachable", "offline");
         yield* f.api.settlePending(f.c);
-        expect((yield* f.store.get("a")).meta?.pendingMerges).toHaveLength(1);
+        expect(waiting(yield* f.store.get("a"))).toHaveLength(1);
         f.ports.inspect = inspect;
         break;
       }
@@ -1091,7 +1093,7 @@ it.effect.each([
     if (scenario === "restart" || scenario === "edit") expect(f.actions).toHaveLength(1);
     yield* Effect.all([f.api.sync(threadId, ref), f.api.sync(threadId, ref)], { concurrency: 2 });
     const c = yield* f.store.get("a");
-    expect(c.meta?.pendingMerges?.length ?? 0).toBe(0);
+    expect(waiting(c).length).toBe(0);
     expect(f.actions).toHaveLength(
       ["unchanged", "offline", "restart", "edit"].includes(scenario) ? 1 : 0,
     );
@@ -1192,7 +1194,7 @@ it.effect.each(["merged", "queued", "open", "offline"] as const)(
             return yield* error("unreachable", "timeout");
           });
         yield* f.api.sync(threadId, ref);
-        expect((yield* f.store.get("a")).meta?.merge?.submitted).toBeTruthy();
+        expect(sentId(yield* f.store.get("a"))).toBeTruthy();
       }).pipe(Effect.provide(sqlite()));
       yield* Effect.gen(function* () {
         const f = yield* build(true);
@@ -1209,9 +1211,9 @@ it.effect.each(["merged", "queued", "open", "offline"] as const)(
         const c = yield* f.store.get("a");
         if (outcome === "merged") {
           expect(c.stage).toBe("done");
-          expect(c.meta?.merge).toBeUndefined();
+          expect(c.meta?.merges).toBeUndefined();
         } else if (outcome === "open") {
-          expect(c.meta?.merge).toBeUndefined();
+          expect(c.meta?.merges).toBeUndefined();
           expect(c.pullRequests[0]?.state).toBe("open");
           expect(Model.toCard(c).statusLine).toContain("合并请求没有送到，请重新发起");
           const flow = Progress.make(f.store, ops, () => Effect.succeed({}));
@@ -1220,11 +1222,11 @@ it.effect.each(["merged", "queued", "open", "offline"] as const)(
           yield* flow.check(threadId);
           expect(f.messages).toEqual([expect.stringContaining("合并请求没有送到，请重新发起")]);
         } else {
-          expect(c.meta?.merge?.submitted).toBeTruthy();
-          expect(c.pullRequests[0]?.state).toBe("merging");
+          expect(sentId(c)).toBeTruthy();
+          expect(Model.toCard(c).pullRequests[0]?.state).toBe("merging");
           yield* Effect.result(f.api.before(threadId, f.request));
           yield* Effect.result(click(f));
-          expect((yield* f.store.get("a")).meta?.merge?.submitted).toBe(c.meta?.merge?.submitted);
+          expect(sentId(yield* f.store.get("a"))).toBe(sentId(c));
         }
         expect([...sent, ...f.actions].map((i) => i.action)).toEqual(["merge"]);
       }).pipe(Effect.provide(sqlite()));
@@ -1241,7 +1243,7 @@ it.effect("discards failed checks before the outstanding question can be answere
     const c = yield* f.store.get("a");
     expect(c.ask).toEqual(ask);
     expect(c.reason).toContain("检查没过，已停止等待");
-    expect(c.meta?.pendingMerges).toHaveLength(0);
+    expect(waiting(c)).toHaveLength(0);
     f.change({});
     yield* f.api.sync(threadId, ref);
     yield* f.tools.ops.card({
@@ -1256,7 +1258,7 @@ it.effect("discards failed checks before the outstanding question can be answere
 );
 
 it.effect(
-  "uses unchanged PR sweeps to reconcile a lost click once, even before the outbox recovers",
+  "uses scheduled PR sweeps to reconcile a lost click once, even before the outbox recovers",
   () =>
     Effect.gen(function* () {
       const f = yield* make;
@@ -1280,23 +1282,560 @@ it.effect(
       };
       yield* f.store.begin(op);
       yield* Effect.flip(ops.card(op));
-      const submitted = (yield* f.store.get("a")).meta?.merge?.submitted;
+      const submitted = sentId(yield* f.store.get("a"));
       expect(submitted).toBe(op.requestId);
-      yield* f.api.unchanged(threadId, ref);
+      yield* sweep(f);
       f.ports.run = run;
       f.ports.inspect = inspect;
-      yield* f.api.unchanged(threadId, { ...ref, number: 4 });
-      expect((yield* f.store.get("a")).meta?.merge?.submitted).toBe(submitted);
+      yield* f.api.sync(threadId, { ...ref, number: 4 }, false, undefined, "created");
+      expect(sentId(yield* f.store.get("a"))).toBe(submitted);
       f.change({ queued: true });
-      yield* f.api.unchanged(threadId, ref);
+      yield* sweep(f);
       yield* f.api.before(threadId, f.request);
       yield* click(f);
-      expect((yield* f.store.get("a")).meta?.merge?.submitted).toBe(submitted);
+      expect(sentId(yield* f.store.get("a"))).toBe(submitted);
       f.change({});
-      yield* f.api.unchanged(threadId, ref);
+      yield* sweep(f);
       expect((yield* f.store.get("a")).reason).toContain("合并请求没有送到，请重新发起");
       yield* ops.recover(yield* f.store.recover());
       expect(f.actions).toHaveLength(1);
       expect((yield* f.store.recover()).operations).toEqual([]);
     }).pipe(Effect.provide(db)),
+);
+
+const twoPrs = Effect.gen(function* () {
+  const f = yield* build(true);
+  yield* f.init;
+  const other = { ...ref, number: 1 };
+  yield* f.api.sync(threadId, other);
+  const tools = yield* fakeTools(f, () => "以后直接上线");
+  yield* tools.update(lead, { qa: { planVersion: 1, verdict: "passed", commits: ["a", "b"] } });
+  yield* tools.update(inbox, {
+    card: 1,
+    allow: [{ gate: "ship", standing: true, quote: "以后直接上线" }],
+  });
+  return { ...f, other, tools };
+});
+const requests = (c: Model.State) => c.meta?.merges ?? [];
+const sentId = (c: Model.State) => requests(c).find((q) => q.state === "sent")?.id;
+const waiting = (c: Model.State) => requests(c).filter((q) => q.state === "waiting");
+const sweep = (f: Effect.Success<typeof make>) =>
+  f.store.get("a").pipe(Effect.flatMap((c) => f.api.settlePending(c)));
+const walks = [
+  "green",
+  "red",
+  "push",
+  "disconnect",
+  "connect",
+  "lost",
+  "reject",
+  "queue",
+  "finish queue",
+  "web merge",
+  "web close",
+  "merge",
+  "hold",
+  "retry",
+  "rework",
+  "QA",
+  "revoke",
+  "question",
+  "answer",
+  "restart",
+  "minute",
+] as const;
+it.effect("checks 2000 seeded eight-step merge histories on two PRs", () =>
+  Effect.gen(function* () {
+    const f = yield* twoPrs;
+    const seed = yield* f.store.get("a");
+    const original = f.ports.inspect;
+    const initial = [yield* original(ref), yield* original(f.other), yield* original(ref)];
+    let rng = 420101;
+    const random = (n: number) => {
+      rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+      return Math.floor((rng / 4294967296) * n);
+    };
+    const failures = new Map<string, string>();
+    const coverage = new Set<string>();
+    for (let trial = 0; trial < 2000; trial++) {
+      const events: string[] = [];
+      const fail = (why: string) => {
+        if (!failures.has(why)) failures.set(why, trial + " " + events.join(" "));
+      };
+      const host = initial.map((p) => ({ ...p }));
+      let online = true,
+        outcome = "merge",
+        question: string | undefined;
+      const approved = new Set<number>();
+      const granted = new Map<number, { head: string; plan: number }>();
+      const grant = (c: Model.State, n: number) => {
+        approved.add(n);
+        granted.set(n, { head: host[n]!.headSha!, plan: c.planVersion });
+      };
+      const request = (n: number) => ({
+        ...f.request,
+        number: n,
+        expectedHeadSha: host[n]!.headSha!,
+      });
+      const answer = (id: string, optionId: string, requestId: string) =>
+        f.tools.ops.card({
+          kind: "answer",
+          cardId: "a",
+          requestId,
+          input: { askId: id, optionId },
+        });
+      const step = (n: number, action: (typeof walks)[number], key: string) =>
+        Effect.gen(function* () {
+          const c = yield* f.store.get("a");
+          const p = host[n]!;
+          events.push(action + "#" + n);
+          coverage.add(action);
+          switch (action) {
+            case "green":
+            case "red":
+              p.checks = p.checks.map((x) => ({
+                ...x,
+                status: action === "green" ? "success" : "failure",
+              }));
+              break;
+            case "push":
+              p.headSha = key;
+              break;
+            case "disconnect":
+              online = false;
+              return;
+            case "connect":
+              online = true;
+              return;
+            case "lost":
+            case "reject":
+            case "queue":
+              outcome = action;
+              return;
+            case "finish queue":
+              if (!p.autoMergeEnabled) return;
+              p.autoMergeEnabled = false;
+              p.state = "merged";
+              break;
+            case "web merge":
+              p.state = "merged";
+              break;
+            case "web close":
+              p.state = "closed";
+              break;
+            case "merge":
+              if (c.ask && c.ask.gate !== "merge") return;
+              if (c.ask && !requests(c).some((q) => q.number === n && q.state === "asking")) return;
+              if (!online || p.autoMergeEnabled || p.state !== "open") return;
+              grant(c, n);
+              return yield* f.api.pr(c, {
+                kind: "pullRequest",
+                cardId: "a",
+                by: "user",
+                requestId: key,
+                input: { pullRequest: request(n), expectedHeadSha: p.headSha, action: "merge" },
+              });
+            case "hold":
+              return yield* f.api.pr(c, {
+                kind: "pullRequest",
+                cardId: "a",
+                by: "user",
+                requestId: key,
+                input: { action: "hold", pullRequest: request(n) },
+              });
+            case "retry":
+              if (c.ask?.cause?.kind !== "mergeFailed") return;
+              grant(c, requests(c).find((q) => q.state === "failed")?.number ?? n);
+              return yield* answer(c.ask.id, "retry", key);
+            case "rework":
+              approved.clear();
+              return yield* f.store.change({ kind: "rework", input: { id: "a" } }, (s, at) =>
+                Model.rework(s, at, true),
+              );
+            case "QA":
+              return yield* f.tools.update(lead, {
+                qa: {
+                  planVersion: c.planVersion,
+                  verdict: "passed",
+                  commits: host.slice(1).map((pr) => pr.headSha!),
+                },
+              });
+            case "revoke":
+              approved.clear();
+              return yield* f.store.change({ kind: "revoke", input: { id: "a" } }, (s, at) =>
+                Model.setAsk(s, { gate: "merge" }, true, at, true),
+              );
+            case "question":
+              if (c.ask || c.stage !== "active") return;
+              yield* f.tools.update(lead, { ask: { question: "哪个？" }, clientRequestId: key });
+              question = (yield* f.store.get("a")).ask?.id;
+              return;
+            case "answer":
+              if (!question) return;
+              question = undefined;
+              return yield* f.tools.ops.card({
+                kind: "answer",
+                cardId: "a",
+                requestId: key,
+                input: { askId: c.ask?.id, text: "第一个" },
+              });
+            case "restart":
+              return yield* f.tools.ops.recover(yield* f.store.recover());
+            case "minute":
+              return yield* sweep(f);
+          }
+          yield* f.api.sync(threadId, { ...ref, number: n });
+        });
+      f.ports.inspect = (r) =>
+        online ? Effect.succeed({ ...host[r.number]! }) : error("unreachable", "offline");
+      f.ports.run = (i) =>
+        Effect.gen(function* () {
+          const p = host[i.number]!;
+          if (i.action === "disable-auto-merge") {
+            p.autoMergeEnabled = false;
+            return;
+          }
+          const c = yield* f.store.get("a");
+          const assigned = granted.get(i.number);
+          if (p.state !== "open" || p.autoMergeEnabled || !approved.delete(i.number))
+            fail("duplicate or unapproved send");
+          if (
+            !assigned ||
+            assigned.plan !== c.planVersion ||
+            c.qa?.planVersion !== c.planVersion ||
+            c.qa.verdict !== "passed" ||
+            assigned.head !== i.expectedHeadSha ||
+            p.headSha !== i.expectedHeadSha ||
+            !c.qa.commits.includes(p.headSha!)
+          )
+            fail("wrong version or QA");
+          const result = outcome;
+          outcome = "merge";
+          if (result === "reject") return yield* error("failed", "rejected");
+          if (result === "queue") {
+            p.autoMergeEnabled = true;
+            return;
+          }
+          p.state = "merged";
+          if (result === "lost") {
+            online = false;
+            return yield* error("unreachable", "lost");
+          }
+          return {
+            state: "merged",
+          } as import("@t3tools/contracts/pullRequest").PullRequestSummary;
+        });
+      const verify = Effect.gen(function* () {
+        const c = yield* f.store.get("a");
+        const list = requests(c);
+        if (
+          list.filter((q) => q.state === "sent").length > 1 ||
+          new Set(list.map((q) => q.number)).size !== list.length
+        )
+          fail("overlapping requests");
+        if (question && c.ask?.id !== question) fail("lost question");
+        if (!c.grants.some((g) => g.gate === "ship")) fail("lost ship grant");
+        return c;
+      });
+      yield* f.store.change({ kind: "seed", input: { id: "a" } }, () => seed);
+      const n = random(2) + 1;
+      const start = trial % 4;
+      if (start === 0 || start === 1)
+        host[n]!.checks = host[n]!.checks.map((x) => ({ ...x, status: "pending" }));
+      if (start === 2) outcome = "lost";
+      if (start === 3) outcome = "reject";
+      grant(seed, n);
+      yield* Effect.result(f.api.before(threadId, request(n)));
+      for (let j = 0; j < 8; j++) {
+        const key = "walk-" + trial + "-" + j;
+        yield* Effect.result(step(random(2) + 1, walks[random(walks.length)]!, key));
+        yield* verify;
+      }
+      online = true;
+      outcome = "merge";
+      for (const p of host) p.checks = p.checks.map((x) => ({ ...x, status: "success" }));
+      yield* sweep(f);
+      const c = yield* verify;
+      const list = requests(c);
+      if (list.some((q) => q.state === "sent" && !host[q.number]?.autoMergeEnabled))
+        fail("orphaned sent");
+      if (
+        !c.ask &&
+        c.stage === "active" &&
+        !list.some((q) => q.state === "sent") &&
+        list.some((q) => q.state === "waiting")
+      )
+        fail("orphaned waiting");
+      if (
+        c.pullRequests.some(
+          (p) =>
+            p.state === "merging" &&
+            !host[p.number]?.autoMergeEnabled &&
+            !list.some((q) => q.number === p.number),
+        )
+      )
+        fail("orphaned merging");
+    }
+    expect(coverage.size).toBe(walks.length);
+    expect(Object.fromEntries(failures)).toEqual({});
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect.each([
+  "lost-open",
+  "lost-merged",
+  "pending-offline",
+  "other-question",
+  "other-merged",
+  "stack-open",
+])("receipt recovery without a PR event: %s", (scenario) =>
+  Effect.gen(function* () {
+    const f = yield* twoPrs;
+    const stack = scenario === "stack-open";
+    f.change({ pending: true });
+    yield* f.api.before(
+      threadId,
+      stack ? { ...f.request, numbers: [1, 2], stackNumber: 4 } : f.request,
+    );
+    const inspect = f.ports.inspect;
+    const run = f.ports.run;
+    let offline = scenario === "pending-offline";
+    f.ports.inspect = (r) => (offline ? error("unreachable", "offline") : inspect(r));
+    f.ports.run = (i) =>
+      Effect.gen(function* () {
+        yield* run(i);
+        if (scenario === "pending-offline")
+          return { state: "merged" } as import("@t3tools/contracts/pullRequest").PullRequestSummary;
+        offline = true;
+        return yield* error("unreachable", "timeout");
+      });
+    f.change({});
+    yield* Effect.result(f.api.sync(threadId, ref));
+    if (scenario.startsWith("other-"))
+      yield* f.tools.update(lead, { ask: { question: "选哪种颜色？" } });
+    expect(f.actions).toHaveLength(scenario === "pending-offline" ? 0 : 1);
+    offline = false;
+    const merged = scenario.endsWith("merged");
+    if (merged) f.change({ state: "merged" });
+    yield* sweep(f);
+    const c = yield* f.store.get("a");
+    expect(requests(c)).toHaveLength(0);
+    expect(Model.toCard(c).pullRequests.some((p) => p.state === "merging")).toBe(false);
+    if (merged || scenario === "pending-offline")
+      expect(c.pullRequests.find((p) => p.number === 2)?.state).toBe("merged");
+    else expect(c.reason).toContain("合并请求没有送到");
+    if (scenario.startsWith("other-")) expect(c.ask?.question).toBe("选哪种颜色？");
+    expect(c.grants.map((g) => g.gate)).toContain("ship");
+    yield* f.tools.ops.recover(yield* f.store.recover());
+    expect(f.actions.map((i) => i.number)).toEqual([2]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("multi: a second PR cannot overwrite an outstanding submission", () =>
+  Effect.gen(function* () {
+    const f = yield* twoPrs;
+    f.change({ pending: true });
+    yield* f.api.before(threadId, f.request);
+    yield* f.api.before(threadId, { ...f.request, number: 1, expectedHeadSha: "b" });
+    const inspect = f.ports.inspect;
+    const run = f.ports.run;
+    f.ports.run = (i) =>
+      Effect.gen(function* () {
+        yield* run(i);
+        if (i.number === 1)
+          return { state: "merged" } as import("@t3tools/contracts/pullRequest").PullRequestSummary;
+        f.ports.inspect = () => error("unreachable", "offline");
+        return yield* error("unreachable", "timeout");
+      });
+    f.change({});
+    yield* f.api.sync(threadId, ref);
+    f.ports.inspect = (r) =>
+      inspect(r).pipe(Effect.map((p) => ({ ...p, autoMergeEnabled: r.number === 2 })));
+    yield* f.api.sync(threadId, f.other);
+    yield* sweep(f);
+    expect(f.actions.map((a) => a.number)).toEqual([2]);
+    expect(
+      requests(yield* f.store.get("a"))
+        .map((q) => q.state)
+        .sort(),
+    ).toEqual(["sent", "waiting"]);
+    f.ports.inspect = (r) =>
+      inspect(r).pipe(Effect.map((p) => (r.number === 2 ? { ...p, state: "merged" as const } : p)));
+    yield* sweep(f);
+    yield* sweep(f);
+    expect(f.actions.map((a) => a.number)).toEqual([2, 1]);
+    const c = yield* f.store.get("a");
+    expect(c.pullRequests.map((p) => p.state)).toEqual(["merged", "merged"]);
+    expect(requests(c)).toHaveLength(0);
+  }).pipe(Effect.provide(db)),
+);
+it.effect.each([
+  "merged",
+  "closed",
+  "unrelated-open",
+  "same-merged",
+  "retry",
+  "push",
+  "qa",
+  "reject",
+  "stop",
+])("questions: bind rejection and user decision to the rejected PR: %s", (scenario) =>
+  Effect.gen(function* () {
+    const f = yield* twoPrs;
+    const run = f.ports.run;
+    f.ports.run = (i) => run(i).pipe(Effect.andThen(error("failed", "PR #2 合并被拒")));
+    yield* Effect.flip(f.api.before(threadId, f.request));
+    const first = (yield* f.store.get("a")).ask!;
+    expect(first?.cause?.kind).toBe("mergeFailed");
+    if (scenario === "same-merged") yield* f.api.sync(threadId, ref, true);
+    else
+      yield* f.api.sync(
+        threadId,
+        f.other,
+        scenario === "closed" ? "closed" : scenario === "merged",
+      );
+    const c = yield* f.store.get("a");
+    expect(c.grants.map((g) => g.gate)).toContain("ship");
+    if (scenario === "same-merged") {
+      expect(c.ask).toBeNull();
+      expect(requests(c)).toHaveLength(0);
+      return;
+    }
+    expect(c.ask).toEqual(first);
+    if (["merged", "closed", "unrelated-open"].includes(scenario)) return;
+    if (scenario === "push") f.change({ sha: "changed" });
+    if (scenario === "qa")
+      yield* f.store.change({ kind: "qa", input: { id: "a" } }, (s) => ({
+        ...s,
+        qa: { ...s.qa!, commits: ["b"] },
+      }));
+    if (scenario !== "reject")
+      f.ports.run = (i) =>
+        run(i).pipe(
+          Effect.as({
+            state: "merged",
+          } as import("@t3tools/contracts/pullRequest").PullRequestSummary),
+        );
+    const reply = {
+      kind: "answer",
+      cardId: "a",
+      requestId: "retry-2",
+      input: { askId: first.id, optionId: scenario === "stop" ? "stop" : "retry" },
+    };
+    yield* Effect.result(f.tools.ops.card(reply));
+    yield* Effect.result(f.tools.ops.card(reply));
+    yield* sweep(f);
+    const next = yield* f.store.get("a");
+    expect(f.actions.map((a) => a.number)).toEqual(
+      ["reject", "retry"].includes(scenario) ? [2, 2] : [2],
+    );
+    if (scenario === "reject") {
+      expect(next.ask?.id).not.toBe(first.id);
+      expect(next.ask?.cause?.kind).toBe("mergeFailed");
+      expect(next.ask?.options.map((o) => o.id)).toEqual(["retry", "stop"]);
+      return;
+    }
+    expect(next.ask).toBeNull();
+    expect(requests(next)).toHaveLength(0);
+    if (scenario === "stop") expect(next.waiting?.reason).toBe("paused");
+    else if (scenario === "retry")
+      expect(next.pullRequests.find((p) => p.number === 2)?.state).toBe("merged");
+    else {
+      expect(next.reason).toMatch(/验收|QA/);
+      const flow = Progress.make(f.store, f.tools.ops, () => Effect.succeed({}));
+      yield* flow.check(threadId);
+      yield* flow.check(threadId);
+      expect(f.messages).toEqual([expect.stringMatching(/验收|QA/)]);
+    }
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("releases an approved PR with no CI when the preceding PR finishes", () =>
+  Effect.gen(function* () {
+    const f = yield* twoPrs;
+    const inspect = f.ports.inspect;
+    f.ports.inspect = (r) => inspect(r).pipe(Effect.map((p) => ({ ...p, checks: [] })));
+    yield* f.api.before(threadId, f.request);
+    const c = yield* f.store.get("a");
+    yield* f.api.pr(c, {
+      kind: "pullRequest",
+      cardId: "a",
+      requestId: "yes-other",
+      by: "user",
+      input: { action: "merge", pullRequest: f.other, expectedHeadSha: "b" },
+    });
+    expect(f.actions.map((i) => i.number)).toEqual([2]);
+    expect(waiting(yield* f.store.get("a"))[0]).toMatchObject({ number: 1, approved: true });
+    yield* f.api.sync(threadId, ref, true);
+    expect(f.actions.map((i) => i.number)).toEqual([2, 1]);
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("a retry needs repository write access and a quoted decision when relayed", () =>
+  Effect.gen(function* () {
+    const f = yield* twoPrs;
+    f.ports.run = () => error("failed", "rejected");
+    yield* Effect.flip(f.api.before(threadId, f.request));
+    const c = yield* f.store.get("a");
+    const askId = c.ask!.id;
+    const rpc = Cards.connection(
+      f.store,
+      {
+        canMerge: false,
+        projectTitle: () => Effect.succeed("Test"),
+        lead: () => Effect.succeed({ projectId, title: "Lead" }),
+      },
+      f.tools.ops,
+    );
+    expect(
+      (yield* Effect.flip(
+        rpc[M.vibebossTaskCardsAnswer]({
+          id: "a",
+          clientRequestId: "attempt",
+          expectedRevision: c.revision,
+          askId,
+          optionId: "retry",
+        }),
+      )).code,
+    ).toBe("forbidden");
+    const tools = yield* fakeTools(f, () => "不要重试");
+    expect(
+      (yield* Effect.flip(
+        tools.update(inbox, {
+          card: 1,
+          answer: { askId, text: "重试", option: "retry", quote: "重试" },
+        }),
+      )).code,
+    ).toBe("forbidden");
+    expect((yield* f.store.get("a")).ask).toEqual(c.ask);
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("stopping after rejection keeps another PR's approval paused until resume", () =>
+  Effect.gen(function* () {
+    const f = yield* twoPrs;
+    f.change({ pending: true });
+    yield* f.api.before(threadId, { ...f.request, number: 1, expectedHeadSha: "b" });
+    f.change({});
+    const run = f.ports.run;
+    f.ports.run = (i) => run(i).pipe(Effect.andThen(error("failed", "rejected")));
+    yield* Effect.flip(f.api.before(threadId, f.request));
+    f.ports.run = run;
+    const c = yield* f.store.get("a");
+    yield* f.tools.ops.card({
+      kind: "answer",
+      cardId: "a",
+      requestId: "stop-rejected",
+      input: { askId: c.ask!.id, optionId: "stop" },
+    });
+    yield* sweep(f);
+    expect(f.actions.map((i) => i.number)).toEqual([2]);
+    const stopped = yield* f.store.get("a");
+    expect(stopped.waiting?.reason).toBe("paused");
+    expect(requests(stopped).map((q) => q.number)).toEqual([1]);
+    yield* f.store.change({ kind: "resume", input: { id: "a" } }, (s, at) =>
+      Model.move(s, "resume", at),
+    );
+    yield* sweep(f);
+    expect(f.actions.map((i) => i.number)).toEqual([2, 1]);
+  }).pipe(Effect.provide(db)),
 );

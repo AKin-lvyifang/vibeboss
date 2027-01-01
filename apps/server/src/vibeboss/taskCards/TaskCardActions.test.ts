@@ -1311,8 +1311,11 @@ it.effect(
         },
         meta: {
           ...s.meta,
-          pendingMerges: [
+          merges: [
             {
+              id: "pending",
+              state: "waiting",
+              approved: true,
               number: 1,
               projectId,
               host: "github.com",
@@ -1324,7 +1327,7 @@ it.effect(
           ],
         },
       }));
-      expect(before.meta?.pendingMerges).toHaveLength(1);
+      expect(before.meta?.merges).toHaveLength(1);
       yield* ops.record({
         kind: "record",
         cardId: null,
@@ -1334,7 +1337,7 @@ it.effect(
       const after = yield* store.get("a");
       expect(after.grants).toEqual([]);
       expect(after.meta?.sources).toEqual([]);
-      expect(after.meta?.pendingMerges).toBeUndefined();
+      expect(after.meta?.merges).toBeUndefined();
     }).pipe(Effect.provide(db)),
 );
 const decodeUpdate = Schema.decodeUnknownSync(TaskCardUpdateInput);
