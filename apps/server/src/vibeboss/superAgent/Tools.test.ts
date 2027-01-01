@@ -113,7 +113,7 @@ it.effect(
         });
       yield* submit("Spring", "small");
       yield* submit("Spring", "small");
-      yield* submit("Summer", "medium");
+      yield* submit("Summer after Spring", "medium");
       yield* submit("Autumn", "large");
       yield* submit("Winter", "small", true);
       const rows = yield* store.list(undefined);
@@ -123,7 +123,7 @@ it.effect(
       expect(records.filter((id) => id.startsWith("new:"))).toHaveLength(4);
       expect(Object.fromEntries(rows.map((c) => [c.title, c.stage]))).toEqual({
         Spring: "active",
-        Summer: "active",
+        "Summer after Spring": "active",
         Autumn: "draft",
         Winter: "idea",
       });

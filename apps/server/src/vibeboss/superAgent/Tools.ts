@@ -50,6 +50,8 @@ export const fallback = Effect.fn("SuperAgent.fallback")(function* (
       size,
       idea,
       clientRequestId: "fallback:" + hashOf(message.id),
+      // It has no tools to look at similar cards with, so the card would be lost without a word.
+      notSameAs: [],
     },
   );
 });
