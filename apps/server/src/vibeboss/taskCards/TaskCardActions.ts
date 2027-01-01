@@ -562,14 +562,17 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         delivery: { id, target: "message", body },
       },
       (s, at) => {
-        if (!rework && !s.undelivered) return s;
+        const fresh = messages.filter(
+          (m) => !s.meta?.sources?.some((old) => old.messageId === m.messageId),
+        );
+        if (!rework && !s.undelivered && !fresh.length) return s;
         const next =
           rework && (s.stage === "active" || reopen)
             ? Model.rework(s, at, s.stage === "active")
             : s;
         return {
           ...Struct.omit(next, ["undelivered"]),
-          meta: { ...next.meta, sources: Model.sources(next.meta?.sources, messages) },
+          meta: { ...next.meta, sources: Model.sources(next.meta?.sources, fresh) },
         };
       },
     );

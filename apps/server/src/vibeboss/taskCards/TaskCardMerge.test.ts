@@ -768,7 +768,17 @@ it.effect("uses the quoted Super Agent decision, reopens on feedback and guards 
     const done = yield* f.store.get("a");
     text = "为什么用这个库？";
     yield* api.update(me, { card: 1, tell: text });
-    expect(yield* f.store.get("a")).toEqual(done);
+    const asked = yield* f.store.get("a");
+    expect(asked.meta?.sources?.at(-1)?.messageId).toBe(text);
+    expect(asked.meta?.sources?.slice(0, -1)).toEqual(done.meta?.sources);
+    expect(asked).toEqual({
+      ...done,
+      revision: done.revision + 1,
+      updatedAt: asked.updatedAt,
+      meta: { ...done.meta, sources: asked.meta?.sources },
+    });
+    yield* api.update(me, { card: 1, tell: text });
+    expect(yield* f.store.get("a")).toEqual(asked);
     expect(f.messages.at(-1)).toContain("这张卡已完成，要改就先重列步骤");
     text = "再改一下";
     yield* api.update(me, { card: 1, tell: "换个库", rework: true });
