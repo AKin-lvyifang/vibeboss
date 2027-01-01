@@ -1161,6 +1161,53 @@ it.effect.each(["replayed", "from an older card"])(
       expect((yield* f.store.get("a")).meta?.merges?.map((q) => q.state)).toEqual(["sent"]);
     }).pipe(Effect.provide(db)),
 );
+it.effect.each(["rework", "drop"])(
+  "an agent's %s takes a merge off the host once, however often it arrives",
+  (scenario) =>
+    Effect.gen(function* () {
+      const f = yield* build(true);
+      yield* f.init;
+      const tools = yield* fakeTools(f, () => "先改一下再合");
+      let queued = false;
+      const inspect = f.ports.inspect;
+      f.ports.inspect = (r) =>
+        inspect(r).pipe(Effect.map((p) => ({ ...p, autoMergeEnabled: queued })));
+      f.ports.run = (i) =>
+        Effect.sync(() => {
+          queued = i.action === "merge";
+          return undefined;
+        });
+      const approve = Effect.gen(function* () {
+        yield* click(f, "a", "click-" + (yield* f.store.get("a")).revision);
+        yield* f.api.settlePending(yield* f.store.get("a"));
+        expect(queued).toBe(true);
+      });
+      const again =
+        scenario === "rework"
+          ? tools.update(inbox, {
+              card: 1,
+              clientRequestId: "once",
+              tell: "先改一下再合",
+              rework: true,
+            })
+          : tools.update(lead, { card: 1, clientRequestId: "once", state: "dropped" });
+      const qa = (yield* f.store.get("a")).qa!;
+      yield* approve;
+      yield* again;
+      expect(queued).toBe(false);
+      expect((yield* f.store.get("a")).pullRequests[0]?.state).toBe("open");
+      yield* f.store.change({ kind: "back", input: { id: "a" } }, (s) => ({
+        ...s,
+        stage: "active",
+        finishedAt: null,
+        reworking: false,
+        qa: { ...qa, planVersion: s.planVersion },
+      }));
+      yield* approve;
+      yield* again;
+      expect(queued).toBe(true);
+    }).pipe(Effect.provide(db)),
+);
 it.effect.each(["可以，合吧", "行，合并", "ok 就这样合"])("honors quoted approval %s", (text) =>
   Effect.gen(function* () {
     const f = yield* build(true);

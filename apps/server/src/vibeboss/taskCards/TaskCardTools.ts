@@ -18,6 +18,7 @@ import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2
 import { namedMember } from "../SyncMembers.ts";
 import { tokenize } from "../KnowledgeIndex.ts";
 import * as Model from "./TaskCardModel.ts";
+import * as Merge from "./TaskCardMergeState.ts";
 import type { Store } from "./TaskCardStore.ts";
 import { type Actions, type Ports, now, error } from "./TaskCardActions.ts";
 
@@ -742,7 +743,8 @@ export function make(store: Store, actions: Actions, io: Ports) {
         i.size ||
         i.revoke?.includes("merge") ||
         i.state === "waiting" ||
-        i.state === "dropped")
+        i.state === "dropped") &&
+      !(yield* store.receipt("update:" + key))
     )
       yield* io.cancelMerge(c);
     const settings = yield* store.settings;
@@ -766,6 +768,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
           },
           (s, at) => {
             if (i.steps && s.stage === "done") s = Model.rework(s, at);
+            if (i.state === "dropped") s = Merge.transition(s, [], at, { kind: "reset" });
             let next = i.steps
               ? Model.replan(
                   s,
