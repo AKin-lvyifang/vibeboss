@@ -340,7 +340,12 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
             ? "主控有 " + multiple + " 个问题，请到会话里回答"
             : (question?.question.slice(0, 300) ?? null),
           ...(item.type === "approval_request" && item.prompt
-            ? { code: item.prompt.slice(0, 6000) }
+            ? {
+                code: (item.requestKind === "mcp-elicitation"
+                  ? item.prompt.replace(/\bthe t3-code(?:-direct)? MCP server\b/u, "VibeBoss")
+                  : item.prompt
+                ).slice(0, 6000),
+              }
             : {}),
           options: multiple
             ? []

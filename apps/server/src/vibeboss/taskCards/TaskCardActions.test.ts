@@ -1169,11 +1169,14 @@ it.effect("reads and answers an approval whose id the agent made longer than our
     yield* ops.nativeQuestion(c, lead, {
       type: "approval_request",
       requestId: askId,
-      prompt: "printf green > a.txt",
+      requestKind: "mcp-elicitation",
+      prompt: 'Allow the t3-code MCP server to run tool "task_card_read"?',
     } as unknown as Parameters<typeof ops.nativeQuestion>[2]);
     const result = yield* api.read(me, { card: 1 });
     const shown = yield* encodeResult(result);
-    expect(shown.cards[0]?.ask?.id).toBe(askId);
+    const code = 'Allow VibeBoss to run tool "task_card_read"?';
+    expect(shown.cards[0]?.ask).toMatchObject({ id: askId, code });
+    expect(Tools.advise(me, result).notice).toContain(code);
     const answer = { card: 1, answer: { askId, text: "可以" } };
     expect(decodeUpdate(answer)).toMatchObject(answer);
   }).pipe(Effect.provide(db)),

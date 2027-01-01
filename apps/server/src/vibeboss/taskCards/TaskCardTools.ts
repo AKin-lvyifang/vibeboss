@@ -113,7 +113,13 @@ export const advise = (
   if (!open.length) return result;
   const notice =
     open.map((c) => "#" + c.number).join("、") +
-    " 在等用户决定。回复里每件写一句：什么事、建议选哪个、为什么。建议先看 ask.detail，没有就你自己判断一个。";
+    " 在等用户决定。回复里每件写一句：什么事、建议选哪个、为什么。建议先看 ask.detail，没有就你自己判断一个。" +
+    open
+      .filter((c) => c.ask?.code)
+      .map(
+        (c) => "#" + c.number + " 等批准的只有这一项，照它说，不要拿任务描述代替：" + c.ask?.code,
+      )
+      .join("\n");
   return { ...result, notice: [result.notice, notice].filter(Boolean).join("\n") };
 };
 export const readRecordBody = Effect.fn("TaskCardTools.readRecordBody")(function* (
