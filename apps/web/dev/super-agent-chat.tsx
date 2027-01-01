@@ -310,6 +310,16 @@ function answerSuperAgent({ handover, toolsMissing, moving, host: runsOn }: Chat
     host = { environmentId: id, label: LABELS[id]?.[0] ?? id };
     return changed(id);
   });
+  const profile = {
+    revision: "3",
+    level: superAgentLevel([]),
+    finishedCards: 0,
+    knownDays: 1,
+    words: [],
+    chapters: { manner: [], about: [], story: [] },
+  };
+  answer(WS_METHODS.vibebossSuperAgentProfile, () => profile);
+  answer(WS_METHODS.vibebossSuperAgentUndoPassage, () => profile);
   answer(WS_METHODS.vibebossSuperAgentCitation, ({ id }: { id: string }) =>
     id === "lost"
       ? Effect.fail(new SuperAgentError({ code: "not_found", detail: "" }))

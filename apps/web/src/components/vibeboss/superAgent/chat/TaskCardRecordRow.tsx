@@ -332,7 +332,7 @@ function ChooseRow({ chat, record, body }: RowProps<"choose">) {
   const mark = (id: string) => (picked === null ? undefined : picked === id);
   return (
     <>
-      <div className="px-1 py-0.5 text-sm leading-relaxed" dir="auto">
+      <div className="px-1 py-0.5 text-sm leading-relaxed text-foreground/90" dir="auto">
         {body.question}
       </div>
       <div className={css.choices} data-below-question>
