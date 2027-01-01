@@ -120,3 +120,46 @@ export function destinationIcon(
 /** Older cards carry no flag; their text was cut at 600 characters and ends with an ellipsis. */
 export const isTextTruncated = (item: Pick<MemoryProposalItem, "text" | "textTruncated">) =>
   item.textTruncated ?? (item.text.length >= 600 && item.text.endsWith("…"));
+
+export interface MemoryTextLine {
+  readonly kind: "heading" | "bullet" | "text";
+  readonly text: string;
+  /** This line was taken out by the change. */
+  readonly removed: boolean;
+}
+
+/**
+ * A written memory as lines to read, without its Markdown and diff marks. A change's text starts
+ * each line with its sign; a line without one goes on from the line above.
+ */
+export function memoryTextLines(text: string, signed: boolean): MemoryTextLine[] {
+  let removed = false;
+  const lines: MemoryTextLine[] = [];
+  for (const raw of text.split("\n")) {
+    const sign = signed ? /^([+\-−])(?: |$)/u.exec(raw) : null;
+    if (sign !== null) removed = sign[1] !== "+";
+    const line = (sign === null ? raw : raw.slice(sign[0].length)).trim();
+    if (line === "") continue;
+    const mark = /^(?:(#{1,6})|[-*+])\s+/u.exec(line);
+    lines.push({
+      kind: mark === null ? "text" : mark[1] === undefined ? "bullet" : "heading",
+      text: mark === null ? line : line.slice(mark[0].length),
+      removed,
+    });
+  }
+  return lines;
+}
+
+/** Whether an item's text is a list of changes, each line starting with its sign. */
+export const isSignedText = (item: Pick<MemoryProposalItem, "changeKind" | "destination">) =>
+  item.destination.kind !== "pitfall" &&
+  (item.changeKind === "replace" || item.changeKind === "edit" || item.changeKind === "restore");
+
+/** One line for an answered item: what it now says, or what it took out when nothing was added. */
+export function memoryTextSummary(
+  item: Pick<MemoryProposalItem, "text" | "changeKind" | "destination">,
+): string {
+  const lines = memoryTextLines(item.text, isSignedText(item));
+  const kept = lines.filter((line) => !line.removed);
+  return (kept.length > 0 ? kept : lines).map((line) => line.text).join(" ");
+}

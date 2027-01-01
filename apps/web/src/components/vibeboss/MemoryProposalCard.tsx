@@ -19,7 +19,9 @@ import {
 import { Button } from "../ui/button";
 import {
   isRuleItem,
+  isSignedText,
   isTextTruncated,
+  memoryTextSummary,
   pendingItems,
   proposalHeading,
   showsChange,
@@ -35,6 +37,7 @@ import {
   useMemoryProposalActions,
   useOpenWrittenMemory,
 } from "./MemoryProposalParts";
+import { MemoryText } from "./MemoryText";
 
 interface CardContext {
   readonly environmentId: EnvironmentId;
@@ -224,7 +227,9 @@ function PendingItem(props: { readonly ctx: CardContext; readonly item: MemoryPr
       {change ? (
         <ItemChange item={item} preview={preview.state} onRetry={preview.retry} />
       ) : (
-        <p className="whitespace-pre-wrap leading-7">{item.text}</p>
+        <div className="break-words leading-7">
+          <MemoryText text={item.text} signed={isSignedText(item)} />
+        </div>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <MemoryDestination destination={item.destination} {...(open ? { onOpen: open } : {})} />
@@ -285,7 +290,7 @@ function AnsweredItem(props: { readonly ctx: CardContext; readonly item: MemoryP
           saved ? "min-w-0 flex-1 truncate text-foreground" : "min-w-0 flex-1 truncate line-through"
         }
       >
-        {item.text}
+        {memoryTextSummary(item)}
       </span>
       <span className="whitespace-nowrap text-xs">
         {saved
@@ -445,15 +450,15 @@ function WrittenTrace(props: { readonly ctx: CardContext; readonly item: MemoryP
           </Button>
         ) : null}
       </div>
-      <p
+      <div
         className={
           saved
-            ? "mt-0.5 whitespace-pre-wrap ps-6 leading-7"
-            : "mt-0.5 whitespace-pre-wrap ps-6 text-muted-foreground leading-7 line-through"
+            ? "mt-0.5 break-words ps-6 leading-7"
+            : "mt-0.5 break-words ps-6 text-muted-foreground leading-7 line-through"
         }
       >
         <TraceText ctx={ctx} item={item} />
-      </p>
+      </div>
       {item.error === undefined ? null : (
         <p role="alert" className="mt-1 ps-6 text-destructive text-xs">
           {gt`Not written: ${{ detail: item.error.detail }}`}
@@ -471,11 +476,12 @@ function TraceText(props: { readonly ctx: CardContext; readonly item: MemoryProp
   const preview = useMemoryProposalPreview(
     open ? previewRefFor(ctx.environmentId, ctx.proposal, item) : null,
   );
-  if (!isTextTruncated(item)) return <>{item.text}</>;
+  const text = <MemoryText text={item.text} signed={isSignedText(item)} />;
+  if (!isTextTruncated(item)) return text;
   if (!open) {
     return (
       <>
-        {item.text}{" "}
+        {text}
         <Button size="xs" variant="link" onClick={() => setOpen(true)}>
           {gt`Show full text`}
         </Button>
@@ -484,11 +490,17 @@ function TraceText(props: { readonly ctx: CardContext; readonly item: MemoryProp
   }
   const state = preview.state;
   if (state?.status === "ready") {
-    return <>{state.data.fullText ?? state.data.changes.after}</>;
+    const { fullText, changes } = state.data;
+    return (
+      <MemoryText
+        text={fullText ?? changes.after}
+        signed={fullText !== undefined && isSignedText(item)}
+      />
+    );
   }
   return (
     <>
-      {item.text}{" "}
+      {text}
       {state?.status === "failed" ? (
         <Button size="xs" variant="link" onClick={preview.retry}>
           {gt({ context: "read a memory preview again" })`Try again`}

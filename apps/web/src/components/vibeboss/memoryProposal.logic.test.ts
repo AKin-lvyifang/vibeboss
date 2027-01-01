@@ -1,7 +1,13 @@
 import { memoryProposalExamples } from "@t3tools/contracts/vibebossMemoryProposal.examples";
 import { describe, expect, it } from "vite-plus/test";
 
-import { diffInline, diffLines, pendingItems, proposalHeading } from "./memoryProposal.logic";
+import {
+  diffInline,
+  diffLines,
+  memoryTextLines,
+  pendingItems,
+  proposalHeading,
+} from "./memoryProposal.logic";
 
 describe("diffInline", () => {
   it("marks only the words between the shared start and end", () => {
@@ -77,5 +83,24 @@ describe("proposalHeading", () => {
       "hud",
     ]);
     expect(proposalHeading(memoryProposalExamples.autoUndone)).toEqual({ kind: "done" });
+  });
+});
+
+describe("memoryTextLines", () => {
+  it("drops Markdown and diff marks but keeps what each line says", () => {
+    expect(memoryTextLines("## 偏好\n- 用中文交流\n\n喜欢短句", false)).toEqual([
+      { kind: "heading", text: "偏好", removed: false },
+      { kind: "bullet", text: "用中文交流", removed: false },
+      { kind: "text", text: "喜欢短句", removed: false },
+    ]);
+    expect(
+      memoryTextLines("- - 住在上海\n+ ## 住处\n+ - 住在杭州\n+\n− 旧规则\n旧规则第二行", true),
+    ).toEqual([
+      { kind: "bullet", text: "住在上海", removed: true },
+      { kind: "heading", text: "住处", removed: false },
+      { kind: "bullet", text: "住在杭州", removed: false },
+      { kind: "text", text: "旧规则", removed: true },
+      { kind: "text", text: "旧规则第二行", removed: true },
+    ]);
   });
 });
