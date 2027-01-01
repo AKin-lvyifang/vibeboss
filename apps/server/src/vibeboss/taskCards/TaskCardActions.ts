@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts/vibebossTaskCards";
 import { VibeBossError } from "@t3tools/contracts/vibeboss";
 import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
@@ -562,8 +563,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     yield* delivery(id);
     return updated;
   });
-  const settlePending = (c: Model.State) =>
-    c.meta?.pendingMerges?.length && io.settlePending ? io.settlePending(c) : Effect.succeed(c);
+  const settlePending = (c: Model.State) => io.settlePending?.(c) ?? Effect.succeed(c);
   const execute = Effect.fn("TaskCardActions.execute")(function* (op: Store.Operation) {
     const { cardId, kind, requestId: key } = op;
     if (!cardId) return yield* Model.invalid("Missing card");
@@ -573,7 +573,6 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const prior = yield* store.receipt(id);
     if (prior) return Model.toCard(prior);
     const by = op.by ?? "user";
-    if (c.meta?.merge?.submitted === key && io.pr) return yield* io.pr(c, op);
     if (kind === "answer") {
       if (input.versionId && (yield* store.receipt("apply:demo:" + key))) return Model.toCard(c);
       if (!c.ask || c.ask.id !== input.askId) return yield* error("conflict", "原问题已失效。");
@@ -594,7 +593,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       (kind === "answer" && c.ask?.cause?.kind === "quota")
     )
       return Model.toCard(yield* dispatch(c, key, input.optionId));
-    if (kind === "pullRequest" || (kind === "answer" && c.ask?.gate === "merge")) {
+    const retryMerge = c.ask?.cause?.kind === "mergeFailed" && input.optionId === "retry";
+    if (kind === "pullRequest" || (kind === "answer" && (c.ask?.gate === "merge" || retryMerge))) {
       if (!io.pr) return yield* error("unavailable", "Pull request service unavailable");
       return yield* io.pr(c, op);
     }
@@ -923,12 +923,33 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const { threadId, recordId, action } = op.input as {
       threadId: ThreadId;
       recordId: string;
-      action: { kind: "choose" | "withdraw" | "resend" | "move"; card?: TaskCardRef | null };
+      action:
+        | { kind: "sent"; cards: readonly TaskCardRef[] }
+        | { kind: "choose" | "withdraw" | "resend" | "move"; card?: TaskCardRef | null };
     };
     if (!io.readRecord) return yield* Model.invalid("Missing timeline record");
     const row = yield* io.readRecord(threadId, recordId);
     if (row.threadId !== threadId) return yield* error("forbidden", "Wrong thread");
     const body = row.body;
+    if (action.kind === "sent") {
+      const matches = (ref: TaskCardRef) => (c: TaskCardRef) =>
+        c.id === ref.id && c.environmentId === ref.environmentId;
+      if (
+        body.kind !== "cards" ||
+        !action.cards.length ||
+        !action.cards.every((ref) => body.cards.some(matches(ref)))
+      )
+        return yield* Model.invalid("请只选择原条目中已派出的任务卡。");
+      const cards = body.cards.filter((c) => action.cards.some(matches(c)));
+      const sent: TaskCardRecord = {
+        threadId,
+        recordId: "sent:" + canonicalJsonDigest(op.requestId),
+        revision: 1,
+        body: { kind: "cards", cards, sent: "click" },
+      };
+      yield* publish(sent);
+      return sent;
+    }
     if (action.card && action.card.environmentId !== io.environmentId)
       return yield* error("unreachable", "Remote card unavailable");
     const next = { ...row, revision: row.revision + 1 };
@@ -942,9 +963,11 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       const messages = body.messageIds?.length
         ? (yield* io.origin(threadId, body.messageIds)).messages
         : [];
+      const source = body.tell ? Model.tellSource(messages, body.tell) : undefined;
+      if (Model.isError(source)) return yield* source;
       if (action.card && body.tell) {
         yield* forward(yield* store.get(pick), "choice:" + op.requestId, body.tell, {
-          source: Model.verified(messages, body.tell),
+          source,
           messages,
         });
       } else

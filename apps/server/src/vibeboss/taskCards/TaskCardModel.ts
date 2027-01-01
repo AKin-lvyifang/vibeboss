@@ -1,3 +1,4 @@
+import * as Merge from "./TaskCardMergeState.ts";
 import * as Schema from "effect/Schema";
 import { namedMember } from "../SyncMembers.ts";
 import type {
@@ -63,8 +64,7 @@ export type Meta = {
   turns?: { last: string; count: number; note: string };
   retry?: readonly { step: string; count: number; eventId: string; hint?: string }[];
   wake?: { kind: "merge" | "retry"; text: string; eventId: string };
-  merge?: import("./TaskCardMerge.ts").Intent;
-  pendingMerges?: readonly import("./TaskCardMerge.ts").Intent[];
+  merges?: readonly Merge.MergeRequest[];
   sources?: readonly Source[];
   revokedAt?: Partial<Record<TaskCardGate, string>>;
   scheduledAsk?: NonNullable<State["ask"]>;
@@ -272,7 +272,6 @@ export function completeIfReady(c: State, at: string): State {
       "turns",
       "reportAsked",
       "landed",
-      "merge",
     ]),
   };
 }
@@ -311,12 +310,8 @@ export function consume(s: State, at: string, gates: readonly TaskCardGate[]): S
 function expire(s: State, at: string, gates: readonly TaskCardGate[]): State {
   const revokedAt = { ...s.meta?.revokedAt };
   for (const gate of gates) revokedAt[gate] = at;
-  const meta = { ...s.meta, revokedAt };
-  if (gates.includes("merge")) {
-    delete meta.pendingMerges;
-    delete meta.merge;
-  }
-  return { ...s, meta };
+  const next = { ...s, meta: { ...s.meta, revokedAt } };
+  return gates.includes("merge") ? Merge.transition(next, [], at, { kind: "reset" }) : next;
 }
 export function rework(s: State, at: string, activeRequest = false): State {
   s = expire(s, at, TASK_CARD_GATES);
@@ -325,6 +320,7 @@ export function rework(s: State, at: string, activeRequest = false): State {
     qa: null,
     reworking: true,
     reworkCount: s.reworkCount + 1,
+    planVersion: s.planVersion + 1,
     grants: s.grants.filter((g) => g.scope === "standing"),
   };
   if (activeRequest) return { ...next, ask: s.ask?.gate === "merge" ? null : s.ask };
@@ -340,6 +336,33 @@ export function rework(s: State, at: string, activeRequest = false): State {
   };
 }
 export const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
+// Compare normalized text but retain the original clause for correction.
+export function incompleteQuote(source: Source, key: string) {
+  const text = clean(source.text);
+  const first = text.indexOf(key);
+  const boundaries = new Set([0]);
+  let offset = 0,
+    original = "";
+  for (const part of source.text.split(/(?<=[，。、！？；：,.!?;:…\r\n\u2028\u2029])/u)) {
+    const start = offset;
+    offset += clean(part).length;
+    if (start < first + key.length && offset > first) original += part;
+    boundaries.add(offset);
+  }
+  for (const start of boundaries) {
+    if (boundaries.has(start + key.length) && text.startsWith(key, start)) return;
+  }
+  return original.trim();
+}
+
+export function tellSource(messages: readonly Source[], quote: string) {
+  const key = clean(quote);
+  const source = key ? messages.findLast((s) => clean(s.text).includes(key)) : undefined;
+  // A paraphrase stays attributed to the agent. A truncated quote must not be sent.
+  if (source && incompleteQuote(source, key) !== undefined)
+    return new TaskCardError({ code: "forbidden", detail: "转达要用完整的一句。" });
+  return source;
+}
 export function verified(sources: readonly Source[], quote: string) {
   const key = clean(quote);
   return key
@@ -397,17 +420,8 @@ export const canContinue = (c: State) =>
   c.waiting?.reason === "paused" || c.waiting?.reason === "blocked";
 export function normalize(card: State): State {
   if (card.qa && !card.qa.commits) card = { ...card, qa: { ...card.qa, commits: [] } };
-  if (card.meta?.pendingMerges?.length && (card.stage !== "active" || !card.qa))
-    card = { ...card, meta: Struct.omit(card.meta, ["pendingMerges"]) };
-  const stale =
-    card.ask?.gate === "merge" &&
-    card.pullRequests.some((p) => p.state === "resolving" || p.state === "conflict");
-  if (!stale && !(card.stage === "active" || card.stage === "waiting")) return card;
-  return {
-    ...card,
-    ...(stale ? { ask: null } : {}),
-    ...(card.stage === "active" || card.stage === "waiting" ? { settledAt: null } : {}),
-  };
+  card = Merge.transition(card, [], card.updatedAt);
+  return card.stage === "active" || card.stage === "waiting" ? { ...card, settledAt: null } : card;
 }
 function asksAt(card: State, steps: readonly TaskCardStep[]) {
   if (card.stage === "done" || card.stage === "dropped") return [];
@@ -475,19 +489,17 @@ function primaryPr(prs: readonly TaskCardPullRequest[]) {
     null
   );
 }
-export const includesPr = (
-  q: import("./TaskCardMerge.ts").Intent,
-  p: Pick<TaskCardPullRequest, "host" | "repository" | "number">,
-) =>
-  q.host === p.host && q.repository === p.repository && q.pins.some((h) => h.number === p.number);
 export function toCard(input: State): TaskCard {
   let card = normalize(input);
-  const queued = card.meta?.pendingMerges;
+  const queued = card.meta?.merges?.filter(Merge.pending);
+  const target = Merge.question(card);
   if (queued?.length)
     card = {
       ...card,
       pullRequests: card.pullRequests.map((p) =>
-        queued.some((q) => includesPr(q, p)) ? { ...p, state: "merging" } : p,
+        p.state !== "merged" && p.state !== "closed" && queued.some((q) => Merge.includesPr(q, p))
+          ? { ...p, state: "merging" }
+          : p,
       ),
     };
   const {
@@ -547,7 +559,10 @@ export function toCard(input: State): TaskCard {
     stepsDone: steps.filter((s) => s.state === "done").length,
     stepsTotal: steps.filter((s) => s.state !== "cut").length,
     asksAt: asksAt({ ...card, gates }, steps),
-    pullRequest: primaryPr(card.pullRequests),
+    pullRequest:
+      (target &&
+        card.pullRequests.find((p) => p.number === target.number && Merge.includesPr(target, p))) ??
+      primaryPr(card.pullRequests),
     pullRequestCount: card.pullRequests.length,
     grants: grants.map(({ gate, scope, quote, at }) => ({ gate, scope, quote, at })),
     ...(undo ? { undoableUntil: undo.until } : {}),
@@ -591,8 +606,7 @@ export function resize(
     };
   };
   return {
-    ...card,
-    meta: Struct.omit(card.meta ?? {}, ["pendingMerges", "merge"]),
+    ...Merge.transition(card, [], at, { kind: "reset" }),
     projectId,
     size,
     gates,
@@ -682,9 +696,10 @@ export function replan(
   };
   const steps = revise(previous, input.steps);
   if (isError(steps)) return steps;
+  const reset = Merge.transition(next, [], at, { kind: "reset" });
   return {
-    ...Struct.omit(next, ["undo"]),
-    meta: Struct.omit(next.meta ?? {}, ["reportAsked", "landed", "pendingMerges", "merge"]),
+    ...Struct.omit(reset, ["undo"]),
+    meta: Struct.omit(reset.meta ?? {}, ["reportAsked", "landed"]),
     steps,
     ask: null,
     qa: null,
@@ -777,7 +792,7 @@ export function move(card: State, to: Move, at: string, reason?: string): State 
       return withUndo(
         card,
         {
-          ...next,
+          ...Merge.transition(next, [], at, { kind: "reset" }),
           stage: "waiting",
           ...(queued ? { meta: { ...card.meta, queuedAt: at } } : {}),
           waiting: {
@@ -843,10 +858,11 @@ export function move(card: State, to: Move, at: string, reason?: string): State 
 }
 export function undo(card: State, at: string): State | TaskCardError {
   if (!card.undo || card.undo.until <= at) return invalid("已超过可撤回时间。");
+  const previous = Merge.transition(card.undo.previous, [], at, { kind: "reset" });
   return {
-    ...card.undo.previous,
+    ...previous,
     meta: {
-      ...Struct.omit(card.undo.previous.meta ?? {}, ["pendingMerges"]),
+      ...previous.meta,
       ...(card.meta?.taskFile ? { taskFile: card.meta.taskFile } : {}),
     },
     lead: card.lead,

@@ -550,6 +550,8 @@ export const TaskCardRecord = Schema.Struct({
     Schema.Struct({
       kind: Schema.Literal("cards"),
       cards: Schema.Array(RecordCard),
+      /** A new row after dispatch by button or by an explicit reply. */
+      sent: Schema.optionalKey(Schema.Literals(["click", "reply"])),
       planVersion: Schema.optionalKey(PositiveInt),
     }),
     /** What the lead did to its card's steps, in its own thread. */
@@ -851,6 +853,8 @@ export const taskCardRpcs = [
       recordId: Id,
       clientRequestId: Id,
       action: Schema.Union([
+        /** Append a single row containing successful dispatches in the original order. */
+        Schema.Struct({ kind: Schema.Literal("sent"), cards: Schema.Array(TaskCardRef) }),
         /** Answers "which one do you mean?". Null means it is a new one. */
         Schema.Struct({ kind: Schema.Literal("choose"), card: Schema.NullOr(TaskCardRef) }),
         /** Takes back a sentence passed on to a card, sends it again, or passes it to another one. */
@@ -947,6 +951,8 @@ export const TaskCardUpdateInput = Schema.Struct({
   rework: Schema.optionalKey(Schema.Literal(true)),
   qa: Schema.optionalKey(
     Schema.Struct({
+      /** Plan version at QA assignment, including when rechecking the same commit. */
+      planVersion: TaskCardQa.fields.planVersion,
       verdict: TaskCardQa.fields.verdict,
       commits: Schema.optionalKey(TaskCardQa.fields.commits),
       unverified: Schema.optionalKey(Schema.Array(Line)),

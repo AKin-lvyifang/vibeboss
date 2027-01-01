@@ -196,7 +196,9 @@ export function connection(
       external("answer", input, (card) => {
         if (card.ask?.id !== input.askId)
           return new TaskCardError({ code: "conflict", detail: "原问题已经失效。" });
-        if (card.ask.gate === "merge" && input.optionId !== "hold" && !access.canMerge)
+        const confirmMerge = card.ask.gate === "merge" && input.optionId !== "hold";
+        const retryMerge = card.ask.cause?.kind === "mergeFailed" && input.optionId === "retry";
+        if ((confirmMerge || retryMerge) && !access.canMerge)
           return new TaskCardError({
             code: "forbidden",
             detail: "合并需要代码仓库写入权限。",

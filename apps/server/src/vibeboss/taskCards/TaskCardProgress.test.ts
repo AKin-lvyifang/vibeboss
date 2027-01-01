@@ -562,7 +562,11 @@ it.effect("closes reported work without state done and sends one notification", 
       ...s,
       followed: true,
     }));
-    yield* f.api.update(caller, { finish, report, qa: { verdict: "passed", selfChecked: true } });
+    yield* f.api.update(caller, {
+      finish,
+      report,
+      qa: { planVersion: 1, verdict: "passed", selfChecked: true },
+    });
     expect(yield* f.read).toMatchObject({
       stage: "done",
       finishedAt: expect.any(String),

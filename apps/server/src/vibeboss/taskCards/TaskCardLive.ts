@@ -38,6 +38,7 @@ import {
 import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
 import { visibleThreadPullRequests } from "../../sourceControl/threadPullRequests.ts";
 import * as Merge from "./TaskCardMerge.ts";
+import { pending } from "./TaskCardMergeState.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { RemoteDelegation } from "../../peer/RemoteDelegation.ts";
@@ -399,7 +400,7 @@ const make = Effect.gen(function* () {
     recoverFile: files.deliver,
     pr: (c, op) => merge.pr(c, op),
     cancelMerge: (c) => merge.cancelMerge(c),
-    settlePending: (c) => merge.settlePending(c),
+    settlePending: (c) => merge.settlePending(c).pipe(Effect.tap(monitor)),
     refresh: (threadId) => refresh(threadId, false),
     environmentId,
     prepare,
@@ -591,6 +592,25 @@ const make = Effect.gen(function* () {
   yield* Stream.runForEach(engine.streamReactorEvents("withTurnItems"), (event) =>
     observe(event).pipe(Effect.catchCause(Effect.logWarning)),
   ).pipe(Effect.catchCause(Effect.logWarning), Effect.forkScoped);
+  const updates = yield* PubSub.subscribe(store.changes);
+  const scope = yield* Effect.scope;
+  const watching = new Set<string>();
+  const monitor = Effect.fnUntraced(function* (card: Model.State) {
+    if (!card.meta?.merges?.some(pending) || watching.has(card.id)) return;
+    watching.add(card.id);
+    yield* Effect.gen(function* () {
+      while (true) {
+        yield* Effect.sleep("1 minute");
+        const latest = yield* store.get(card.id, true);
+        if (!latest.meta?.merges?.some(pending)) return;
+        yield* merge.settlePending(latest).pipe(Effect.catchCause(Effect.logWarning));
+      }
+    }).pipe(
+      Effect.catchCause(Effect.logWarning),
+      Effect.ensuring(Effect.sync(() => watching.delete(card.id))),
+      Effect.forkIn(scope),
+    );
+  });
   yield* store
     .recover()
     .pipe(
@@ -598,13 +618,13 @@ const make = Effect.gen(function* () {
       Effect.catchCause(Effect.logWarning),
       Effect.forkScoped,
     );
-  const updates = yield* PubSub.subscribe(store.changes);
   yield* Stream.fromSubscription(updates).pipe(
     Stream.runForEach((event) =>
       Effect.gen(function* () {
         if (event.threadId) yield* guard(event.threadId);
         for (const id of event.ids ?? []) {
           const current = yield* store.get(id, true);
+          yield* monitor(current);
           if (current.leadThreadId) yield* guard(current.leadThreadId);
           for (const role of current.roles)
             if (role.threadId && !current.meta?.remote?.[role.taskId ?? ""])

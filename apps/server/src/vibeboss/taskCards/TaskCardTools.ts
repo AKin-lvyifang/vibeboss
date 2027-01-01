@@ -64,22 +64,10 @@ function approvalSource(
     )
   )
     return error("forbidden", "用户后来改过主意，请重新问。");
-  // Compare as before, but preserve the original clause boundaries and wording for retries.
-  const text = clean(source.text);
-  const first = text.indexOf(key);
-  const boundaries = new Set([0]);
-  let offset = 0,
-    original = "";
-  for (const part of source.text.split(/(?<=[，。、！？；：,.!?;:…\r\n\u2028\u2029])/u)) {
-    const start = offset;
-    offset += clean(part).length;
-    if (start < first + key.length && offset > first) original += part;
-    boundaries.add(offset);
-  }
-  for (const start of boundaries) {
-    if (boundaries.has(start + key.length) && text.startsWith(key, start)) return source;
-  }
-  return error("forbidden", "请完整引用用户原话后重试。原句为「" + original.trim() + "」");
+  const fragment = Model.incompleteQuote(source, key);
+  return fragment === undefined
+    ? source
+    : error("forbidden", "请完整引用用户原话后重试。原句为「" + fragment + "」");
 }
 // Use the same quotation rules at both ends. The caller cannot supply message provenance.
 export function peerSources(
@@ -87,12 +75,20 @@ export function peerSources(
   i: TaskCardOpenInput | TaskCardUpdateInput,
 ) {
   const selected = new Set<Model.Source>();
-  const quotes = (i.allow ?? []).map((a) => a.quote);
-  if ("answer" in i && i.answer?.quote) quotes.push(i.answer.quote);
-  if ("tell" in i && i.tell) quotes.push(i.tell);
-  for (const quote of quotes) {
-    const source = verified(messages, quote);
+  for (const grant of i.allow ?? []) {
+    const source = approvalSource(messages, grant.quote);
+    if (Model.isError(source)) return source;
+    selected.add(source);
+  }
+  if ("answer" in i && i.answer?.quote) {
+    const source = verified(messages, i.answer.quote);
     if (!source) return error("forbidden", "请引用用户本人在本次对话中的原话。");
+    selected.add(source);
+  }
+  if ("tell" in i && i.tell) {
+    const source = Model.tellSource(messages, i.tell);
+    if (!source || Model.isError(source))
+      return source ?? error("forbidden", "转达要用完整的一句。");
     selected.add(source);
   }
   return [...selected];
@@ -203,6 +199,8 @@ function apply(
   const steps = i.start || i.finish ? c.steps.map(update) : c.steps;
   if (start.size || finish.size || invalid)
     return Model.invalid("步骤不存在、已结束或需要确认。可用 allow 引用用户刚才的回答。");
+  if (i.qa && i.qa.planVersion !== c.planVersion)
+    return Model.invalid("方案已改或要返工，请重新验收。");
   if (
     i.qa &&
     !i.qa.commits?.length &&
@@ -216,7 +214,6 @@ function apply(
         selfChecked: i.qa.selfChecked ?? false,
         commits: i.qa.commits ?? [],
         at,
-        planVersion: c.planVersion,
       }
     : c.qa;
   if (
@@ -672,20 +669,24 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const sources = p.remote ? origin.messages : Model.sources(c.meta?.sources, origin.messages);
     const grants = grant(c, i.allow, sources, yield* now);
     if (!Array.isArray(grants)) return yield* grants;
-    const requiresApproval = i.answer && c.ask && ["merge", "ship", "approve"].includes(c.ask.gate);
+    const retryMerge = c.ask?.cause?.kind === "mergeFailed" && i.answer?.option === "retry";
+    const requiresApproval =
+      i.answer && c.ask && (retryMerge || ["merge", "ship", "approve"].includes(c.ask.gate));
     const source = i.answer?.quote
       ? requiresApproval
         ? approvalSource(
             sources,
             i.answer.quote,
             c.ask?.askedAt,
-            c.ask?.gate === "merge" || c.ask?.gate === "ship"
-              ? c.meta?.revokedAt?.[c.ask.gate]
-              : undefined,
+            retryMerge
+              ? c.meta?.revokedAt?.merge
+              : c.ask?.gate === "merge" || c.ask?.gate === "ship"
+                ? c.meta?.revokedAt?.[c.ask.gate]
+                : undefined,
           )
         : verified(sources, i.answer.quote)
       : i.tell
-        ? verified(current.messages, i.tell)
+        ? Model.tellSource(current.messages, i.tell)
         : undefined;
     if (Model.isError(source)) return yield* source;
     if (p.remote && i.tell && !source) return yield* denied();
@@ -883,7 +884,18 @@ export function make(store: Store, actions: Actions, io: Ports) {
     }
     if (i.send && Model.needsAnswer(updated, "dispatch"))
       return yield* error("needs_answer", "请先引用用户同意派出的原话。");
-    if (i.send) return { cards: [details(yield* actions.dispatch(updated, key))] };
+    if (i.send) {
+      const sent = yield* actions.dispatch(updated, key);
+      // The persisted dispatch receipt predates delivery. Replaying it cannot turn a failed send into a success.
+      if ((sent.meta?.dispatches ?? 0) <= (c.meta?.dispatches ?? 0)) return { cards: [details(c)] };
+      yield* actions.show(
+        p.threadId,
+        "sent:" + sent.id + ":" + sent.meta?.dispatches,
+        { kind: "cards", cards: [actions.recordCard(sent)], sent: "reply" },
+        sent.id,
+      );
+      return { cards: [details(sent)] };
+    }
     const settled = patch ? yield* actions.settlePending(updated) : updated;
     yield* actions.notify(settled);
     return { cards: [details(settled)] };

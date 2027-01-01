@@ -5,10 +5,15 @@ import {
   TaskCardError,
   TaskCardRecord,
   TaskCardUpdateInput,
+  TASK_CARD_METHODS,
+  taskCardRecordText,
 } from "@t3tools/contracts/vibebossTaskCards";
+import { connection } from "./TaskCards.ts";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { guard } from "../../mcp/toolkits/taskCards/access.ts";
+import { toolkit } from "../../mcp/toolkits/taskCards/tools.ts";
+import * as Tool from "effect/ai/Tool";
 import type { Runtime } from "./TaskCardRuntime.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -450,7 +455,7 @@ it.effect("keeps rework visible after a checkmark until the next QA passes", () 
     });
     yield* api.update(owner, { finish: [{ step: "s1" }] });
     expect((yield* store.get("a")).reworking).toBe(true);
-    yield* api.update(owner, { qa: { verdict: "passed" } });
+    yield* api.update(owner, { qa: { planVersion: 2, verdict: "passed" } });
     expect((yield* store.get("a")).reworking).toBe(false);
   }).pipe(Effect.provide(db)),
 );
@@ -680,7 +685,7 @@ it.effect.each(["merge", "ship", "approve"] as const)(
       }
     }).pipe(Effect.provide(db)),
 );
-it.effect("keeps ordinary replies and forwards quotable by substring", () =>
+it.effect("permits short ordinary answers but never attributes a fragment to the user", () =>
   Effect.gen(function* () {
     const { api, store, io, sent } = yield* fixture;
     yield* store.create(active);
@@ -691,8 +696,10 @@ it.effect("keeps ordinary replies and forwards quotable by substring", () =>
       card: 1,
       answer: { askId, text: "蓝色", quote: "蓝色", option: "o0" },
     });
-    yield* api.update(me, { card: 1, tell: "改成蓝色" });
-    expect(sent).toMatchObject([{ user: true }, { user: true }]);
+    expect((yield* Effect.flip(api.update(me, { card: 1, tell: "改成蓝色" }))).detail).toContain(
+      "转达要用完整的一句",
+    );
+    expect(sent).toMatchObject([{ user: true }]);
   }).pipe(Effect.provide(db)),
 );
 it.effect("only the chosen plan approval permits finishing, while text remains quotable", () =>
@@ -766,7 +773,7 @@ it.effect(
   "uses updated drafts, prior messages and screenshots exactly once and gates large dispatches",
   () =>
     Effect.gen(function* () {
-      const { api, store, io, sent } = yield* fixture;
+      const { api, store, io, sent, timeline } = yield* fixture;
       const pic = {
         ...msg("", "pic"),
         attachments: [{ id: "pic" }],
@@ -782,6 +789,8 @@ it.effect(
       });
       yield* Effect.flip(api.update(me, { card: 1, send: true }));
       expect(sent).toHaveLength(0);
+      expect(timeline).toHaveLength(1);
+      expect(timeline[0]?.body).not.toHaveProperty("sent");
       recent.push(msg("改完就派", "last"));
       yield* api.update(me, {
         card: 1,
@@ -790,6 +799,12 @@ it.effect(
         send: true,
       });
       expect(sent).toHaveLength(1);
+      expect(timeline).toHaveLength(2);
+      expect(decodeRecord(timeline[1])).toMatchObject({
+        threadId: superId,
+        body: { kind: "cards", sent: "reply", cards: [{ title: "计划", number: 1 }] },
+      });
+      expect(timeline[1]?.recordId).not.toBe(timeline[0]?.recordId);
       expect(sent[0]?.text).toMatch(/改好的[\s\S]*先说第一句[\s\S]*考虑一下[\s\S]*改完就派/u);
       expect(sent[0]?.attachments).toHaveLength(1);
       expect((yield* store.list(lead))[0]?.meta?.sources).toHaveLength(4);
@@ -971,7 +986,7 @@ it.effect("switches provider, accepts QA and reopens a finished card on a new pl
       },
     });
     expect((yield* store.get("a")).leadThreadId).toBe(lead);
-    yield* api.update(owner, { card: 1, qa: { verdict: "needsUser" } });
+    yield* api.update(owner, { card: 1, qa: { planVersion: 1, verdict: "needsUser" } });
     io.origin = () => Effect.succeed({ messages: [msg("验收通过", "qa")] });
     yield* api.update(me, {
       card: 1,
@@ -1079,7 +1094,7 @@ it.effect("resumes only a paused or blocked task and clears stale status lines o
       stage: "waiting",
       waiting: { reason: "hold", gate: "merge", autoStart: false, note: "先不合" },
     }));
-    yield* api.update(owner, { qa: { verdict: "passed" } });
+    yield* api.update(owner, { qa: { planVersion: 1, verdict: "passed" } });
     expect((yield* store.get("a")).waiting).toMatchObject({
       reason: "hold",
       gate: "merge",
@@ -1296,8 +1311,11 @@ it.effect(
         },
         meta: {
           ...s.meta,
-          pendingMerges: [
+          merges: [
             {
+              id: "pending",
+              state: "waiting",
+              approved: true,
               number: 1,
               projectId,
               host: "github.com",
@@ -1309,7 +1327,7 @@ it.effect(
           ],
         },
       }));
-      expect(before.meta?.pendingMerges).toHaveLength(1);
+      expect(before.meta?.merges).toHaveLength(1);
       yield* ops.record({
         kind: "record",
         cardId: null,
@@ -1319,7 +1337,7 @@ it.effect(
       const after = yield* store.get("a");
       expect(after.grants).toEqual([]);
       expect(after.meta?.sources).toEqual([]);
-      expect(after.meta?.pendingMerges).toBeUndefined();
+      expect(after.meta?.merges).toBeUndefined();
     }).pipe(Effect.provide(db)),
 );
 const decodeUpdate = Schema.decodeUnknownSync(TaskCardUpdateInput);
@@ -1368,7 +1386,7 @@ it.effect.each(["rework", "不行"] as const)(
     Effect.gen(function* () {
       const { api, store, io } = yield* fixture;
       yield* store.create(active);
-      yield* api.update(owner, { card: 1, qa: { verdict: "needsUser" } });
+      yield* api.update(owner, { card: 1, qa: { planVersion: 1, verdict: "needsUser" } });
       const askId = (yield* store.get("a")).ask!.id;
       io.origin = () => Effect.succeed({ messages: [msg(option)] });
       yield* api.update(me, {
@@ -1466,4 +1484,156 @@ it.effect(
         (yield* Effect.flip(api.update(owner, { card: 1, finish: [{ step: "s1" }] }))).detail,
       ).toContain("allow");
     }).pipe(Effect.provide(db)),
+);
+
+it.effect("rejects a negation cut out of a forward, including after choosing a card", () =>
+  Effect.gen(function* () {
+    const { api, store, io, ops, timeline, sent } = yield* fixture;
+    const c = yield* store.create(active);
+    io.origin = () => Effect.succeed({ messages: [msg("不要合并")] });
+    const rejected = yield* Effect.flip(api.update(me, { card: 1, tell: "合并", rework: true }));
+    expect(rejected.detail).toContain("转达要用完整的一句");
+    expect(yield* store.get("a")).toEqual(c);
+    expect(timeline).toEqual([]);
+    io.readRecord = () =>
+      Effect.succeed({
+        threadId: superId,
+        recordId: "old",
+        revision: 1,
+        body: {
+          kind: "choose",
+          cards: [ops.recordCard(c)],
+          picked: null,
+          allowNew: true,
+          question: "哪一张",
+          tell: "合并",
+          messageIds: [user.messageId],
+        },
+      });
+    const retry = yield* Effect.flip(
+      ops.record({
+        kind: "record",
+        cardId: null,
+        requestId: "choose",
+        input: {
+          threadId: superId,
+          recordId: "old",
+          action: { kind: "choose", card: ops.recordCard(c) },
+        },
+      }),
+    );
+    expect(retry.detail).toContain("转达要用完整的一句");
+    expect(sent).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("forwards a complete clause or consecutive clauses with user attribution", () =>
+  Effect.gen(function* () {
+    const { api, store, io, sent } = yield* fixture;
+    yield* store.create(active);
+    const original = msg("灵动岛加个阴影，页脚先别动。");
+    io.origin = () => Effect.succeed({ messages: [original] });
+    for (const tell of ["灵动岛加个阴影", "灵动岛加个阴影，页脚先别动"]) {
+      yield* api.update(me, { card: 1, tell });
+      expect(sent.at(-1)).toMatchObject({ user: true, text: "#1 " + tell });
+      expect(Tools.peerSources([original], { card: 1, tell })).toEqual([original]);
+    }
+  }).pipe(Effect.provide(db)),
+);
+it("rejects partial user forwards before sending them to a linked computer", () => {
+  expect(Tools.peerSources([msg("不要合并")], { card: 1, tell: "合并" })).toMatchObject({
+    code: "forbidden",
+    detail: expect.stringContaining("转达要用完整的一句"),
+  });
+});
+it("shows one-time and standing approval examples to the model on both grant tools", () => {
+  for (const tool of [toolkit.tools.task_card_open, toolkit.tools.task_card_update]) {
+    const description = Tool.getDescription(tool);
+    expect(description).toMatch(/allow\.standing.*true.*做完就合并.*以后都直接发/u);
+    expect(description).toMatch(/false.*可以合并/u);
+  }
+});
+
+const sentRecord = Effect.gen(function* () {
+  const { store, ops, io, timeline, sent, starts } = yield* fixture;
+  const first = ops.recordCard(yield* store.create({ ...seed, id: "a" }));
+  const other = {
+    ...first,
+    environmentId: EnvironmentId.make("remote"),
+    title: "Remote",
+    number: 2,
+  };
+  const source: TaskCardRecord = {
+    threadId: superId,
+    recordId: "original",
+    revision: 5,
+    body: { kind: "cards", cards: [first, other] },
+  };
+  io.readRecord = () => Effect.succeed(source);
+  const api = connection(
+    store,
+    {
+      canMerge: false,
+      lead: () => Effect.succeed({ projectId, title: "Lead" }),
+      projectTitle: () => Effect.succeed("Test"),
+    },
+    ops,
+  );
+  const click = (
+    cards: readonly { id: string; environmentId: EnvironmentId }[],
+    clientRequestId = "sent-request",
+  ) =>
+    api[TASK_CARD_METHODS.vibebossTaskCardsActOnRecord]({
+      threadId: superId,
+      recordId: source.recordId,
+      clientRequestId,
+      action: { kind: "sent", cards },
+    });
+  return { first, other, source, click, timeline, sent, starts };
+});
+it.effect.each([true, false])(
+  "records only dispatched cards in the original order once, batch %s",
+  (batch) =>
+    Effect.gen(function* () {
+      const { first, other, source, click, timeline, sent, starts } = yield* sentRecord;
+      const refs = (batch ? [other, first] : [other]).map(({ id, environmentId }) => ({
+        id,
+        environmentId,
+      }));
+      const row = yield* click(refs);
+      expect(yield* click(refs)).toEqual(row);
+      expect(row.recordId).not.toBe(source.recordId);
+      expect(decodeRecord(row)).toEqual({
+        threadId: superId,
+        recordId: row.recordId,
+        revision: 1,
+        body: { kind: "cards", sent: "click", cards: batch ? [first, other] : [other] },
+      });
+      expect(timeline).toEqual([row]);
+      expect(sent).toEqual([]);
+      expect(starts).toEqual([]);
+      expect(source.body).not.toHaveProperty("sent");
+      if (batch) expect(taskCardRecordText(row)).toBe(taskCardRecordText(source));
+    }).pipe(Effect.provide(db)),
+);
+it.effect("rejects empty or unrelated dispatched refs without recording a partial batch", () =>
+  Effect.gen(function* () {
+    const { first, click, timeline } = yield* sentRecord;
+    yield* Effect.flip(click([], "empty"));
+    yield* Effect.flip(click([first, { ...first, id: "unknown" }], "wrong-card"));
+    yield* Effect.flip(
+      click([first, { ...first, environmentId: EnvironmentId.make("third") }], "wrong-host"),
+    );
+    expect(timeline).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("does not announce a reply dispatch when its first message failed", () =>
+  Effect.gen(function* () {
+    const { api, io, store, timeline } = yield* fixture;
+    yield* store.create({ ...seed, id: "a" });
+    io.send = () => Actions.error("undelivered", "delivery failed");
+    const request = { card: 1, send: true, clientRequestId: "failed-dispatch" } as const;
+    expect((yield* Effect.flip(api.update(me, request))).code).toBe("undelivered");
+    expect((yield* api.update(me, request)).cards[0]?.undelivered).toBe("delivery failed");
+    expect(timeline).toEqual([]);
+  }).pipe(Effect.provide(db)),
 );
