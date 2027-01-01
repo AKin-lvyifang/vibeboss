@@ -220,7 +220,18 @@ function CardHere(props: {
   readonly drafts: ReadonlyArray<TaskCardEntry>;
 }) {
   const { chat, record, part } = props;
-  const { entry, detail } = useChatCard(part.card);
+  const { entry, detail, removed } = useChatCard(part.card);
+  if (removed)
+    return (
+      <ChatLine>
+        <span className={`${css.words} ${css.struck}`} dir="auto">
+          {part.card.title}
+        </span>
+        <span className="flex-none">
+          <T context="a task or an idea that was deleted">Removed</T>
+        </span>
+      </ChatLine>
+    );
   if (entry === null) return <CardPlaceholder card={part.card} />;
   if (entry.card.status !== "idea") {
     const { draft } = part;

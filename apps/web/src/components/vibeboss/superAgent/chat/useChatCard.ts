@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type TaskCardEntry, taskCardKey } from "@t3tools/client-runtime/vibeboss-task-cards";
 import type { TaskCard, TaskCardRecordCard } from "@t3tools/contracts/vibebossTaskCards";
+import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
@@ -19,10 +20,15 @@ export function findEntry(
   return entries.find((entry) => entry.key === key) ?? null;
 }
 
+const isMissing = (error: unknown) =>
+  typeof error === "object" && error !== null && "code" in error && error.code === "not_found";
+
 /** The live card a row points at, and its full text while that is on screen. */
 export function useChatCard(card: Pick<TaskCardRecordCard, "environmentId" | "id">): {
   readonly entry: TaskCardEntry | null;
   readonly detail: TaskCard | null;
+  /** Its computer says there is no such card any more. */
+  readonly removed: boolean;
 } {
   const chat = useChatTaskCards();
   const { online } = useTaskCardHost().machine(card.environmentId);
@@ -30,15 +36,15 @@ export function useChatCard(card: Pick<TaskCardRecordCard, "environmentId" | "id
   const { environmentId, id } = card;
   // Cards put away a while ago are no longer sent with the others, but can still be read.
   const revision = live?.card.revision ?? 0;
-  const loaded = AsyncResult.getOrElse(
-    useAtomValue(
-      live === null && !online ? NOTHING : chat.detailAtom({ environmentId, id, revision }),
-    ),
-    () => null,
+  const result = useAtomValue(
+    live === null && !online ? NOTHING : chat.detailAtom({ environmentId, id, revision }),
   );
+  const loaded = AsyncResult.getOrElse(result, () => null);
   // Keeps the last text while a newer version loads, so the card does not blink.
   const [held, setHeld] = useState<TaskCard | null>(null);
   if (loaded !== null && loaded !== held) setHeld(loaded);
+  if (live === null && AsyncResult.isFailure(result) && isMissing(Cause.squash(result.cause)))
+    return { entry: null, detail: null, removed: true };
   const detail = loaded ?? (held?.id === id ? held : null);
   return {
     entry:
@@ -47,5 +53,6 @@ export function useChatCard(card: Pick<TaskCardRecordCard, "environmentId" | "id
         ? null
         : { key: taskCardKey(environmentId, id), environmentId, online, card: detail }),
     detail,
+    removed: false,
   };
 }
