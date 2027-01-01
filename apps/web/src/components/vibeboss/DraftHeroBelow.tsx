@@ -41,9 +41,12 @@ export function DraftHeroBelow({
   bannerItems: readonly ComposerBannerStackItem[];
 }) {
   const keyboardOpen = useSoftwareKeyboardOpen();
-  if (keyboardOpen || (!projectKey && !bannerItems.length)) return null;
+  if (!projectKey && !bannerItems.length) return null;
   return (
-    <div className={cn("chat-composer-lane min-h-0 flex-1", styles.below)}>
+    <div
+      className={cn("chat-composer-lane min-h-0 flex-1", styles.below)}
+      data-keyboard-open={keyboardOpen || undefined}
+    >
       <ScrollArea
         key={projectKey}
         className="pointer-events-auto mx-auto max-w-(--chat-content-max-width)"
@@ -58,7 +61,7 @@ export function DraftHeroBelow({
               <ComposerBannerStack items={bannerItems} detached />
             </div>
           ) : null}
-          {projectKey && <RecentProjectThreads projectKey={projectKey} />}
+          {!keyboardOpen && projectKey && <RecentProjectThreads projectKey={projectKey} />}
         </div>
       </ScrollArea>
     </div>

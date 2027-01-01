@@ -4936,10 +4936,10 @@ export default function ChatView(props: ChatViewProps) {
                   </div>
                 </div>
               </div>
-              {isDraftHeroState && !embedded && !poppedOut ? (
+              {isDraftHeroState ? (
                 <DraftHeroBelow
                   projectKey={
-                    activeProjectRef && !activeProjectIsScratch
+                    !embedded && !poppedOut && activeProjectRef && !activeProjectIsScratch
                       ? scopedProjectKey(activeProjectRef)
                       : null
                   }
