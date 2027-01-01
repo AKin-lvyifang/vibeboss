@@ -4,14 +4,9 @@ import {
   type TaskCardStatistics,
   taskCardTrailLevel,
 } from "@t3tools/client-runtime/vibeboss-task-card-stats";
-import {
-  type TaskIdeaBoard,
-  taskIdeaMentionedAt,
-} from "@t3tools/client-runtime/vibeboss-task-cards";
 import { taskCardKindLabel } from "@t3tools/client-runtime/vibeboss-task-card-text";
 import type { QuotaReading, QuotaRing } from "@t3tools/client-runtime/vibeboss-quota-rings";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { Spinner } from "~/components/ui/spinner";
@@ -57,8 +52,6 @@ export interface TaskStatsPageProps {
   readonly onViewChange: (change: Partial<TaskStatsView>) => void;
   /** Tasks somebody works on or waits for the user with. */
   readonly openTasks: number;
-  readonly ideas: TaskIdeaBoard;
-  readonly onOpenIdeas: () => void;
 }
 
 /** From the bottom of a column to its top. */
@@ -497,23 +490,6 @@ function Shares(props: TaskStatsPageProps & { readonly stats: TaskCardStatistics
   );
 }
 
-function IdeasLine({ ideas, onOpenIdeas }: TaskStatsPageProps) {
-  const gt = useGT();
-  const dates = useTaskDates();
-  const { total: count, oldest } = ideas;
-  return (
-    <button type="button" className={cn(css.box, css.ideas)} onClick={onOpenIdeas}>
-      <b>{gt`${{ count }} not started`}</b>
-      <span dir="auto">
-        {oldest === null
-          ? gt`All of them are under way`
-          : gt`The oldest is “${{ title: oldest.card.title }}”, mentioned ${{ day: dates.day(localDay(taskIdeaMentionedAt(oldest.card))) }}`}
-      </span>
-      <ChevronRightIcon aria-hidden />
-    </button>
-  );
-}
-
 /** Said when a computer is missing from the numbers or stopped adding to them. */
 function Behind({ data }: { readonly data: TaskStatsData }) {
   const gt = useGT();
@@ -604,10 +580,6 @@ export function TaskStatsPage(props: TaskStatsPageProps) {
                 <Shares {...props} stats={stats} />
               </section>
             )}
-            <section data-place="ideas">
-              <SectionHead title={<T>Ideas</T>} />
-              <IdeasLine {...props} />
-            </section>
           </div>
         </div>
       </div>

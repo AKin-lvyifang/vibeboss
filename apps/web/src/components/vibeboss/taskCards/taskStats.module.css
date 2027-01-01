@@ -32,9 +32,6 @@
   & [data-place="hours"] {
     order: 4;
   }
-  & [data-place="ideas"] {
-    order: 5;
-  }
 }
 .box {
   margin: 0;
@@ -633,41 +630,6 @@
 @keyframes trail-in {
   from {
     opacity: 0;
-  }
-}
-.ideas {
-  display: flex;
-  width: 100%;
-  height: 46px;
-  cursor: pointer;
-  align-items: center;
-  gap: 12px;
-  padding: 0 12px 0 14px;
-  font-size: 13px;
-  line-height: 20px;
-  text-align: left;
-
-  &:hover {
-    background: color-mix(in srgb, var(--foreground) 2.2%, var(--card));
-  }
-  & > b {
-    flex: none;
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-  }
-  & > span {
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
-    color: var(--muted-foreground);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  & > svg {
-    width: 15px;
-    height: 15px;
-    flex: none;
-    color: var(--muted-foreground);
   }
 }
 .tip {

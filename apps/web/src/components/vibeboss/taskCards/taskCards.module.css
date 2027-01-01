@@ -35,6 +35,19 @@
     flex: none;
   }
 }
+.flag {
+  fill: color-mix(in srgb, currentColor 32%, transparent);
+
+  &[data-priority="high"] {
+    color: var(--task-large);
+  }
+  &[data-priority="medium"] {
+    color: var(--task-medium);
+  }
+  &[data-priority="low"] {
+    color: var(--task-small);
+  }
+}
 .offlineDot {
   width: 6px;
   height: 6px;

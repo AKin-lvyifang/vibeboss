@@ -1457,7 +1457,7 @@ export default function ChatView(props: ChatViewProps) {
   const workspaceError =
     missingPath !== undefined || serverRuntime?.lastErrorCode === WORKSPACE_MISSING_ERROR_CODE;
   const workspaceRecovery = useEnvironmentQuery(
-    isServerThread && workspacePath !== undefined && missingPath === workspacePath
+    isServerThread && !superAgent && workspacePath !== undefined && missingPath === workspacePath
       ? filesystemEnvironment.workspaceRecovery({
           environmentId,
           input: {
@@ -1467,8 +1467,10 @@ export default function ChatView(props: ChatViewProps) {
         })
       : null,
   );
+  // The Super Agent has a fixed folder of its own, which every turn puts back when it is gone.
   const missingWorkspace =
     isServerThread &&
+    !superAgent &&
     workspacePath !== undefined &&
     missingPath === workspacePath &&
     // A failed check, such as on a connection without filesystem read, must not block sending.

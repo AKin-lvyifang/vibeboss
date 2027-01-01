@@ -17,13 +17,7 @@ import {
   taskIdeaTakenBack,
 } from "@t3tools/client-runtime/vibeboss-task-cards";
 import { msg, T, useGT, useMessages } from "gt-react";
-import {
-  FolderIcon,
-  type LucideIcon,
-  SignalHighIcon,
-  SignalLowIcon,
-  SignalMediumIcon,
-} from "lucide-react";
+import { FolderIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -51,6 +45,7 @@ import {
   TaskChevron,
   TaskKindTag,
   TaskOfflineNote,
+  TaskPriorityFlag,
   TaskSizeLights,
   useTaskProjectName,
 } from "./parts";
@@ -81,11 +76,6 @@ export interface TaskIdeasPageProps {
   readonly defaultMenuOpen?: boolean;
 }
 
-const PRIORITY_ICONS: Record<TaskCardPriority, LucideIcon> = {
-  high: SignalHighIcon,
-  medium: SignalMediumIcon,
-  low: SignalLowIcon,
-};
 const PRIORITY_NAMES = {
   high: msg({ context: "how important an idea is" })`High priority`,
   medium: msg({ context: "how important an idea is" })`Medium priority`,
@@ -252,7 +242,6 @@ function TaskIdeaPanelCard(props: {
   const factRow = useFactFold();
   const project = useTaskProjectName(card);
   const priority = taskIdeaPriority(card);
-  const PriorityIcon = PRIORITY_ICONS[priority];
   const priorityName = m(PRIORITY_NAMES[priority]);
   const day = dates.day(localDay(taskIdeaMentionedAt(card)));
   return (
@@ -305,7 +294,7 @@ function TaskIdeaPanelCard(props: {
               />
             }
           >
-            <PriorityIcon aria-hidden />
+            <TaskPriorityFlag priority={priority} />
             <span>{priorityName}</span>
           </SharedTooltipTrigger>
           <TaskKindTag kind={card.kind} />
@@ -478,12 +467,11 @@ export function TaskIdeasPage(props: TaskIdeasPageProps) {
             label={gt`Show by priority`}
             value={view.filter.priority ?? "all"}
             options={(["all", ...TASK_CARD_PRIORITIES] as const).map((value) => {
-              const Icon = value === "all" ? null : PRIORITY_ICONS[value];
               return {
                 value,
                 label:
                   value === "all" ? gt({ context: "all ideas" })`All` : m(PRIORITY_LEVELS[value]),
-                icon: Icon && <Icon aria-hidden />,
+                icon: value === "all" ? null : <TaskPriorityFlag priority={value} />,
                 count: board.counts[value],
               };
             })}

@@ -1,5 +1,6 @@
 import type {
   TaskCardKind,
+  TaskCardPriority,
   TaskCardPullRequest,
   TaskCardSize,
   TaskCardSummary,
@@ -28,6 +29,7 @@ import {
   CircleXIcon,
   FileDiffIcon,
   FileTextIcon,
+  FlagIcon,
   GitBranchIcon,
   type LucideIcon,
   SearchIcon,
@@ -90,6 +92,11 @@ export const TASK_KIND_ICONS: Record<TaskCardKind, LucideIcon> = {
   doc: FileTextIcon,
   research: SearchIcon,
 };
+
+/** A flag in the color its level has everywhere else: red, amber or green. */
+export function TaskPriorityFlag({ priority }: { readonly priority: TaskCardPriority }) {
+  return <FlagIcon aria-hidden className={css.flag} data-priority={priority} />;
+}
 
 export function TaskKindTag({ kind }: { readonly kind: TaskCardKind }) {
   const Icon = TASK_KIND_ICONS[kind];

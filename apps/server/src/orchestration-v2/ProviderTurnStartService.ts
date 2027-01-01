@@ -1889,6 +1889,8 @@ export const layer: Layer.Layer<
       );
       const special = isSuperAgent({ threadId, projectId: projection.thread.projectId });
       const host = special ? SuperRuntime.get(vibeBossServerConfig.stateDir) : undefined;
+      // Its folder is ours, not one the user chose, so a missing one is made again.
+      if (host) yield* fileSystem.makeDirectory(host.root, { recursive: true }).pipe(Effect.ignore);
       const memoryRole = isDelegatedAppThread(projection.thread) ? "member" : "main";
       const memoryRoot = yield* Effect.cached(
         special

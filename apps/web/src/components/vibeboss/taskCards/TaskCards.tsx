@@ -257,8 +257,6 @@ export function SuperWorkstation(props: {
                 useTaskCardStore.setState((state) => ({ stats: { ...state.stats, ...change } }))
               }
               openTasks={openTaskCount(source.entries)}
-              ideas={ideaBoard}
-              onOpenIdeas={() => goTo("ideas")}
             />
           )}
         </source.Statistics>
