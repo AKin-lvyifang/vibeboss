@@ -45,7 +45,7 @@ export function DraftHeroBelow({
   return (
     <div
       className={cn("chat-composer-lane min-h-0 flex-1", styles.below)}
-      data-keyboard-open={keyboardOpen || undefined}
+      data-keyboard-open={(keyboardOpen && bannerItems.length > 0) || undefined}
     >
       <ScrollArea
         key={projectKey}
