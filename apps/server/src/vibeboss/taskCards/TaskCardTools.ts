@@ -631,6 +631,14 @@ export function make(store: Store, actions: Actions, io: Ports) {
 
   const update = Effect.fn("TaskCardTools.update")(function* (p: Caller, i: TaskCardUpdateInput) {
     if (p.role === "member") return yield* denied();
+    // A lead that was told to rework tends to copy these two into its new plan. They add nothing there.
+    if (p.role === "lead" && (i.tell || i.rework)) {
+      i = Struct.omit(i, ["tell", "rework"]);
+      if (Object.keys(Struct.omit(i, ["card", "expectedRevision", "clientRequestId"])).length === 0)
+        return yield* Model.invalid(
+          "tell 和 rework 只给 Super Agent 用。主控返工直接交 steps、size 和 expectedRevision，做完用 finish 和 report。",
+        );
+    }
     const owned = yield* mine(p);
     const id = i.card ?? (yield* resolve(p, {})).card;
     const before = id !== undefined ? owned.find((x) => matches(x, id)) : undefined;

@@ -1445,6 +1445,25 @@ it("preserves explicit rework and delayed choice message IDs on the wire", () =>
   };
   expect(decodeRecord(choice)).toEqual(choice);
 });
+it.effect("takes a lead's new plan even when it repeats the Super Agent's own fields", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create(active);
+    yield* api.update(owner, {
+      card: 1,
+      size: "small",
+      expectedRevision: 1,
+      tell: "改成白色",
+      rework: true,
+      steps: [{ title: "记录白色" }],
+    });
+    const card = yield* store.get("a");
+    expect(card.steps.map((s) => s.title)).toContain("记录白色");
+    expect(card.reworkCount).toBe(0);
+    const refused = yield* Effect.flip(api.update(owner, { card: 1, rework: true }));
+    expect(refused.detail).toContain("直接交 steps");
+  }).pipe(Effect.provide(db)),
+);
 it.effect("cannot reuse a consumed once-only approval for a later step", () =>
   Effect.gen(function* () {
     const { api, store, io } = yield* fixture;
