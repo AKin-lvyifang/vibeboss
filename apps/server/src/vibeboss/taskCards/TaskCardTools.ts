@@ -721,9 +721,11 @@ export function make(store: Store, actions: Actions, io: Ports) {
     // A QA refresh can advance the revision on its own. Preserve the guard for concurrent edits.
     const withoutPrSync = (s: Model.State) =>
       Struct.omit(s, ["pullRequests", "revision", "updatedAt"]);
+    const readAt = i.expectedRevision ?? 0;
     if (
       (i.steps || i.size) &&
-      (i.expectedRevision !== before.revision ||
+      (readAt > before.revision ||
+        readAt < (before.meta?.planRevision ?? before.revision) ||
         (before.revision !== c.revision && !Equal.equals(withoutPrSync(before), withoutPrSync(c))))
     )
       return yield* error("conflict", "Read the latest card first: " + encode(details(c)));

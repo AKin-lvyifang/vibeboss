@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts/vibebossTaskCards";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -64,6 +65,13 @@ const toSummary = (s: Model.State) => Model.summary(Model.toCard(s));
 const matchesRevision = (card: Model.State, kind: string, revision: number) =>
   card.revision === revision ||
   (kind === "undo" && card.undo && card.undo.previous.revision + 1 === revision);
+// An agent's own approval comes and goes inside the very call that carries the plan.
+const planBasis = (s: Model.State) => ({
+  ...Struct.omit(s, ["revision", "updatedAt", "unread", "undo", "lead", "pullRequests", "meta"]),
+  ask: s.ask && s.ask.id === s.meta?.runtime?.requestId ? null : s.ask,
+  // An answer already shows in the question it settles.
+  sources: (s.meta?.sources ?? []).filter((m) => !m.messageId.startsWith("answer:")),
+});
 const visible = (s: Model.State) => !s.removed;
 
 export const make = Effect.gen(function* () {
@@ -306,7 +314,7 @@ export const make = Effect.gen(function* () {
       old.stage === "draft" &&
       old.description !== next.description &&
       old.planVersion === next.planVersion;
-    const card = {
+    const card: Model.State = {
       ...next,
       ...(draftChanged
         ? {
@@ -330,6 +338,14 @@ export const make = Effect.gen(function* () {
       revision: old.revision + 1,
       updatedAt: at,
     };
+    const planRevision = Equal.equals(planBasis(old), planBasis(card))
+      ? (old.meta?.planRevision ?? old.revision)
+      : undefined;
+    if (planRevision !== card.meta?.planRevision)
+      card.meta = {
+        ...Struct.omit(card.meta ?? {}, ["planRevision"]),
+        ...(planRevision === undefined ? {} : { planRevision }),
+      };
     const updated =
       yield* sql`UPDATE vibeboss_task_cards SET project_id=${card.projectId},lead_thread_id=${card.leadThreadId},stage=${card.stage},
       settled_at=${card.settledAt},updated_at=${at},revision=${card.revision},body=${json(card)}

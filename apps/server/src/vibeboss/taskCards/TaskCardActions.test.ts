@@ -1182,6 +1182,40 @@ it.effect("reads and answers an approval whose id the agent made longer than our
   }).pipe(Effect.provide(db)),
 );
 
+it.effect(
+  "takes a plan whose own approval moved the card on, but not one from before new words",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, ops } = yield* fixture;
+      const c = yield* store.create(active);
+      const plan = { card: 1, size: "small", steps: [{ title: "写文件" }] } as const;
+      yield* ops.nativeQuestion(c, lead, {
+        type: "approval_request",
+        requestId: "native",
+        requestKind: "mcp-elicitation",
+        prompt: "Allow?",
+      } as unknown as Parameters<typeof ops.nativeQuestion>[2]);
+      yield* ops.card({
+        kind: "answer",
+        cardId: "a",
+        requestId: "click",
+        input: { askId: "native", optionId: "approve", text: "approve" },
+      });
+      expect((yield* store.get("a")).revision).toBeGreaterThan(c.revision);
+      const planned = yield* api.update(owner, { ...plan, expectedRevision: c.revision });
+      expect(planned.cards[0]?.steps).toHaveLength(1);
+
+      const read = (yield* store.get("a")).revision;
+      yield* store.change({ kind: "role", input: { id: "a" } }, (s) => ({
+        ...s,
+        description: "新要求",
+      }));
+      expect(
+        (yield* Effect.flip(api.update(owner, { ...plan, expectedRevision: read }))).code,
+      ).toBe("conflict");
+    }).pipe(Effect.provide(db)),
+);
+
 it.effect("refuses rework before changing a card when its conversation is archived", () =>
   Effect.gen(function* () {
     const { io, store, ops } = yield* fixture;

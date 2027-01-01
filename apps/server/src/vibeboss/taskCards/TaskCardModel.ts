@@ -76,6 +76,8 @@ export type Meta = {
   failedNight?: string;
   // Revision that entered the current status. Tells one conflict from the next.
   statusRevision?: number;
+  /** Nothing a plan rests on has changed since this revision. Unset when the last change did. */
+  planRevision?: number;
   lastRun?: RunId;
   remote?: Record<string, EnvironmentId>;
   runtime?: { requestId: string; questionId?: string; threadId: ThreadId; multiple?: boolean };
