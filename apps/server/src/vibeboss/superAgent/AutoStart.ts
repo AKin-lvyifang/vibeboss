@@ -69,6 +69,19 @@ function slot(config: SuperAgentAutoStart, when: string) {
       : date;
   return { night, time: when.slice(11, 16), keepQuotaPercent };
 }
+/** Tasks of one round share a provider's answer for as long as dispatch accepts it. */
+export const refreshUsageOnce = <Id extends string>(
+  refresh: (id: Id) => Effect.Effect<unknown>,
+) => {
+  const asked = new Map<Id, number>();
+  return Effect.fn("AutoStart.refreshUsage")(function* (id: Id) {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const last = asked.get(id);
+    if (last !== undefined && now - last <= 5 * 60_000) return;
+    asked.set(id, now);
+    yield* refresh(id);
+  });
+};
 export const key = (id: string, when: string) => "auto:" + when.slice(0, 13) + ":" + id;
 export const launch = Effect.fn("AutoStart.launch")(function* (
   host: Host,

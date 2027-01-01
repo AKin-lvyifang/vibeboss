@@ -290,6 +290,8 @@ export const make = Effect.gen(function* () {
       next = Struct.omit(next, ["autoStarted"]);
     if (next.meta?.automatic && (next.stage === "done" || next.stage === "dropped"))
       next = { ...next, meta: Struct.omit(next.meta, ["automatic"]) };
+    if (Model.toCard(next).status !== Model.toCard(old).status)
+      next = { ...next, meta: { ...next.meta, statusRevision: old.revision + 1 } };
     const draftChanged =
       old.stage === "draft" &&
       old.description !== next.description &&

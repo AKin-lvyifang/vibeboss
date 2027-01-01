@@ -452,3 +452,22 @@ it.effect(
       expect((yield* f.store.get("yesterday")).waiting?.autoStart).toBe(true);
     }).pipe(Effect.provide(db)),
 );
+
+it.effect(
+  "R41 7: one round asks a provider for its usage once, however many tasks wait on it",
+  () =>
+    Effect.gen(function* () {
+      const asked: string[] = [];
+      const refresh = AutoStart.refreshUsageOnce((id: string) =>
+        Effect.sync(() => {
+          asked.push(id);
+        }),
+      );
+      yield* at("01T23:00:00");
+      for (const id of ["cursor", "cursor", "claude", "cursor"]) yield* refresh(id);
+      expect(asked).toEqual(["cursor", "claude"]);
+      yield* at("02T00:00:00");
+      yield* refresh("cursor");
+      expect(asked).toEqual(["cursor", "claude", "cursor"]);
+    }),
+);

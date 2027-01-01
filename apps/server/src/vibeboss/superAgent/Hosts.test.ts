@@ -1822,6 +1822,51 @@ it.live(
       }),
     ),
 );
+it.live("R41 10: a conflict or failed check that comes back is told again on either computer", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      for (const node of [b, a]) {
+        const { id } = yield* work(node, "again-" + node.id);
+        const count = () => a.sent.filter((m) => m.text.includes("again-" + node.id)).length;
+        const pr = (state: "open" | "conflict" | "checksFailed") =>
+          node.cards.store
+            .change({ kind: "sync", input: { id } }, (c) => ({
+              ...c,
+              stage: "active",
+              pullRequests: [
+                {
+                  host: "github.com",
+                  repository: "team/app",
+                  number: 1,
+                  headSha: "same",
+                  state,
+                  title: "PR",
+                  url: "url",
+                  headBranch: "dev",
+                  baseBranch: "main",
+                  checks: null,
+                  changedFiles: null,
+                  additions: null,
+                  deletions: null,
+                },
+              ],
+            }))
+            .pipe(Effect.andThen(a.peer.exchange(b.id)));
+        let told = 0;
+        for (const state of ["conflict", "checksFailed"] as const) {
+          yield* pr("open");
+          yield* pr(state);
+          yield* pr(state);
+          expect(count()).toBe(++told);
+          yield* pr("open");
+          yield* pr(state);
+          expect(count()).toBe(++told);
+        }
+      }
+    }),
+  ),
+);
 it.live.each(["read-only", "expired"] as const)(
   "R41 8: ignore %s peers when electing the first host",
   (access) =>

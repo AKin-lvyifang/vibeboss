@@ -67,6 +67,8 @@ export type Meta = {
   automatic?: boolean;
   queuedAt?: string;
   failedNight?: string;
+  // Revision that entered the current status. Tells one conflict from the next.
+  statusRevision?: number;
   lastRun?: RunId;
   remote?: Record<string, EnvironmentId>;
   runtime?: { requestId: string; questionId?: string; threadId: ThreadId; multiple?: boolean };

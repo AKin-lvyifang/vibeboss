@@ -78,7 +78,7 @@ export const make = Effect.fn("SuperAgent.cardNotices")(function* (
       if (!c.followed) continue;
       const { id, revision, status, number, title } = Model.toCard(c);
       if (!Object.hasOwn(labels, status)) continue;
-      const event = json([status, status === "done" ? c.finishedAt : (c.ask?.id ?? null)]);
+      const event = json([status, c.ask?.id ?? null, c.meta?.statusRevision ?? null]);
       if (!seenBefore(seen.get(id), { id, revision, event }))
         result.push({ id, revision, event, status: status as keyof typeof labels, number, title });
     }

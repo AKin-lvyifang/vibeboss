@@ -43,6 +43,7 @@ import { ProjectService } from "../../project/ProjectService.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { RemoteDelegation } from "../../peer/RemoteDelegation.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { refreshUsageOnce } from "../superAgent/AutoStart.ts";
 import * as Demo from "../VibeBossDemoStatus.ts";
 import * as Rules from "../VibeBoss.ts";
 import * as Tasks from "./TaskCards.ts";
@@ -150,6 +151,9 @@ const make = Effect.gen(function* () {
     });
     return { messages };
   }, Effect.mapError(failed));
+  const refreshUsageLimits = refreshUsageOnce((id: ProviderInstanceId) =>
+    providers.refreshUsageLimits(id),
+  );
   const prepare = Effect.fn("TaskCardLive.prepare")(function* (
     card: Model.State,
     id: string,
@@ -173,8 +177,7 @@ const make = Effect.gen(function* () {
     const configured = (yield* rules.pipe(Effect.provide(resources))).lead.providerInstanceId;
     const fallback = defaults.defaultModelSelection ?? (yield* agent.state).modelSelection;
     const target = override || configured || fallback?.instanceId;
-    if (refreshUsage && target)
-      yield* providers.refreshUsageLimits(ProviderInstanceId.make(target));
+    if (refreshUsage && target) yield* refreshUsageLimits(ProviderInstanceId.make(target));
     const list = (yield* providers.getProviders).filter((p) => p.enabled && p.installed);
     const provider = list.find((p) => p.instanceId === target);
     if (!provider)
