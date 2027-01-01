@@ -459,3 +459,30 @@ it("keeps only the latest ordinary assignment to the same member on a step", () 
   const roles = [assignment("first", "done"), assignment("second", "running")];
   expect(Model.toCard({ ...base(), roles }).roles.map((r) => r.taskId)).toEqual(["second"]);
 });
+
+it("adds the acceptance step the user turned on when the lead leaves it out", () => {
+  const settings = {
+    ...defaults,
+    gates: { ...defaults.gates, check: { small: true, medium: false, large: false } },
+  };
+  const plan = (card: Model.State, steps: Parameters<typeof Model.replan>[1]["steps"]) =>
+    valid(Model.replan(card, { size: "small", steps }, settings, at));
+  const first = plan(base(), [{ title: "Build" }, { title: "Merge", gate: "merge" }]);
+  expect(first.steps.map((s) => [s.id, s.title, s.gate, s.ask])).toEqual([
+    ["s1", "Build", undefined, false],
+    ["s3", "验收", "check", true],
+    ["s2", "Merge", "merge", false],
+  ]);
+  // Relisting what is there, or only the merge that follows a passed check, adds nothing.
+  expect(plan(first, first.steps).steps).toHaveLength(3);
+  const checked = {
+    ...first,
+    steps: first.steps.map((s) => (s.gate === "merge" ? s : { ...s, state: "done" as const })),
+  };
+  expect(plan(checked, [checked.steps[2]!]).steps).toHaveLength(3);
+  // New work after a passed check is accepted again.
+  expect(plan(checked, [{ title: "More" }]).steps.at(-1)).toMatchObject({ gate: "check" });
+  expect(
+    valid(Model.replan(base(), { size: "small", steps: [{ title: "Build" }] }, defaults, at)).steps,
+  ).toHaveLength(1);
+});

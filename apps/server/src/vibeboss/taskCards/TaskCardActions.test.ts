@@ -1779,3 +1779,21 @@ it.effect(
       ]);
     }).pipe(Effect.provide(db)),
 );
+
+it.effect("tells the lead that a started idea no longer waits", () =>
+  Effect.gen(function* () {
+    const { ops, store, sent } = yield* fixture;
+    yield* store.create({ ...seed, id: "a" });
+    yield* ops.card({ kind: "start", cardId: "a", requestId: "a", input: {} });
+    expect(sent.at(-1)!.text).not.toContain("现在开始");
+    yield* store.create({
+      ...seed,
+      id: "b",
+      stage: "idea",
+      meta: { sources: [{ ...msg("先记着，不要执行", "idea"), threadId: me.threadId }] },
+    });
+    yield* ops.card({ kind: "start", cardId: "b", requestId: "b", input: {} });
+    expect(sent.at(-1)!.text).toContain("先记着，不要执行");
+    expect(sent.at(-1)!.text).toContain("用户已经同意现在开始");
+  }).pipe(Effect.provide(db)),
+);

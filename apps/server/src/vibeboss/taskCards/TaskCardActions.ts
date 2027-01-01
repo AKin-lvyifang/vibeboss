@@ -35,6 +35,11 @@ function firstMessage(c: Model.State) {
             messages.map((m) => "[" + m.messageId + "] " + m.text).join("\n"),
         ]
       : []),
+    ...(c.idea
+      ? [
+          "用户已经同意现在开始。原话里「先记着」「先别做」这类话不再适用，其他限制（比如做完先别合并）仍然有效。",
+        ]
+      : []),
     ...(findings.length ? ["已经查到的：\n" + findings.join("\n")] : []),
   ].join("\n\n");
 }

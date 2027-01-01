@@ -736,8 +736,31 @@ export function replan(
     }
     return steps;
   };
-  const steps = revise(previous, input.steps);
-  if (isError(steps)) return steps;
+  // Acceptance asks only when the user turned it on, so a plan that leaves it out gets the step.
+  const withCheck = (steps: TaskCardStep[]) => {
+    const open = allSteps(steps).filter((s) => pending(s) && !s.children?.length);
+    if (
+      !next.gates.some((g) => g.gate === "check" && g.ask) ||
+      open.some((s) => s.gate === "check") ||
+      open.every((s) => s.gate === "merge" || s.gate === "ship")
+    )
+      return steps;
+    const check: TaskCardStep = {
+      id: "s" + ++serial,
+      title: "验收",
+      gate: "check",
+      ask: true,
+      state: "todo",
+    };
+    added.push(check.title);
+    const before = steps.findIndex(
+      (s) => pending(s) && allSteps([s]).some((x) => x.gate === "merge" || x.gate === "ship"),
+    );
+    return before < 0 ? [...steps, check] : steps.toSpliced(before, 0, check);
+  };
+  const revised = revise(previous, input.steps);
+  if (isError(revised)) return revised;
+  const steps = withCheck(revised);
   const reset = Merge.transition(next, [], at, { kind: "reset" });
   return {
     ...Struct.omit(reset, ["undo"]),
