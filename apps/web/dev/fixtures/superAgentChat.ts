@@ -111,6 +111,7 @@ export function justSent(id: string): Partial<TaskCard> {
     stepsTotal,
     leadThreadId,
     lead,
+    statusLine: null,
     steps: steps.map((step, index) => ({
       ...step,
       state: index === 0 ? "doing" : "todo",
@@ -307,6 +308,8 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   draft_bare: drafts(draft("isl", { asksAt: ["plan", "merge"] })),
   draft_long: drafts(draft("skill", { asksAt: ["plan", "pick", "merge"] })),
   draft_two: drafts(draft("web1"), draft("web2")),
+  // Still reachable once the home computer, which has the first one, goes offline.
+  draft_two_work: { ...drafts(draft("web1"), draft("web2")), host: "work" },
   draft_v2: (() => {
     const now = draft("skill", { planVersion: 2, asksAt: ["plan", "pick", "merge"] });
     return {
@@ -435,7 +438,6 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   fwd_off: forward("withdrawn"),
   fwd_lost: forward("undelivered"),
   fwd_not_back: forward("sent", "withdraw"),
-  fwd_not_moved: forward("sent", "move"),
   choose: choose(null),
   choose_lost: choose(null, "choose"),
   choose_got: choose(trip.card.id),
@@ -844,14 +846,10 @@ export function chatThread(
 }
 
 /** The row the server adds below the others once a button sent these drafts out. */
-export function sentRow(
-  cards: Extract<Body, { kind: "cards" }>["cards"],
-  recordId: string,
-  ordinal: number,
-) {
+export function sentRow(placed: ReadonlyArray<PlacedCard>, recordId: string, ordinal: number) {
   const { items } = chatThread(superAgentThreadId, "Super Agent", [
-    { you: "" },
-    { did: { kind: "cards", cards, sent: "click" }, recordId },
+    { you: "派出去吧" },
+    { did: { kind: "cards", cards: placed.map(ref), sent: "click" }, recordId },
   ]);
   return { ...items[1]!, id: TurnItemId.make(recordId), ordinal };
 }

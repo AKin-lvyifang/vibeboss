@@ -238,11 +238,15 @@ function answerTaskCards({ cards = [], thread }: ChatState) {
   let rows = 100;
   answer(
     WS_METHODS.vibebossTaskCardsActOnRecord,
-    ({ action }: { action: { kind: string; cards: Parameters<typeof sentRow>[0] } }) => {
+    ({ action }: { action: { kind: string; cards: ReadonlyArray<{ id: string }> } }) => {
       if (action.kind !== "sent") return Effect.never;
       return Effect.sync(() => {
         rows += 1;
-        const item = sentRow(action.cards, `sent-${rows}`, rows);
+        const item = sentRow(
+          action.cards.flatMap(({ id }) => own.get(id) ?? []),
+          `sent-${rows}`,
+          rows,
+        );
         pushThreadEvent({
           id: `event-${rows}`,
           type: "turn-item.updated",
