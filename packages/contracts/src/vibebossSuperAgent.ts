@@ -87,11 +87,63 @@ export function superAgentLevel(finished: ReadonlyArray<TaskCardSize>): SuperAge
   return { level, points: left, target: target(level) };
 }
 
+export const SUPER_AGENT_CHAPTERS = ["manner", "about", "story"] as const;
+/** manner is how it works, about is the user's personal memory, story is what they did together. */
+export const SuperAgentChapter = Schema.Literals(SUPER_AGENT_CHAPTERS);
+export type SuperAgentChapter = typeof SuperAgentChapter.Type;
+
+/** The memories its first memory is made from, in reading order, then saving the result. */
+export const SUPER_AGENT_SETUP_STEPS = [
+  "personal",
+  "rules",
+  "lessons",
+  "projects",
+  "saving",
+] as const;
+export const SuperAgentSetupStep = Schema.Literals(SUPER_AGENT_SETUP_STEPS);
+export type SuperAgentSetupStep = typeof SuperAgentSetupStep.Type;
+export const SuperAgentSetup = Schema.Struct({
+  phase: Schema.Literals(["new", "running", "failed", "done"]),
+  /** The introduction stays up until the user goes in, also over a refresh and on other screens. */
+  entered: Schema.Boolean,
+  /** Finished steps with how many memories each one held. A retry goes on from here. */
+  finished: Schema.Array(
+    Schema.Struct({ step: SuperAgentSetupStep, count: Schema.optionalKey(NonNegativeInt) }),
+  ),
+  /** What it remembers so far, for the user to read along. */
+  notes: Schema.Array(
+    Schema.Struct({
+      chapter: SuperAgentChapter,
+      text: Schema.String,
+      source: Schema.Union([
+        Schema.Struct({ kind: Schema.Literals(["personal", "rules", "lessons"]) }),
+        Schema.Struct({ kind: Schema.Literal("project"), title: Schema.String }),
+      ]),
+    }),
+  ),
+  failure: Schema.optionalKey(
+    Schema.Struct({
+      reason: Schema.Literals(["quota", "unavailable", "interrupted", "failed"]),
+      provider: Schema.optionalKey(Schema.String),
+      resetsAt: Schema.optionalKey(IsoDateTime),
+    }),
+  ),
+});
+export type SuperAgentSetup = typeof SuperAgentSetup.Type;
+export const NEW_SUPER_AGENT_SETUP: SuperAgentSetup = {
+  phase: "new",
+  entered: false,
+  finished: [],
+  notes: [],
+};
+
 export const SuperAgentState = Schema.Struct({
   revision: NonNegativeInt,
   /** Null until someone opens the Super Agent for the first time. */
   host: Schema.NullOr(SuperAgentHost),
   firstOpenedAt: Schema.optionalKey(IsoDateTime),
+  /** The first visit: introduction, first memory, then the normal page. Always sent by the server. */
+  setup: Schema.optionalKey(SuperAgentSetup),
   /** Both null on machines that are not the host. */
   projectId: Schema.NullOr(ProjectId),
   threadId: Schema.NullOr(ThreadId),
@@ -119,10 +171,6 @@ export const SuperAgentState = Schema.Struct({
 });
 export type SuperAgentState = typeof SuperAgentState.Type;
 
-export const SUPER_AGENT_CHAPTERS = ["manner", "about", "story"] as const;
-/** manner is how it works, about is the user's personal memory, story is what they did together. */
-export const SuperAgentChapter = Schema.Literals(SUPER_AGENT_CHAPTERS);
-export type SuperAgentChapter = typeof SuperAgentChapter.Type;
 export const SuperAgentPassage = Schema.Struct({
   id: Id,
   /** `==word==` marks what to highlight. Nothing is highlighted without marks. */
@@ -188,6 +236,7 @@ export class SuperAgentError extends Schema.TaggedError<SuperAgentError>()("Supe
 export const SUPER_AGENT_METHODS = {
   vibebossSuperAgentSubscribe: "vibeboss.superAgent.subscribe",
   vibebossSuperAgentOpen: "vibeboss.superAgent.open",
+  vibebossSuperAgentSetup: "vibeboss.superAgent.setup",
   vibebossSuperAgentConfigure: "vibeboss.superAgent.configure",
   vibebossSuperAgentClaimHost: "vibeboss.superAgent.claimHost",
   vibebossSuperAgentReleaseHost: "vibeboss.superAgent.releaseHost",
@@ -210,6 +259,14 @@ export const superAgentRpcs = [
   }),
   /** Creates the project folder and thread on first use. Fails with not_host elsewhere. */
   Rpc.make(SUPER_AGENT_METHODS.vibebossSuperAgentOpen, { payload: Empty, ...state }),
+  /**
+   * `start` makes the first memory in the background, or goes on after a failure. Progress arrives
+   * with the state. `enter` goes to the normal page, also when the memory is not finished.
+   */
+  Rpc.make(SUPER_AGENT_METHODS.vibebossSuperAgentSetup, {
+    payload: Schema.Struct({ action: Schema.Literals(["start", "enter"]) }),
+    ...state,
+  }),
   Rpc.make(SUPER_AGENT_METHODS.vibebossSuperAgentConfigure, {
     payload: Schema.Struct({
       robot: Schema.optionalKey(SuperAgentRobot),

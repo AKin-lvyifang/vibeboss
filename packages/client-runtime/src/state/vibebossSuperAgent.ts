@@ -19,6 +19,10 @@ export function createSuperAgentAtoms<R, E>(runtime: Atom.AtomRuntime<Environmen
       label: "vibeboss:superAgent.open",
       tag: WS_METHODS.vibebossSuperAgentOpen,
     }),
+    setup: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:superAgent.setup",
+      tag: WS_METHODS.vibebossSuperAgentSetup,
+    }),
     configure: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:superAgent.configure",
       tag: WS_METHODS.vibebossSuperAgentConfigure,

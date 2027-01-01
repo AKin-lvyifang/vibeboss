@@ -211,6 +211,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
           ).pipe(Stream.changesWith((a, b) => a.revision === b.revision));
         }),
       ),
+    [M.vibebossSuperAgentSetup]: unavailable,
     [M.vibebossSuperAgentConfigure]: Effect.fn("SuperAgent.configure")(function* (input) {
       if (service) {
         const config = yield* state;

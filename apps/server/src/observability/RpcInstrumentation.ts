@@ -321,6 +321,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossTaskCardsActOnRecord]: "server",
   [WS_METHODS.vibebossSuperAgentSubscribe]: "server",
   [WS_METHODS.vibebossSuperAgentOpen]: "server",
+  [WS_METHODS.vibebossSuperAgentSetup]: "server",
   [WS_METHODS.vibebossSuperAgentConfigure]: "server",
   [WS_METHODS.vibebossSuperAgentClaimHost]: "server",
   [WS_METHODS.vibebossSuperAgentReleaseHost]: "server",
