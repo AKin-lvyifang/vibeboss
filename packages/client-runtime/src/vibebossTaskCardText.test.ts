@@ -286,6 +286,9 @@ it("words the answers the server offers itself", () => {
   const approve = { id: "approve", label: null };
   expect(taskCardAnswerLabel(approve, { gate: "plan" })).toBe("Approve");
   expect(taskCardAnswerLabel(approve, { gate: "approve" })).toBe("Allow");
+  const hold = { id: "hold", label: null };
+  expect(taskCardAnswerLabel(hold, { gate: "ship" })).toBe("Not yet");
+  expect(taskCardAnswerLabel(hold, { gate: "merge" })).toBe("Not now");
 });
 
 it("says where a card will stop, in the order it gets there", () => {

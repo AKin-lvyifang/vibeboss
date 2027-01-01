@@ -433,6 +433,9 @@ export function taskCardAnswerLabel(
     if (count === 2) return resolve(msg("Use the two designs"));
     return resolve(msg("Use what came back"));
   }
+  if (id === "hold" && ask?.gate === "ship") {
+    return resolve(msg({ context: "put a release off" })`Not yet`);
+  }
   if (id === "approve" && ask?.gate === "approve") {
     return resolve(msg({ context: "answer to a permission request" })`Allow`);
   }
