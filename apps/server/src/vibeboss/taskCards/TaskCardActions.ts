@@ -871,8 +871,14 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           return delay ? Model.withUndo(s, next, at, id) : next;
         }
         if (answer || kind === "adopt") {
+          // Of two options the lead worded itself, the one that is not consent is a no.
+          const refused =
+            !!option &&
+            !!s.ask?.agree &&
+            s.ask.options.length === 2 &&
+            input.optionId !== s.ask.agree;
           if (
-            (input.optionId === "hold" && s.ask?.gate === "ship") ||
+            (s.ask?.gate === "ship" && (input.optionId === "hold" || refused)) ||
             (input.optionId === "reject" &&
               s.ask?.gate === "approve" &&
               Model.currentStep(s.steps)?.gate === "ship")

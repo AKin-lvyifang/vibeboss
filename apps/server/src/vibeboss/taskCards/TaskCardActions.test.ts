@@ -791,6 +791,31 @@ it.effect("permits short ordinary answers but never attributes a fragment to the
     expect(sent).toMatchObject([{ user: true }]);
   }).pipe(Effect.provide(db)),
 );
+it.effect.each(["不上线", "上线"])(
+  "a worded release answer %s holds or releases the card",
+  (label) =>
+    Effect.gen(function* () {
+      const { api, store, ops } = yield* fixture;
+      yield* store.create(active);
+      yield* api.update(owner, {
+        size: "large",
+        expectedRevision: 1,
+        steps: [{ title: "上线", gate: "ship" }],
+        ask: { gate: "ship", question: "上线吗", options: ["上线", "不上线"], agree: "上线" },
+      });
+      const ask = (yield* store.get("a")).ask!;
+      yield* ops.card({
+        kind: "answer",
+        cardId: "a",
+        requestId: "worded",
+        input: { askId: ask.id, optionId: ask.options.find((o) => o.label === label)!.id },
+      });
+      const c = yield* store.get("a");
+      expect([c.stage, c.waiting?.reason, c.grants.length]).toEqual(
+        label === "上线" ? ["active", undefined, 1] : ["waiting", "hold", 0],
+      );
+    }).pipe(Effect.provide(db)),
+);
 it.effect("only the chosen plan approval permits finishing, while text remains quotable", () =>
   Effect.gen(function* () {
     const { api, store, ops } = yield* fixture;
