@@ -545,16 +545,15 @@ export const TaskCardRecord = Schema.Struct({
   recordId: Id,
   threadId: ThreadId,
   revision: NonNegativeInt,
-  /** The last click on this row did not get through. The row is as it was before it. */
-  deliveryError: Schema.optionalKey(Schema.Literals(["withdraw", "choose", "move"])),
+  deliveryError: Schema.optionalKey(Schema.Literals(["withdraw", "choose"])),
   body: Schema.Union([
     /** One or more cards, drafts and ideas alike. */
     Schema.Struct({
       kind: Schema.Literal("cards"),
       cards: Schema.Array(RecordCard),
-      planVersion: Schema.optionalKey(PositiveInt),
-      /** Shown because these drafts were sent out: with the button, or by what the user wrote. */
+      /** A new row after dispatch by button or by an explicit reply. */
       sent: Schema.optionalKey(Schema.Literals(["click", "reply"])),
+      planVersion: Schema.optionalKey(PositiveInt),
     }),
     /** What the lead did to its card's steps, in its own thread. */
     Schema.Struct({
@@ -855,14 +854,14 @@ export const taskCardRpcs = [
       recordId: Id,
       clientRequestId: Id,
       action: Schema.Union([
+        /** Append a single row containing successful dispatches in the original order. */
+        Schema.Struct({ kind: Schema.Literal("sent"), cards: Schema.Array(TaskCardRef) }),
         /** Answers "which one do you mean?". Null means it is a new one. */
         Schema.Struct({ kind: Schema.Literal("choose"), card: Schema.NullOr(TaskCardRef) }),
         /** Takes back a sentence passed on to a card, sends it again, or passes it to another one. */
         Schema.Struct({ kind: Schema.Literal("withdraw") }),
         Schema.Struct({ kind: Schema.Literal("resend") }),
         Schema.Struct({ kind: Schema.Literal("move"), card: TaskCardRef }),
-        /** The button on these drafts sent them out: shows them again, below the user's "OK". */
-        Schema.Struct({ kind: Schema.Literal("sent"), cards: Schema.Array(TaskCardRef) }),
       ]),
     }),
     success: TaskCardRecord,

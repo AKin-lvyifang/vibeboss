@@ -1402,7 +1402,9 @@ button.node {
 .chatBody {
   min-height: 0;
   flex: 1;
-  margin-top: 8px;
+  /* Room for the focus ring of "more", which would cover its last character. */
+  margin: 8px -4px 0 0;
+  padding-right: 4px;
   overflow: hidden;
   color: color-mix(in srgb, var(--foreground) 74%, transparent);
   font-size: 13px;
@@ -1421,7 +1423,7 @@ button.node {
   bottom: 0;
   height: 20px;
   cursor: pointer;
-  padding: 0 0 0 28px;
+  padding: 0 4px 0 28px;
   background: linear-gradient(90deg, transparent, var(--card) 24px);
   color: var(--info-foreground);
   font-size: 12px;
@@ -1431,6 +1433,11 @@ button.node {
   &[data-steps] {
     top: 71px;
     bottom: auto;
+  }
+  &:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
   }
   &:hover {
     text-decoration: underline;

@@ -109,12 +109,12 @@
 .said {
   display: flex;
   justify-content: flex-end;
-  margin-bottom: 22px;
+  margin: 3px 0 16px;
 
   & > div {
     padding: 12px;
     border-radius: 16px;
-    background: var(--message);
+    background: var(--message-surface);
     color: var(--message-foreground);
     font-size: 14px;
     line-height: 22.75px;
@@ -178,6 +178,11 @@
 
 .cards {
   container-type: inline-size;
+
+  /* Sent out tasks stand as far apart as messages of their own. */
+  &[data-sent] > * + * {
+    margin-top: 20px;
+  }
 }
 .idea {
   position: relative;

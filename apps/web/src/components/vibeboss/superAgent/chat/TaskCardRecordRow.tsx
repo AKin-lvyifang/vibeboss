@@ -144,7 +144,7 @@ function CardsRow({ chat, record, body }: RowProps<"cards">) {
   return (
     <>
       {body.sent === "click" && <SaidOk />}
-      <div className={css.cards}>
+      <div className={css.cards} data-sent={body.sent}>
         {parts.map((part) => (
           <CardPart
             key={part.kind === "sent" ? "sent" : taskCardKey(part.card.environmentId, part.card.id)}
@@ -332,10 +332,8 @@ function DeliveryError({ record: { deliveryError } }: { readonly record: TaskCar
     <span className={css.problem} role="alert">
       {deliveryError === "withdraw" ? (
         <T>Could not be taken back. Please try again</T>
-      ) : deliveryError === "choose" ? (
-        <T>Your choice did not arrive. Please try again</T>
       ) : (
-        <T>Not moved to another task. Please try again</T>
+        <T>Your choice did not arrive. Please try again</T>
       )}
     </span>
   );
