@@ -97,6 +97,13 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows[0]),
       Effect.mapError(failure),
     );
+  // The host has no local card row for a task opened on a peer.
+  const lastPeerOpen = sql<{
+    at: string;
+  }>`SELECT at FROM vibeboss_task_card_log WHERE kind='peerOpen' ORDER BY at DESC LIMIT 1`.pipe(
+    Effect.map((rows) => rows[0]?.at),
+    Effect.mapError(failure),
+  );
   // A click can answer the host's notification without creating a chat message.
   const lastButtonReply = sql<{ seq: number }>`SELECT l.seq FROM vibeboss_task_card_log l
     JOIN vibeboss_task_cards c ON l.card_id=c.id
@@ -285,6 +292,8 @@ export const make = Effect.gen(function* () {
       next = Struct.omit(next, ["autoStarted"]);
     if (next.meta?.automatic && (next.stage === "done" || next.stage === "dropped"))
       next = { ...next, meta: Struct.omit(next.meta, ["automatic"]) };
+    if (Model.toCard(next).status !== Model.toCard(old).status)
+      next = { ...next, meta: { ...next.meta, statusRevision: old.revision + 1 } };
     const draftChanged =
       old.stage === "draft" &&
       old.description !== next.description &&
@@ -543,7 +552,12 @@ export const make = Effect.gen(function* () {
     return row
       ? (
           parse(row.body) as {
-            input: { source?: Model.Source; messages?: readonly Model.Source[] };
+            input: {
+              id: string;
+              text: string;
+              source?: Model.Source;
+              messages?: readonly Model.Source[];
+            };
           }
         ).input
       : undefined;
@@ -653,6 +667,7 @@ export const make = Effect.gen(function* () {
     updateDeferred,
     settings,
     lastButtonReply,
+    lastPeerOpen,
     saveSettings,
     edits,
     mergeSettings,

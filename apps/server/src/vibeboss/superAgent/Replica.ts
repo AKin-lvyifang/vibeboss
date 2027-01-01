@@ -42,6 +42,7 @@ export const Snapshot = Schema.Struct({
   log: Schema.optionalKey(Profile.ProfileLog),
   current: Schema.String,
   decisions: Schema.String,
+  pendingMerge: Schema.optionalKey(Schema.String),
   recent: Schema.Array(Message).check(Schema.isMaxLength(20)),
   cleared: Schema.NullOr(MessageId),
 });
@@ -104,12 +105,19 @@ export const messages = Effect.fn("SuperAgent.messages")(function* (
       }
       const image =
         item.type === "user_message" && item.attachments.some((a) => a.type === "image");
-      if (item.text.trim() || image) {
+      const files =
+        item.type === "user_message"
+          ? item.attachments
+              .filter((a) => a.type === "file")
+              .map((a) => "（文件 " + a.name + " 在" + label + "电脑上）")
+              .join("")
+          : "";
+      if (item.text.trim() || image || files) {
         const row = {
           ordinal: item.ordinal,
           id: item.messageId,
           role: item.type === "user_message" ? ("user" as const) : ("assistant" as const),
-          text: item.text.slice(0, 200000) + (image ? "（图片在" + label + "电脑上）" : ""),
+          text: item.text.slice(0, 200000) + (image ? "（图片在" + label + "电脑上）" : "") + files,
           createdAt: DateTime.formatIso(item.startedAt ?? item.updatedAt),
         };
         bytes += Buffer.byteLength(json(row)) + 1;
@@ -146,8 +154,12 @@ export const make = Effect.fn("SuperAgent.replica")(function* (
   const snapshotFor = Effect.fn("SuperAgent.snapshot")(function* (onlyHost: boolean) {
     const state = yield* host.agent.state;
     if (!state.host || (onlyHost && state.host.environmentId !== self)) return null;
+    const pending = yield* sql<{
+      merge: string;
+    }>`SELECT json_extract(pending,'$.merge') AS merge FROM vibeboss_super_agent_peer WHERE json_extract(pending,'$.merge')<>''`;
     return {
       host: state.host,
+      ...(pending.length ? { pendingMerge: pending.map((r) => r.merge).join("\n") } : {}),
       firstOpenedAt: state.firstOpenedAt ?? state.host.claimedAt,
       ...Struct.pick(state, ["modelSelection", "robot", "robotChosen", "autoStart"]),
       log: yield* host.profile.exportLog,
@@ -226,7 +238,7 @@ export const make = Effect.fn("SuperAgent.replica")(function* (
       if (state.handover?.phase === "preparing") return;
       if (snapshot && wins(snapshot.host, state.host)) {
         if (state.host?.environmentId === self && state.threadId === threadId)
-          yield* sql`UPDATE vibeboss_super_agent_peer SET pending=${json({ retired: state.host })} WHERE peer=${from}`;
+          yield* sql`UPDATE vibeboss_super_agent_peer SET pending=json_set(COALESCE(pending,'{}'),'$.retired',json(${json(state.host)})) WHERE peer=${from}`;
         yield* host.agent.update((s) => ({
           ...Struct.omit(s, ["handover"]),
           host: snapshot.host,

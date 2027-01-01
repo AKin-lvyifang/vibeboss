@@ -240,7 +240,10 @@ export const make = Effect.fn("SuperAgent.move")(function* (
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* save({ move, phase: "ready" });
-        const recent = { reset: true };
+        const recent = {
+          reset: true,
+          ...(snapshot.pendingMerge ? { merge: snapshot.pendingMerge } : {}),
+        };
         yield* sql`UPDATE vibeboss_super_agent_peer SET pending=${json(recent)} WHERE peer=${move.to}`;
         yield* agent.update((s) => ({ ...s, ...config }));
       }),

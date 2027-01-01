@@ -53,7 +53,7 @@ import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/Codex
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { TaskCardRecord } from "@t3tools/contracts/vibebossTaskCards";
+import { TASK_CARD_METHODS, type TaskCardRecord } from "@t3tools/contracts/vibebossTaskCards";
 import * as Actions from "../taskCards/TaskCardActions.ts";
 import type { Source } from "../taskCards/TaskCardModel.ts";
 import * as Cards from "../taskCards/TaskCards.ts";
@@ -122,6 +122,7 @@ const machine = Effect.fn("Hosts.machine")(function* (
     loseCommit: false,
     loseCard: false,
     autoPosts: 0,
+    refreshed: [] as string[],
     failNotice: false,
     fallback: "",
     probeAt: 0,
@@ -151,7 +152,8 @@ const machine = Effect.fn("Hosts.machine")(function* (
     if (
       net.loseCard &&
       init?.body &&
-      (auto || new TextDecoder().decode(init.body as Uint8Array).includes('"action":"cardRun"'))
+      (auto ||
+        /"action":"card(Run|Withdraw)"/u.test(new TextDecoder().decode(init.body as Uint8Array)))
     ) {
       return next(input, init).then(async (response) => {
         await response.text();
@@ -227,16 +229,19 @@ const machine = Effect.fn("Hosts.machine")(function* (
       const extraSources: Source[] = [];
       const io: Actions.Ports = {
         environmentId: descriptor.environmentId,
-        prepare: (_c, id) =>
-          Effect.succeed({
-            threadId: ThreadId.make("lead-" + id),
-            usageLimits: {
-              checkedAt: "2026-12-31T12:00:00.000Z",
-              windows: [{ id: "w", kind: "weekly" as const, label: "W", usedPercent: 30 }],
-            },
-            create: Effect.sync(() => {
-              starts.push(id);
-            }),
+        prepare: (card, id, _provider, automatic) =>
+          Effect.gen(function* () {
+            if (automatic) net.refreshed.push(card.id);
+            return {
+              threadId: ThreadId.make("lead-" + id),
+              usageLimits: {
+                checkedAt: yield* Actions.now,
+                windows: [{ id: "w", kind: "weekly" as const, label: "W", usedPercent: 30 }],
+              },
+              create: Effect.sync(() => {
+                starts.push(id);
+              }),
+            };
           }),
         origin: () => Effect.sync(() => ({ messages: [source, ...extraSources] })),
         send: (m) =>
@@ -249,9 +254,13 @@ const machine = Effect.fn("Hosts.machine")(function* (
                 : Effect.void,
             ),
           ),
+        remoteRecord: (op) => cards.agent.peerTasks()!.record(op),
+        readRecord: (_, id) => Effect.succeed(records.findLast((r) => r.recordId === id)!),
         record: (r) =>
           Effect.sync(() => {
-            records.push(r);
+            // The live timeline ignores an already-published revision of a record.
+            if (!records.some((old) => old.recordId === r.recordId && old.revision >= r.revision))
+              records.push(r);
           }),
         projects: Effect.succeed([{ id: ProjectId.make("docs-" + label), title: "Docs" }]),
         stop: () => Effect.void,
@@ -431,7 +440,7 @@ const message = (id: string) => ({
   createdBy: "user" as const,
   creationSource: "web" as const,
 });
-const firstNote = Effect.fn("Hosts.firstNote")(function* (machine: Machine) {
+const firstNote = Effect.fn("Hosts.firstNote")(function* (machine: Pick<Machine, "host">) {
   const cmd = yield* machine.host.intake(message("next"));
   expect(cmd.freshContext).toBe(true);
   return yield* machine.host.prepare(
@@ -1326,9 +1335,12 @@ it.live("S5b 10: a peer with only S5a is never sent task operations", () =>
   ),
 );
 
-it.live(
-  "S5b 6: transfers the actual image bytes via the signed handoff upload before dispatch",
-  () =>
+it.live.each([
+  { name: "S5b 6", earlierTurn: false },
+  { name: "R41 5", earlierTurn: true },
+])(
+  "$name: transfers the actual image bytes via the signed handoff upload before dispatch",
+  ({ earlierTurn }) =>
     forPair(
       Effect.gen(function* () {
         const a = yield* machine("A"),
@@ -1354,6 +1366,41 @@ it.live(
             attachment,
           })!;
         yield* fs.writeFile(path(a, image), png);
+        if (earlierTurn) {
+          const previous = yield* assign(a, b);
+          const old = {
+            ...a.source,
+            createdAt: previous.createdAt,
+            attachments: [{ ...image, id: "missing-old-image" }],
+          };
+          const earlier = {
+            ...a.source,
+            messageId: MessageId.make("previous-turn-image"),
+            text: "",
+            attachments: [image],
+            runId: RunId.make("previous-turn"),
+          };
+          a.source.messageId = MessageId.make("later-instruction");
+          a.source.runId = RunId.make("later-turn");
+          a.source.text = "放在左上角，开始吧";
+          a.io.origin = (_, recent, since) =>
+            Effect.succeed({
+              messages: recent
+                ? [...(since && since >= previous.createdAt ? [] : [old]), earlier, a.source]
+                : [a.source],
+            });
+          const next = yield* a.peer.tasks.run(inbox, {
+            kind: "open",
+            input: { ...order(b).input, clientRequestId: "second", notSameAs: [previous.id] },
+          });
+          const sent = b.sent.at(-1)?.attachments ?? [];
+          expect(sent.map((f) => f.name)).toEqual(["map.png"]);
+          expect(Buffer.from(yield* fs.readFile(path(b, sent[0]!)))).toEqual(png);
+          expect(
+            (yield* b.cards.store.get(next.cards[0]!.id)).meta?.sources?.map((m) => m.messageId),
+          ).toEqual(["previous-turn-image", "later-instruction"]);
+          return;
+        }
         a.source.attachments = [image];
         const c = yield* assign(a, b);
         const received = b.sent[0]?.attachments?.[0];
@@ -1664,6 +1711,8 @@ it.live(
           yield* TestClock.adjust("1 hour");
           yield* a.peer.tick;
           expect(a.net.autoPosts).toBe(2);
+          expect(a.net.refreshed).toEqual([]);
+          expect(b.net.refreshed).toEqual([remote.id]);
           expect(b.starts).toHaveLength(1);
           expect(b.sent.filter((m) => m.threadId !== threadId)).toHaveLength(1);
           yield* TestClock.adjust("1 hour");
@@ -1701,6 +1750,429 @@ it.live(
             b.sent.filter((m) => m.text.endsWith("23:00 自动开始，之前确认过要做。")),
           ).toHaveLength(1);
         }).pipe(Effect.provide(TestClock.layer()));
+      }),
+    ),
+);
+
+it.live(
+  "R41 10: progress, read and PR sync cannot replay a question or completion on either computer",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        for (const node of [b, a]) {
+          const { id } = yield* work(node, "notification-" + node.id);
+          const count = () =>
+            a.sent.filter((m) => m.text.includes("notification-" + node.id)).length;
+          const sync = () => a.peer.exchange(b.id);
+          yield* ask(node, id);
+          yield* sync();
+          yield* sync();
+          expect(count()).toBe(1);
+          for (let i = 1; i <= 5; i++) {
+            yield* node.cards.store.change({ kind: "step", input: { id } }, (c) => ({
+              ...c,
+              unread: true,
+              steps: [...c.steps, { id: String(i), title: "step", state: "done", ask: false }],
+            }));
+            yield* sync();
+          }
+          yield* node.cards.store.change({ kind: "markRead", input: { id } }, (c) => ({
+            ...c,
+            unread: false,
+          }));
+          yield* sync();
+          yield* node.cards.store.change({ kind: "sync", input: { id } }, (c) => ({
+            ...c,
+            pullRequests: [
+              {
+                host: "github.com",
+                repository: "team/app",
+                number: 1,
+                headSha: "one",
+                state: "open",
+                title: "PR",
+                url: "url",
+                headBranch: "dev",
+                baseBranch: "main",
+                checks: null,
+                changedFiles: null,
+                additions: null,
+                deletions: null,
+              },
+            ],
+          }));
+          yield* sync();
+          expect(count()).toBe(1);
+          yield* node.cards.store.change({ kind: "question", input: { id } }, (c) => ({
+            ...c,
+            ask: { ...c.ask!, id: "q2" },
+          }));
+          yield* sync();
+          expect(count()).toBe(2);
+          yield* done(node, id);
+          yield* sync();
+          yield* node.cards.store.change({ kind: "update", input: { id } }, (c) => ({
+            ...c,
+            unread: false,
+          }));
+          yield* sync();
+          expect(count()).toBe(3);
+        }
+      }),
+    ),
+);
+it.live("R41 10: a conflict or failed check that comes back is told again on either computer", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      for (const node of [b, a]) {
+        const { id } = yield* work(node, "again-" + node.id);
+        const count = () => a.sent.filter((m) => m.text.includes("again-" + node.id)).length;
+        const pr = (state: "open" | "conflict" | "checksFailed") =>
+          node.cards.store
+            .change({ kind: "sync", input: { id } }, (c) => ({
+              ...c,
+              stage: "active",
+              pullRequests: [
+                {
+                  host: "github.com",
+                  repository: "team/app",
+                  number: 1,
+                  headSha: "same",
+                  state,
+                  title: "PR",
+                  url: "url",
+                  headBranch: "dev",
+                  baseBranch: "main",
+                  checks: null,
+                  changedFiles: null,
+                  additions: null,
+                  deletions: null,
+                },
+              ],
+            }))
+            .pipe(Effect.andThen(a.peer.exchange(b.id)));
+        let told = 0;
+        for (const state of ["conflict", "checksFailed"] as const) {
+          yield* pr("open");
+          yield* pr(state);
+          yield* pr(state);
+          expect(count()).toBe(++told);
+          yield* pr("open");
+          yield* pr(state);
+          expect(count()).toBe(++told);
+        }
+      }
+    }),
+  ),
+);
+it.live.each(["read-only", "expired"] as const)(
+  "R41 8: ignore %s peers when electing the first host",
+  (access) =>
+    forPair(
+      Effect.gen(function* () {
+        const a = yield* machine("A"),
+          b = yield* machine("B");
+        if (access === "read-only") {
+          const token = yield* a.auth.issuePairingCredential({ access, purpose: "peer-link" });
+          yield* b.links.link({ url: a.url, pairingCode: token.credential, access });
+        } else {
+          yield* pair(b, a);
+          yield* Context.get(
+            b.ctx,
+            SqlClient.SqlClient,
+          )`UPDATE peer_environment_links SET expires_at='2000-01-01T00:00:00.000Z'`;
+        }
+        expect((yield* b.open()).host?.environmentId).toBe(b.id);
+        expect((yield* a.state).host).toBeNull();
+      }),
+    ),
+);
+
+it.live(
+  "R41 11: file-only message preserves original id, time and file location after a move",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const messageId = MessageId.make("only-file");
+        const createdAt = "2026-12-01T10:00:00.000Z";
+        yield* Context.get(a.ctx, EventSinkV2).write({
+          events: importedMessageEvents({
+            prefix: "test",
+            threadId,
+            index: 0,
+            messageId,
+            message: {
+              role: "user",
+              text: "",
+              createdAt,
+              attachments: [
+                {
+                  type: "file",
+                  id: "only",
+                  name: "报价.pdf",
+                  mimeType: "application/pdf",
+                  sizeBytes: 2,
+                },
+              ],
+            },
+          }),
+        });
+        expect(
+          (yield* a.host.projections.getMessagesById(threadId, [messageId])).has(messageId),
+        ).toBe(true);
+        yield* b.claim(request(1));
+        expect((yield* Replica.messages(b.host, 2)).recent).toMatchObject([
+          { id: messageId, createdAt, text: "（文件 报价.pdf 在A电脑上）" },
+        ]);
+      }),
+    ),
+);
+it.live(
+  "R41 9: memory reconciliation survives an immediate return move until delivery succeeds",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        a.net.online = b.net.online = false;
+        yield* a.host.profile.write({ path: "current.md", content: "home workflow" });
+        yield* a.stop;
+        yield* b.claim(request(1, true));
+        yield* b.host.profile.write({ path: "current.md", content: "office workflow" });
+        const back = yield* a.restart;
+        a.net.online = b.net.online = true;
+        yield* back.peer.exchange(b.id);
+        yield* back.claim(request(2));
+        const readMerge = Context.get(a.ctx, SqlClient.SqlClient)<{
+          merge: string | null;
+        }>`SELECT json_extract(pending,'$.merge') AS merge FROM vibeboss_super_agent_peer WHERE peer=${b.id}`;
+        expect((yield* readMerge)[0]?.merge).toContain("home workflow");
+        const first = yield* firstNote(back);
+        expect(first?.note).toContain("home workflow");
+        expect(first?.note).toContain("office workflow");
+        expect((yield* readMerge)[0]?.merge).toContain("office workflow");
+        yield* first!.accepted;
+        expect((yield* readMerge)[0]?.merge).toBeNull();
+      }),
+    ),
+);
+
+it.live("R41 reply: show the dispatched card only on the host, once even on replay", () =>
+  forPair(
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      const draft = (yield* a.peer.tasks.run(inbox, {
+        kind: "open",
+        input: { ...order(b).input, confirmFirst: true },
+      })).cards[0]!;
+      expect(draft.status).toBe("draft");
+      const cmd = {
+        kind: "update",
+        input: {
+          environmentId: b.id,
+          card: draft.id,
+          clientRequestId: "dispatch-reply",
+          send: true,
+        },
+      } as const;
+      a.net.online = false;
+      yield* Effect.flip(a.peer.tasks.run(inbox, cmd));
+      a.net.online = true;
+      const prepare = b.io.prepare;
+      b.io.prepare = () => Effect.fail(Actions.error("failed", "no lead"));
+      yield* Effect.flip(
+        a.peer.tasks.run(inbox, { ...cmd, input: { ...cmd.input, clientRequestId: "failed" } }),
+      );
+      expect(a.records).toHaveLength(1);
+      b.io.prepare = prepare;
+      const dispatched = yield* a.peer.tasks.run(inbox, cmd);
+      expect(dispatched.cards[0]?.status).toBe("running");
+      yield* a.peer.tasks.run(inbox, cmd);
+      expect(b.starts).toHaveLength(1);
+      expect(a.records).toHaveLength(2);
+      expect(a.records[1]?.body).toMatchObject({
+        kind: "cards",
+        cards: [{ id: draft.id, environmentId: b.id }],
+        sent: "reply",
+      });
+      expect(b.records).toHaveLength(0);
+    }),
+  ),
+);
+
+const actOnRecord = (machine: Machine) =>
+  Cards.connection(
+    machine.cards.store,
+    {
+      canMerge: false,
+      lead: () => Effect.fail(Actions.error("forbidden", "not a lead")),
+      projectTitle: () => Effect.succeed("Docs"),
+    },
+    machine.executor,
+  )[TASK_CARD_METHODS.vibebossTaskCardsActOnRecord];
+
+it.live(
+  "R41 4: a remote withdrawal cancels the queued merge and grant once, only after confirmation",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const c = yield* assign(a, b);
+        a.source.messageId = MessageId.make("approved");
+        a.source.text = "做完就合并";
+        yield* a.peer.tasks.run(inbox, {
+          kind: "update",
+          input: {
+            environmentId: b.id,
+            card: c.id,
+            tell: a.source.text,
+            clientRequestId: "tell-merge",
+            allow: [{ gate: "merge", quote: a.source.text, standing: true }],
+          },
+        });
+        const row = a.records.at(-1)!;
+        expect(row.body).toMatchObject({ kind: "forward", state: "sent" });
+        const before = yield* b.cards.store.change(
+          { kind: "queued", input: { id: c.id } },
+          (s, at) => ({
+            ...s,
+            qa: {
+              at,
+              planVersion: s.planVersion,
+              verdict: "passed",
+              commits: ["a"],
+              selfChecked: false,
+              unverified: [],
+            },
+            meta: {
+              ...s.meta,
+              merges: [
+                {
+                  id: "queued-1",
+                  state: "waiting",
+                  approved: true,
+                  number: 1,
+                  projectId: s.projectId!,
+                  host: "github.com",
+                  repository: "org/test",
+                  expectedHeadSha: "a",
+                  pins: [{ number: 1, headSha: "a", baseBranch: "main" }],
+                  planVersion: s.planVersion,
+                },
+              ],
+            },
+          }),
+        );
+        expect(before.meta?.merges).toHaveLength(1);
+        let cancelled = 0;
+        b.io.cancelMerge = () =>
+          Effect.sync(() => {
+            cancelled++;
+          });
+        const click = (clientRequestId: string) =>
+          actOnRecord(a)({
+            threadId,
+            recordId: row.recordId,
+            clientRequestId,
+            action: { kind: "withdraw" },
+          });
+        a.net.online = false;
+        const error = yield* Effect.flip(click("offline-withdraw"));
+        expect(a.records.at(-1)).toMatchObject({
+          recordId: row.recordId,
+          deliveryError: "withdraw",
+          body: { state: "sent" },
+        });
+        expect(error.code).toBe("undelivered");
+        expect((yield* b.cards.store.get(c.id)).grants).toHaveLength(1);
+        expect(cancelled).toBe(0);
+        a.net.online = true;
+        a.net.loseCard = true;
+        yield* Effect.flip(click("lost-withdraw"));
+        expect(a.records.at(-1)?.body).toMatchObject({ state: "sent" });
+        const after = yield* b.cards.store.get(c.id);
+        expect(after.grants).toEqual([]);
+        expect(after.meta?.merges).toBeUndefined();
+        expect(after.meta?.sources?.map((s) => s.messageId)).toEqual(["message-A"]);
+        const done = yield* click("retry-withdraw");
+        expect(done.body).toMatchObject({ state: "withdrawn" });
+        expect(done.deliveryError).toBeUndefined();
+        expect(a.records.at(-1)).toEqual(done);
+        expect(cancelled).toBe(1);
+        expect(b.sent.filter((m) => m.text.includes("刚才那句作废"))).toHaveLength(1);
+        expect(b.records).toHaveLength(0);
+      }),
+    ),
+);
+
+it.live(
+  "R41 6: an offline remote choice stays open, then forwards the original turn to the selected lead once",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const c = yield* assign(a, b);
+        const second = (yield* a.peer.tasks.run(inbox, {
+          kind: "open",
+          input: { ...order(b).input, notSameAs: [], clientRequestId: "another" },
+        })).cards[0]!;
+        a.source.messageId = MessageId.make("select-original");
+        a.source.text = "把说明改成中文";
+        const original = { ...a.source };
+        yield* a.peer.tasks.run(inbox, {
+          kind: "read",
+          input: {
+            environmentId: b.id,
+            cards: [c.id, second.id],
+            show: "choose",
+            tell: original.text,
+          },
+        });
+        const row = a.records.at(-1)!;
+        a.io.origin = (_, ids) =>
+          Effect.succeed({
+            messages:
+              Array.isArray(ids) && ids.includes(original.messageId)
+                ? [original]
+                : [{ ...original, text: "后来的一句", messageId: MessageId.make("later") }],
+          });
+        const click = (clientRequestId: string, id = second.id) =>
+          actOnRecord(a)({
+            threadId,
+            recordId: row.recordId,
+            clientRequestId,
+            action: { kind: "choose", card: { environmentId: b.id, id } },
+          });
+        yield* Effect.flip(click("unknown", "not-offered"));
+        a.net.online = false;
+        const error = yield* Effect.flip(click("offline-choice"));
+        expect(a.records.at(-1)).toMatchObject({
+          recordId: row.recordId,
+          deliveryError: "choose",
+          body: { picked: null },
+        });
+        expect(error.code).toBe("undelivered");
+        expect(b.sent).toHaveLength(2);
+        a.net.online = true;
+        a.net.loseCard = true;
+        yield* Effect.flip(click("lost-choice"));
+        expect(a.records.at(-1)?.body).toMatchObject({ picked: null });
+        const done = yield* click("retry-choice");
+        expect(done.body).toMatchObject({ picked: second.id });
+        expect(done.deliveryError).toBeUndefined();
+        expect(a.records.at(-1)).toEqual(done);
+        expect(b.sent).toHaveLength(3);
+        expect(b.sent.at(-1)).toMatchObject({
+          threadId: second.leadThreadId,
+          user: true,
+          text: expect.stringContaining(original.text),
+        });
+        expect((yield* b.cards.store.get(second.id)).meta?.sources?.at(-1)?.messageId).toBe(
+          original.messageId,
+        );
+        expect(b.records).toHaveLength(0);
       }),
     ),
 );

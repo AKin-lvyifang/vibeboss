@@ -286,6 +286,7 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
     if (self !== to || from === self) return yield* Profile.error("conflict", "关联电脑不匹配。");
     yield* bind(session, from, request.action === "exchange");
     if (
+      request.action === "cardWithdraw" ||
       request.action === "cardReceipt" ||
       request.action === "cardRun" ||
       request.action === "cardAuto" ||
@@ -340,7 +341,11 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
   }).pipe(Effect.orElseSucceed(() => []));
   // Only the higher id calls across the link. Neither side waits on its own request.
   const elect = Effect.fn("SuperAgent.elect")(function* (candidate: SuperAgentHost) {
-    const lower = (yield* names).find((n) => n.environmentId < self);
+    const lower = yield* Effect.findFirst(yield* names, (n) =>
+      n.environmentId < self
+        ? linkDate(n.environmentId).pipe(Effect.map(Boolean))
+        : Effect.succeed(false),
+    ).pipe(Effect.map(Option.getOrUndefined), Effect.mapError(Profile.failed));
     if (!lower) return candidate;
     const to = lower.environmentId;
     return yield* Effect.gen(function* () {

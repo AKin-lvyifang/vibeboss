@@ -8,6 +8,7 @@ import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
 import {
   TaskCardError,
+  TaskCardId,
   TaskCardOpenInput,
   TaskCardReadInput,
   TaskCardUpdateInput,
@@ -60,6 +61,7 @@ export const Request = Schema.Union([
     id: TrimmedNonEmptyString,
     when: AutoStart.LocalMinute,
   }),
+  Schema.Struct({ action: Schema.Literal("cardWithdraw"), ...autoEnvelope, id: TaskCardId }),
   Schema.Struct({ action: Schema.Literal("cardReceipt"), ...envelope }),
   Schema.Struct({
     action: Schema.Literal("cardRun"),
@@ -76,12 +78,18 @@ export const Request = Schema.Union([
   }),
 ]);
 type Request = typeof Request.Type;
-const storedResult = Schema.decodeEffect(Schema.fromJsonString(TaskCardToolResult));
-const decode = Schema.decodeUnknownEffect(
-  Schema.Union([Schema.Null, TaskCardToolResult, TaskCardError]),
-);
+const PeerResult = Schema.Struct({
+  ...TaskCardToolResult.fields,
+  dispatched: Schema.optionalKey(Schema.Literal(true)),
+});
+const storedResult = Schema.decodeEffect(Schema.fromJsonString(PeerResult));
+const decode = Schema.decodeUnknownEffect(Schema.Union([Schema.Null, PeerResult, TaskCardError]));
 type Summaries = NonNullable<TaskCardToolResult["summaries"]>;
+const decodeWithdrawal = Schema.decodeUnknownEffect(
+  Schema.Union([Schema.Literal(true), TaskCardError]),
+);
 export interface Bridge {
+  record: NonNullable<Ports["remoteRecord"]>;
   run: (p: Tools.Caller, command: Command) => Result<TaskCardToolResult>;
   list: (i: TaskCardReadInput) => Result<Summaries>;
 }
@@ -178,6 +186,28 @@ export const make = Effect.fn("PeerCards.make")(function* (
       if (r.key !== AutoStart.key(r.id, r.when)) return yield* refused();
       return yield* AutoStart.launch(host, tools.executor, snapshot.autoStart, r.id, r.when);
     }
+    if (r.action === "cardWithdraw") {
+      const original = yield* host.store.forwarded(r.key);
+      if (
+        !original ||
+        original.id !== r.id ||
+        original.source?.environmentId !== r.from ||
+        original.source.threadId !== threadId
+      )
+        return yield* refused();
+      const id = "withdraw:" + r.key;
+      if (yield* host.store.receipt("apply:" + id)) yield* tools.executor.delivery(id);
+      else
+        yield* tools.executor.withdraw(
+          yield* host.store.get(r.id),
+          r.key,
+          r.key,
+          original,
+          original.text,
+          true,
+        );
+      return true;
+    }
     const old = yield* receipt(r.key, r.fingerprint);
     if (old || r.action === "cardReceipt") return old;
     const { command, key, sources } = r;
@@ -245,7 +275,20 @@ export const make = Effect.fn("PeerCards.make")(function* (
     );
     if (result.similar) yield* assets.undo;
     yield* assets.commit;
-    const output = { ...result, cards: result.cards.map((c) => ({ ...c, environmentId: self })) };
+    // A successful update can be just a forward. Only a dispatch receipt proves this request started work.
+    const card = result.cards[0];
+    const dispatched =
+      command.kind === "update" &&
+      command.input.send &&
+      card?.leadThreadId &&
+      (yield* sql`SELECT 1 FROM vibeboss_task_card_log WHERE kind='dispatch' AND request_id=${"apply:" + key} AND card_id=${card.id} AND state='done'`)
+        .length &&
+      !(yield* host.store.get(card.id)).undelivered;
+    const output = {
+      ...result,
+      cards: result.cards.map((c) => ({ ...c, environmentId: self })),
+      ...(dispatched ? { dispatched: true as const } : {}),
+    };
     if (command.kind !== "read") {
       const at = DateTime.formatIso(yield* DateTime.now);
       yield* sql`INSERT INTO vibeboss_task_card_log(kind,at,request_id,fingerprint,state,result,body) VALUES('peer',${at},${key},${r.fingerprint},'done',${json(output)},'{}')`;
@@ -291,9 +334,10 @@ export const make = Effect.fn("PeerCards.make")(function* (
       )
       .slice(0, 20);
   });
-  const run: Bridge["run"] = Effect.fn("PeerCards.run")(function* (
+  const runRequest = Effect.fn("PeerCards.run")(function* (
     p: Tools.Caller,
     input: Command,
+    choice?: readonly Model.Source[],
   ) {
     if (!tools) return yield* unavailable();
     const state = yield* host.agent.state;
@@ -349,10 +393,18 @@ export const make = Effect.fn("PeerCards.make")(function* (
       }
       let messages: readonly Model.Source[] = [];
       if (command.kind !== "read") {
-        const current = (yield* tools.io.origin(threadId)).messages;
+        const current =
+          command.kind === "open"
+            ? (yield* Tools.openSources(
+                p,
+                host.store,
+                tools.io,
+                yield* host.store.list(undefined, true),
+              )).sources
+            : (choice ?? (yield* tools.io.origin(threadId)).messages);
         const quoted = Tools.peerSources(current, command.input);
         if (!Array.isArray(quoted)) return yield* quoted;
-        // The text and a related image can be separate messages in the same turn.
+        // An open may refer to a picture sent in an earlier turn.
         messages =
           command.kind === "open" || command.input.tell || command.input.answer ? current : quoted;
       }
@@ -378,10 +430,10 @@ export const make = Effect.fn("PeerCards.make")(function* (
       if (!result) return yield* unavailable();
       return result;
     });
-    const result = yield* request.pipe(
+    const result: typeof PeerResult.Type = yield* request.pipe(
       Effect.catch((e) =>
         Effect.gen(function* () {
-          if (command.kind !== "read" || e.code !== "unreachable") return yield* e;
+          if (choice || command.kind !== "read" || e.code !== "unreachable") return yield* e;
           const summaries = yield* list(command.input);
           const first = summaries[0];
           return {
@@ -403,13 +455,17 @@ export const make = Effect.fn("PeerCards.make")(function* (
       kind: c.kind,
     }));
     if (refs.length) {
+      if (command.kind === "open" && !result.similar) {
+        yield* sql`INSERT OR IGNORE INTO vibeboss_task_card_log(kind,at,request_id,state,body)
+          VALUES ('peerOpen',${result.cards[0]!.createdAt},${"opened:" + key},'done','{}')`;
+      }
       if (command.kind === "open" || (command.kind === "read" && command.input.show)) {
         const body =
           command.kind === "read"
             ? yield* Tools.readRecordBody(command.input, refs, tools.io, threadId)
             : { kind: "cards" as const, cards: refs };
         yield* tools.executor.show(threadId, "peer:" + key, body);
-      } else if (command.kind === "update" && command.input.tell) {
+      } else if (!choice && command.kind === "update" && command.input.tell) {
         yield* tools.executor.show(threadId, key, {
           kind: "forward",
           card: refs[0]!,
@@ -417,8 +473,61 @@ export const make = Effect.fn("PeerCards.make")(function* (
           text: command.input.tell,
         });
       }
+      if (command.kind === "update" && command.input.send && result.dispatched) {
+        yield* tools.executor.show(threadId, "peer:" + key, {
+          kind: "cards",
+          cards: refs,
+          sent: "reply",
+        });
+      }
     }
-    return { ...result, clientRequestId: id };
+    return { ...Struct.omit(result, ["dispatched"]), clientRequestId: id };
+  }, Effect.mapError(failed));
+  const run: Bridge["run"] = (p, command) => runRequest(p, command);
+  const record: Bridge["record"] = Effect.fn("PeerCards.record")(function* (op) {
+    if (op.threadId !== threadId) return yield* refused();
+    const { environmentId: to, id } = op.card;
+    if (op.kind === "choose") {
+      // Use the ordinary authenticated request, signed attachment upload and durable peer receipt.
+      // The row, rather than a click UUID, identifies a retry after a lost response.
+      const result = yield* runRequest(
+        caller,
+        op.tell
+          ? {
+              kind: "update",
+              input: {
+                environmentId: to,
+                card: id,
+                tell: op.tell,
+                clientRequestId: "choice:" + op.recordId,
+              },
+            }
+          : { kind: "read", input: { environmentId: to, card: id } },
+        op.messages,
+      );
+      if (!result.cards.some((c) => c.id === id)) return yield* refused();
+      return;
+    }
+    const state = yield* host.agent.state;
+    if (
+      state.host?.environmentId !== self ||
+      state.threadId !== threadId ||
+      state.handover?.phase === "preparing" ||
+      to === self
+    )
+      return yield* refused();
+    const post = yield* connect(to);
+    const result = yield* decodeWithdrawal(
+      yield* post({
+        action: "cardWithdraw",
+        from: self,
+        to,
+        epoch: state.host.epoch,
+        key: op.recordId,
+        id,
+      }),
+    );
+    if (result !== true) return yield* error(result.code, result.detail);
   }, Effect.mapError(failed));
   // Only the hourly host check requests scheduling data. Ordinary card reads never launch tasks.
   const automatic = Effect.fn("PeerCards.automatic")(function* (to: EnvironmentId, epoch: number) {
@@ -436,5 +545,5 @@ export const make = Effect.fn("PeerCards.make")(function* (
       );
     return { summary, launch } satisfies AutoStart.Owner;
   }, Effect.mapError(failed));
-  return { run, list, receive, automatic };
+  return { run, record, list, receive, automatic };
 });

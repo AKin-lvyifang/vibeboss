@@ -545,6 +545,7 @@ export const TaskCardRecord = Schema.Struct({
   recordId: Id,
   threadId: ThreadId,
   revision: NonNegativeInt,
+  deliveryError: Schema.optionalKey(Schema.Literals(["withdraw", "choose"])),
   body: Schema.Union([
     /** One or more cards, drafts and ideas alike. */
     Schema.Struct({

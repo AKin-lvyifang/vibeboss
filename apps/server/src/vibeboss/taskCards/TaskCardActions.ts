@@ -86,12 +86,22 @@ type Origin = {
   grants?: Model.State["grants"] | undefined;
 };
 type Selection = Origin & { by?: Store.Actor };
+type RemoteRecord = {
+  threadId: ThreadId;
+  recordId: string;
+  card: TaskCardRef;
+} & ({ kind: "withdraw" } | { kind: "choose"; tell?: string; messages: readonly Model.Source[] });
 export interface Ports {
   environmentId: EnvironmentId;
   projects: Result<readonly { id: ProjectId; title: string }[]>;
   superThread: Result<ThreadId | null>;
   notifyLinked?: Effect.Effect<boolean>;
-  prepare: (card: Model.State, id: string, provider?: string) => Result<Prepared>;
+  prepare: (
+    card: Model.State,
+    id: string,
+    provider?: string,
+    refreshUsage?: boolean,
+  ) => Result<Prepared>;
   adopt?: (
     input: import("@t3tools/contracts/vibebossDemo").VibeBossDemoAdoptInput,
     context: Selection,
@@ -104,6 +114,7 @@ export interface Ports {
   ) => Result<{ messages: readonly Model.Source[] }>;
   send: (m: Message) => Result<void>;
   record: (r: TaskCardRecord) => Result<void>;
+  remoteRecord?: (action: RemoteRecord) => Result<void>;
   readRecord?: (thread: ThreadId, id: string) => Result<TaskCardRecord>;
   running?: (threadId: ThreadId) => Result<RunId | null>;
   activity?: (
@@ -427,7 +438,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       c.leadThreadId && !auto
         ? { threadId: c.leadThreadId, create: Effect.void, lead: c.lead }
         : yield* io
-            .prepare(c, id, c.leadThreadId ? c.lead?.providerInstanceId : provider)
+            .prepare(c, id, c.leadThreadId ? c.lead?.providerInstanceId : provider, !!auto)
             .pipe(Effect.tapError(failure));
     if (auto) {
       if ("quota" in target) return c;
@@ -435,6 +446,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       if (
         !limits?.windows.length ||
+        // A failed probe can leave a previous snapshot. Providers may cache a probe for five minutes.
+        !(Date.parse(limits.checkedAt) >= now - 5 * 60_000) ||
         limits.needsUsageAccess ||
         limits.unavailable ||
         !limits.windows.every(
@@ -919,6 +932,45 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     return Model.toCard(yield* settlePending(updated));
   });
 
+  const withdraw = Effect.fn("TaskCardActions.withdraw")(function* (
+    c: Model.State,
+    recordId: string,
+    requestId: string,
+    original: Origin | undefined,
+    text: string,
+    sent: boolean,
+  ) {
+    const ids = new Set(
+      (original?.messages ?? (original?.source ? [original.source] : [])).map((m) => m.messageId),
+    );
+    if (ids.size) {
+      const from = (g: Model.State["grants"][number]) => g.source && ids.has(g.source.messageId);
+      const revoked = c.grants.filter(from).map((g) => g.gate);
+      if (revoked.includes("merge") && io.cancelMerge) yield* io.cancelMerge(c);
+      yield* store.change(
+        { kind: "withdraw", input: { id: c.id, expectedRevision: c.revision } },
+        (s, at) => {
+          let next: Model.State = {
+            ...s,
+            meta: {
+              ...s.meta,
+              sources: (s.meta?.sources ?? []).filter((m) => !ids.has(m.messageId)),
+            },
+          };
+          for (const gate of revoked) {
+            const pinned = Model.setAsk(next, { gate }, true, at, true);
+            if (Model.isError(pinned)) return pinned;
+            next = pinned;
+          }
+          return next;
+        },
+      );
+    }
+    if (!(yield* store.cancel("forward:" + recordId)) && sent)
+      yield* forward(c, "withdraw:" + requestId, "刚才那句作废：" + text, {
+        user: true,
+      });
+  });
   const record = Effect.fn("TaskCardActions.record")(function* (op: Store.Operation) {
     const { threadId, recordId, action } = op.input as {
       threadId: ThreadId;
@@ -950,13 +1002,27 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       yield* publish(sent);
       return sent;
     }
-    if (action.card && action.card.environmentId !== io.environmentId)
-      return yield* error("unreachable", "Remote card unavailable");
-    const next = { ...row, revision: row.revision + 1 };
+    const next = { ...Struct.omit(row, ["deliveryError"]), revision: row.revision + 1 };
+    const remote = (request: RemoteRecord) =>
+      (
+        io.remoteRecord?.(request) ?? Effect.fail(error("unavailable", "Remote card unavailable"))
+      ).pipe(
+        Effect.catch((e) =>
+          Effect.gen(function* () {
+            if (e.code !== "unreachable" && e.code !== "unavailable" && e.code !== "undelivered")
+              return yield* e;
+            yield* publish({ ...next, deliveryError: request.kind });
+            // Leave retries to the button instead of replaying this click on the next server start.
+            return yield* error("undelivered", e.detail);
+          }),
+        ),
+      );
     if (body.kind === "forward" && body.state === "withdrawn" && action.kind === "withdraw")
       return row;
     if (body.kind === "choose" && action.kind === "choose" && !body.picked) {
-      const selected = body.cards.find((c) => c.id === action.card?.id);
+      const selected = body.cards.find(
+        (c) => c.id === action.card?.id && c.environmentId === action.card.environmentId,
+      );
       if ((action.card && !selected) || (!action.card && !body.allowNew))
         return yield* Model.invalid("Invalid choice");
       const pick = action.card?.id ?? "new";
@@ -965,11 +1031,22 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         : [];
       const source = body.tell ? Model.tellSource(messages, body.tell) : undefined;
       if (Model.isError(source)) return yield* source;
-      if (action.card && body.tell) {
-        yield* forward(yield* store.get(pick), "choice:" + op.requestId, body.tell, {
-          source,
+      const onPeer = selected && selected.environmentId !== io.environmentId;
+      if (onPeer)
+        yield* remote({
+          kind: "choose",
+          threadId,
+          recordId,
+          card: selected,
           messages,
+          ...(body.tell ? { tell: body.tell } : {}),
         });
+      if (action.card && body.tell) {
+        if (!onPeer)
+          yield* forward(yield* store.get(pick), "choice:" + op.requestId, body.tell, {
+            source,
+            messages,
+          });
       } else
         yield* io.send({
           id: "choice:" + op.requestId,
@@ -982,11 +1059,18 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
         });
       next.body = { ...body, picked: pick };
     } else if (body.kind === "forward" && action.kind !== "choose") {
+      if (body.card.environmentId !== io.environmentId) {
+        if (action.kind !== "withdraw")
+          return yield* error("unreachable", "Remote card unavailable");
+        yield* remote({ kind: "withdraw", threadId, recordId, card: body.card });
+        next.body = { ...body, state: "withdrawn" };
+        yield* publish(next);
+        return next;
+      }
+      if (action.card && action.card.environmentId !== io.environmentId)
+        return yield* error("unreachable", "Remote card unavailable");
       const c = yield* store.get(body.card.id);
       const original = yield* store.forwarded(recordId);
-      const ids = new Set(
-        (original?.messages ?? (original?.source ? [original.source] : [])).map((m) => m.messageId),
-      );
       const target = action.card ? yield* store.get(action.card.id) : c;
       if (action.kind !== "withdraw") {
         if (!target.leadThreadId) return yield* Model.invalid("目标任务尚未派出。");
@@ -994,34 +1078,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       }
       if (body.state === "undelivered") yield* store.ack("forward:" + recordId);
       if (action.kind !== "resend" && (action.kind === "withdraw" || target.id !== c.id)) {
-        if (ids.size) {
-          const from = (g: Model.State["grants"][number]) =>
-            g.source && ids.has(g.source.messageId);
-          const revoked = c.grants.filter(from).map((g) => g.gate);
-          if (revoked.includes("merge") && io.cancelMerge) yield* io.cancelMerge(c);
-          yield* store.change(
-            { kind: "withdraw", input: { id: c.id, expectedRevision: c.revision } },
-            (s, at) => {
-              let next: Model.State = {
-                ...s,
-                meta: {
-                  ...s.meta,
-                  sources: (s.meta?.sources ?? []).filter((m) => !ids.has(m.messageId)),
-                },
-              };
-              for (const gate of revoked) {
-                const pinned = Model.setAsk(next, { gate }, true, at, true);
-                if (Model.isError(pinned)) return pinned;
-                next = pinned;
-              }
-              return next;
-            },
-          );
-        }
-        if (!(yield* store.cancel("forward:" + recordId)) && body.state === "sent")
-          yield* forward(c, "withdraw:" + op.requestId, "刚才那句作废：" + body.text, {
-            user: true,
-          });
+        yield* withdraw(c, recordId, op.requestId, original, body.text, body.state === "sent");
       }
       next.body =
         action.kind === "withdraw"
@@ -1151,6 +1208,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     card: execute,
     choice,
     record,
+    withdraw,
     recover,
     dispatch,
     forward,
