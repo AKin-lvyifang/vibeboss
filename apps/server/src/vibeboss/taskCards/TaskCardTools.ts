@@ -932,9 +932,10 @@ export function make(store: Store, actions: Actions, io: Ports) {
             return live(c) || c.stage === "draft";
         }
       }),
-      i.query,
+      ids.length ? undefined : i.query,
     ).slice(0, 20);
-    if (ids.length && !cards.length) return yield* denied();
+    if (ids.length && !cards.length)
+      return yield* error("not_found", "No card with that number that you can read.");
     if (i.show && cards.length) {
       const refs = cards.map(actions.recordCard);
       const body = yield* readRecordBody(i, refs, io, p.threadId);

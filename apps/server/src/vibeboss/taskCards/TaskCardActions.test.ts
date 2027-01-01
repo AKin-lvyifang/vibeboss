@@ -1637,3 +1637,29 @@ it.effect("does not announce a reply dispatch when its first message failed", ()
     expect(timeline).toEqual([]);
   }).pipe(Effect.provide(db)),
 );
+
+it.effect("TaskCardTools.read prefers explicit card references to an unrelated search", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create(active);
+    for (const reference of [{ card: 1 }, { cards: ["a"] }]) {
+      const result = yield* api.read(me, { ...reference, query: "another-computer" });
+      expect(result.cards.map((c) => c.id)).toEqual(["a"]);
+    }
+    expect((yield* api.read(me, { query: "another-computer" })).cards).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("TaskCardTools.read hides unrelated cards from members just like missing cards", () =>
+  Effect.gen(function* () {
+    const { api, store } = yield* fixture;
+    yield* store.create(active);
+    const caller = { ...me, threadId: ThreadId.make("unrelated"), role: "member" as const };
+    for (const card of [1, 999]) {
+      expect(yield* Effect.flip(api.read(caller, { card }))).toMatchObject({
+        code: "not_found",
+        detail: "No card with that number that you can read.",
+      });
+    }
+  }).pipe(Effect.provide(db)),
+);
