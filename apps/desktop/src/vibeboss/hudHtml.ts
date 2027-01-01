@@ -83,7 +83,7 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5
 .mem .df mark { background: rgb(255 255 255 / 16%); color: inherit; border-radius: 3px; padding: 0 2px; }
 .icon { display: inline-flex; flex: none; width: 16px; height: 16px; }
 .icon svg, .icon img { width: 16px; height: 16px; }
-.icon.spin svg { animation: spin 1s linear 2; }
+.icon.spin svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .avatar.nod, .enter, .leave, .icon.spin svg { animation: none; } }
 `;

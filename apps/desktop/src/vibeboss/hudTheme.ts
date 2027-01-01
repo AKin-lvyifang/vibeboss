@@ -97,7 +97,7 @@ export const HUD_THEME_CSS = `
 #hud:not([data-style="classic"]) .pill:hover { filter: brightness(0.92); }
 #hud:not([data-style="classic"]) .pill:active { transform: translateY(1px); }
 #hud:not([data-style="classic"]) .bar { height: 4px; border-radius: var(--corner); }
-#hud:not([data-style="classic"]) .icon.spin svg { animation: none; color: var(--pri); }
+#hud:not([data-style="classic"]) .icon.spin svg { color: var(--pri); }
 
 #hud[data-style="sketchbook"] {
   --marker: color-mix(in srgb, #f8c243 36%, transparent);
