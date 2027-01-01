@@ -1931,6 +1931,29 @@ it.effect("does not announce a reply dispatch when its first message failed", ()
   }).pipe(Effect.provide(db)),
 );
 
+it.effect(
+  "reminds only the Super Agent to recommend an option on cards that wait for the user",
+  () =>
+    Effect.gen(function* () {
+      const { api, store } = yield* fixture;
+      yield* store.create(active);
+      expect(Tools.advise(me, yield* api.read(me, { card: 1 })).notice).toBeUndefined();
+      yield* api.update(owner, {
+        card: 1,
+        ask: {
+          gate: "pick",
+          question: "用哪个",
+          options: ["猫", "狗"],
+          detail: "建议选猫，更好认",
+        },
+      });
+      const result = yield* api.read(me, { card: 1 });
+      expect(result.cards[0]?.ask?.detail).toBe("建议选猫，更好认");
+      expect(Tools.advise(me, result).notice).toContain("#1");
+      expect(Tools.advise(owner, result).notice).toBeUndefined();
+    }).pipe(Effect.provide(db)),
+);
+
 it.effect("TaskCardTools.read prefers explicit card references to an unrelated search", () =>
   Effect.gen(function* () {
     const { api, store } = yield* fixture;

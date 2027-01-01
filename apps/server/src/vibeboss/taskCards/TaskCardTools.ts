@@ -7,6 +7,7 @@ import type {
   TaskCardStep,
   TaskCardRecord,
   TaskCard,
+  TaskCardToolResult,
 } from "@t3tools/contracts/vibebossTaskCards";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -103,6 +104,18 @@ export function peerSources(
   }
   return [...selected];
 }
+/** The Super Agent lists the choices and stops there unless the reminder sits next to the cards. */
+export const advise = (
+  by: Pick<Caller, "role">,
+  result: TaskCardToolResult,
+): TaskCardToolResult => {
+  const open = by.role === "super" ? result.cards.filter((c) => c.ask) : [];
+  if (!open.length) return result;
+  const notice =
+    open.map((c) => "#" + c.number).join("、") +
+    " 在等用户决定。回复里每件写一句：什么事、建议选哪个、为什么。建议先看 ask.detail，没有就你自己判断一个。";
+  return { ...result, notice: [result.notice, notice].filter(Boolean).join("\n") };
+};
 export const readRecordBody = Effect.fn("TaskCardTools.readRecordBody")(function* (
   i: TaskCardReadInput,
   refs: readonly ReturnType<Actions["recordCard"]>[],

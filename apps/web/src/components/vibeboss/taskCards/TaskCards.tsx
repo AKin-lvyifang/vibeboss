@@ -303,10 +303,11 @@ export function TaskCardNoticeBar({ over }: { readonly over?: string }) {
       over === undefined
         ? null
         : anchor?.ownerDocument.querySelector(over)?.getBoundingClientRect();
-    // A panel over the whole window leaves nothing of the column.
-    return column != null && column.width > 0
-      ? column
-      : anchor?.parentElement?.getBoundingClientRect();
+    if (column != null && column.width > 0) return column;
+    // A panel over the whole window leaves nothing of the column, nor of what is inside it.
+    let box = anchor?.parentElement;
+    while (box != null && box.getBoundingClientRect().width === 0) box = box.parentElement;
+    return box?.getBoundingClientRect();
   };
   const rect = notice === null ? null : columnRect();
   return (
