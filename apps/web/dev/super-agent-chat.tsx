@@ -318,8 +318,8 @@ function answerSuperAgent({ handover, toolsMissing, moving, host: runsOn }: Chat
     words: [],
     chapters: { manner: [], about: [], story: [] },
   };
-  answer(WS_METHODS.vibebossSuperAgentProfile, () => profile);
-  answer(WS_METHODS.vibebossSuperAgentUndoPassage, () => profile);
+  answer(WS_METHODS.vibebossSuperAgentProfile, () => Effect.succeed(profile));
+  answer(WS_METHODS.vibebossSuperAgentUndoPassage, () => Effect.succeed(profile));
   answer(WS_METHODS.vibebossSuperAgentCitation, ({ id }: { id: string }) =>
     id === "lost"
       ? Effect.fail(new SuperAgentError({ code: "not_found", detail: "" }))
