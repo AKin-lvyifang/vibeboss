@@ -67,3 +67,7 @@
     0 16px 40px -16px rgb(0 0 0 / 34%),
     0 2px 6px rgb(0 0 0 / 6%);
 }
+/* A page keeps the pointer that enters it, which stops a drag that narrows the panel over it. */
+:global(body[style*="col-resize"]) .page {
+  pointer-events: none;
+}
