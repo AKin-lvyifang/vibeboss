@@ -717,6 +717,17 @@ it.effect(
       const plain = yield* invoke("t3_theme_set", { appearance: "dark" });
       expect(plain.isError).toBe(false);
       expect(saved).toEqual([{ appearance: "dark" }]);
+      const theme = { name: "Paper", appearance: "light", colors: { canvas: "#fff" } };
+      const publish = (chat: Record<string, unknown>) =>
+        invoke("t3_theme_set", { themeId: "paper", theme: { ...theme, chat } });
+      const badFont = yield* Effect.flip(publish({ fontFamily: "url(https://example.invalid)" }));
+      expect(badFont).toBeInstanceOf(McpSchema.InvalidParams);
+      expect(saved).toHaveLength(1);
+      const valid = yield* publish({ fontSize: 18, border: "dashed" });
+      expect(valid.isError).toBe(false);
+      expect(saved[1]).toMatchObject({
+        theme: { chat: { fontSize: 18, border: "dashed", lineSpacing: "default" } },
+      });
     }).pipe(Effect.provide(registered));
   },
 );
