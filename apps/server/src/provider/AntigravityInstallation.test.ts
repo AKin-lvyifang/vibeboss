@@ -1028,6 +1028,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
       }),
   );
 
+  it.effect("cancels before the download fiber starts and allows an immediate retry", () =>
+    Effect.gen(function* () {
+      const { installation } = yield* makeHarness({ body: Stream.never });
+      const first = yield* installation.start;
+      expect((yield* installation.cancel(first.operationId!)).phase).toBe("cancelled");
+      const retry = yield* installation.start;
+      expect(retry.operationId).not.toBe(first.operationId);
+      expect((yield* installation.cancel(retry.operationId!)).phase).toBe("cancelled");
+    }),
+  );
+
   it.effect.each(
     hostPlatform === "win32"
       ? (["downloading", "verifying"] as const)

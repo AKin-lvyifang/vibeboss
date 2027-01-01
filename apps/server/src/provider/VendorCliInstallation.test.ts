@@ -26,6 +26,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as VendorCliInstallation from "./VendorCliInstallation.ts";
+import * as VibeBossNpmInstall from "./VibeBossNpmInstall.ts";
 
 const testLayer = Layer.mergeAll(
   NodeServices.layer,
@@ -442,6 +443,95 @@ exit 1
 });
 
 describe("DeepSeek private installation", () => {
+  it.live("switches registries on a silent request but keeps a slow npm transfer alive", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const npm = home + "/npm.mjs";
+      // Advance only the subprocess clock. Real HTTP requests stay on loopback.
+      const clock = `
+        import {mock} from "node:test";
+        mock.timers.enable({apis:["setInterval"]});
+        let elapsed = 0;
+        Object.defineProperty(performance, "now", {value: () => elapsed});
+        globalThis.advance = ms => { elapsed += ms; mock.timers.tick(ms) };
+      `;
+      yield* fs.writeFileString(
+        npm,
+        `
+        import http from "node:http";
+        import fs from "node:fs";
+        if (process.argv[2] === "config") {
+          console.log("registry=https://registry.npmjs.org/");
+          console.log("@deepseek-ai:registry=undefined");
+        } else {
+          const registry = process.argv.find(arg => arg.startsWith("--registry="));
+          const first = !fs.existsSync("first");
+          fs.writeFileSync(first ? "first" : "second", registry);
+          const server = http.createServer((_req, res) => {
+            if (first) advance(100000);
+            res.write("a");
+          });
+          server.listen(0, "127.0.0.1", () => {
+            const req = http.get("http://127.0.0.1:" + server.address().port, res => {
+              res.once("data", () => {
+                advance(60000);
+                advance(60000);
+                req.destroy();
+                server.close();
+              });
+            });
+          });
+        }
+      `,
+      );
+      const install = yield* VibeBossNpmInstall.make().pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json({ name: "@deepseek-ai/dsh", version: "0.4.0" }),
+              ),
+            ),
+          ),
+        ),
+      );
+      const result = yield* install(
+        "deepseek",
+        {
+          HOME: home,
+          USERPROFILE: home,
+          NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(clock),
+        },
+        { node: process.execPath, npm, prefix: home },
+      );
+      assert.isNull(result);
+      assert.sameMembers(
+        [yield* fs.readFileString(home + "/first"), yield* fs.readFileString(home + "/second")],
+        ["--registry=https://registry.npmjs.org", "--registry=https://registry.npmmirror.com"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("can cancel DeepSeek immediately and start a new operation", () =>
+    Effect.gen(function* () {
+      const service = yield* VendorCliInstallation.make();
+      const start = service.start({
+        driver: "deepseek",
+        env: {},
+        resolveVersionCommand: Effect.never,
+      });
+      const first = yield* start;
+      assert.equal((yield* service.cancel("deepseek", first.operationId!)).phase, "cancelled");
+      const retry = yield* start;
+      assert.notEqual(retry.operationId, first.operationId);
+      assert.equal((yield* service.cancel("deepseek", retry.operationId!)).phase, "cancelled");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.live.each(["missing", "empty", "broken ACP"] as const)(
     "rejects a %s host and checks the runtime archive before extraction",
     (host) =>

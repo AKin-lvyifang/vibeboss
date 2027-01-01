@@ -1798,6 +1798,9 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                 ),
               )
         ).pipe(
+          // Install is interruptible, but its cancellation handler must be in place even
+          // when the caller cancels before the new fiber gets its first turn.
+          Effect.interruptible,
           Effect.mapError(
             wrapFailure("verify", "Could not verify the installed Antigravity runtime."),
           ),
@@ -1844,7 +1847,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             }),
           ),
         );
-        const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
+        const fiber = yield* Effect.forkIn(work, serviceScope, { uninterruptible: true });
         running = { operationId, fiber };
         return next;
       }).pipe(Effect.uninterruptible),

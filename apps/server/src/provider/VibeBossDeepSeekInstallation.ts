@@ -1,3 +1,9 @@
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettingsService } from "../serverSettings.ts";
+import * as Equal from "effect/Equal";
+import type { AcpRegistryCatalog } from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
+import { matchAcpCliPreset } from "@t3tools/shared/vendorCliInstall";
 import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -78,6 +84,69 @@ export const verifyDeepSeek = Effect.fn("DeepSeek.verify")(
   Effect.timeout("90 seconds"),
   Effect.mapError(() => startup),
 );
+
+// Older discovery saved the resolved path. It is indistinguishable from a manual
+// selection, so only offer repair for that exact launcher and ACP argument list.
+export function savedDeepSeekPath(config: unknown, platform: NodeJS.Platform) {
+  if (
+    (platform !== "darwin" && platform !== "win32") ||
+    !config ||
+    typeof config !== "object" ||
+    !("commandPath" in config) ||
+    typeof config.commandPath !== "string"
+  )
+    return undefined;
+  const file = config.commandPath.trim();
+  const launcher =
+    platform === "win32"
+      ? /^(?:[a-z]:[\\/]|\\\\)(?:.*[\\/])?dsh(?:\.cmd|\.exe)?$/iu
+      : /^\/(?:.*\/)?dsh$/u;
+  if (!launcher.test(file)) return undefined;
+  return matchAcpCliPreset({ ...config, commandPath: "dsh" }, platform) === "deepseek"
+    ? file
+    : undefined;
+}
+
+// Re-read after the download to keep edits to the account (including its secrets).
+// Under the write lock, refuse to resurrect a removed entry or overwrite a newer path.
+export const activateDeepSeekRepair = Effect.fn("DeepSeek.activateRepair")(function* (
+  settings: ServerSettingsService["Service"],
+  instanceId: ProviderInstanceId,
+  saved: string,
+  platform: NodeJS.Platform,
+) {
+  const current = (yield* settings.getSettings).providerInstances[instanceId];
+  if (
+    current?.driver !== "acpRegistry" ||
+    !current.config ||
+    typeof current.config !== "object" ||
+    savedDeepSeekPath(current.config, platform) !== saved
+  )
+    return yield* Effect.fail("changed" as const);
+  const updated = yield* settings.updateProviderInstance(
+    {
+      operation: "upsert",
+      instanceId,
+      instance: { ...current, config: { ...current.config, commandPath: "dsh" } },
+    },
+    {},
+    (latest) => Equal.equals(latest.providerInstances[instanceId], current),
+  );
+  if (matchAcpCliPreset(updated.providerInstances[instanceId]?.config, platform) !== "deepseek")
+    return yield* Effect.fail("changed" as const);
+});
+
+export const canLaunchDeepSeek = (
+  catalog: AcpRegistryCatalog["Service"],
+  config: AcpRegistrySettings,
+  home: string,
+  env: NodeJS.ProcessEnv,
+) =>
+  catalog.resolve({ ...config, commandArgs: ["--version"] }, home, env).pipe(
+    Effect.flatMap(({ spawn }) => verifyDeepSeek(spawn, env, home)),
+    Effect.scoped,
+    Effect.isSuccess,
+  );
 
 export const make = Effect.fn("DeepSeek.make")(function* () {
   const fs = yield* FileSystem.FileSystem;

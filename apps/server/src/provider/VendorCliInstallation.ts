@@ -81,6 +81,13 @@ export interface VendorCliInstallInput {
       >
     | undefined;
   readonly fallback?: VendorCliFallback;
+  /** An explicit repair of one saved dsh path. Switch only after the private runtime works. */
+  readonly deepSeekRepair?:
+    | {
+        readonly instanceId: string;
+        readonly activate: Effect.Effect<void, VendorCliInstallationError>;
+      }
+    | undefined;
 }
 
 export class VendorCliInstallation extends Context.Service<
@@ -199,7 +206,12 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   // The one install running per driver. While it runs, its operation is the driver's state.
   const running = new Map<
     VendorCliInstallDriver,
-    { operationId: string; env: NodeJS.ProcessEnv; fiber: Fiber.Fiber<void> }
+    {
+      operationId: string;
+      env: NodeJS.ProcessEnv;
+      fiber: Fiber.Fiber<void>;
+      repairFor: string | undefined;
+    }
   >();
   // Watches the fallback after an operation that had one, so a later change to it supersedes the result.
   const followers = new Map<VendorCliInstallDriver, Fiber.Fiber<void>>();
@@ -368,7 +380,10 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         // A published result frees the driver; the old fiber only has bookkeeping left.
         if (active !== undefined && !isTerminal(current)) {
           // Each environment verifies on its own PATH, so another one cannot share this result.
-          if (!sameEnvironment(active.env, input.env)) {
+          if (
+            active.repairFor !== input.deepSeekRepair?.instanceId ||
+            !sameEnvironment(active.env, input.env)
+          ) {
             return yield* failure(
               driver,
               "install",
@@ -393,14 +408,18 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           yield* update(patch);
         });
         const succeed = (executable: VendorCliExecutable, source: "local" | "managed" = "local") =>
-          settle({
-            phase: "succeeded",
-            source,
-            executablePath: executable.executablePath,
-            installedVersion: executable.version,
-            version: executable.version,
-            message: null,
-          });
+          (input.deepSeekRepair?.activate ?? Effect.void).pipe(
+            Effect.andThen(
+              settle({
+                phase: "succeeded",
+                source: input.deepSeekRepair ? "managed" : source,
+                executablePath: executable.executablePath,
+                installedVersion: executable.version,
+                version: executable.version,
+                message: null,
+              }),
+            ),
+          );
         const next: ProviderInstallState = {
           ...idle(driver),
           operationId,
@@ -617,7 +636,12 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           serviceScope,
           { uninterruptible: true },
         );
-        running.set(driver, { operationId, env: input.env, fiber });
+        running.set(driver, {
+          operationId,
+          env: input.env,
+          fiber,
+          repairFor: input.deepSeekRepair?.instanceId,
+        });
         return next;
       }).pipe(Effect.uninterruptible),
     );

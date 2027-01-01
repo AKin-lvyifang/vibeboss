@@ -228,7 +228,7 @@ it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it)
       expected: true,
     },
     { platform: "win32", commandPath: "dsh", commandArgs: dshArgs, expected: true },
-    { platform: "darwin", commandPath: "/custom/dsh", commandArgs: dshArgs, expected: false },
+
     { platform: "darwin", commandPath: "dsh", commandArgs: ["web"], expected: false },
   ] as const)(
     "advertises installation only for preset $commandPath $commandArgs on $platform",
@@ -248,22 +248,48 @@ it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it)
       ),
   );
 
-  it.effect("offers repair when dsh exists but exits before the ACP handshake", () =>
-    Effect.gen(function* () {
-      const instance = yield* local(acpCliPresetConfig("deepseek", "darwin")).pipe(
-        Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
-          ...catalog,
-          resolve: () =>
-            Effect.succeed({
-              distribution: "local" as const,
-              spawn: { command: process.execPath, args: ["-e", "process.exit(0)"], env: {} },
-            }),
-        })),
-      );
-      const snapshot = yield* instance.snapshot.refresh;
-      assert.equal(snapshot.installed, false);
-      assert.equal(snapshot.setup?.canInstall, true);
-    }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+  it.effect.each(["/custom/bin/dsh", "C:\\Users\\me\\dsh.cmd"])(
+    "preserves a working custom path %s",
+    (commandPath) =>
+      Effect.gen(function* () {
+        const instance = yield* local({ commandPath, commandArgs: dshArgs }).pipe(healthyDeepSeek);
+        const snapshot = yield* instance.snapshot.refresh;
+        assert.equal(snapshot.installed, true);
+        assert.equal(snapshot.setup?.canInstall, false);
+      }).pipe(
+        Effect.provideService(
+          HostProcess.Platform,
+          commandPath.startsWith("/") ? "darwin" : "win32",
+        ),
+      ),
+  );
+
+  it.effect.each(["dsh", "/custom/bin/dsh", "C:\\Users\\me\\dsh.cmd"])(
+    "offers repair when %s exists but exits before the ACP handshake",
+    (commandPath) =>
+      Effect.gen(function* () {
+        const instance = yield* local({
+          ...acpCliPresetConfig("deepseek", "darwin"),
+          commandPath,
+        }).pipe(
+          Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+            ...catalog,
+            resolve: () =>
+              Effect.succeed({
+                distribution: "local" as const,
+                spawn: { command: process.execPath, args: ["-e", "process.exit(0)"], env: {} },
+              }),
+          })),
+        );
+        const snapshot = yield* instance.snapshot.refresh;
+        assert.equal(snapshot.installed, false);
+        assert.equal(snapshot.setup?.canInstall, true);
+      }).pipe(
+        Effect.provideService(
+          HostProcess.Platform,
+          commandPath.startsWith("C:") ? "win32" : "darwin",
+        ),
+      ),
   );
   it.effect.each([
     { code: 401, expected: "unauthenticated" },

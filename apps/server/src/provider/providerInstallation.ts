@@ -1,3 +1,9 @@
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import {
+  activateDeepSeekRepair,
+  canLaunchDeepSeek,
+  savedDeepSeekPath,
+} from "./VibeBossDeepSeekInstallation.ts";
 import { makeDeepSeekPaths } from "./VibeBossDeepSeekRuntime.ts";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
@@ -111,25 +117,23 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const platform = yield* HostProcess.Platform;
   const home = yield* HostProcess.HomeDirectory;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const deepSeekPaths = yield* makeDeepSeekPaths;
+  const deepSeekPreset = decodeAcpSettings(acpCliPresetConfig("deepseek", platform));
   const { awaitShellPath } = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
   const findAgents = Effect.fn("ProviderInstallation.findAgents")(
     function* (readOnly: boolean) {
       yield* awaitShellPath;
       const env = yield* presetHostEnvironment();
       const history = readOnly ? {} : (yield* settings.getSettings).vibebossAgentDiscovery;
-      const desktopDeepSeek = catalog
-        .inspect(decodeAcpSettings(acpCliPresetConfig("deepseek", platform)), env)
-        .pipe(
-          Effect.map((inspection) => inspection.status === "ready"),
-          Effect.orElseSucceed(() => false),
-        );
       return yield* findInstalledAgents(
         env,
         history,
-        desktopDeepSeek,
+        (environment) =>
+          canLaunchDeepSeek(catalog, deepSeekPreset, home, environment).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          ),
         readOnly,
-        (yield* deepSeekPaths.current) !== undefined,
       );
     },
     Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -199,8 +203,9 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     driver: VendorCliInstallDriver,
     env: NodeJS.ProcessEnv,
     resolveVersionCommand?: VendorCliInstallation.VendorCliInstallInput["resolveVersionCommand"],
+    deepSeekRepair?: VendorCliInstallation.VendorCliInstallInput["deepSeekRepair"],
   ): InstallRoute => ({
-    start: vendorInstallation.start({ driver, env, resolveVersionCommand }),
+    start: vendorInstallation.start({ driver, env, resolveVersionCommand, deepSeekRepair }),
     cancel: (operationId) => vendorInstallation.cancel(driver, operationId),
     changes: vendorInstallation.changes(driver),
     checkForUpdate: Effect.void,
@@ -281,14 +286,46 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     const driver = instance?.driverKind;
     if (driver === ACP && instance?.enabled) {
       const entry = (yield* readEntries(instanceId, operation))[instanceId];
-      const preset =
-        entry?.driver === ACP && resolveProviderInstanceEnabled(entry)
-          ? matchAcpCliPreset(entry.config, platform)
-          : undefined;
+      const enabled = entry?.driver === ACP && resolveProviderInstanceEnabled(entry);
+      const saved = enabled ? savedDeepSeekPath(entry.config, platform) : undefined;
+      if (saved && operation !== "remove-install") {
+        const env = yield* presetHostEnvironment();
+        // Only an explicit click for an instance that failed its own launch check may switch it.
+        if (operation === "install") {
+          const row = yield* instance.snapshot.getSnapshot;
+          if (row.installed || !row.setup?.canInstall)
+            return yield* new ProviderSetupError({
+              instanceId,
+              operation,
+              detail: "This DeepSeek command does not need repair.",
+            });
+        }
+        const activate = activateDeepSeekRepair(settings, instanceId, saved, platform).pipe(
+          Effect.mapError(
+            (cause) =>
+              new VendorCliInstallation.VendorCliInstallationError({
+                driver: "deepseek",
+                operation: "install",
+                detail: "Could not switch the DeepSeek command. Check its settings and try again.",
+                cause,
+              }),
+          ),
+        );
+        const managedVersion = deepSeekPaths.current.pipe(
+          Effect.map((runtime) =>
+            runtime ? { command: runtime.node, args: [runtime.script, "--version"] } : undefined,
+          ),
+        );
+        return {
+          driver,
+          route: vendorRoute("deepseek", env, managedVersion, { instanceId, activate }),
+        };
+      }
+      const preset = enabled ? matchAcpCliPreset(entry.config, platform) : undefined;
       if (preset) {
         // The script receives no instance secrets or user-supplied commands. Resolve --version
         // through the local ACP launcher, including Windows npm shims, just like a real session.
-        const env = yield* presetHostEnvironment();
+        const env = yield* presetHostEnvironment(preset);
         const config = decodeAcpSettings({
           ...acpCliPresetConfig(preset, platform),
           commandArgs: ["--version"],

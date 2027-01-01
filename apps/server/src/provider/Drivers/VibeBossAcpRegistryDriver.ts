@@ -1,4 +1,4 @@
-import { verifyDeepSeek } from "../VibeBossDeepSeekInstallation.ts";
+import { canLaunchDeepSeek, savedDeepSeekPath } from "../VibeBossDeepSeekInstallation.ts";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { makeDeepSeekPaths } from "../VibeBossDeepSeekRuntime.ts";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -14,7 +14,7 @@ import type * as ProviderLatestVersions from "@t3tools/provider-core/server/Prov
 import { isDoubaoAcpCommand } from "@t3tools/shared/VibeBossDoubao";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { listExistingPosixCliDirs, mergePathEntries, setWindowsPath } from "@t3tools/shared/shell";
-import { matchAcpCliPreset } from "@t3tools/shared/vendorCliInstall";
+import { type AcpCliPresetId, matchAcpCliPreset } from "@t3tools/shared/vendorCliInstall";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -26,7 +26,7 @@ import { resolveLegacyTraeConfig, withAcpMaintenance } from "./VibeBossAcpMainte
 
 // Discovery, installation and the actual ACP process need the same fallback PATH, even on a GUI launch.
 export const presetHostEnvironment = Effect.fn("VibeBossAcpRegistryDriver.hostEnvironment")(
-  function* () {
+  function* (preset?: AcpCliPresetId) {
     const platform = yield* HostProcess.Platform;
     const env = yield* mergeProviderInstanceEnvironment(undefined, yield* HostProcess.Environment);
     const windows = platform === "win32";
@@ -43,6 +43,9 @@ export const presetHostEnvironment = Effect.fn("VibeBossAcpRegistryDriver.hostEn
           (read("PROGRAMFILES") || "C:\\Program Files") + "\\nodejs",
         ]
       : [...(prefix ? [prefix + "/bin"] : []), ...listExistingPosixCliDirs(env, platform)];
+    // Keep the extra discovery directories reachable after a detected dsh is saved by name.
+    if (preset === "deepseek" && (windows || platform === "darwin"))
+      dirs.push(windows ? home + "\\.local\\bin" : (env.HOME || home) + "/.npm-global/bin");
     const path = mergePathEntries(
       read("PATH"),
       dirs.filter(Boolean).join(windows ? ";" : ":"),
@@ -100,7 +103,7 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
     const preset = matchAcpCliPreset(input.config, platform);
     if (!input.enabled || input.config.source !== "local")
       return yield* AcpRegistryDriver.create(input).pipe(withAcpInstanceOptions(input.config));
-    const env = preset ? yield* presetHostEnvironment() : yield* HostProcess.Environment;
+    const env = preset ? yield* presetHostEnvironment(preset) : yield* HostProcess.Environment;
 
     const config =
       preset === "trae" && platform === "win32"
@@ -111,7 +114,8 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
       Effect.flatMap((created) => withAcpMaintenance(created, config, input.environment)),
       Effect.provideService(HostProcess.Environment, env),
     );
-    if (!preset) return instance;
+    const saved = savedDeepSeekPath(config, platform);
+    if (!preset && !saved) return instance;
     const deepSeek =
       preset === "deepseek" && (platform === "darwin" || platform === "win32")
         ? yield* makeDeepSeekPaths
@@ -122,12 +126,12 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
     const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const [working, resetWorking] = yield* Effect.cachedInvalidateWithTTL(
-      catalog.resolve({ ...config, commandArgs: ["--version"] }, home, env).pipe(
-        Effect.flatMap(({ spawn }) => verifyDeepSeek(spawn, env, home)),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.scoped,
-        Effect.isSuccess,
-      ),
+      canLaunchDeepSeek(
+        catalog,
+        config,
+        home,
+        saved ? yield* mergeProviderInstanceEnvironment(input.environment, env) : env,
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
       "5 minutes",
     );
     const key =
@@ -147,6 +151,7 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
     const decorate = Effect.fn("VibeBossAcpRegistryDriver.snapshot")(function* (
       provider: ServerProvider,
     ): Effect.fn.Return<ServerProvider> {
+      if (saved && (yield* working)) return provider;
       const managed = deepSeek ? yield* deepSeek.current : undefined;
       const result = {
         ...provider,
@@ -157,8 +162,9 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
           ...(managed ? { deepSeekRuntime: { node: managed.node, script: managed.script } } : {}),
         },
       };
+      if (saved || (deepSeek && provider.installed && !(yield* working)))
+        return { ...result, installed: false, status: "error" };
       if (!provider.installed) return result;
-      if (deepSeek && !(yield* working)) return { ...result, installed: false, status: "error" };
       const status = yield* verify;
       if (status === undefined) return result;
       if (status === "authenticated") {
