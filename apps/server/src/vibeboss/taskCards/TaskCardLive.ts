@@ -419,6 +419,20 @@ const make = Effect.gen(function* () {
     recoverFile: files.deliver,
     pr: (c, op) => merge.pr(c, op),
     cancelMerge: (c) => merge.cancelMerge(c),
+    settleThread: Effect.fn("TaskCardLive.settleThread")(function* (
+      threadId: ThreadId,
+      settled: boolean,
+    ) {
+      const { settledOverride } = yield* shell(threadId);
+      if ((settledOverride === "settled") === settled) return;
+      const id = `card-${settled ? "settle" : "unsettle"}:${threadId}:${DateTime.toEpochMillis(yield* DateTime.now)}`;
+      const target = { commandId: CommandId.make(id), threadId };
+      yield* engine.dispatch(
+        settled
+          ? { type: "thread.settle", ...target }
+          : { type: "thread.unsettle", ...target, reason: "user" },
+      );
+    }, Effect.mapError(failed)),
     settlePending: (c) => merge.settlePending(c).pipe(Effect.tap(monitor)),
     refresh: (threadId) => refresh(threadId, false),
     environmentId,

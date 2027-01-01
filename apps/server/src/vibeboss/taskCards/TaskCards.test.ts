@@ -49,6 +49,48 @@ const fixture = Effect.gen(function* () {
   });
   return { store, rpc };
 });
+it.effect("settles the lead's thread with its last listed task and brings it back", () =>
+  Effect.gen(function* () {
+    const { store } = yield* fixture;
+    const calls: Array<readonly [string, boolean]> = [];
+    const rpc = Cards.connection(
+      store,
+      {
+        canMerge: false,
+        lead: () => Effect.succeed({ projectId, title: "Task" }),
+        projectTitle: () => Effect.succeed("Product"),
+      },
+      {
+        card: () => Effect.die("unused"),
+        record: () => Effect.die("unused"),
+        recover: () => Effect.void,
+        settleThread: (id, settled) =>
+          Effect.sync(() => {
+            calls.push([id, settled]);
+          }).pipe(
+            Effect.andThen(
+              new TaskCardError({ code: "failed", detail: "The thread was deleted." }),
+            ),
+          ),
+      },
+    );
+    for (const id of ["first", "second"]) {
+      yield* store.create({ ...data, id });
+      yield* store.change({ kind: "finish", input: { id } }, (c) => ({
+        ...c,
+        stage: "done",
+        leadThreadId: threadId,
+      }));
+    }
+    yield* rpc[M.vibebossTaskCardsSettle]({ ids: ["first"], settled: true });
+    expect(calls).toEqual([]);
+    yield* rpc[M.vibebossTaskCardsSettle]({ ids: ["second"], settled: true });
+    expect(calls).toEqual([[threadId, true]]);
+    const [back] = yield* rpc[M.vibebossTaskCardsSettle]({ ids: ["second"], settled: false });
+    expect(back?.settledAt).toBeNull();
+    expect(calls.at(-1)).toEqual([threadId, false]);
+  }).pipe(Effect.provide(db)),
+);
 const request = (revision: number) => ({
   id: data.id,
   expectedRevision: revision,

@@ -33,6 +33,8 @@ export interface Executor {
   card: Execute<TaskCard>;
   settlePending?: (c: Model.State) => Effect.Effect<Model.State, TaskCardError>;
   cancelMerge?: (c: Model.State) => Effect.Effect<void, TaskCardError>;
+  /** Settles a lead's thread in the sidebar, or brings it back. */
+  settleThread?: (threadId: ThreadId, settled: boolean) => Effect.Effect<void, TaskCardError>;
   choice?: (threadId: ThreadId, cardId?: string) => Effect.Effect<void, TaskCardError>;
   record: Execute<TaskCardRecord>;
   recover: (
@@ -98,7 +100,21 @@ export function connection(
       change("follow", input, (c) => ({ ...c, followed: input.followed })),
     [M.vibebossTaskCardsMarkRead]: (input) =>
       change("markRead", input, (c) => ({ ...c, unread: false })).pipe(Effect.map(Model.summary)),
-    [M.vibebossTaskCardsSettle]: ({ ids, settled }) => store.settle(ids, settled),
+    [M.vibebossTaskCardsSettle]: Effect.fnUntraced(function* ({
+      ids,
+      settled,
+    }: Payload<"vibebossTaskCardsSettle">) {
+      const cards = yield* store.settle(ids, settled);
+      for (const leadThreadId of new Set(cards.map((card) => card.leadThreadId))) {
+        if (leadThreadId === null || !executor?.settleThread) continue;
+        // The thread stays while another of its tasks is still listed.
+        const others = settled ? yield* store.list(leadThreadId) : [];
+        if (others.some((c) => c.leadThreadId === leadThreadId && c.settledAt === null)) continue;
+        // The task is settled either way, for example when its thread was deleted.
+        yield* executor.settleThread(leadThreadId, settled).pipe(Effect.ignore({ log: "Warn" }));
+      }
+      return cards;
+    }),
     [M.vibebossTaskCardsSetAsk]: Effect.fnUntraced(function* (
       input: Payload<"vibebossTaskCardsSetAsk">,
     ) {

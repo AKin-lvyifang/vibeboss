@@ -144,6 +144,7 @@ export interface Ports {
     excludeAuthor?: string,
   ) => Result<readonly TaskCardDemoVersion[]>;
   cancelMerge?: (card: Model.State) => Result<void>;
+  settleThread?: (threadId: ThreadId, settled: boolean) => Result<void>;
   settlePending?: (card: Model.State) => Result<Model.State>;
   recoverFile?: (id: string) => Result<unknown>;
   refresh?: (threadId: ThreadId) => Result<void>;
@@ -1260,6 +1261,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     settlePending,
     versions: io.versions,
     cancelMerge: (c: Model.State) => io.cancelMerge?.(c) ?? Effect.void,
+    settleThread: (threadId: ThreadId, settled: boolean) =>
+      io.settleThread?.(threadId, settled) ?? Effect.void,
     scheduleAsk,
     card: execute,
     choice,
