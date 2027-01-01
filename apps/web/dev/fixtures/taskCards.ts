@@ -38,7 +38,7 @@ const PASSED: TaskCard["qa"] = {
   verdict: "passed",
   unverified: [],
   selfChecked: false,
-  heads: [],
+  commits: [],
   planVersion: 1,
   at: "2026-12-23T01:00:00.000Z",
 };
