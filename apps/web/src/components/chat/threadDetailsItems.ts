@@ -28,6 +28,12 @@ export const THREAD_DETAILS_ITEMS = [
     defaultVisible: true,
   },
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
+  // VibeBoss: the task this thread works on.
+  {
+    id: "taskCard",
+    label: msg({ context: "thread details: the task this thread works on" })`Task card`,
+    defaultVisible: true,
+  },
   // VibeBoss: delegated work grouped by team member, and the files people open.
   { id: "team", label: msg`Team`, defaultVisible: true },
   { id: "deliverables", label: msg`Deliverables`, defaultVisible: true },
@@ -109,6 +115,12 @@ export const THREAD_DETAILS_BLOCKS = [
     label: msg({ context: "thread details item: running dev servers" })`Servers`,
   },
   { id: "automations", group: null, label: msg("Automations") },
+  // VibeBoss: the task this thread works on.
+  {
+    id: "taskCard",
+    group: null,
+    label: msg({ context: "thread details: the task this thread works on" })`Task card`,
+  },
   // VibeBoss: delegated work grouped by team member, and the files people open.
   { id: "team", group: null, label: msg`Team` },
   { id: "deliverables", group: null, label: msg`Deliverables` },

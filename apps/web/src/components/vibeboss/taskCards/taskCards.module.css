@@ -1573,6 +1573,48 @@ button.node {
   }
 }
 
+/* The steps in the narrow column of a thread's details: three lines, or all of them. */
+.detailSteps {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 18px;
+
+  & > span {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 3px 0;
+    color: var(--muted-foreground);
+
+    &[data-child] {
+      padding-left: 22px;
+    }
+    &:is([data-mark="now"], [data-mark="waiting"], [data-mark="failed"]) {
+      color: var(--foreground);
+      font-weight: 500;
+    }
+  }
+  & .check {
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+  }
+  & .stepTitle {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  &[data-all] .stepTitle,
+  & > :is([data-mark="now"], [data-mark="waiting"], [data-mark="failed"]) .stepTitle {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
 /* The full list of steps, in the details and on top of a lead's thread. */
 .steps {
   margin: 0;

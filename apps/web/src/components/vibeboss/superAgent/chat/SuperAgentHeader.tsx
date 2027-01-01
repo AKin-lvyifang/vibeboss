@@ -130,7 +130,7 @@ export function SuperAgentHeader(props: {
       }
       waiting={useSuperAgentWaitingCount()}
       panelOpen={props.panelOpen}
-      onOpenHost={() => void navigate({ to: "/settings/super-agent" })}
+      onOpenHost={() => void navigate({ to: "/settings/connections", hash: "super-agent-host" })}
       onOpenMemory={() => void navigate({ to: "/super-agent", search: { page: "profile" } })}
       onOpenPanel={() => useRightPanelStore.getState().open(props.threadRef, "super-workstation")}
     />
