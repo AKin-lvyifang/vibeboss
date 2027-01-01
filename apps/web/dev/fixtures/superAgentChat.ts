@@ -374,7 +374,7 @@ export const CHAT_STATES: Readonly<Record<string, ChatState>> = {
   web_hold: one("web2", {
     status: "waiting",
     ask: null,
-    waiting: { reason: "hold", note: "你说先不上线", autoStart: false },
+    waiting: { reason: "hold", note: "你说先不上线", autoStart: false, gate: "ship" },
   }),
   dropped: one("k118", { status: "dropped", statusLine: "不做了，和另一件重复", waiting: null }),
   long: one("k114", { description: Array(6).fill(k1.card.description).join("") }),
