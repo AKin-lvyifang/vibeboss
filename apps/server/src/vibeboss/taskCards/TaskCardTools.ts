@@ -20,7 +20,7 @@ import { tokenize } from "../KnowledgeIndex.ts";
 import * as Model from "./TaskCardModel.ts";
 import * as Merge from "./TaskCardMergeState.ts";
 import type { Store } from "./TaskCardStore.ts";
-import { type Actions, type Ports, now, error } from "./TaskCardActions.ts";
+import { type Actions, type Ports, now, error, passOn } from "./TaskCardActions.ts";
 
 export type Caller = {
   threadId: ThreadId;
@@ -571,7 +571,8 @@ export function make(store: Store, actions: Actions, io: Ports) {
     if (!Array.isArray(grants)) return yield* grants;
     const source = sources.at(-1);
     const lead = p.role === "lead";
-    const asking = lead && !i.idea && (yield* store.thread(p.threadId)).choice === "asking";
+    const { choice } = yield* store.thread(p.threadId);
+    const asked = lead && !i.idea && (choice === "asking" || choice === "declined");
     const c = yield* store.create(
       {
         id: yield* uuid,
@@ -607,9 +608,11 @@ export function make(store: Store, actions: Actions, io: Ports) {
       requestId,
       grants.length ? "user" : "agent",
     );
-    if (asking) yield* actions.choice(p.threadId, c.id);
+    if (asked) yield* actions.choice(p.threadId, c.id);
     let latest = yield* store.get(c.id);
-    if (!old)
+    // Nothing was said since "a new one" was clicked, so the reply alone tells what became of it.
+    const picked = i.idea && !lead ? yield* store.lastNewPick(p.threadId) : undefined;
+    if (!old && !(picked && messages.every((m) => (m.createdAt ?? "") <= picked)))
       yield* actions.show(
         p.threadId,
         "new:" + c.id,
@@ -887,20 +890,11 @@ export function make(store: Store, actions: Actions, io: Ports) {
       return { cards: [{ ...answered, askId: null }] };
     }
     if (i.tell) {
-      const result = yield* Effect.result(
-        actions.forward(updated, "forward:" + key, i.tell, { source, messages, rework: i.rework }),
-      );
-      yield* actions.show(
-        p.threadId,
-        key,
-        {
-          kind: "forward",
-          card: actions.recordCard(updated),
-          text: i.tell,
-          state: result._tag === "Success" ? "sent" : "undelivered",
-        },
-        updated.id,
-      );
+      const result = yield* passOn(actions, p.threadId, key, updated, i.tell, {
+        source,
+        messages,
+        rework: i.rework,
+      });
       if (result._tag === "Failure") return yield* result.failure;
       return {
         cards: [details(patch ? yield* actions.settlePending(result.success) : result.success)],

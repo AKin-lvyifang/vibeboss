@@ -1047,21 +1047,27 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           messages,
           ...(body.tell ? { tell: body.tell } : {}),
         });
-      if (action.card && body.tell) {
+      const key = "choice:" + op.requestId;
+      if (selected && body.tell) {
+        // The row says whether the words arrived and offers to send them again.
         if (!onPeer)
-          yield* forward(yield* store.get(pick), "choice:" + op.requestId, body.tell, {
-            source,
-            messages,
-          });
+          yield* passOn(
+            { forward, show, recordCard },
+            threadId,
+            key,
+            yield* store.get(pick),
+            body.tell,
+            { source, messages },
+          );
       } else
         yield* io.send({
-          id: "choice:" + op.requestId,
+          id: key,
           threadId,
           text: selected
             ? "用户选了 #" + selected.number
-            : "这是一件新的事，请建卡" + (body.tell ? "：" + body.tell : ""),
-          attachments: messages.flatMap((m) => m.attachments),
-          user: true,
+            : "用户选了「新的一件」。请按这句建卡，说不清就先记成想法：" +
+              (body.tell ?? body.question),
+          system: true,
         });
       next.body = { ...body, picked: pick };
     } else if (body.kind === "forward" && action.kind !== "choose") {
@@ -1147,7 +1153,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       {
         threadId,
         recordId: "want:" + threadId,
-        revision: 2,
+        // A card can still be made after declining one.
+        revision: card ? 3 : 2,
         body: {
           kind: "wantCard",
           state: card ? "carded" : "declined",
@@ -1228,3 +1235,33 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
   };
 });
 export type Actions = Effect.Success<ReturnType<typeof make>>;
+
+type Rows = {
+  forward: (
+    c: Model.State,
+    id: string,
+    text: string,
+    original: Origin & { rework?: boolean | undefined },
+  ) => Result<Model.State>;
+  show: (
+    threadId: ThreadId,
+    recordId: string,
+    body: TaskCardRecord["body"],
+    cardId: string,
+  ) => Result<void>;
+  recordCard: (c: Model.State) => Extract<TaskCardRecord["body"], { kind: "forward" }>["card"];
+};
+/** Forwards words and leaves a row that can take them back. The row's id is their key. */
+export const passOn = Effect.fn("TaskCardActions.passOn")(function* (
+  { forward, show, recordCard }: Rows,
+  threadId: ThreadId,
+  key: string,
+  c: Model.State,
+  text: string,
+  original: Origin & { rework?: boolean | undefined },
+) {
+  const result = yield* Effect.result(forward(c, "forward:" + key, text, original));
+  const state = result._tag === "Success" ? "sent" : "undelivered";
+  yield* show(threadId, key, { kind: "forward", card: recordCard(c), text, state }, c.id);
+  return result;
+});

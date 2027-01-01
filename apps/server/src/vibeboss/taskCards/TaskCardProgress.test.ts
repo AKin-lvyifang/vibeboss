@@ -499,6 +499,32 @@ it.effect("leaves uncarded threads untouched and keeps the original idea number 
   }).pipe(Effect.provide(db)),
 );
 
+it.effect.each(["ends its turn", "starts another turn"] as const)(
+  "a card the user made later asks its lead for the steps once when it %s",
+  (when) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* f.store.choose(threadId, "asking");
+      yield* f.store.choose(threadId, Model.requested("a", projectId, "Test", "周刊"));
+      f.live.active = true;
+      yield* f.flow.check(threadId);
+      expect(f.sent).toHaveLength(0);
+      if (when === "ends its turn") {
+        f.live.active = false;
+        yield* f.end();
+        expect(f.sent).toMatchObject([{ threadId, text: expect.stringContaining("做完的") }]);
+        expect(yield* f.note("next")).toBe("");
+      } else {
+        expect(yield* f.note("next")).toContain("做完的");
+        f.live.active = false;
+        yield* f.end();
+        expect(f.sent).toHaveLength(0);
+      }
+      yield* f.end("run2");
+      expect(f.sent.length).toBe(when === "ends its turn" ? 1 : 0);
+    }).pipe(Effect.provide(db)),
+);
+
 it.effect("separate steps keep independent retry budgets and replanning resets them", () =>
   Effect.gen(function* () {
     const f = yield* fixture;

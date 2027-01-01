@@ -499,6 +499,88 @@ it.effect(
       expect(sent.map((m) => !!m.user)).toEqual([true, true, true, false]);
     }).pipe(Effect.provide(db)),
 );
+it.effect("a picked task leaves a forward row that can be withdrawn", () =>
+  Effect.gen(function* () {
+    const { store, io, ops, timeline, sent } = yield* fixture;
+    const c = yield* store.create(active);
+    io.origin = () => Effect.succeed({ messages: [msg("标题字号再大一点")] });
+    io.readRecord = (_thread, id) => Effect.succeed(timeline.findLast((r) => r.recordId === id)!);
+    yield* ops.show(superId, "which", {
+      kind: "choose",
+      cards: [ops.recordCard(c)],
+      picked: null,
+      allowNew: true,
+      question: "标题字号再大一点",
+      tell: "标题字号再大一点",
+      messageIds: [user.messageId],
+    });
+    const act = (requestId: string, recordId: string, action: object) =>
+      ops.record({
+        kind: "record",
+        cardId: null,
+        requestId,
+        input: { threadId: superId, recordId, action },
+      });
+    yield* act("1", "which", { kind: "choose", card: ops.recordCard(c) });
+    const row = timeline.find((r) => r.body.kind === "forward")!;
+    expect(row.body).toMatchObject({ card: { id: "a" }, text: "标题字号再大一点", state: "sent" });
+    expect(timeline.findLast((r) => r.recordId === "which")?.body).toMatchObject({ picked: "a" });
+    expect(sent).toMatchObject([{ threadId: lead, user: true, text: "#1 标题字号再大一点" }]);
+    yield* act("2", row.recordId, { kind: "withdraw" });
+    expect(timeline.at(-1)?.body).toMatchObject({ kind: "forward", state: "withdrawn" });
+    expect(sent.at(-1)?.text).toContain("刚才那句作废：标题字号再大一点");
+  }).pipe(Effect.provide(db)),
+);
+it.effect("an idea made after picking a new one stays out of the conversation", () =>
+  Effect.gen(function* () {
+    const { api, store, io, timeline } = yield* fixture;
+    const said = (text: string, at: string) => ({ ...msg(text), createdAt: at });
+    const messages = [said("标题字号再大一点", "1970-01-01T00:00:01.000Z")];
+    io.origin = () => Effect.succeed({ messages });
+    const idea = (title: string) =>
+      api.open(me, { title, description: title, kind: "improve", size: "small", idea: true });
+    yield* TestClock.adjust("5 seconds");
+    yield* store.begin({
+      kind: "record",
+      cardId: null,
+      requestId: "pick",
+      input: { threadId: superId, recordId: "r", action: { kind: "choose", card: null } },
+    });
+    yield* idea("标题字号加大");
+    expect(timeline).toEqual([]);
+    messages.push(said("再记一个想法", "1970-01-01T00:00:09.000Z"));
+    yield* idea("扉页排版");
+    expect(timeline.map((r) => r.body)).toMatchObject([
+      { kind: "cards", cards: [{ title: "扉页排版" }] },
+    ]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("the same line says that there is a card after declining it first", () =>
+  Effect.gen(function* () {
+    const { store, ops, timeline } = yield* fixture;
+    yield* store.choose(lead, "asking");
+    yield* ops.show(lead, "want:" + lead, { kind: "wantCard", state: "asking" });
+    const rpc = connection(
+      store,
+      {
+        canMerge: false,
+        lead: () => Effect.succeed({ projectId, title: "周刊" }),
+        projectTitle: () => Effect.succeed("Test"),
+      },
+      ops,
+    );
+    const choose = (create: boolean) =>
+      rpc[TASK_CARD_METHODS.vibebossTaskCardsThreadChoice]({ threadId: lead, create });
+    yield* choose(false);
+    yield* choose(true);
+    yield* choose(true);
+    expect(timeline).toMatchObject([
+      { revision: 1, body: { state: "asking" } },
+      { revision: 2, body: { state: "declined" } },
+      { revision: 3, body: { state: "carded", card: { title: "周刊" } } },
+    ]);
+  }).pipe(Effect.provide(db)),
+);
 it.effect("delivers a new-task choice in Chinese with the original sentence", () =>
   Effect.gen(function* () {
     const { store, io, sent } = yield* fixture;
@@ -525,7 +607,10 @@ it.effect("delivers a new-task choice in Chinese with the original sentence", ()
       requestId: "1",
       input: { threadId: superId, recordId: "r", action: { kind: "choose", card: null } },
     });
-    expect(sent[0]?.text).toBe("这是一件新的事，请建卡：订票");
+    expect(sent[0]).toMatchObject({
+      system: true,
+      text: "用户选了「新的一件」。请按这句建卡，说不清就先记成想法：订票",
+    });
   }).pipe(Effect.provide(db)),
 );
 

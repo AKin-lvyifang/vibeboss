@@ -2161,6 +2161,9 @@ it.live(
         expect(a.records.at(-1)?.body).toMatchObject({ picked: null });
         const done = yield* click("retry-choice");
         expect(done.body).toMatchObject({ picked: second.id });
+        expect(a.records.filter((r) => r.body.kind === "forward")).toMatchObject([
+          { body: { card: { id: second.id, environmentId: b.id }, state: "sent" } },
+        ]);
         expect(done.deliveryError).toBeUndefined();
         expect(a.records.at(-1)).toEqual(done);
         expect(b.sent).toHaveLength(3);

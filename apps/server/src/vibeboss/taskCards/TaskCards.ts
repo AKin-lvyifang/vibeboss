@@ -152,22 +152,9 @@ export function connection(
       const projectTitle = create ? yield* access.projectTitle(projectId) : "";
       const result = yield* store.choose(
         threadId,
-        !create
-          ? "declined"
-          : {
-              id: yield* uuid,
-              projectId,
-              projectTitle,
-              title: title.slice(0, 300).trim(),
-              description: title.slice(0, 6000).trim(),
-              stage: "active",
-              origin: "lead",
-              size: "small",
-              kind: "improve",
-              provisional: true,
-            },
+        !create ? "declined" : Model.requested(yield* uuid, projectId, projectTitle, title),
       );
-      if (prev.choice === "asking" && executor?.choice)
+      if ((prev.choice === "asking" || prev.choice === "declined") && executor?.choice)
         yield* executor.choice(threadId, result.cardIds[0]);
       return result;
     }),

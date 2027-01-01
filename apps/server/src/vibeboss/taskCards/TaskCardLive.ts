@@ -642,6 +642,7 @@ const make = Effect.gen(function* () {
           if (
             current.leadThreadId &&
             (current.meta?.wake?.kind === "merge" ||
+              current.meta?.wake?.kind === "steps" ||
               (current.meta?.unrecordedEvent?.id.startsWith("merge:") &&
                 !current.meta.unrecordedEvent.asked))
           )

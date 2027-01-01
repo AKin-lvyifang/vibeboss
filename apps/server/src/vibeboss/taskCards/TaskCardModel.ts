@@ -63,7 +63,7 @@ export type Meta = {
   cancelledStep?: string;
   turns?: { last: string; count: number; note: string };
   retry?: readonly { step: string; count: number; eventId: string; hint?: string }[];
-  wake?: { kind: "merge" | "retry"; text: string; eventId: string };
+  wake?: { kind: "merge" | "retry" | "steps"; text: string; eventId: string };
   merges?: readonly Merge.MergeRequest[];
   sources?: readonly Source[];
   revokedAt?: Partial<Record<TaskCardGate, string>>;
@@ -183,6 +183,31 @@ function stamp(
     return ask === null ? [] : [{ gate, ask, pinned: false }];
   });
 }
+/** The card a user asks for in a lead's conversation. Only the lead knows what is already done. */
+export const requested = (
+  id: string,
+  projectId: ProjectId,
+  projectTitle: string,
+  title: string,
+): Omit<Seed, "at" | "number"> => ({
+  id,
+  projectId,
+  projectTitle,
+  title: title.slice(0, 300).trim(),
+  description: title.slice(0, 6000).trim(),
+  stage: "active",
+  origin: "lead",
+  size: "small",
+  kind: "improve",
+  provisional: true,
+  meta: {
+    wake: {
+      kind: "steps",
+      eventId: id,
+      text: "用户给这条会话建了任务卡。请用 task_card_update 写清标题、描述和全部步骤，做完的也要写上，再用 finish 勾掉，然后接着做。",
+    },
+  },
+});
 export function create(input: Seed, settings: TaskCardSettings): State {
   const { at, ...seed } = input;
   return {

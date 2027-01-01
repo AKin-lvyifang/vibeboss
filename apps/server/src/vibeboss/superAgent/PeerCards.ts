@@ -465,7 +465,7 @@ export const make = Effect.fn("PeerCards.make")(function* (
             ? yield* Tools.readRecordBody(command.input, refs, tools.io, threadId)
             : { kind: "cards" as const, cards: refs };
         yield* tools.executor.show(threadId, "peer:" + key, body);
-      } else if (!choice && command.kind === "update" && command.input.tell) {
+      } else if (command.kind === "update" && command.input.tell) {
         yield* tools.executor.show(threadId, key, {
           kind: "forward",
           card: refs[0]!,

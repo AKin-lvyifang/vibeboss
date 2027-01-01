@@ -452,8 +452,10 @@ export function make(
       const third = count === 3 && meta.turns?.count !== 3;
       const pending = meta.unrecordedEvent;
       const mention = user && c.unrecorded && pending?.asked && !pending.reminded;
+      const steps = meta.wake?.kind === "steps" ? meta.wake : undefined;
       const lines = [
         ...hints,
+        steps?.text ?? "",
         meta.cancelledStep !== undefined
           ? "分工已停止，" + reminder(c, meta.cancelledStep || undefined)
           : "",
@@ -466,7 +468,7 @@ export function make(
         (s) => ({
           ...s,
           meta: {
-            ...Struct.omit(meta, ["cancelledStep"]),
+            ...Struct.omit(meta, ["cancelledStep", ...(steps ? ["wake" as const] : [])]),
             turns: { last: run, count, note: text },
             ...(mention ? { unrecordedEvent: { ...pending, reminded: true } } : {}),
           },
