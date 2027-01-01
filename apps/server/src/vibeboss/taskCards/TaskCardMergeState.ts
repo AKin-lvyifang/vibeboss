@@ -37,6 +37,14 @@ export function transition(
   if (!prior.length && !change) return card;
   const owner = question(card);
   let c = card;
+  // Whoever resets has taken the merge off the host first, and nothing reads it again after.
+  if (change?.kind === "reset" && c.pullRequests.some((p) => p.state === "merging"))
+    c = {
+      ...c,
+      pullRequests: c.pullRequests.map((p) =>
+        p.state === "merging" ? { ...p, state: "open" } : p,
+      ),
+    };
   function stop(q: MergeRequest, detail: string) {
     const reason = "#" + q.number + " " + detail;
     c = {
@@ -101,7 +109,7 @@ export function transition(
         };
       }
     }
-  } else if (merges.length === prior.length) return card;
+  } else if (merges.length === prior.length) return c;
   return {
     ...c,
     meta: merges.length ? { ...c.meta, merges } : Struct.omit(c.meta ?? {}, ["merges"]),

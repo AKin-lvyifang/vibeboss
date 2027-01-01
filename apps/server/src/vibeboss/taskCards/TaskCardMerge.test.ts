@@ -1018,6 +1018,99 @@ it.effect.each(["manual", "pending"] as const)(
       expect(f.actions).toHaveLength(1);
     }).pipe(Effect.provide(db)),
 );
+it.effect.each(["old quote", "new quote", "new message", "message with rework"])(
+  "retries a refused merge only on a newer quoted answer: %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const f = yield* build(true);
+      yield* f.init;
+      const words = scenario.endsWith("quote") ? "再试一次" : "先改一下再合";
+      const tools = yield* fakeTools(f, () => words);
+      if (scenario === "old quote") yield* TestClock.adjust("10 seconds");
+      const run = f.ports.run;
+      f.ports.run = (i) => run(i).pipe(Effect.andThen(error("failed", "refused")));
+      yield* Effect.flip(f.api.before(threadId, f.request));
+      f.ports.run = run;
+      const askId = (yield* f.store.get("a")).ask!.id;
+      yield* Effect.result(
+        tools.update(inbox, {
+          card: 1,
+          answer: {
+            askId,
+            text: "重试",
+            option: "retry",
+            ...(scenario.endsWith("quote") ? { quote: words } : {}),
+          },
+          ...(scenario.endsWith("quote") ? {} : { tell: words }),
+          ...(scenario === "message with rework" ? { rework: true } : {}),
+        }),
+      );
+      expect(f.actions).toHaveLength(scenario === "new quote" ? 2 : 1);
+    }).pipe(Effect.provide(db)),
+);
+it.effect.each(["hold", "ask", "ask offline", "rework"])(
+  "takes a queued merge off the host before the card moves on: %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const f = yield* build(true);
+      yield* f.init;
+      const tools = yield* fakeTools(f, () => "改一下", true);
+      const rpc = Cards.connection(
+        f.store,
+        {
+          canMerge: true,
+          projectTitle: () => Effect.succeed("Test"),
+          lead: () => Effect.succeed({ projectId, title: "Lead" }),
+        },
+        tools.ops,
+      );
+      let queued = false,
+        online = true;
+      const inspect = f.ports.inspect;
+      f.ports.inspect = (r) =>
+        online
+          ? inspect(r).pipe(Effect.map((p) => ({ ...p, autoMergeEnabled: queued })))
+          : error("unreachable", "offline");
+      f.ports.run = (i) =>
+        Effect.sync(() => {
+          queued = i.action === "merge";
+          return undefined;
+        });
+      yield* f.api.before(threadId, f.request);
+      const settle = f.store.get("a").pipe(Effect.flatMap((c) => f.api.settlePending(c)));
+      if (scenario !== "ask offline") yield* settle;
+      online = scenario !== "ask offline";
+      const input = {
+        id: "a",
+        expectedRevision: (yield* f.store.get("a")).revision,
+        clientRequestId: "stop",
+      };
+      const moves = {
+        hold: Effect.asVoid(
+          rpc[M.vibebossTaskCardsPullRequest]({ ...input, action: "hold", pullRequest: ref }),
+        ),
+        rework: Effect.asVoid(tools.update(inbox, { card: 1, tell: "改一下", rework: true })),
+        ask: Effect.asVoid(
+          rpc[M.vibebossTaskCardsSetAsk]({ ...input, target: { gate: "merge" }, ask: true }),
+        ),
+      };
+      const result = yield* Effect.result(
+        Effect.gen(function* () {
+          if (scenario === "hold") return yield* moves.hold;
+          if (scenario === "rework") return yield* moves.rework;
+          yield* moves.ask;
+        }),
+      );
+      online = true;
+      yield* settle;
+      const c = yield* f.store.get("a");
+      // Offline nothing changes: the card keeps following what the host still has.
+      expect(result._tag).toBe(scenario === "ask offline" ? "Failure" : "Success");
+      expect(queued).toBe(scenario === "ask offline");
+      expect(c.meta?.merges?.map((q) => q.state) ?? []).toEqual(queued ? ["sent"] : []);
+      expect(c.pullRequests[0]?.state).toBe(queued ? "merging" : "open");
+    }).pipe(Effect.provide(db)),
+);
 it.effect.each(["可以，合吧", "行，合并", "ok 就这样合"])("honors quoted approval %s", (text) =>
   Effect.gen(function* () {
     const f = yield* build(true);
@@ -1417,7 +1510,6 @@ it.effect("checks 2000 seeded eight-step merge histories on two PRs", () =>
           const c = yield* f.store.get("a");
           const p = host[n]!;
           events.push(action + "#" + n);
-          coverage.add(action);
           switch (action) {
             case "green":
             case "red":
@@ -1441,7 +1533,7 @@ it.effect("checks 2000 seeded eight-step merge histories on two PRs", () =>
               outcome = action;
               return;
             case "finish queue":
-              if (!p.autoMergeEnabled) return;
+              if (!p.autoMergeEnabled) return false;
               p.autoMergeEnabled = false;
               p.state = "merged";
               break;
@@ -1452,9 +1544,10 @@ it.effect("checks 2000 seeded eight-step merge histories on two PRs", () =>
               p.state = "closed";
               break;
             case "merge":
-              if (c.ask && c.ask.gate !== "merge") return;
-              if (c.ask && !requests(c).some((q) => q.number === n && q.state === "asking")) return;
-              if (!online || p.autoMergeEnabled || p.state !== "open") return;
+              if (c.ask && c.ask.gate !== "merge") return false;
+              if (c.ask && !requests(c).some((q) => q.number === n && q.state === "asking"))
+                return false;
+              if (!online || p.autoMergeEnabled || p.state !== "open") return false;
               grant(c, n);
               return yield* f.api.pr(c, {
                 kind: "pullRequest",
@@ -1472,10 +1565,11 @@ it.effect("checks 2000 seeded eight-step merge histories on two PRs", () =>
                 input: { action: "hold", pullRequest: request(n) },
               });
             case "retry":
-              if (c.ask?.cause?.kind !== "mergeFailed") return;
+              if (c.ask?.cause?.kind !== "mergeFailed") return false;
               grant(c, requests(c).find((q) => q.state === "failed")?.number ?? n);
               return yield* answer(c.ask.id, "retry", key);
             case "rework":
+              yield* f.api.cancelMerge(c);
               approved.clear();
               return yield* f.store.change({ kind: "rework", input: { id: "a" } }, (s, at) =>
                 Model.rework(s, at, true),
@@ -1489,17 +1583,18 @@ it.effect("checks 2000 seeded eight-step merge histories on two PRs", () =>
                 },
               });
             case "revoke":
+              yield* f.api.cancelMerge(c);
               approved.clear();
               return yield* f.store.change({ kind: "revoke", input: { id: "a" } }, (s, at) =>
                 Model.setAsk(s, { gate: "merge" }, true, at, true),
               );
             case "question":
-              if (c.ask || c.stage !== "active") return;
+              if (c.ask || c.stage !== "active") return false;
               yield* f.tools.update(lead, { ask: { question: "哪个？" }, clientRequestId: key });
               question = (yield* f.store.get("a")).ask?.id;
               return;
             case "answer":
-              if (!question) return;
+              if (!question) return false;
               question = undefined;
               return yield* f.tools.ops.card({
                 kind: "answer",
@@ -1567,16 +1662,19 @@ it.effect("checks 2000 seeded eight-step merge histories on two PRs", () =>
       });
       yield* f.store.change({ kind: "seed", input: { id: "a" } }, () => seed);
       const n = random(2) + 1;
-      const start = trial % 4;
+      const start = trial % 5;
       if (start === 0 || start === 1)
         host[n]!.checks = host[n]!.checks.map((x) => ({ ...x, status: "pending" }));
       if (start === 2) outcome = "lost";
       if (start === 3) outcome = "reject";
+      if (start === 4) outcome = "queue";
       grant(seed, n);
       yield* Effect.result(f.api.before(threadId, request(n)));
       for (let j = 0; j < 8; j++) {
         const key = "walk-" + trial + "-" + j;
-        yield* Effect.result(step(random(2) + 1, walks[random(walks.length)]!, key));
+        const action = walks[random(walks.length)]!;
+        const ran = yield* Effect.result(step(random(2) + 1, action, key));
+        if (ran._tag === "Success" && ran.success !== false) coverage.add(action);
         yield* verify;
       }
       online = true;
@@ -1604,7 +1702,7 @@ it.effect("checks 2000 seeded eight-step merge histories on two PRs", () =>
       )
         fail("orphaned merging");
     }
-    expect(coverage.size).toBe(walks.length);
+    expect(walks.filter((action) => !coverage.has(action))).toEqual([]);
     expect(Object.fromEntries(failures)).toEqual({});
   }).pipe(Effect.provide(db)),
 );

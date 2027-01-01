@@ -102,23 +102,28 @@ export function connection(
     [M.vibebossTaskCardsSetAsk]: Effect.fnUntraced(function* (
       input: Payload<"vibebossTaskCardsSetAsk">,
     ) {
-      let cancel = false;
-      const updated = yield* store.change({ kind: "setAsk", input, by: "user" }, (c, at) => {
-        const target = input.target;
-        const gate =
-          "gate" in target
-            ? target.gate
-            : c.steps.flatMap((s) => [s, ...(s.children ?? [])]).find((s) => s.id === target.stepId)
-                ?.gate;
+      const { target, ask } = input;
+      const gateOf = (c: Model.State) =>
+        "gate" in target
+          ? target.gate
+          : c.steps.flatMap((s) => [s, ...(s.children ?? [])]).find((s) => s.id === target.stepId)
+              ?.gate;
+      const next = (c: Model.State, at: string) => {
+        const gate = gateOf(c);
         if (!access.canMerge && (gate === "merge" || gate === "ship"))
           return new TaskCardError({
             code: "forbidden",
             detail: "修改合并或发版确认需要仓库写入权限。",
           });
-        cancel = input.ask && gate === "merge";
-        return Model.setAsk(c, target, input.ask, at);
-      });
-      if (cancel && executor?.cancelMerge) yield* executor.cancelMerge(updated);
+        return Model.setAsk(c, target, ask, at);
+      };
+      if (ask && executor?.cancelMerge) {
+        // Off the host first: once the card asks, nothing looks for a merge still queued there.
+        const c = yield* store.get(input.id);
+        if (gateOf(c) === "merge" && !Model.isError(next(c, c.updatedAt)))
+          yield* executor.cancelMerge(c);
+      }
+      const updated = yield* store.change({ kind: "setAsk", input, by: "user" }, next);
       return Model.toCard(
         executor?.settlePending ? yield* executor.settlePending(updated) : updated,
       );
