@@ -1111,6 +1111,46 @@ it.effect.each(["hold", "ask", "ask offline", "rework"])(
       expect(c.pullRequests[0]?.state).toBe(queued ? "merging" : "open");
     }).pipe(Effect.provide(db)),
 );
+it.effect.each(["replayed", "from an older card"])(
+  "leaves a merge approved later alone when asking first is %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const f = yield* build(true);
+      yield* f.init;
+      const tools = yield* fakeTools(f, () => "开始");
+      const rpc = Cards.connection(
+        f.store,
+        {
+          canMerge: true,
+          projectTitle: () => Effect.succeed("Test"),
+          lead: () => Effect.succeed({ projectId, title: "Lead" }),
+        },
+        tools.ops,
+      );
+      let queued = false;
+      const inspect = f.ports.inspect;
+      f.ports.inspect = (r) =>
+        inspect(r).pipe(Effect.map((p) => ({ ...p, autoMergeEnabled: queued })));
+      f.ports.run = (i) =>
+        Effect.sync(() => {
+          queued = i.action === "merge";
+          return undefined;
+        });
+      const ask = rpc[M.vibebossTaskCardsSetAsk]({
+        id: "a",
+        expectedRevision: (yield* f.store.get("a")).revision,
+        clientRequestId: "ask",
+        target: { stepId: "s1" },
+        ask: true,
+      });
+      if (scenario === "replayed") yield* ask;
+      yield* click(f);
+      expect(queued).toBe(true);
+      yield* Effect.result(ask);
+      expect(queued).toBe(true);
+      expect((yield* f.store.get("a")).meta?.merges?.map((q) => q.state)).toEqual(["sent"]);
+    }).pipe(Effect.provide(db)),
+);
 it.effect.each(["可以，合吧", "行，合并", "ok 就这样合"])("honors quoted approval %s", (text) =>
   Effect.gen(function* () {
     const f = yield* build(true);
