@@ -102,6 +102,7 @@ export function SettingLink(props: {
 export interface SettingOption<Value extends string | number> {
   readonly value: Value;
   readonly label: string;
+  readonly icon?: ReactNode;
   /** Why it cannot be picked. */
   readonly blocked?: string | undefined;
 }
@@ -124,7 +125,7 @@ export function SettingSelect<Value extends string | number>({
   readonly className?: string;
   readonly onChange: (value: Value) => void;
 }) {
-  const shown = options.find((option) => option.value === value)?.label ?? display ?? "";
+  const chosen = options.find((option) => option.value === value);
   return (
     <Select
       value={value}
@@ -134,7 +135,14 @@ export function SettingSelect<Value extends string | number>({
       }}
     >
       <SelectTrigger size="sm" aria-label={label} className={cn("w-42 min-w-0", className)}>
-        <SelectValue>{() => <span className="truncate">{shown}</span>}</SelectValue>
+        <SelectValue>
+          {() => (
+            <span className="flex min-w-0 items-center gap-2">
+              {chosen?.icon}
+              <span className="truncate">{chosen?.label ?? display ?? ""}</span>
+            </span>
+          )}
+        </SelectValue>
       </SelectTrigger>
       <SelectPopup>
         {options.map((option) => (
@@ -143,7 +151,14 @@ export function SettingSelect<Value extends string | number>({
             value={option.value}
             disabled={option.blocked !== undefined}
           >
-            {option.label}
+            {option.icon ? (
+              <span className="flex items-center gap-2">
+                {option.icon}
+                {option.label}
+              </span>
+            ) : (
+              option.label
+            )}
             {option.blocked === undefined ? null : (
               <span className="ms-2 text-muted-foreground text-xs">{option.blocked}</span>
             )}

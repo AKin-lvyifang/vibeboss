@@ -9,9 +9,8 @@ import type { SuperAgentConfig } from "./useSuperAgentConfig";
 const currentDriver = ({ drivers, modelSelection }: SuperAgentConfig) =>
   drivers.find((driver) => driver.providerInstanceId === modelSelection?.instanceId);
 
-export function SuperAgentDriverIcon({ config }: { readonly config: SuperAgentConfig }) {
-  const driver = currentDriver(config);
-  return driver === undefined ? null : (
+function DriverIcon({ driver }: { readonly driver: SuperAgentConfig["drivers"][number] }) {
+  return (
     <ProviderInstanceIcon
       driverKind={ProviderDriverKind.make(driver.driver)}
       displayName={driver.label}
@@ -21,14 +20,22 @@ export function SuperAgentDriverIcon({ config }: { readonly config: SuperAgentCo
   );
 }
 
+export function SuperAgentDriverIcon({ config }: { readonly config: SuperAgentConfig }) {
+  const driver = currentDriver(config);
+  return driver === undefined ? null : <DriverIcon driver={driver} />;
+}
+
 /** One of the three pickers for the Super Agent's model, alike in its settings and the roles table. */
 export function SuperAgentModelSelects({
   config,
   field,
+  withIcon = false,
   className,
 }: {
   readonly config: SuperAgentConfig;
   readonly field: "agent" | "model" | "effort";
+  /** Where no icon stands beside the picker, like the other rows of the roles table. */
+  readonly withIcon?: boolean;
   readonly className?: string;
 }) {
   const gt = useGT();
@@ -46,6 +53,7 @@ export function SuperAgentModelSelects({
         options={drivers.map((driver) => ({
           value: driver.providerInstanceId,
           label: driver.label,
+          icon: withIcon ? <DriverIcon driver={driver} /> : undefined,
           blocked: driver.available
             ? undefined
             : (driver.note ?? gt`Not installed or not signed in`),
