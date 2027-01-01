@@ -9,6 +9,7 @@ import {
   type ThemeEditorColorFamily,
 } from "@t3tools/client-runtime/theme-editor";
 import { foldSearchText } from "@t3tools/shared/path";
+import { parseThemeChat } from "@t3tools/shared/themeFile";
 import * as Equal from "effect/Equal";
 import {
   MousePointer2Icon,
@@ -609,6 +610,12 @@ export function ThemeEditorPanel({
   const handleSubmit = () => {
     if (!name.trim()) {
       setError(gt`Name your theme first.`);
+      return;
+    }
+
+    // Saving drops an invalid chat style as a whole, so stop before the other choices are lost.
+    if (chat && !parseThemeChat(chat)) {
+      setError(gt`This message font name can’t be saved in a theme. Choose another font.`);
       return;
     }
 

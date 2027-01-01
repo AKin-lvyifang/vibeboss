@@ -10589,6 +10589,7 @@
   "e2963dc9e5aa5b5d": ["„", ["label"], "“ hat keine dunkle Palette. Erstelle ein Design mit demselben Namen, um eine hinzuzufügen."],
   "e34c0cf9c4be0faf": ["„", ["label"], "“ hat bereits eine helle Palette."],
   "adde00a9aed5e0c0": ["„", ["label"], "“ hat bereits eine dunkle Palette."],
+  "0c26bfd4344e03e4": "Dieser Name für die Nachrichtenschrift kann nicht in einem Design gespeichert werden. Wähle eine andere Schrift.",
   "f085bbbb2033e66a": ["„", ["label"], "“ hat ein anderes Chat-Design. Setze das Chat-Design im Entwurf zurück oder wähle einen anderen Namen."],
   "31a5d0d40a2acad4": "Gib deinem Design zuerst einen Namen.",
   "090873a9148d7a14": "Verwende höchstens 48 Zeichen.",

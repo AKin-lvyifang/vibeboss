@@ -10115,6 +10115,7 @@
   "e2963dc9e5aa5b5d": ["”", ["label"], "” har ingen mörk palett. Skapa ett tema med samma namn för att lägga till en."],
   "e34c0cf9c4be0faf": ["”", ["label"], "” har redan en ljus palett."],
   "adde00a9aed5e0c0": ["”", ["label"], "” har redan en mörk palett."],
+  "0c26bfd4344e03e4": "Det här namnet på meddelandetypsnittet kan inte sparas i ett tema. Välj ett annat typsnitt.",
   "f085bbbb2033e66a": ["”", ["label"], "” har ett annat chattutseende. Återställ chattutseendet i utkastet eller välj ett annat namn."],
   "31a5d0d40a2acad4": "Namnge ditt tema först.",
   "090873a9148d7a14": "Använd högst 48 tecken.",

@@ -10419,6 +10419,7 @@
   "e2963dc9e5aa5b5d": ["« ", ["label"], " » n’a pas de palette sombre. Créez un thème du même nom pour en ajouter une."],
   "e34c0cf9c4be0faf": ["« ", ["label"], " » a déjà une palette claire."],
   "adde00a9aed5e0c0": ["« ", ["label"], " » a déjà une palette sombre."],
+  "0c26bfd4344e03e4": "Ce nom de police des messages ne peut pas être enregistré dans un thème. Choisissez une autre police.",
   "f085bbbb2033e66a": ["« ", ["label"], " » utilise un autre style de discussion. Réinitialisez le style du brouillon ou choisissez un autre nom."],
   "31a5d0d40a2acad4": "Nommez d’abord votre thème.",
   "090873a9148d7a14": "Utilisez 48 caractères au maximum.",

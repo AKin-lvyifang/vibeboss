@@ -1,7 +1,7 @@
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { parseThemeImport } from "@t3tools/shared/vscodeThemeImport";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
 import { installFakeEnvironment } from "../test/fakeEnvironment";
@@ -100,6 +100,10 @@ it("saves a duplicate through the editor, clears its styling on Rose and restore
   await screen.getByRole("button", { name: "Text", exact: true }).click();
   await pick("Message font size", "18 px");
   await pick("Line spacing", "Relaxed");
+  const family = screen.getByRole("textbox", { name: "Message font family", exact: true });
+  await family.fill('"Arial"');
+  await userEvent.keyboard("{Enter}");
+  await expect.element(family).toHaveValue("Arial");
   await pick("Bold", "Wavy");
   await pick("Italics", "Highlighter");
   await pick("Underlines and links", "Dashed");
@@ -122,6 +126,7 @@ it("saves a duplicate through the editor, clears its styling on Rose and restore
       motion: "none",
       notification: "sticker",
       background: "grid",
+      fontFamily: "Arial",
       fontSize: 18,
       lineSpacing: "relaxed",
     });
@@ -307,6 +312,27 @@ it("keeps a single frame around an attached question and restores the art when a
   await expect.poll(() => prefs.root.dataset.vbWallpaper).toBe("missing");
   expect(getComputedStyle(conversation, "::before").content).not.toBe("none");
   expect(getComputedStyle(conversation, "::before").backgroundImage).toContain("salvage.svg");
+});
+
+it("keeps the preset illustration in a copy and hides it behind a chosen background", async () => {
+  using _env = installFakeEnvironment([]);
+  using _prefs = settings();
+  await using screen = await render(<div data-workspace-area="conversation" />);
+  const conversation = screen.container.querySelector("[data-workspace-area]")!;
+  for (const art of ["mecha", "salvage"]) {
+    const preset = getThemeDefinition(`vb-${art}`)!;
+    const copy = installCustomTheme(
+      parseThemeImport(serializeThemeFile({ ...preset, id: `${art}-copy`, label: `${art} copy` })),
+    );
+    try {
+      applyThemePalette(copy.id, "light");
+      expect(getComputedStyle(conversation, "::before").backgroundImage).toContain(`${art}.svg`);
+      setThemeChatStyle({ ...DEFAULT_THEME_CHAT_STYLE, background: "dots" });
+      expect(getComputedStyle(conversation, "::before").content).toBe("none");
+    } finally {
+      removeCustomTheme(copy.id);
+    }
+  }
 });
 
 it("keeps classic black by default, opts into the theme and resets only the strip style", async () => {

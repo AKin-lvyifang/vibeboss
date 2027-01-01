@@ -10304,6 +10304,7 @@
   "e2963dc9e5aa5b5d": ["“", ["label"], "” não tem paleta escura. Crie um tema com o mesmo nome para adicionar uma."],
   "e34c0cf9c4be0faf": ["“", ["label"], "” já tem uma paleta clara."],
   "adde00a9aed5e0c0": ["“", ["label"], "” já tem uma paleta escura."],
+  "0c26bfd4344e03e4": "Este nome de fonte das mensagens não pode ser salvo em um tema. Escolha outra fonte.",
   "f085bbbb2033e66a": ["“", ["label"], "” tem uma aparência de chat diferente. Redefina a aparência do chat no rascunho ou escolha outro nome."],
   "31a5d0d40a2acad4": "Dê um nome ao seu tema primeiro.",
   "090873a9148d7a14": "Use no máximo 48 caracteres.",
