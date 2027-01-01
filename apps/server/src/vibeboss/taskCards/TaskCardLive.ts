@@ -430,6 +430,9 @@ const make = Effect.gen(function* () {
     projects: projects.listShells().pipe(Effect.mapError(failed)),
     versions: (threadId, cardId) =>
       demo.versionsForCard(threadId, cardId).pipe(Effect.mapError(failed)),
+    remoteRecord: (op) =>
+      agent.peerTasks()?.record(op) ??
+      Effect.fail(Actions.error("unavailable", "Remote card unavailable")),
     readRecord: (threadId, id) =>
       item(threadId, id).pipe(
         Effect.flatMap((row) =>

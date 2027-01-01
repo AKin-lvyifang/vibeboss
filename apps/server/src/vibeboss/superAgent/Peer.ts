@@ -286,6 +286,7 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
     if (self !== to || from === self) return yield* Profile.error("conflict", "关联电脑不匹配。");
     yield* bind(session, from, request.action === "exchange");
     if (
+      request.action === "cardWithdraw" ||
       request.action === "cardReceipt" ||
       request.action === "cardRun" ||
       request.action === "cardAuto" ||

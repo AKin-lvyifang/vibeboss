@@ -548,7 +548,12 @@ export const make = Effect.gen(function* () {
     return row
       ? (
           parse(row.body) as {
-            input: { source?: Model.Source; messages?: readonly Model.Source[] };
+            input: {
+              id: string;
+              text: string;
+              source?: Model.Source;
+              messages?: readonly Model.Source[];
+            };
           }
         ).input
       : undefined;

@@ -53,7 +53,7 @@ import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/Codex
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { TaskCardRecord } from "@t3tools/contracts/vibebossTaskCards";
+import { TASK_CARD_METHODS, type TaskCardRecord } from "@t3tools/contracts/vibebossTaskCards";
 import * as Actions from "../taskCards/TaskCardActions.ts";
 import type { Source } from "../taskCards/TaskCardModel.ts";
 import * as Cards from "../taskCards/TaskCards.ts";
@@ -152,7 +152,8 @@ const machine = Effect.fn("Hosts.machine")(function* (
     if (
       net.loseCard &&
       init?.body &&
-      (auto || new TextDecoder().decode(init.body as Uint8Array).includes('"action":"cardRun"'))
+      (auto ||
+        /"action":"card(Run|Withdraw)"/u.test(new TextDecoder().decode(init.body as Uint8Array)))
     ) {
       return next(input, init).then(async (response) => {
         await response.text();
@@ -253,6 +254,8 @@ const machine = Effect.fn("Hosts.machine")(function* (
                 : Effect.void,
             ),
           ),
+        remoteRecord: (op) => cards.agent.peerTasks()!.record(op),
+        readRecord: (_, id) => Effect.succeed(records.findLast((r) => r.recordId === id)!),
         record: (r) =>
           Effect.sync(() => {
             // The live timeline ignores an already-published revision of a record.
@@ -1952,4 +1955,176 @@ it.live("R41 reply: show the dispatched card only on the host, once even on repl
       expect(b.records).toHaveLength(0);
     }),
   ),
+);
+
+const actOnRecord = (machine: Machine) =>
+  Cards.connection(
+    machine.cards.store,
+    {
+      canMerge: false,
+      lead: () => Effect.fail(Actions.error("forbidden", "not a lead")),
+      projectTitle: () => Effect.succeed("Docs"),
+    },
+    machine.executor,
+  )[TASK_CARD_METHODS.vibebossTaskCardsActOnRecord];
+
+it.live(
+  "R41 4: a remote withdrawal cancels the queued merge and grant once, only after confirmation",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const c = yield* assign(a, b);
+        a.source.messageId = MessageId.make("approved");
+        a.source.text = "做完就合并";
+        yield* a.peer.tasks.run(inbox, {
+          kind: "update",
+          input: {
+            environmentId: b.id,
+            card: c.id,
+            tell: a.source.text,
+            clientRequestId: "tell-merge",
+            allow: [{ gate: "merge", quote: a.source.text, standing: true }],
+          },
+        });
+        const row = a.records.at(-1)!;
+        expect(row.body).toMatchObject({ kind: "forward", state: "sent" });
+        const before = yield* b.cards.store.change(
+          { kind: "queued", input: { id: c.id } },
+          (s, at) => ({
+            ...s,
+            qa: {
+              at,
+              planVersion: s.planVersion,
+              verdict: "passed",
+              heads: [],
+              selfChecked: false,
+              unverified: [],
+            },
+            meta: {
+              ...s.meta,
+              pendingMerges: [
+                {
+                  number: 1,
+                  projectId: s.projectId!,
+                  host: "github.com",
+                  repository: "org/test",
+                  expectedHeadSha: "a",
+                  pins: [{ number: 1, headSha: "a", baseBranch: "main" }],
+                  planVersion: s.planVersion,
+                },
+              ],
+            },
+          }),
+        );
+        expect(before.meta?.pendingMerges).toHaveLength(1);
+        let cancelled = 0;
+        b.io.cancelMerge = () =>
+          Effect.sync(() => {
+            cancelled++;
+          });
+        const click = (clientRequestId: string) =>
+          actOnRecord(a)({
+            threadId,
+            recordId: row.recordId,
+            clientRequestId,
+            action: { kind: "withdraw" },
+          });
+        a.net.online = false;
+        const error = yield* Effect.flip(click("offline-withdraw"));
+        expect(a.records.at(-1)).toMatchObject({
+          recordId: row.recordId,
+          deliveryError: "withdraw",
+          body: { state: "sent" },
+        });
+        expect(error.code).toBe("undelivered");
+        expect((yield* b.cards.store.get(c.id)).grants).toHaveLength(1);
+        expect(cancelled).toBe(0);
+        a.net.online = true;
+        a.net.loseCard = true;
+        yield* Effect.flip(click("lost-withdraw"));
+        expect(a.records.at(-1)?.body).toMatchObject({ state: "sent" });
+        const after = yield* b.cards.store.get(c.id);
+        expect(after.grants).toEqual([]);
+        expect(after.meta?.pendingMerges).toBeUndefined();
+        expect(after.meta?.sources?.map((s) => s.messageId)).toEqual(["message-A"]);
+        const done = yield* click("retry-withdraw");
+        expect(done.body).toMatchObject({ state: "withdrawn" });
+        expect(done.deliveryError).toBeUndefined();
+        expect(a.records.at(-1)).toEqual(done);
+        expect(cancelled).toBe(1);
+        expect(b.sent.filter((m) => m.text.includes("刚才那句作废"))).toHaveLength(1);
+        expect(b.records).toHaveLength(0);
+      }),
+    ),
+);
+
+it.live(
+  "R41 6: an offline remote choice stays open, then forwards the original turn to the selected lead once",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const c = yield* assign(a, b);
+        const second = (yield* a.peer.tasks.run(inbox, {
+          kind: "open",
+          input: { ...order(b).input, notSameAs: [], clientRequestId: "another" },
+        })).cards[0]!;
+        a.source.messageId = MessageId.make("select-original");
+        a.source.text = "把说明改成中文";
+        const original = { ...a.source };
+        yield* a.peer.tasks.run(inbox, {
+          kind: "read",
+          input: {
+            environmentId: b.id,
+            cards: [c.id, second.id],
+            show: "choose",
+            tell: original.text,
+          },
+        });
+        const row = a.records.at(-1)!;
+        a.io.origin = (_, ids) =>
+          Effect.succeed({
+            messages:
+              Array.isArray(ids) && ids.includes(original.messageId)
+                ? [original]
+                : [{ ...original, text: "后来的一句", messageId: MessageId.make("later") }],
+          });
+        const click = (clientRequestId: string, id = second.id) =>
+          actOnRecord(a)({
+            threadId,
+            recordId: row.recordId,
+            clientRequestId,
+            action: { kind: "choose", card: { environmentId: b.id, id } },
+          });
+        yield* Effect.flip(click("unknown", "not-offered"));
+        a.net.online = false;
+        const error = yield* Effect.flip(click("offline-choice"));
+        expect(a.records.at(-1)).toMatchObject({
+          recordId: row.recordId,
+          deliveryError: "choose",
+          body: { picked: null },
+        });
+        expect(error.code).toBe("undelivered");
+        expect(b.sent).toHaveLength(2);
+        a.net.online = true;
+        a.net.loseCard = true;
+        yield* Effect.flip(click("lost-choice"));
+        expect(a.records.at(-1)?.body).toMatchObject({ picked: null });
+        const done = yield* click("retry-choice");
+        expect(done.body).toMatchObject({ picked: second.id });
+        expect(done.deliveryError).toBeUndefined();
+        expect(a.records.at(-1)).toEqual(done);
+        expect(b.sent).toHaveLength(3);
+        expect(b.sent.at(-1)).toMatchObject({
+          threadId: second.leadThreadId,
+          user: true,
+          text: expect.stringContaining(original.text),
+        });
+        expect((yield* b.cards.store.get(second.id)).meta?.sources?.at(-1)?.messageId).toBe(
+          original.messageId,
+        );
+        expect(b.records).toHaveLength(0);
+      }),
+    ),
 );
