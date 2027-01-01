@@ -135,6 +135,7 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
   type Remote = {
     tasks?: import("./PeerCards.ts").Bridge;
     notifyLinked?: Effect.Effect<boolean>;
+    names?: Effect.Effect<readonly { environmentId: EnvironmentId; label: string }[]>;
     claim: (request: {
       expectedEpoch: number;
       takeover: boolean;
@@ -270,6 +271,15 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
       remote = r;
     },
     peerTasks: () => remote?.tasks,
+    /** Agents read computers by name and sometimes pass that name where the ID belongs. */
+    environmentNamed: Effect.fn("SuperAgent.environmentNamed")(function* (value: EnvironmentId) {
+      const linked = yield* remote?.names ?? Effect.succeed([]);
+      const own = service
+        ? [{ environmentId: service.host.environmentId, label: yield* service.host.label }]
+        : [];
+      const called = [...own, ...linked].filter((e) => e.label === value);
+      return called.length === 1 ? called[0]!.environmentId : value;
+    }),
     notifyLinked: () => remote?.notifyLinked ?? Effect.succeed(false),
     remoteCards: Effect.suspend(() => remote?.cards ?? Effect.succeed([])),
     connect: (services: Service) => {

@@ -264,7 +264,12 @@ const make = Effect.gen(function* () {
       commandId,
       threadId: m.threadId,
       messageId: MessageId.make(m.id),
-      text: m.text,
+      // It lands in the turn that answers the user, and the newest words would win over theirs.
+      text:
+        superAgent && m.system && thread.activeRunId
+          ? m.text +
+            "\n\n这是系统通知，不是用户的新要求。用户这一轮说的事还没做完的，先全部做完，再顺带说这件。"
+          : m.text,
       attachments: m.attachments ?? [],
       ...(superAgent ? { modelSelection: yield* superAgent.selection } : {}),
       ...Actions.messageDelivery(m, !!thread.pendingRuntimeRequest),

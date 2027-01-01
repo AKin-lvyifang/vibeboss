@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
@@ -11,7 +12,9 @@ export const layer = Access.toLayer(
   toolkit,
   Effect.gen(function* () {
     const runtime = Option.getOrUndefined(yield* Effect.serviceOption(Runtime));
-    const current = Effect.gen(function* () {
+    const current = Effect.fn("taskCards.current")(function* <
+      I extends { environmentId?: EnvironmentId },
+    >(input: I) {
       const scope = yield* Invocation.McpInvocationContext;
       if (!runtime || !scope.thread || scope.client)
         return yield* new OrchestratorMcpFailure({
@@ -21,7 +24,10 @@ export const layer = Access.toLayer(
       const by = yield* runtime
         .caller(scope.thread.threadId, scope.thread.subagent)
         .pipe(Effect.mapError(fail));
+      const { environmentId } = input;
+      const to = environmentId && (yield* runtime.agent.environmentNamed(environmentId));
       return {
+        i: to ? { ...input, environmentId: to } : input,
         by,
         tools: runtime.tools,
         tasks: scope.linkedEnvironments === false ? undefined : runtime.agent.peerTasks(),
@@ -29,9 +35,9 @@ export const layer = Access.toLayer(
       };
     });
     return {
-      task_card_open: Access.actsAsCaller((i) =>
-        current.pipe(
-          Effect.flatMap(({ by, tools, tasks, self }) => {
+      task_card_open: Access.actsAsCaller((asked) =>
+        current(asked).pipe(
+          Effect.flatMap(({ i, by, tools, tasks, self }) => {
             const { environmentId, ...input } = i;
             if (environmentId && environmentId !== self) {
               if (!tasks)
@@ -47,9 +53,9 @@ export const layer = Access.toLayer(
           }),
         ),
       ),
-      task_card_read: Access.readsAsCaller((i) =>
-        current.pipe(
-          Effect.flatMap(({ by, tools, tasks, self }) => {
+      task_card_read: Access.readsAsCaller((asked) =>
+        current(asked).pipe(
+          Effect.flatMap(({ i, by, tools, tasks, self }) => {
             const { environmentId, ...input } = i;
             if (environmentId && environmentId !== self) {
               if (!tasks)
@@ -72,9 +78,9 @@ export const layer = Access.toLayer(
           }),
         ),
       ),
-      task_card_update: Access.actsAsCaller((i) =>
-        current.pipe(
-          Effect.flatMap(({ by, tools, tasks, self }) => {
+      task_card_update: Access.actsAsCaller((asked) =>
+        current(asked).pipe(
+          Effect.flatMap(({ i, by, tools, tasks, self }) => {
             const { environmentId, ...input } = i;
             if (environmentId && environmentId !== self) {
               if (!tasks)

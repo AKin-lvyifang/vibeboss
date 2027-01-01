@@ -71,6 +71,15 @@ function approvalSource(
     : error("forbidden", "请完整引用用户原话后重试。原句为「" + fragment + "」");
 }
 // Use the same quotation rules at both ends. The caller cannot supply message provenance.
+/** Says what the user did write, so the agent can copy it instead of leaving the answer behind. */
+const notSaid = (messages: readonly Model.Source[]) => {
+  const said = messages.at(-1)?.text.slice(0, 500);
+  return error(
+    "forbidden",
+    "没有送到：quote 和用户原话对不上，不能增减或改写任何字。" +
+      (said ? "从这句里照抄连续的一段再交一次：「" + said + "」" : ""),
+  );
+};
 export function peerSources(
   messages: readonly Model.Source[],
   i: TaskCardOpenInput | TaskCardUpdateInput,
@@ -83,7 +92,7 @@ export function peerSources(
   }
   if ("answer" in i && i.answer?.quote) {
     const source = verified(messages, i.answer.quote);
-    if (!source) return error("forbidden", "请引用用户本人在本次对话中的原话。");
+    if (!source) return notSaid(messages);
     selected.add(source);
   }
   if ("tell" in i && i.tell) {
@@ -739,8 +748,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
         : undefined;
     if (Model.isError(source)) return yield* source;
     if (p.remote && i.tell && !source) return yield* denied();
-    if (i.answer?.quote && !source)
-      return yield* error("forbidden", "The quoted answer is missing.");
+    if (i.answer?.quote && !source) return yield* notSaid(sources);
     const messages = Model.sources(
       current.messages,
       sources.filter(

@@ -1176,6 +1176,10 @@ it.live(
         a.net.online = false;
         const offline = yield* a.peer.tasks.run(inbox, detail);
         expect(offline.notice).toMatch(/不在线.*\d\d:\d\d/);
+        const named = (value: string) => a.cards.agent.environmentNamed(value as typeof a.id);
+        expect(yield* named("B")).toBe(b.id);
+        expect(yield* named("A")).toBe(a.id);
+        expect(yield* named("C")).toBe("C");
         expect(offline.summaries?.[0]?.id).toBe(c.id);
       }),
     ),

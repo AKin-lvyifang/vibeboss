@@ -371,7 +371,15 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
     yield* store.deliver(undefined).pipe(Effect.catch(Effect.logWarning));
     return true;
   }).pipe(Effect.orElseSucceed(() => false));
-  host.agent.attach({ refresh, tasks, cards, claim: moves.claim, elect, notifyLinked });
+  host.agent.attach({
+    refresh,
+    tasks,
+    cards,
+    names,
+    claim: moves.claim,
+    elect,
+    notifyLinked,
+  });
   const changes = Stream.fromPubSub(host.store.changes).pipe(
     Stream.filter((e) => !!(e.agent || e.ids)),
     Stream.map(() => undefined),

@@ -777,6 +777,10 @@ it.effect("permits short ordinary answers but never attributes a fragment to the
     io.origin = () => Effect.succeed({ messages: [msg("标题改成蓝色")] });
     yield* api.update(owner, { card: 1, ask: { question: "什么颜色", options: ["蓝色", "红色"] } });
     const askId = (yield* store.get("a")).ask!.id;
+    const reworded = { askId, text: "蓝色", quote: "标题蓝色", option: "o0" };
+    expect((yield* Effect.flip(api.update(me, { card: 1, answer: reworded }))).detail).toContain(
+      "「标题改成蓝色」",
+    );
     yield* api.update(me, {
       card: 1,
       answer: { askId, text: "蓝色", quote: "蓝色", option: "o0" },
