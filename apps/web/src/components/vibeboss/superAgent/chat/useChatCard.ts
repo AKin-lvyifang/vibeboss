@@ -34,8 +34,11 @@ export function useChatCard(card: Pick<TaskCardRecordCard, "environmentId" | "id
   const { online } = useTaskCardHost().machine(card.environmentId);
   const live = findEntry(chat.entries, card);
   const { environmentId, id } = card;
-  // Cards put away a while ago are no longer sent with the others, but can still be read.
-  const revision = live?.card.revision ?? 0;
+  const [seen, setSeen] = useState(0);
+  if (live !== null && live.card.revision !== seen) setSeen(live.card.revision);
+  // Cards put away a while ago are no longer sent with the others, but can still be read. One that
+  // just left is read again, or the copy from before it arrived would hide that it was removed.
+  const revision = live?.card.revision ?? -seen;
   const result = useAtomValue(
     live === null && !online ? NOTHING : chat.detailAtom({ environmentId, id, revision }),
   );
