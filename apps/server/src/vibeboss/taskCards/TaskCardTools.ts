@@ -861,7 +861,18 @@ export function make(store: Store, actions: Actions, io: Ports) {
     }
     if (i.send && Model.needsAnswer(updated, "dispatch"))
       return yield* error("needs_answer", "请先引用用户同意派出的原话。");
-    if (i.send) return { cards: [details(yield* actions.dispatch(updated, key))] };
+    if (i.send) {
+      const sent = yield* actions.dispatch(updated, key);
+      // The persisted dispatch receipt predates delivery. Replaying it cannot turn a failed send into a success.
+      if ((sent.meta?.dispatches ?? 0) <= (c.meta?.dispatches ?? 0)) return { cards: [details(c)] };
+      yield* actions.show(
+        p.threadId,
+        "sent:" + sent.id + ":" + sent.meta?.dispatches,
+        { kind: "cards", cards: [actions.recordCard(sent)], sent: "reply" },
+        sent.id,
+      );
+      return { cards: [details(sent)] };
+    }
     const settled = patch ? yield* actions.settlePending(updated) : updated;
     yield* actions.notify(settled);
     return { cards: [details(settled)] };

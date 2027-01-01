@@ -13,6 +13,7 @@ import {
   type TaskCard,
 } from "@t3tools/contracts/vibebossTaskCards";
 import { VibeBossError } from "@t3tools/contracts/vibeboss";
+import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
@@ -867,12 +868,33 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const { threadId, recordId, action } = op.input as {
       threadId: ThreadId;
       recordId: string;
-      action: { kind: "choose" | "withdraw" | "resend" | "move"; card?: TaskCardRef | null };
+      action:
+        | { kind: "sent"; cards: readonly TaskCardRef[] }
+        | { kind: "choose" | "withdraw" | "resend" | "move"; card?: TaskCardRef | null };
     };
     if (!io.readRecord) return yield* Model.invalid("Missing timeline record");
     const row = yield* io.readRecord(threadId, recordId);
     if (row.threadId !== threadId) return yield* error("forbidden", "Wrong thread");
     const body = row.body;
+    if (action.kind === "sent") {
+      const matches = (ref: TaskCardRef) => (c: TaskCardRef) =>
+        c.id === ref.id && c.environmentId === ref.environmentId;
+      if (
+        body.kind !== "cards" ||
+        !action.cards.length ||
+        !action.cards.every((ref) => body.cards.some(matches(ref)))
+      )
+        return yield* Model.invalid("请只选择原条目中已派出的任务卡。");
+      const cards = body.cards.filter((c) => action.cards.some(matches(c)));
+      const sent: TaskCardRecord = {
+        threadId,
+        recordId: "sent:" + canonicalJsonDigest(op.requestId),
+        revision: 1,
+        body: { kind: "cards", cards, sent: "click" },
+      };
+      yield* publish(sent);
+      return sent;
+    }
     if (action.card && action.card.environmentId !== io.environmentId)
       return yield* error("unreachable", "Remote card unavailable");
     const next = { ...row, revision: row.revision + 1 };

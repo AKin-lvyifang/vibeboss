@@ -5,7 +5,10 @@ import {
   TaskCardError,
   TaskCardRecord,
   TaskCardUpdateInput,
+  TASK_CARD_METHODS,
+  taskCardRecordText,
 } from "@t3tools/contracts/vibebossTaskCards";
+import { connection } from "./TaskCards.ts";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { guard } from "../../mcp/toolkits/taskCards/access.ts";
@@ -770,7 +773,7 @@ it.effect(
   "uses updated drafts, prior messages and screenshots exactly once and gates large dispatches",
   () =>
     Effect.gen(function* () {
-      const { api, store, io, sent } = yield* fixture;
+      const { api, store, io, sent, timeline } = yield* fixture;
       const pic = {
         ...msg("", "pic"),
         attachments: [{ id: "pic" }],
@@ -786,6 +789,8 @@ it.effect(
       });
       yield* Effect.flip(api.update(me, { card: 1, send: true }));
       expect(sent).toHaveLength(0);
+      expect(timeline).toHaveLength(1);
+      expect(timeline[0]?.body).not.toHaveProperty("sent");
       recent.push(msg("改完就派", "last"));
       yield* api.update(me, {
         card: 1,
@@ -794,6 +799,12 @@ it.effect(
         send: true,
       });
       expect(sent).toHaveLength(1);
+      expect(timeline).toHaveLength(2);
+      expect(decodeRecord(timeline[1])).toMatchObject({
+        threadId: superId,
+        body: { kind: "cards", sent: "reply", cards: [{ title: "计划", number: 1 }] },
+      });
+      expect(timeline[1]?.recordId).not.toBe(timeline[0]?.recordId);
       expect(sent[0]?.text).toMatch(/改好的[\s\S]*先说第一句[\s\S]*考虑一下[\s\S]*改完就派/u);
       expect(sent[0]?.attachments).toHaveLength(1);
       expect((yield* store.list(lead))[0]?.meta?.sources).toHaveLength(4);
@@ -1538,3 +1549,88 @@ it("shows one-time and standing approval examples to the model on both grant too
     expect(description).toMatch(/false.*可以合并/u);
   }
 });
+
+const sentRecord = Effect.gen(function* () {
+  const { store, ops, io, timeline, sent, starts } = yield* fixture;
+  const first = ops.recordCard(yield* store.create({ ...seed, id: "a" }));
+  const other = {
+    ...first,
+    environmentId: EnvironmentId.make("remote"),
+    title: "Remote",
+    number: 2,
+  };
+  const source: TaskCardRecord = {
+    threadId: superId,
+    recordId: "original",
+    revision: 5,
+    body: { kind: "cards", cards: [first, other] },
+  };
+  io.readRecord = () => Effect.succeed(source);
+  const api = connection(
+    store,
+    {
+      canMerge: false,
+      lead: () => Effect.succeed({ projectId, title: "Lead" }),
+      projectTitle: () => Effect.succeed("Test"),
+    },
+    ops,
+  );
+  const click = (
+    cards: readonly { id: string; environmentId: EnvironmentId }[],
+    clientRequestId = "sent-request",
+  ) =>
+    api[TASK_CARD_METHODS.vibebossTaskCardsActOnRecord]({
+      threadId: superId,
+      recordId: source.recordId,
+      clientRequestId,
+      action: { kind: "sent", cards },
+    });
+  return { first, other, source, click, timeline, sent, starts };
+});
+it.effect.each([true, false])(
+  "records only dispatched cards in the original order once, batch %s",
+  (batch) =>
+    Effect.gen(function* () {
+      const { first, other, source, click, timeline, sent, starts } = yield* sentRecord;
+      const refs = (batch ? [other, first] : [other]).map(({ id, environmentId }) => ({
+        id,
+        environmentId,
+      }));
+      const row = yield* click(refs);
+      expect(yield* click(refs)).toEqual(row);
+      expect(row.recordId).not.toBe(source.recordId);
+      expect(decodeRecord(row)).toEqual({
+        threadId: superId,
+        recordId: row.recordId,
+        revision: 1,
+        body: { kind: "cards", sent: "click", cards: batch ? [first, other] : [other] },
+      });
+      expect(timeline).toEqual([row]);
+      expect(sent).toEqual([]);
+      expect(starts).toEqual([]);
+      expect(source.body).not.toHaveProperty("sent");
+      if (batch) expect(taskCardRecordText(row)).toBe(taskCardRecordText(source));
+    }).pipe(Effect.provide(db)),
+);
+it.effect("rejects empty or unrelated dispatched refs without recording a partial batch", () =>
+  Effect.gen(function* () {
+    const { first, click, timeline } = yield* sentRecord;
+    yield* Effect.flip(click([], "empty"));
+    yield* Effect.flip(click([first, { ...first, id: "unknown" }], "wrong-card"));
+    yield* Effect.flip(
+      click([first, { ...first, environmentId: EnvironmentId.make("third") }], "wrong-host"),
+    );
+    expect(timeline).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("does not announce a reply dispatch when its first message failed", () =>
+  Effect.gen(function* () {
+    const { api, io, store, timeline } = yield* fixture;
+    yield* store.create({ ...seed, id: "a" });
+    io.send = () => Actions.error("undelivered", "delivery failed");
+    const request = { card: 1, send: true, clientRequestId: "failed-dispatch" } as const;
+    expect((yield* Effect.flip(api.update(me, request))).code).toBe("undelivered");
+    expect((yield* api.update(me, request)).cards[0]?.undelivered).toBe("delivery failed");
+    expect(timeline).toEqual([]);
+  }).pipe(Effect.provide(db)),
+);
