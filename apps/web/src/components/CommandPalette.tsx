@@ -3285,7 +3285,7 @@ function OpenCommandPaletteDialog(props: {
           threadChipCopyTarget(
             item.threadRef,
             typeof item.title === "string" ? item.title : (item.searchTitle ?? ""),
-            configuredHostedAppUrl(),
+            null,
             messages,
           ),
           { notifySuccess: true },

@@ -118,7 +118,7 @@ import {
 import { renderArtifactTemplate } from "./ArtifactTemplateCard.tsx";
 import { ForkButton } from "./ForkButton.tsx";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle.tsx";
-import { MessageMarkdown, useThreadLinkPress } from "./MessageMarkdown.tsx";
+import { MessageMarkdown, openThreadLink, useThreadLinkPress } from "./MessageMarkdown.tsx";
 import { useLinkedThreadReach } from "./ThreadAgentsScreen.tsx";
 import { useThreadInspectorPreviewOpener } from "./threadInspectorContext.ts";
 import { ToolActivityIconView, useMcpServerIcon } from "./ToolActivityIcon.tsx";
@@ -730,7 +730,7 @@ const AutomationMessage = memo(function AutomationMessage(props: {
     ),
     (presentation) => presentation !== null,
   );
-  const openLink = useThreadLinkPress(threadRef);
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const firstLine = fromAgent
     ? composerFileLinksToPlainText(text.split(/\r?\n/).find((line) => line.trim() !== "") ?? "")
     : text.split(/\r?\n/, 1)[0];
@@ -821,7 +821,7 @@ const AutomationMessage = memo(function AutomationMessage(props: {
             ) : null}
             {fromAgent && sender && senderReachable ? (
               <Pressable
-                onPress={() => openLink(hostedThreadLink(sender))}
+                onPress={() => openThreadLink(navigation, threadRef, sender)}
                 layout={AUTOMATION_LINK_LAYOUT}
               >
                 <Text fontSize={12} fontWeight="medium" color={theme.secondary}>

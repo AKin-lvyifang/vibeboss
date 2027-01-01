@@ -1,4 +1,6 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { decodeComposerContextClipboardHtml } from "@t3tools/shared/composerContextClipboard";
+import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -381,8 +383,15 @@ describe("CommandPalette open intents", () => {
       await expect.element(page.getByText("Copy thread", { exact: true })).toBeVisible();
       await userEvent.keyboard(`{${modifier}>}c{/${modifier}}`);
       await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
-      const copied = await write.mock.calls[0]![0][0]!.getType("text/plain");
-      expect(await copied.text()).toContain(`/local/${picked.id}`);
+      const copied = write.mock.calls[0]![0][0]!;
+      const text = await (await copied.getType("text/plain")).text();
+      expect(text).not.toContain("t3.codes");
+      const ref = { environmentId: picked.environmentId, threadId: picked.id };
+      expect(parseThreadLinkHref(text)).toEqual(ref);
+      const html = await (await copied.getType("text/html")).text();
+      expect(decodeComposerContextClipboardHtml(html)?.records).toEqual([
+        expect.objectContaining({ kind: "thread", ...ref, title: picked.title }),
+      ]);
       expect(useCommandPaletteStore.getState().open).toBe(false);
     },
   );

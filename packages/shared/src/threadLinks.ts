@@ -204,6 +204,14 @@ function threadLinkHref({ environmentId, threadId }: ThreadLink): string {
     : `${V2_PREFIX}${environmentId}/${threadId}`;
 }
 
+/** A plain link for use inside the app. Never route private thread ids through a hosted site. */
+export function internalThreadLink(ref: ScopedThreadRef): string {
+  const href = `${V2_PREFIX}${ref.environmentId}/${ref.threadId}`;
+  return WHOLE_CUSTOM_LINK.test(href)
+    ? href
+    : `${V2_PREFIX}${hostedSegment(ref.environmentId)}/${hostedSegment(ref.threadId)}`;
+}
+
 /** A bare link has no Markdown delimiters to disambiguate punctuation in an ID. */
 export function bareThreadLinkHref(ref: ScopedThreadRef, hostedAppUrl?: string): string {
   if (hostedAppUrl !== undefined) return hostedThreadLink(ref, hostedAppUrl);
