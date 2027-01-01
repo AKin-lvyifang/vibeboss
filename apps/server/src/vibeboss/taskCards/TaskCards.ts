@@ -119,8 +119,13 @@ export function connection(
       };
       if (ask && executor?.cancelMerge) {
         // Off the host first: once the card asks, nothing looks for a merge still queued there.
+        // A late or repeated click must not undo a merge approved since.
         const c = yield* store.get(input.id);
-        if (gateOf(c) === "merge" && !Model.isError(next(c, c.updatedAt)))
+        if (
+          c.revision === input.expectedRevision &&
+          gateOf(c) === "merge" &&
+          !Model.isError(next(c, c.updatedAt))
+        )
           yield* executor.cancelMerge(c);
       }
       const updated = yield* store.change({ kind: "setAsk", input, by: "user" }, next);
