@@ -38,7 +38,7 @@ interface ChatItem {
 }
 
 /** False for what the server tells it, and for the prompt that Codex logs as a tool call. */
-export const superAgentShows = (item: ChatItem): boolean =>
+const superAgentShows = (item: ChatItem): boolean =>
   item.type === "user_message"
     ? item.createdBy !== "system"
     : item.type !== "dynamic_tool" || item.toolName !== "userMessage";

@@ -68,7 +68,7 @@ export const SuperAgentLevel = Schema.Struct({
   target: PositiveInt,
 });
 export type SuperAgentLevel = typeof SuperAgentLevel.Type;
-export const SUPER_AGENT_POINTS = { small: 10, medium: 30, large: 100 } as const;
+const SUPER_AGENT_POINTS = { small: 10, medium: 30, large: 100 } as const;
 /**
  * Level 1 to 2 takes 100 points and each later level 12% more. The first finished card is topped up
  * to 100 once, so it always reaches level 2. Every later card adds its own points.

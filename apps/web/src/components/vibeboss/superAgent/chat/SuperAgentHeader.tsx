@@ -29,7 +29,7 @@ export interface SuperAgentHeaderViewProps {
   readonly onOpenPanel: () => void;
 }
 
-export function SuperAgentHeaderView(props: SuperAgentHeaderViewProps) {
+function SuperAgentHeaderView(props: SuperAgentHeaderViewProps) {
   const { host, waiting } = props;
   const gt = useGT();
   const waits = gt`${plural({ count: waiting }, { one: "1 task needs you", other: part`${{ count: waiting }} tasks need you` })}`;

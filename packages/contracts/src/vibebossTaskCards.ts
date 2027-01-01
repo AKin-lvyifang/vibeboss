@@ -145,7 +145,7 @@ export const TaskCardDemoVersion = Schema.Struct({
 });
 export type TaskCardDemoVersion = typeof TaskCardDemoVersion.Type;
 /** Answers the server offers itself. Clients word them in the user's language. */
-export const TASK_CARD_ANSWERS = [
+const TASK_CARD_ANSWERS = [
   "merge",
   "hold",
   "resolve",
@@ -440,7 +440,7 @@ export const TaskCardGateMatrix = Schema.Struct({
 });
 export type TaskCardGateMatrix = typeof TaskCardGateMatrix.Type;
 
-export const DEFAULT_TASK_CARD_GATES: TaskCardGateMatrix = {
+const DEFAULT_TASK_CARD_GATES: TaskCardGateMatrix = {
   dispatch: { small: false, medium: false, large: true },
   plan: { small: null, medium: false, large: true },
   pick: { small: null, medium: true, large: true },

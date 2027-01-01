@@ -145,7 +145,7 @@ export interface Ports {
 export const error = (code: TaskCardError["code"], detail: string) =>
   new TaskCardError({ code, detail });
 export const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
-export const ref = (c: Model.State, environmentId: EnvironmentId) => ({
+const ref = (c: Model.State, environmentId: EnvironmentId) => ({
   environmentId,
   id: c.id,
   number: c.number,

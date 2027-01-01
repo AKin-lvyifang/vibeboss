@@ -18,7 +18,7 @@ import css from "../hostOfflineBar.module.css";
 import { useClaimSuperAgentHost, useSuperAgentComputers } from "../superAgentState";
 import { useSuperAgentSendStore } from "./superAgentSend";
 
-export function SuperAgentNoticeBar(props: {
+function SuperAgentNoticeBar(props: {
   readonly text: string;
   readonly action: string;
   readonly busy: boolean;

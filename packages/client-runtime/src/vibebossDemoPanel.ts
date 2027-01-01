@@ -36,7 +36,7 @@ export const sameDemoPositions = (
 ) =>
   left.length === right.length && left.every((entry, index) => samePosition(entry, right[index]));
 
-export const demoSlotCount = (snapshot: VibeBossDemoSnapshot, tenSlots: boolean) =>
+const demoSlotCount = (snapshot: VibeBossDemoSnapshot, tenSlots: boolean) =>
   tenSlots ? (snapshot.slotCount ?? MIN_SLOTS) : MIN_SLOTS;
 
 export const demoSlotStatuses = (snapshot: VibeBossDemoSnapshot): ReadonlyArray<SlotStatus> => [

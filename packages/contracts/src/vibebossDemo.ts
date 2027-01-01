@@ -12,7 +12,7 @@ import { ChatImageAttachment } from "./chatAttachment.ts";
 import { TaskCardId } from "./vibebossTaskCards.ts";
 
 export const VIBEBOSS_DEMO_SLOTS = [1, 2, 3] as const;
-export const VIBEBOSS_DEMO_EXTRA_SLOTS = [4, 5, 6, 7, 8, 9, 10] as const;
+const VIBEBOSS_DEMO_EXTRA_SLOTS = [4, 5, 6, 7, 8, 9, 10] as const;
 export const VIBEBOSS_DEMO_ALL_SLOTS = [
   ...VIBEBOSS_DEMO_SLOTS,
   ...VIBEBOSS_DEMO_EXTRA_SLOTS,

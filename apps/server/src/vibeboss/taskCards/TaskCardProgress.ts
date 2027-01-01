@@ -30,7 +30,7 @@ export function workerState(status: string): Model.State["roles"][number]["state
         ? "stopped"
         : "running";
 }
-export function canWake(activity: Activity, cards: readonly Model.State[]) {
+function canWake(activity: Activity, cards: readonly Model.State[]) {
   return (
     !activity.active &&
     !activity.queued &&

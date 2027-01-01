@@ -13,7 +13,7 @@ import { TaskAnswers } from "./TaskPrompt";
 import { useLiveTaskCards } from "./useLiveTaskCards";
 
 /** The question about a plan and its answers, for under the plan itself. */
-export function TaskPlanQuestion({ entry }: { readonly entry: TaskCardEntry }) {
+function TaskPlanQuestion({ entry }: { readonly entry: TaskCardEntry }) {
   const m = useMessages();
   return (
     <div className={css.planBar}>

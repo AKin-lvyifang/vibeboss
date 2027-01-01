@@ -56,7 +56,7 @@ import * as Model from "./TaskCardModel.ts";
 const failed = (e: unknown) => (Model.isError(e) ? e : Actions.error("failed", String(e)));
 const undelivered = (e: unknown) =>
   Model.isError(e) ? e : Actions.error("undelivered", String(e));
-export function ownerText(
+function ownerText(
   m: Pick<
     OrchestrationV2ConversationMessage,
     "role" | "createdBy" | "creationSource" | "id" | "text"

@@ -6,7 +6,7 @@ import { SuperAgentDriverIcon, SuperAgentModelSelects } from "../settings/SuperA
 import { type SuperAgentConfig, useSuperAgentConfig } from "../settings/useSuperAgentConfig";
 import css from "./superAgentChat.module.css";
 
-export function SuperAgentComposerModelView({ config }: { readonly config: SuperAgentConfig }) {
+function SuperAgentComposerModelView({ config }: { readonly config: SuperAgentConfig }) {
   return (
     <div className={css.model}>
       <SuperAgentDriverIcon config={config} />

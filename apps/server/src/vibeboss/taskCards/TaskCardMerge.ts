@@ -32,7 +32,7 @@ import {
 } from "./TaskCardMergeState.ts";
 
 // Leave disabled through acceptance, including when a card has standing approval.
-export const AUTOMATIC_MERGE = false;
+const AUTOMATIC_MERGE = false;
 type Ref = ThreadPullRequestKey & { projectId: ProjectId };
 export type Inspection = Pick<
   PullRequestDetail,
