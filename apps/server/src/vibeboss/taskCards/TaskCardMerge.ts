@@ -124,9 +124,11 @@ function snapshot(ref: Ref, d: Inspection): TaskCardPullRequest {
 function syncState(c: Model.State, fresh: readonly TaskCardPullRequest[], at: string): Model.State {
   const changes = fresh.map((p) => {
     const old = c.pullRequests.find((o) => same(o, p));
-    if (old?.headSha === p.headSha && old?.state === "resolving" && p.state === "conflict")
-      return { ...p, state: "resolving" as const };
-    return p;
+    // The lead was asked to handle it. The same conflict or failed run is not news.
+    const handled =
+      (old?.state === "resolving" && p.state === "conflict") ||
+      (old?.state === "open" && old.checks?.state === "failed" && p.state === "checksFailed");
+    return handled && old.headSha === p.headSha ? { ...p, state: old.state } : p;
   });
   const pullRequests = [
     ...c.pullRequests.filter((o) => !changes.some((p) => same(o, p))),
