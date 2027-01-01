@@ -38,7 +38,13 @@ export const Message = Schema.Struct({
 export const Snapshot = Schema.Struct({
   host: SuperAgentHost,
   firstOpenedAt: IsoDateTime,
-  ...Struct.pick(SuperAgentState.fields, ["robot", "robotChosen", "autoStart", "modelSelection"]),
+  ...Struct.pick(SuperAgentState.fields, [
+    "robot",
+    "robotChosen",
+    "autoStart",
+    "modelSelection",
+    "setup",
+  ]),
   log: Schema.optionalKey(Profile.ProfileLog),
   current: Schema.String,
   decisions: Schema.String,
@@ -162,6 +168,8 @@ export const make = Effect.fn("SuperAgent.replica")(function* (
       ...(pending.length ? { pendingMerge: pending.map((r) => r.merge).join("\n") } : {}),
       firstOpenedAt: state.firstOpenedAt ?? state.host.claimedAt,
       ...Struct.pick(state, ["modelSelection", "robot", "robotChosen", "autoStart"]),
+      // A synthetic copy on a computer that has never been host has no setup to resume.
+      ...(onlyHost ? { setup: state.setup } : {}),
       log: yield* host.profile.exportLog,
       current: (yield* Memory.readOptional(folder, "current.md")) ?? "",
       decisions: (yield* Memory.readOptional(folder, "decisions.md")) ?? "",

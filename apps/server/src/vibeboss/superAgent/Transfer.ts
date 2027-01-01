@@ -13,6 +13,7 @@ import { atomic } from "../RulesVersions.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { id, json, now } from "../SyncStore.ts";
 import { threadId } from "./Identity.ts";
+import { recoveredSetup } from "./Setup.ts";
 import * as Profile from "./Profile.ts";
 import * as Replica from "./Replica.ts";
 
@@ -207,6 +208,7 @@ export const make = Effect.fn("SuperAgent.stage")(function* (host: Replica.Local
         modelSelection: model ?? selection,
         drivers,
         firstOpenedAt: snapshot.firstOpenedAt,
+        setup: recoveredSetup(snapshot.setup),
         autoStart: snapshot.autoStart,
         robot: snapshot.robot,
         robotChosen: snapshot.robotChosen,

@@ -753,6 +753,13 @@ it.live("arbitrates simultaneous first opens before exposing a second host", () 
       { concurrency: 2 },
     );
     expect(attempts.filter((result) => result._tag === "Success")).toHaveLength(1);
+    const [winner, other] = attempts[0]._tag === "Success" ? [a, b] : [b, a];
+    expect((yield* winner.state).setup).toMatchObject({ phase: "new", entered: false });
+    expect(
+      (yield* Effect.flip(
+        other.cards.agent.handlers[M.vibebossSuperAgentSetup]({ action: "start" }),
+      )).code,
+    ).toBe("not_host");
     expect((yield* a.state).host).toEqual((yield* b.state).host);
     expect([(yield* a.state).threadId, (yield* b.state).threadId].filter(Boolean)).toHaveLength(1);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -939,6 +946,7 @@ it.live("H4: manual activation after unlink works even without a cached snapshot
       SqlClient.SqlClient,
     )`UPDATE vibeboss_super_agent_peer SET replica=NULL`;
     const result = yield* b.claim(request(1));
+    expect(result.setup).toMatchObject({ phase: "done", entered: true });
     expect(result).toMatchObject({
       threadId,
       hostUncertain: false,
@@ -2178,4 +2186,32 @@ it.live(
         expect(b.records).toHaveLength(0);
       }),
     ),
+);
+
+it.live(
+  "keeps the introduction on a move and interrupts only a running setup without losing progress",
+  () =>
+    Effect.gen(function* () {
+      const { a, b } = yield* linked;
+      expect((yield* b.claim(request(1))).setup).toMatchObject({ phase: "new", entered: false });
+      yield* b.cards.agent.update((s) => ({
+        ...s,
+        setup: {
+          phase: "running",
+          entered: false,
+          finished: [{ step: "personal", count: 2 }],
+          notes: [{ chapter: "about", source: { kind: "personal" }, text: "short" }],
+        },
+      }));
+      const result = yield* a.claim(request(2));
+      expect(result.setup).toEqual({
+        phase: "failed",
+        entered: false,
+        finished: [{ step: "personal", count: 2 }],
+        notes: [{ chapter: "about", source: { kind: "personal" }, text: "short" }],
+        failure: { reason: "interrupted" },
+      });
+      yield* a.cards.agent.handlers[M.vibebossSuperAgentSetup]({ action: "enter" });
+      expect((yield* b.claim(request(3))).setup).toEqual({ ...result.setup, entered: true });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
