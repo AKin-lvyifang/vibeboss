@@ -338,14 +338,17 @@ export function rework(s: State, at: string, activeRequest = false): State {
   };
 }
 export const clean = (s: string) => s.replace(/[\s\p{P}]/gu, "");
+const clauseEnd = /(?<=[，。、！？；：,.!?;:…\r\n\u2028\u2029])/u;
+// What the user put in quotation marks is theirs to pass on, but it approves nothing by itself.
+const spokenPart = new RegExp(clauseEnd.source + '|(?<=[「『“"])|(?=[」』”"])', "u");
 // Compare normalized text but retain the original clause for correction.
-export function incompleteQuote(source: Source, key: string) {
+export function incompleteQuote(source: Source, key: string, parts = clauseEnd) {
   const text = clean(source.text);
   const first = text.indexOf(key);
   const boundaries = new Set([0]);
   let offset = 0,
     original = "";
-  for (const part of source.text.split(/(?<=[，。、！？；：,.!?;:…\r\n\u2028\u2029])/u)) {
+  for (const part of source.text.split(parts)) {
     const start = offset;
     offset += clean(part).length;
     if (start < first + key.length && offset > first) original += part;
@@ -361,7 +364,7 @@ export function tellSource(messages: readonly Source[], quote: string) {
   const key = clean(quote);
   const source = key ? messages.findLast((s) => clean(s.text).includes(key)) : undefined;
   // A paraphrase stays attributed to the agent. A truncated quote must not be sent.
-  if (source && incompleteQuote(source, key) !== undefined)
+  if (source && incompleteQuote(source, key, spokenPart) !== undefined)
     return new TaskCardError({ code: "forbidden", detail: "转达要用完整的一句。" });
   return source;
 }

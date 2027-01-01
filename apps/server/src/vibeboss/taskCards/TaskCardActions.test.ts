@@ -1539,6 +1539,20 @@ it.effect("forwards a complete clause or consecutive clauses with user attributi
     }
   }).pipe(Effect.provide(db)),
 );
+it("forwards words the user put in quotation marks, without letting them approve anything", () => {
+  const original = msg("帮我把原话「请问受众是谁？只回答一句，不改内容。」转给其中一件");
+  const tell = "请问受众是谁？只回答一句，不改内容。";
+  expect(Tools.peerSources([original], { card: 1, tell })).toEqual([original]);
+  expect(Tools.peerSources([original], { card: 1, tell: "受众是谁？" })).toMatchObject({
+    code: "forbidden",
+  });
+  expect(
+    Tools.peerSources([msg("先别点“合并”")], {
+      card: 1,
+      allow: [{ gate: "merge", quote: "合并", standing: false }],
+    }),
+  ).toMatchObject({ code: "forbidden" });
+});
 it("rejects partial user forwards before sending them to a linked computer", () => {
   expect(Tools.peerSources([msg("不要合并")], { card: 1, tell: "合并" })).toMatchObject({
     code: "forbidden",
