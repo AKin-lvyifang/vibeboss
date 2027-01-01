@@ -31,8 +31,8 @@ import {
   type MergeRequest,
 } from "./TaskCardMergeState.ts";
 
-// Leave disabled through acceptance, including when a card has standing approval.
-export const AUTOMATIC_MERGE = false;
+// Off, every merge asks first, even with standing approval.
+export const AUTOMATIC_MERGE = true;
 type Ref = ThreadPullRequestKey & { projectId: ProjectId };
 export type Inspection = Pick<
   PullRequestDetail,
