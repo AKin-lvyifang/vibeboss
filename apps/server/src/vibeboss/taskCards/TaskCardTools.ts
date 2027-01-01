@@ -682,6 +682,12 @@ export function make(store: Store, actions: Actions, io: Ports) {
     const retryMerge = c.ask?.cause?.kind === "mergeFailed" && i.answer?.option === "retry";
     const requiresApproval =
       i.answer && c.ask && (retryMerge || ["merge", "ship", "approve"].includes(c.ask.gate));
+    // A message carries words, not consent. Only the quote is checked against the question.
+    if (requiresApproval && i.tell)
+      return yield* error(
+        "invalid_action",
+        "Answer this question with the user's own words in answer.quote. Send tell in another call.",
+      );
     const source = i.answer?.quote
       ? requiresApproval
         ? approvalSource(
