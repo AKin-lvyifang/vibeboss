@@ -339,7 +339,8 @@ function VibeBossInstallControl(
         </Button>
       ) : active ? null : (
         <Button
-          size="sm"
+          size={props.deepseek ? "sm-multiline" : "sm"}
+          className={props.deepseek ? "max-w-full wrap-anywhere" : undefined}
           disabled={pending || installation === undefined}
           onClick={() => void run(() => startInstall(target))}
         >
