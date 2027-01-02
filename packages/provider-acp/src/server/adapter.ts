@@ -80,6 +80,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -213,10 +214,13 @@ const ACP_PROMPT_INACTIVITY_SLICE_MILLIS = 60_000;
 const ACP_HOST_SLEEP_TOLERANCE_MILLIS = 10_000;
 
 // pi-agent-core agents (oh-my-pi) end a turn while background work runs and reject
-// prompts until it finishes; the prompt is resent rather than failing the turn.
+// prompts until it finishes. Kimi Code before 2.12 does so while it compacts or answers
+// a finished background task. The prompt is resent rather than failing the turn.
 function isAgentBusyPromptError(error: EffectAcpErrors.AcpError): boolean {
   return (
-    error._tag === "AcpRequestError" && error.errorMessage.startsWith("Agent is already processing")
+    error._tag === "AcpRequestError" &&
+    (error.errorMessage.startsWith("Agent is already processing") ||
+      (Predicate.hasProperty(error.data, "code") && error.data.code === "turn.agent_busy"))
   );
 }
 
