@@ -346,6 +346,40 @@ describe("provider installation routing", () => {
       ),
   );
 
+  it.effect("uses the dsh instance PATH for the pre-install probe but not for npm", () =>
+    Effect.gen(function* () {
+      const directory = "/instance-only";
+      const harness = yield* makeHarness({
+        instance: Object.assign(instance(acp, presetId), { enabled: true }),
+        settings: {
+          providerInstances: {
+            [presetId]: {
+              driver: acp,
+              config: deepseek,
+              environment: [
+                { name: "PATH", value: directory, sensitive: false },
+                { name: "EXAMPLE_TOKEN", value: "private", sensitive: false },
+              ],
+            },
+          },
+        },
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (command, _platform, env) =>
+          command === "dsh" && env.PATH === directory ? directory + "/dsh" : undefined,
+        ),
+      );
+      yield* harness.router.start({ instanceId: presetId });
+      const input = harness.vendorStarts[0]!;
+      assert.equal((yield* input.resolveVersionCommand!)?.command, directory + "/dsh");
+      assert.notEqual(input.env.PATH, directory);
+      assert.isUndefined(input.env.EXAMPLE_TOKEN);
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provide(NodeServices.layer),
+    ),
+  );
+
   it.effect.each(["traex.exe", "traecli.exe"])(
     "verifies a Windows TRAE installation through traex.exe for the %s preset",
     (name) =>

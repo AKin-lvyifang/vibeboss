@@ -1,0 +1,7 @@
+{
+  "name": "vibeboss-deepseek",
+  "private": true,
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.4.0-rc.2"
+  }
+}

@@ -23,6 +23,9 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { withDownloadRoute } from "../vibeboss/VibeBossWindowsProxy.ts";
 import { makeDeepSeekPaths } from "./VibeBossDeepSeekRuntime.ts";
+import { deepSeekVersion } from "./VibeBossDeepSeekPackages.ts";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+import * as Schema from "effect/Schema";
 import * as Npm from "./VibeBossNpmInstall.ts";
 
 // https://nodejs.org/dist/v24.24.0/SHASUMS256.txt — a mirror-only network needs no live trust bootstrap.
@@ -202,7 +205,6 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
   const runNpm = Effect.fn("DeepSeek.npm")(function* (
     runtime: ReturnType<typeof paths.files>,
     base: NodeJS.ProcessEnv,
-    lookupOnly = false,
   ) {
     const route = yield* PinnedEgress;
     if (route?.error) return problem("network_timeout", "Proxy unavailable.");
@@ -220,14 +222,24 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
       env.npm_config_noproxy = env.NO_PROXY;
     }
     env.npm_config_cache = path.join(paths.root, "cache");
-    return yield* npm("deepseek", env, { ...runtime, lookupOnly });
+    return yield* npm("deepseek", env, runtime);
   });
-  const latest = Effect.fn("DeepSeek.latest")(function* (env: NodeJS.ProcessEnv) {
+  const checkVersion = Effect.gen(function* () {
     const current = yield* paths.current;
-    if (!current) return null;
-    const version = yield* runNpm(current, env, true);
-    return typeof version === "string" ? version : null;
-  }, withDownloadRoute("deepseek-install"));
+    if (!current) return;
+    const manifest = yield* fs.readFileString(current.manifest).pipe(
+      Effect.flatMap(
+        Schema.decodeUnknownEffect(
+          Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
+        ),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+    if (manifest && compareSemverVersions(manifest.version, deepSeekVersion) > 0)
+      return yield* Effect.fail(
+        problem("other", "A newer version of DeepSeek Harness is already installed."),
+      );
+  });
 
   const install = Effect.fn("DeepSeek.install")(
     function* (
@@ -236,6 +248,7 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
         state: Pick<ProviderInstallState, "phase" | "downloadedBytes" | "totalBytes">,
       ) => Effect.Effect<void>,
     ) {
+      yield* checkVersion;
       const target = (windows ? "win" : platform) + "-" + arch;
       const checksum = digests[target];
       if (!checksum)
@@ -277,10 +290,7 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
       yield* report?.({ phase: "extracting", downloadedBytes: 0, totalBytes: null }) ?? Effect.void;
       // Windows can read long files, but npm starts cmd.exe with each dependency as
       // its working directory. Keep that directory below MAX_PATH for dsh's postinstall.
-      const helper = path.join(
-        staging,
-        "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-subprocess-local",
-      );
+      const helper = path.join(staging, "dsh/node_modules/@deepseek-ai/dsh-subprocess-local");
       const unpack =
         windows && helper.length >= 260
           ? path.resolve(
@@ -330,7 +340,7 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
         report?.({ phase: "downloading", downloadedBytes: 0, totalBytes: null }) ?? Effect.void
       );
       const failure = yield* runNpm(paths.files(unpack), env);
-      if (failure && typeof failure !== "string") {
+      if (failure) {
         if ("requiredNodeVersion" in failure || failure.failureReason === "missing_node_or_npm")
           return yield* Effect.fail(startup);
         return yield* Effect.fail(failure);
@@ -351,6 +361,8 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
         env,
         home,
       ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      if (version !== deepSeekVersion) return yield* Effect.fail(startup);
+      yield* checkVersion;
       yield* writeFileStringAtomically({
         filePath: paths.active,
         contents: path.basename(staging),
@@ -378,5 +390,5 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
       return problem("missing_executable", "Could not prepare the DeepSeek Harness runtime.");
     }),
   );
-  return { install, latest, current: paths.current, root: paths.root };
+  return { install, current: paths.current, root: paths.root };
 });

@@ -248,6 +248,43 @@ it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it)
       ),
   );
 
+  it.effect.each(["darwin", "win32"] as const)(
+    "uses the instance PATH for the first dsh check and a manual refresh on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const paths: Array<string | undefined> = [];
+        const provider = yield* VibeBossAcpRegistryDriver.create({
+          instanceId,
+          displayName: undefined,
+          enabled: true,
+          environment: [
+            { name: platform === "win32" ? "Path" : "PATH", value: "only-here", sensitive: false },
+          ],
+          config: decode({ source: "local", commandPath: "dsh", commandArgs: dshArgs }),
+        }).pipe(
+          Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+            ...catalog,
+            resolve: (config, cwd, env) => {
+              return catalog.resolve(config, cwd, env).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    if (config.commandArgs[0] === "--version") paths.push(env?.PATH);
+                  }),
+                ),
+              );
+            },
+          })),
+          healthyDeepSeek,
+        );
+        yield* provider.snapshot.streamChanges.pipe(
+          Stream.filter((row) => row.installed),
+          Stream.runHead,
+        );
+        assert.isTrue((yield* provider.snapshot.refresh).installed);
+        assert.deepEqual(paths, ["only-here", "only-here"]);
+      }).pipe(Effect.provideService(HostProcess.Platform, platform)),
+  );
+
   it.effect.each(["/custom/bin/dsh", "dsh"])(
     "keeps %s pending without blocking snapshot reads while startup validation is stalled",
     (commandPath) =>
