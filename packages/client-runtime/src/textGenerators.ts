@@ -54,7 +54,7 @@ type TextGenerators = ServerSettings["textGenerators"];
 const decodeTextGenerator = Schema.decodeUnknownOption(TextGeneratorConfig);
 
 export interface TextGeneratorPreset {
-  readonly id: "openai" | "openrouter" | "anthropic" | "google" | "custom";
+  readonly id: "openai" | "openrouter" | "anthropic" | "google" | "aiapi-network" | "custom";
   readonly label: string;
   readonly kind: TextGeneratorKind;
   /** Empty for a custom server, whose URL the user enters. */
@@ -76,6 +76,12 @@ export const TEXT_GENERATOR_PRESETS: ReadonlyArray<TextGeneratorPreset> = [
     baseUrl: "https://api.anthropic.com/v1",
   },
   { id: "google", label: "Google", kind: "google", baseUrl: GOOGLE_GEMINI_API_URL },
+  {
+    id: "aiapi-network",
+    label: "AI API (aiapi.network)",
+    kind: "openaiCompatible",
+    baseUrl: "https://api.aiapi.network/v1",
+  },
   {
     id: "custom",
     label: msg("Custom (OpenAI-compatible)"),
