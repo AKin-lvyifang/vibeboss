@@ -8,6 +8,8 @@ import {
 } from "@t3tools/contracts/vibebossTaskCards";
 import {
   SUPER_AGENT_METHODS as A,
+  superAgentProjectId,
+  superAgentThreadId,
   DEFAULT_SUPER_AGENT_AUTO_START,
   SuperAgentState,
 } from "@t3tools/contracts/vibebossSuperAgent";
@@ -91,6 +93,87 @@ it.effect("settles the lead's thread with its last listed task and brings it bac
     expect(calls.at(-1)).toEqual([threadId, false]);
   }).pipe(Effect.provide(db)),
 );
+it.effect(
+  "archives by completion month in the viewer's time, including settled cards but not rework",
+  () =>
+    Effect.gen(function* () {
+      const { store, rpc } = yield* fixture;
+      const archive = (month?: string, utcOffsetMinutes = 480) =>
+        rpc[M.vibebossTaskCardsFinished]({ ...(month ? { month } : {}), utcOffsetMinutes });
+      expect(yield* archive()).toEqual({ month: null, months: [], cards: [] });
+      for (const [id, finishedAt] of [
+        ["first", "2026-12-31T15:59:59.999Z"],
+        ["second", "2026-12-31T16:00:00.000Z"],
+        ["deleted", "2026-12-31T17:00:00.000Z"],
+        ["dropped", "2026-12-31T17:00:00.000Z"],
+        ["missing", null],
+      ] as const) {
+        yield* store.create({ ...data, id });
+        yield* store.change({ kind: "finish", input: { id } }, (c) => ({
+          ...c,
+          stage: id === "dropped" ? "dropped" : "done",
+          finishedAt,
+          removed: id === "deleted",
+        }));
+      }
+      yield* store.settle(["first"], true);
+      expect(yield* archive()).toMatchObject({
+        month: "2027-01",
+        months: [
+          { month: "2027-01", count: 1 },
+          { month: "2026-12", count: 1 },
+        ],
+        cards: [{ id: "second" }],
+      });
+      expect((yield* archive(undefined, 0)).cards.map((c) => c.id)).toEqual(["second", "first"]);
+      expect((yield* archive("2026-12")).cards[0]?.settledAt).toBeTruthy();
+      expect(yield* archive("2027-02")).toMatchObject({ month: "2027-02", cards: [] });
+      yield* store.change({ kind: "rework", input: { id: "first" } }, (c, at) =>
+        Model.rework(c, at),
+      );
+      expect((yield* archive()).months).toEqual([{ month: "2027-01", count: 1 }]);
+      yield* store.change({ kind: "finish", input: { id: "first" } }, (c) => ({
+        ...c,
+        stage: "done",
+        finishedAt: "2027-02-01T04:00:00.000Z",
+      }));
+      expect(yield* archive()).toMatchObject({ month: "2027-02", cards: [{ id: "first" }] });
+      expect((yield* store.recent).cards.map((c) => c.id)).toEqual(["first", "second"]);
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect("lists earlier conversations on a non-host, paging ties without gaps", () =>
+  Effect.gen(function* () {
+    const { store } = yield* fixture;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY,title TEXT,deleted_at TEXT)`;
+    yield* sql`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY,project_id TEXT,title TEXT,created_at TEXT,deleted_at TEXT,archived_at TEXT,payload_json TEXT)`;
+    yield* sql`INSERT INTO projection_projects VALUES('p','Product',NULL),('gone','Removed','x'),(${superAgentProjectId},'Agent',NULL)`;
+    const before = "2027-01-01T00:00:00.000Z";
+    const created = "2026-12-31T23:59:59.999Z";
+    const ids = Array.from({ length: 22 }, (_, i) => "thread-" + (i + 10));
+    for (const id of ids)
+      yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES(${id},'p',${id},${created},NULL,NULL,'{}')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES
+      ('sub','p','',${created},NULL,NULL,'{"lineage":{"relationshipToParent":"subagent"}}'),
+      ('side','p','',${created},NULL,NULL,'{"lineage":{"sideChat":true}}'),
+      ('arch','p','',${created},NULL,'x','{}'),
+      ('del','p','',${created},'x',NULL,'{}'),
+      ('orphan','gone','',${created},NULL,NULL,'{}'),
+      (${superAgentThreadId},${superAgentProjectId},'',${created},NULL,NULL,'{}'),
+      ('late','p','',${before},NULL,NULL,'{}')`;
+    const earlier = (yield* Agent.make(store)).handlers[A.vibebossSuperAgentEarlierThreads];
+    expect((yield* earlier({ before })).projects).toEqual([
+      { projectId, title: "Product", count: 22 },
+    ]);
+    const one = yield* earlier({ before, projectId });
+    expect(one.threads).toHaveLength(20);
+    const two = yield* earlier({ before, projectId, cursor: one.nextCursor! });
+    expect(two.nextCursor).toBeNull();
+    expect([...one.threads, ...two.threads].map((t) => t.threadId)).toEqual(ids.reverse());
+  }).pipe(Effect.provide(db)),
+);
+
 const request = (revision: number) => ({
   id: data.id,
   expectedRevision: revision,
@@ -197,7 +280,7 @@ it.effect(
 );
 
 it.effect(
-  "pushes the snapshot and one coalesced update, then pages and restores a bulk settlement",
+  "pushes the snapshot and one coalesced update, then lists and restores a bulk settlement",
   () =>
     Effect.gen(function* () {
       const { store, rpc } = yield* fixture;
@@ -218,6 +301,7 @@ it.effect(
       yield* store.change({ kind: "finish", input: { id: data.id } }, (c) => ({
         ...c,
         stage: "done",
+        finishedAt: "2027-01-01T00:00:00.000Z",
         unread: true,
       }));
       yield* TestClock.adjust("100 millis");
@@ -229,10 +313,11 @@ it.effect(
       yield* store.change({ kind: "finish", input: { id: "other" } }, (c) => ({
         ...c,
         stage: "done",
+        finishedAt: "2027-01-01T00:00:00.000Z",
       }));
       const ids = ["other", data.id];
       yield* rpc[M.vibebossTaskCardsSettle]({ ids, settled: true });
-      const page = yield* rpc[M.vibebossTaskCardsSettled]({ before: "2030-01-01", limit: 1 });
+      const page = yield* rpc[M.vibebossTaskCardsFinished]({ utcOffsetMinutes: 0 });
       expect(page.cards.map((c) => c.id)).toEqual(ids);
       const restored = yield* rpc[M.vibebossTaskCardsSettle]({ ids, settled: false });
       expect(restored[1]).toMatchObject({ unread: true, settledAt: null });

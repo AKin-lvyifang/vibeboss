@@ -279,13 +279,20 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
       return cardError("unavailable", "detail" in e ? String(e.detail) : String(e));
     }),
   );
-  const tasks = yield* PeerCards.make(host, runtime, upload, copies, connect, store.copy);
+  const linked = names.pipe(
+    Effect.flatMap((peers) =>
+      Effect.filter(peers, (p) => linkDate(p.environmentId).pipe(Effect.map(Boolean))),
+    ),
+    Effect.mapError((e) => cardError("failed", String(e))),
+  );
+  const tasks = yield* PeerCards.make(host, runtime, upload, copies, connect, store.copy, linked);
   const receive: Receive = Effect.fn("SuperAgent.receive")(function* (request, session) {
     const { from, to } =
       request.action === "exchange" ? request.copy : "from" in request ? request : request.move;
     if (self !== to || from === self) return yield* Profile.error("conflict", "关联电脑不匹配。");
     yield* bind(session, from, request.action === "exchange");
     if (
+      request.action === "memoryRead" ||
       request.action === "cardWithdraw" ||
       request.action === "cardReceipt" ||
       request.action === "cardRun" ||

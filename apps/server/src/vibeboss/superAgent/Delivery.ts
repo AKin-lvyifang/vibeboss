@@ -26,6 +26,7 @@ const labels = {
 } satisfies Record<TaskCardSummary["status"] | NonNullable<TaskCardSummary["activity"]>, string>;
 const day = 86400000;
 export const activeWindow = 14 * day;
+type Decisions = Pick<import("./Replica.ts").Card, "latestDecisions" | "decisionCount">;
 interface Input {
   chapters: SuperAgentProfile["chapters"];
   common: string;
@@ -40,10 +41,15 @@ interface Input {
     recentTitle: string;
     lastActivityAt: number;
   }[];
-  cards: readonly Pick<
+  archive?: {
+    months: readonly { month: string; count: number }[];
+    cards: readonly Pick<TaskCardSummary, "number" | "projectTitle" | "title" | "finishedAt">[];
+  };
+  cards: readonly (Pick<
     TaskCardSummary,
     "number" | "title" | "updatedAt" | "projectId" | "status" | "activity"
-  >[];
+  > &
+    Decisions)[];
   remote?: readonly {
     environmentId?: string;
     label: string;
@@ -82,38 +88,56 @@ export function pack(input: Input) {
       ? ["关于用户（全局文件里每条个人记忆按原顺序）", index].join("\n")
       : ""
     : input.about;
-  const cardLines = unfinished.map(
-    (c) =>
-      "#" +
-      c.number +
-      " " +
-      (projects.find((p) => p.id === c.projectId)?.title ?? "") +
-      " " +
-      c.title +
-      " [" +
-      labels[c.status === "running" ? (c.activity ?? c.status) : c.status] +
-      "]",
-  );
+  const lines: { line: string; extra: string }[] = [];
+  const addCard = (
+    card: Pick<TaskCardSummary, "number" | "title" | "status" | "activity"> & Decisions,
+    project: string,
+    prefix = "",
+  ) => {
+    const status = card.status === "running" ? (card.activity ?? card.status) : card.status;
+    const line =
+      prefix + "#" + card.number + " " + project + " " + card.title + " [" + labels[status] + "]";
+    const extra = card.latestDecisions?.length
+      ? " 定过的事（共 " +
+        card.decisionCount +
+        " 条）" +
+        card.latestDecisions.map((d) => d.id + " " + d.text).join("、")
+      : "";
+    lines.push({ line, extra });
+  };
+  for (const card of unfinished)
+    addCard(card, projects.find((p) => p.id === card.projectId)?.title ?? "");
   for (const remote of input.remote ?? [])
     for (const card of remote.cards)
-      cardLines.push(
-        remote.label +
-          " #" +
-          card.number +
-          " " +
-          card.projectTitle +
-          " " +
-          card.title +
-          " [" +
-          labels[card.status === "running" ? (card.activity ?? card.status) : card.status] +
-          "]",
-      );
+      if (card.status !== "done" && card.status !== "dropped")
+        addCard(card, card.projectTitle, remote.label + " ");
+  const heading = "没做完的卡\n";
+  const detailed = lines.map((row) => row.line + row.extra).join("\n");
+  let cardText = heading + (detailed || "无");
+  if (Array.from(cardText).length > 4000) {
+    cardText = heading;
+    for (const { line } of lines) {
+      const next = cardText + (cardText === heading ? "" : "\n") + line;
+      if (Array.from(next).length > 4000) break;
+      cardText = next;
+    }
+  }
+  const done = input.archive?.cards ?? [];
+  const story = [
+    "一起做过的事",
+    input.archive?.months.map((m) => m.month + " " + m.count + " 件").join("、"),
+    ...done.map((c) => "#" + c.number + " " + c.projectTitle + " " + c.title),
+    done.length < 5 ? numbered(chapters.story.slice(done.length - 5)) : "",
+    "其余任务和另一台电脑上的事用 task_card_read 查，更早的事用 t3_thread_search 查。",
+  ]
+    .filter(Boolean)
+    .join("\n");
   const sections = {
     role: SUPER_AGENT_ROLE,
     manner: "我怎么做事\n" + clip(numbered(chapters.manner), 4000),
     common: input.files ? "" : input.common,
     about,
-    story: "一起做过的事\n" + numbered(chapters.story.slice(-5)),
+    story,
     projects: [
       "在进行的项目",
       ...active.map((p) => {
@@ -131,7 +155,7 @@ export function pack(input: Input) {
       }),
       "另有 " + (projects.length - active.length) + " 个没列，听到不认识的先查，不要说没有",
     ].join("\n"),
-    cards: "没做完的卡\n" + clip(cardLines.join("\n") || "无", 4000),
+    cards: cardText,
     tools: input.toolsMissing ? TASK_CARD_FALLBACK : "",
   };
   const recent = input.recent?.length ? "最近对话\n" + recentExcerpt(input.recent) : "";

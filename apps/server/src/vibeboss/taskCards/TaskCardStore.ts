@@ -67,7 +67,16 @@ const matchesRevision = (card: Model.State, kind: string, revision: number) =>
   (kind === "undo" && card.undo && card.undo.previous.revision + 1 === revision);
 // An agent's own approval comes and goes inside the very call that carries the plan.
 const planBasis = (s: Model.State) => ({
-  ...Struct.omit(s, ["revision", "updatedAt", "unread", "undo", "lead", "pullRequests", "meta"]),
+  ...Struct.omit(s, [
+    "revision",
+    "updatedAt",
+    "unread",
+    "undo",
+    "lead",
+    "pullRequests",
+    "meta",
+    "decisions",
+  ]),
   ask: s.ask && s.ask.id === s.meta?.runtime?.requestId ? null : s.ask,
   // An answer already shows in the question it settles.
   sources: (s.meta?.sources ?? []).filter((m) => !m.messageId.startsWith("answer:")),
@@ -438,6 +447,7 @@ export const make = Effect.gen(function* () {
             WHERE card_id=${current.id} AND state='pending' AND json_extract(body,'$.deliveryId')=${current.undo.deliveryId}`;
         }
         const keepUndo =
+          kind === "decide" ||
           kind === "follow" ||
           kind === "markRead" ||
           kind === "role" ||
@@ -579,6 +589,7 @@ export const make = Effect.gen(function* () {
             input: {
               id: string;
               text: string;
+              decided?: Model.Decisions;
               source?: Model.Source;
               messages?: readonly Model.Source[];
             };
@@ -606,18 +617,33 @@ export const make = Effect.gen(function* () {
     Effect.mapError(failure),
   );
 
-  const settled = Effect.fn("TaskCardStore.settled")(function* (before: string, limit: number) {
-    const rows =
-      yield* sql<Body>`SELECT body FROM vibeboss_task_cards WHERE settled_at<${before} ORDER BY settled_at DESC,number DESC LIMIT ${limit + 1}`;
-    const cards = rows.slice(0, limit).map(state).map(toSummary);
-    const cursor = cards.at(-1)?.settledAt;
-    if (rows.length <= limit || !cursor) return { cards, before: null };
-    // A bulk settlement shares a timestamp. Never split that group across a timestamp cursor.
-    const extra =
-      yield* sql<Body>`SELECT body FROM vibeboss_task_cards WHERE settled_at=${cursor} AND number<${cards.at(-1)!.number} ORDER BY number DESC`;
-    cards.push(...extra.map(state).map(toSummary));
-    return { cards, before: cursor };
-  }, Effect.mapError(failure));
+  // Levels count first completions forever. The archive follows the current state instead.
+  const completed = sql`FROM vibeboss_task_cards WHERE stage='done'
+    AND json_extract(body,'$.removed') IS NOT 1 AND json_extract(body,'$.finishedAt') IS NOT NULL`;
+  const monthOf = (offset: number | "localtime") =>
+    sql`strftime('%Y-%m', json_extract(body,'$.finishedAt'), ${offset === "localtime" ? offset : offset + " minutes"})`;
+  const counts = (offset: number | "localtime") => sql<{ month: string; count: number }>`
+    SELECT ${monthOf(offset)} AS month, count(*) AS count ${completed}
+    GROUP BY month ORDER BY month DESC`;
+  const newest = sql`ORDER BY json_extract(body,'$.finishedAt') DESC, number DESC`;
+  const archive = (selected: string | undefined, offset: number) =>
+    transaction(
+      Effect.gen(function* () {
+        const months = yield* counts(offset);
+        const month = selected ?? months[0]?.month ?? null;
+        const rows = month
+          ? yield* sql<Body>`SELECT body ${completed} AND ${monthOf(offset)}=${month} ${newest}`
+          : [];
+        return { month, months, cards: rows.map(state).map(toSummary) };
+      }),
+    );
+  const recent = transaction(
+    Effect.gen(function* () {
+      const months = yield* counts("localtime");
+      const rows = yield* sql<Body>`SELECT body ${completed} ${newest} LIMIT 5`;
+      return { months, cards: rows.map(state).map(toSummary) };
+    }),
+  );
   const snapshot = transaction(
     Effect.gen(function* () {
       const active =
@@ -698,7 +724,9 @@ export const make = Effect.gen(function* () {
     mergeSettings,
     change,
     settle,
-    settled,
+    archive,
+    recent,
+    forAgent: list(undefined).pipe(Effect.map((cards) => cards.map(Model.forAgent))),
     subscribe,
     begin,
     complete,

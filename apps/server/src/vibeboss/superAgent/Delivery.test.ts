@@ -50,6 +50,50 @@ const data: Parameters<typeof Delivery.pack>[0] = {
     },
   ],
 };
+it("includes recent work and only active decisions, dropping details before whole cards", () => {
+  const latestDecisions = [
+    { id: "d4", text: "绿色" },
+    { id: "d3", text: "小号" },
+    { id: "d2", text: "居中" },
+  ];
+  const running = { ...data.cards[0]!, decisionCount: 4, latestDecisions };
+  const archive = {
+    months: [{ month: "2026-12", count: 1 }],
+    cards: [
+      { number: 2, projectTitle: "Project", title: "发布", finishedAt: "2026-12-01T10:00:00.000Z" },
+    ],
+  };
+  const result = Delivery.pack({
+    ...data,
+    archive,
+    cards: [running, { ...data.cards[1]!, latestDecisions: [{ id: "d1", text: "完成卡的决定" }] }],
+  });
+  expect(result.sections.cards).toContain("d4 绿色");
+  expect(result.sections.cards).toContain("共 4 条");
+  expect(result.sections.cards).not.toContain("完成卡的决定");
+  expect(result.sections.story).toContain("2026-12 1 件");
+  expect(result.sections.story).toContain("#2 Project 发布");
+  expect(result.sections.story).not.toContain("经历1");
+  expect(result.sections.story).toContain("经历2");
+  const cards = Array.from({ length: 10 }, (_, i) => ({
+    ...running,
+    number: i + 1,
+    latestDecisions: [
+      { id: "d1", text: "绿".repeat(300) },
+      { id: "d2", text: "蓝".repeat(300) },
+    ],
+  }));
+  const short = Delivery.pack({ ...data, cards }).sections.cards;
+  expect(short).not.toContain("定过的事");
+  expect(short).toContain("#10 ");
+  const limited = Delivery.pack({
+    ...data,
+    cards: Array.from({ length: 40 }, () => ({ ...running, title: "题".repeat(260) })),
+  }).sections.cards;
+  expect(limited.length).toBeLessThanOrEqual(4000);
+  expect(limited.endsWith("[执行中]")).toBe(true);
+});
+
 const target = {
   attemptId: "a",
   providerThreadId: "pt",

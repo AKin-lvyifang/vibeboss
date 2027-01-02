@@ -8,6 +8,8 @@ import type {
 import type { ProjectId, RunId, ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   TASK_CARD_GATES,
+  standingDecisions,
+  type TaskCardUpdateInput,
   TaskCardError,
   type TaskCard,
   type TaskCardActivity,
@@ -56,6 +58,9 @@ export type Source = typeof TaskCardUserMessageRef.Type & {
   attachments: OrchestrationV2ConversationMessage["attachments"];
 };
 export type Meta = {
+  decisionSeq?: number;
+  /** Card-local decision ids belonging to a retractable forward. */
+  decisionRecords?: Readonly<Record<string, string>>;
   unrecordedEvent?: { id: string; asked?: boolean; reminded?: boolean };
   lastEvent?: string;
   reportAsked?: boolean;
@@ -138,6 +143,52 @@ export type Seed = Pick<
     at: string;
   };
 export const invalid = (detail: string) => new TaskCardError({ code: "invalid_action", detail });
+
+export type Decisions = NonNullable<TaskCardUpdateInput["decided"]>;
+
+export function decide(
+  card: State,
+  additions: Decisions,
+  at: string,
+  recordId?: string,
+): State | TaskCardError {
+  if (!additions.length) return invalid("请写明定过的事。");
+  const current = new Set(standingDecisions(card.decisions).map((row) => row.decision.id));
+  const decisions = [...(card.decisions ?? [])];
+  let seq = card.meta?.decisionSeq ?? decisions.length;
+  const records = { ...card.meta?.decisionRecords };
+  for (const item of additions) {
+    for (const id of item.replaces ?? []) {
+      if (!current.delete(id)) return invalid("只能替换这张卡上还有效的决定，请重新读卡。");
+    }
+    const id = "d" + ++seq;
+    decisions.push({ id, at, ...item });
+    if (recordId) records[id] = recordId;
+  }
+  return {
+    ...card,
+    decisions,
+    meta: { ...card.meta, decisionSeq: seq, ...(recordId ? { decisionRecords: records } : {}) },
+  };
+}
+
+export function retractDecisions(card: State, recordId: string): State {
+  const records = { ...card.meta?.decisionRecords };
+  const removed = new Map(
+    (card.decisions ?? [])
+      .filter((d) => records[d.id] === recordId)
+      .map((d) => [d.id, d.replaces ?? []]),
+  );
+  if (!removed.size) return card;
+  for (const id of removed.keys()) delete records[id];
+  // If the user changed their mind again, keep the older history under the latest choice.
+  const decisions = card
+    .decisions!.filter((d) => !removed.has(d.id))
+    .map((d) =>
+      d.replaces ? { ...d, replaces: d.replaces.flatMap((id) => removed.get(id) ?? [id]) } : d,
+    );
+  return { ...card, decisions, meta: { ...card.meta, decisionRecords: records } };
+}
 
 export function patchSettings(
   settings: TaskCardSettings,
@@ -613,8 +664,23 @@ export function toCard(input: State): TaskCard {
     ...(undo ? { undoableUntil: undo.until } : {}),
   };
 }
+export function forAgent(s: State) {
+  const card = summary(toCard(s));
+  const rows =
+    card.status === "done" || card.status === "dropped" ? [] : standingDecisions(s.decisions);
+  return {
+    ...card,
+    ...(rows.length
+      ? {
+          decisionCount: rows.length,
+          latestDecisions: rows.slice(0, 3).map(({ decision: { id, text } }) => ({ id, text })),
+        }
+      : {}),
+  };
+}
 export const summary = (card: TaskCard): TaskCardSummary =>
   Struct.omit(card, [
+    "decisions",
     "description",
     "steps",
     "gates",
@@ -940,8 +1006,11 @@ export function undo(card: State, at: string): State | TaskCardError {
   const previous = Merge.transition(card.undo.previous, [], at, { kind: "reset" });
   return {
     ...previous,
+    ...(card.decisions ? { decisions: card.decisions } : {}),
     meta: {
       ...previous.meta,
+      ...(card.meta?.decisionSeq ? { decisionSeq: card.meta.decisionSeq } : {}),
+      ...(card.meta?.decisionRecords ? { decisionRecords: card.meta.decisionRecords } : {}),
       ...(card.meta?.taskFile ? { taskFile: card.meta.taskFile } : {}),
     },
     lead: card.lead,

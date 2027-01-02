@@ -83,8 +83,7 @@ export const layer = Access.toLayer(
               return read;
             return Effect.gen(function* () {
               const result = yield* read;
-              const summaries = yield* tasks.list(i).pipe(Effect.mapError(fail));
-              return { ...result, summaries };
+              return yield* tasks.list(by, i, result).pipe(Effect.mapError(fail));
             });
           }),
         ),

@@ -9,6 +9,7 @@ import type { Actions } from "../taskCards/TaskCardActions.ts";
 import * as Model from "../taskCards/TaskCardModel.ts";
 import { json, now } from "../SyncStore.ts";
 import { threadId } from "./Identity.ts";
+import { COMPLETION_REMINDER } from "./SuperAgentText.ts";
 import type { Local } from "./Replica.ts";
 
 const labels = {
@@ -17,7 +18,7 @@ const labels = {
   approve: "等用户批准",
   error: "有异常",
   conflict: "有冲突",
-  done: "已完成",
+  done: "已完成" + COMPLETION_REMINDER,
 };
 const Ack = Schema.Struct({
   ...Struct.pick(TaskCardSummary.fields, ["id", "revision"]),

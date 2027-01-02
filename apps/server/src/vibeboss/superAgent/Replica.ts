@@ -1,11 +1,13 @@
 import { EnvironmentId, IsoDateTime, MessageId, PositiveInt } from "@t3tools/contracts/baseSchemas";
 import { SuperAgentHost, SuperAgentState } from "@t3tools/contracts/vibebossSuperAgent";
-import { TaskCardSize, TaskCardSummary } from "@t3tools/contracts/vibebossTaskCards";
+import {
+  TaskCardDecision,
+  TaskCardSize,
+  TaskCardSummary,
+} from "@t3tools/contracts/vibebossTaskCards";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Memory from "../ProjectMemory.ts";
@@ -26,7 +28,13 @@ const fields = [
   "activity",
   "updatedAt",
 ] as const;
-const Card = Schema.Struct(Struct.pick(TaskCardSummary.fields, fields));
+const Card = Schema.Struct({
+  ...Struct.pick(TaskCardSummary.fields, fields),
+  decisionCount: Schema.optionalKey(PositiveInt),
+  latestDecisions: Schema.optionalKey(
+    Schema.Array(Schema.Struct(Struct.pick(TaskCardDecision.fields, ["id", "text"]))),
+  ),
+});
 export type Card = typeof Card.Type;
 export const Message = Schema.Struct({
   ordinal: PositiveInt,
@@ -195,8 +203,7 @@ export const make = Effect.fn("SuperAgent.replica")(function* (
       sent: number;
     }>`INSERT INTO vibeboss_super_agent_peer(peer,sent) VALUES(${peer},1)
       ON CONFLICT(peer) DO UPDATE SET sent=sent+1 RETURNING sent`;
-    const list = yield* host.store.subscribe().pipe(Stream.runHead);
-    const cards = Option.isSome(list) && list.value.kind === "snapshot" ? list.value.cards : [];
+    const cards = yield* host.store.forAgent;
     return {
       from: self,
       to: peer,
@@ -205,7 +212,7 @@ export const make = Effect.fn("SuperAgent.replica")(function* (
       reverse,
       cards: cards
         .filter((c) => c.status !== "done" && c.status !== "dropped")
-        .map((c) => Struct.pick(c, fields)),
+        .map((c) => Struct.pick(c, [...fields, "decisionCount", "latestDecisions"])),
       snapshot: yield* snapshot,
       retired: !!(yield* retired(peer)),
       finished: yield* host.store.finished,

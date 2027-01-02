@@ -13,12 +13,15 @@ import {
   TaskCardReadInput,
   TaskCardUpdateInput,
   TaskCardToolResult,
+  TaskCardSummary,
   TaskCardUserMessageRef,
 } from "@t3tools/contracts/vibebossTaskCards";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Memory from "../ProjectMemoryRead.ts";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -53,7 +56,16 @@ const envelope = {
 const decodeSummary = Schema.decodeUnknownEffect(AutoStart.Summary);
 const decodeStarted = Schema.decodeUnknownEffect(Schema.Boolean);
 const autoEnvelope = Struct.omit(envelope, ["fingerprint"]);
+const MemoryRequest = Schema.Struct({
+  action: Schema.Literal("memoryRead"),
+  ...autoEnvelope,
+  project: TrimmedNonEmptyString,
+  input: Memory.ReadInput,
+  proxy: Schema.Boolean,
+});
+const decodeMemory = Schema.decodeUnknownEffect(Schema.Union([Memory.ReadPage, TaskCardError]));
 export const Request = Schema.Union([
+  MemoryRequest,
   Schema.Struct({ action: Schema.Literal("cardAutoList"), ...autoEnvelope }),
   Schema.Struct({
     action: Schema.Literal("cardAuto"),
@@ -80,6 +92,14 @@ export const Request = Schema.Union([
 type Request = typeof Request.Type;
 const PeerResult = Schema.Struct({
   ...TaskCardToolResult.fields,
+  refs: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        environmentId: EnvironmentId,
+        ...Struct.pick(TaskCardSummary.fields, ["id", "number", "title", "kind", "size"]),
+      }),
+    ),
+  ),
   dispatched: Schema.optionalKey(Schema.Literal(true)),
 });
 const storedResult = Schema.decodeEffect(Schema.fromJsonString(PeerResult));
@@ -91,7 +111,18 @@ const decodeWithdrawal = Schema.decodeUnknownEffect(
 export interface Bridge {
   record: NonNullable<Ports["remoteRecord"]>;
   run: (p: Tools.Caller, command: Command) => Result<TaskCardToolResult>;
-  list: (i: TaskCardReadInput) => Result<Summaries>;
+  list: (
+    p: Tools.Caller,
+    i: TaskCardReadInput,
+    local: TaskCardToolResult,
+  ) => Result<TaskCardToolResult>;
+  readMemory: (
+    p: Tools.Caller,
+    to: EnvironmentId,
+    project: string,
+    input: typeof Memory.ReadInput.Type,
+    proxy: boolean,
+  ) => Result<typeof Memory.ReadPage.Type>;
 }
 export type LocalTools = { io: Ports; executor: Actions };
 type Upload = ThreadHandoff["Service"]["uploadCard"];
@@ -118,11 +149,14 @@ export const make = Effect.fn("PeerCards.make")(function* (
   copies: (id?: EnvironmentId) => Result<readonly Replica.Replica[]>,
   connect: (id: EnvironmentId) => Result<(request: Request) => Result<unknown>>,
   copy: Effect.Success<ReturnType<typeof Replica.make>>["copy"],
+  linked: Result<readonly { environmentId: EnvironmentId; label: string }[]>,
 ) {
   const self = host.local.environmentId;
   const sql = yield* SqlClient.SqlClient;
   const owners = yield* Effect.serviceOption(PendingUploadOwners);
-  const files = yield* Effect.context<ServerConfig | FileSystem.FileSystem | DocumentText>();
+  const files = yield* Effect.context<
+    ServerConfig | FileSystem.FileSystem | Path.Path | DocumentText
+  >();
   const locks = KeyedLock.makeUnsafe<string>();
   const receipt = Effect.fn("PeerCards.receipt")(function* (key: string, fingerprint: string) {
     const [old] = yield* sql<{
@@ -178,6 +212,16 @@ export const make = Effect.fn("PeerCards.make")(function* (
       state.handover?.phase === "preparing"
     )
       return yield* refused();
+    if (r.action === "memoryRead") {
+      const projects = (yield* host.visible).filter(
+        (p) => p.id === r.project || p.title === r.project,
+      );
+      if (projects.length !== 1)
+        return yield* error("not_found", "没有找到唯一的项目，请用 t3_project_list 查编号。");
+      return yield* Memory.read(projects[0]!.workspaceRoot, r.input, r.proxy).pipe(
+        Effect.mapError((e) => error("failed", e.detail)),
+      );
+    }
     if (r.action === "cardAutoList" || r.action === "cardAuto") {
       const snapshot = (yield* copy(r.from))?.snapshot;
       if (state.hostUncertain || !snapshot?.autoStart.enabled || snapshot.host.epoch !== r.epoch)
@@ -250,7 +294,7 @@ export const make = Effect.fn("PeerCards.make")(function* (
     const invoke = (): Result<TaskCardToolResult> => {
       switch (command.kind) {
         case "read":
-          return remote.read(caller, Struct.omit(command.input, ["environmentId", "show"]));
+          return remote.read(caller, Struct.omit(command.input, ["environmentId"]));
         case "open":
           return remote.open(caller, {
             ...Struct.omit(command.input, ["environmentId"]),
@@ -284,8 +328,12 @@ export const make = Effect.fn("PeerCards.make")(function* (
       (yield* sql`SELECT 1 FROM vibeboss_task_card_log WHERE kind='dispatch' AND request_id=${"apply:" + key} AND card_id=${card.id} AND state='done'`)
         .length &&
       !(yield* host.store.get(card.id)).undelivered;
+    const label = yield* host.local.label;
     const output = {
       ...result,
+      ...(result.summaries
+        ? { summaries: result.summaries.map((item) => ({ ...item, label, environmentId: self })) }
+        : {}),
       cards: result.cards.map((c) => ({ ...c, environmentId: self })),
       ...(dispatched ? { dispatched: true as const } : {}),
     };
@@ -307,32 +355,25 @@ export const make = Effect.fn("PeerCards.make")(function* (
           Effect.succeed({ _tag: "TaskCardError", code: e.code, detail: e.detail }),
         ),
       );
-  const list: Bridge["list"] = Effect.fn("PeerCards.list")(function* (i: TaskCardReadInput) {
-    const ids = i.cards ?? (i.card !== undefined ? [i.card] : []);
-    return (yield* copies(i.environmentId))
-      .flatMap((copy) =>
-        copy.cards
-          .filter((c) => {
-            if (ids.length) return ids.some((id) => id === c.id || id === c.number);
-            if (
-              i.query &&
-              !(c.projectTitle + " " + c.title).toLowerCase().includes(i.query.toLowerCase())
-            )
-              return false;
-            if (i.status === "needsUser")
-              return ["confirm", "approve", "check", "error", "conflict"].includes(c.status);
-            if (i.status === "done") return c.status === "done";
-            if (i.status === "ideas") return c.status === "idea";
-            return i.status === "all" || c.status !== "idea";
-          })
-          .map((c) => ({
-            ...c,
-            environmentId: copy.from,
-            label: copy.label,
-            receivedAt: copy.receivedAt ?? c.updatedAt,
-          })),
-      )
-      .slice(0, 20);
+  const cached = Effect.fn("PeerCards.cached")(function* (
+    i: TaskCardReadInput,
+  ): Effect.fn.Return<Summaries, TaskCardError> {
+    const ids = i.cards?.length ? i.cards : [i.card];
+    return (yield* copies(i.environmentId)).flatMap((copy) =>
+      copy.cards
+        .filter((c) => ids.some((id) => id === c.id || id === c.number))
+        .map(({ id, number, title, projectTitle, status, updatedAt }) => ({
+          id,
+          number,
+          title,
+          projectTitle,
+          status,
+          updatedAt,
+          environmentId: copy.from,
+          label: copy.label,
+          receivedAt: copy.receivedAt ?? updatedAt,
+        })),
+    );
   });
   const runRequest = Effect.fn("PeerCards.run")(function* (
     p: Tools.Caller,
@@ -352,9 +393,6 @@ export const make = Effect.fn("PeerCards.make")(function* (
       to === self
     )
       return yield* refused();
-    if (input.kind === "read" && input.input.card === undefined && !input.input.cards?.length) {
-      return { cards: [], summaries: yield* list(input.input) };
-    }
     const id = input.kind === "read" ? yield* uuid : (input.input.clientRequestId ?? (yield* uuid));
     const command: Command =
       input.kind === "read"
@@ -434,26 +472,31 @@ export const make = Effect.fn("PeerCards.make")(function* (
       Effect.catch((e) =>
         Effect.gen(function* () {
           if (choice || command.kind !== "read" || e.code !== "unreachable") return yield* e;
-          const summaries = yield* list(command.input);
+          const summaries =
+            command.input.card !== undefined || command.input.cards?.length
+              ? yield* cached(command.input)
+              : [];
           const first = summaries[0];
           return {
             cards: [],
             summaries,
             notice: first
               ? first.label + " 不在线，摘要接收时间 " + first.receivedAt
-              : "该电脑不在线，暂无摘要。",
+              : ((yield* copies(to))[0]?.label ?? to) + " 不在线，未查到该电脑的任务卡。",
           };
         }),
       ),
     );
-    const refs = result.cards.map((c) => ({
-      id: c.id,
-      environmentId: to,
-      number: c.number,
-      title: c.title,
-      size: c.size,
-      kind: c.kind,
-    }));
+    const refs =
+      result.refs ??
+      result.cards.map((c) => ({
+        id: c.id,
+        environmentId: to,
+        number: c.number,
+        title: c.title,
+        size: c.size,
+        kind: c.kind,
+      }));
     if (refs.length) {
       if (command.kind === "open" && !result.similar) {
         yield* sql`INSERT OR IGNORE INTO vibeboss_task_card_log(kind,at,request_id,state,body)
@@ -481,9 +524,67 @@ export const make = Effect.fn("PeerCards.make")(function* (
         });
       }
     }
-    return { ...Struct.omit(result, ["dispatched"]), clientRequestId: id };
+    return { ...Struct.omit(result, ["dispatched", "refs"]), clientRequestId: id };
   }, Effect.mapError(failed));
   const run: Bridge["run"] = (p, command) => runRequest(p, command);
+  const list: Bridge["list"] = Effect.fn("PeerCards.list")(function* (p, i, local) {
+    const summaries = [...(local.summaries ?? [])];
+    const notices = local.notice ? [local.notice] : [];
+    for (const { environmentId, label } of yield* linked) {
+      const page = yield* run(p, { kind: "read", input: { ...i, environmentId } }).pipe(
+        Effect.result,
+      );
+      if (page._tag === "Failure") {
+        notices.push(label + " 未查到任务卡，" + page.failure.detail);
+        continue;
+      }
+      summaries.push(...(page.success.summaries ?? []));
+      if (page.success.notice)
+        notices.push(
+          page.success.notice.startsWith(label + " ")
+            ? page.success.notice
+            : label + " " + page.success.notice,
+        );
+    }
+    summaries.sort((a, b) =>
+      (b.finishedAt ?? b.updatedAt).localeCompare(a.finishedAt ?? a.updatedAt),
+    );
+    return { ...local, summaries, ...(notices.length ? { notice: notices.join("\n") } : {}) };
+  });
+  const readMemory: Bridge["readMemory"] = Effect.fn("PeerCards.readMemory")(function* (
+    p,
+    to,
+    project,
+    input,
+    proxy,
+  ) {
+    const state = yield* host.agent.state;
+    if (
+      p.role !== "super" ||
+      p.threadId !== threadId ||
+      state.threadId !== threadId ||
+      state.host?.environmentId !== self ||
+      state.handover?.phase === "preparing" ||
+      to === self
+    )
+      return yield* refused();
+    if (!project.trim()) return yield* Model.invalid("请指明另一台电脑上的项目。");
+    const post = yield* connect(to);
+    const result = yield* decodeMemory(
+      yield* post({
+        action: "memoryRead",
+        from: self,
+        to,
+        epoch: state.host.epoch,
+        key: yield* uuid,
+        project,
+        input,
+        proxy,
+      }),
+    );
+    if ("_tag" in result) return yield* error(result.code, result.detail);
+    return result;
+  }, Effect.mapError(failed));
   const record: Bridge["record"] = Effect.fn("PeerCards.record")(function* (op) {
     if (op.threadId !== threadId) return yield* refused();
     const { environmentId: to, id } = op.card;
@@ -545,5 +646,5 @@ export const make = Effect.fn("PeerCards.make")(function* (
       );
     return { summary, launch } satisfies AutoStart.Owner;
   }, Effect.mapError(failed));
-  return { run, record, list, receive, automatic };
+  return { run, record, list, readMemory, receive, automatic };
 });

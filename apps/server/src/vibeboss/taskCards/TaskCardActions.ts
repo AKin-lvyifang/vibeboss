@@ -21,7 +21,7 @@ import * as Struct from "effect/Struct";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Model from "./TaskCardModel.ts";
 import type * as Store from "./TaskCardStore.ts";
-import { LEAD_CARD_RULES } from "../superAgent/SuperAgentText.ts";
+import { COMPLETION_REMINDER, LEAD_CARD_RULES } from "../superAgent/SuperAgentText.ts";
 function firstMessage(c: Model.State) {
   const messages = c.meta?.sources ?? [];
   const findings = c.idea?.findings ?? [];
@@ -86,6 +86,8 @@ type Prepared =
     }
   | { quota: string; alternatives: readonly { id: string; label: string }[] };
 type Origin = {
+  decided?: Model.Decisions | undefined;
+  recordId?: string;
   source?: Model.Source | undefined;
   messages?: readonly Model.Source[] | undefined;
   grants?: Model.State["grants"] | undefined;
@@ -312,7 +314,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       approve: "等用户批准",
       error: "有异常",
       conflict: "有冲突",
-      done: "已完成",
+      done: "已完成" + COMPLETION_REMINDER,
     }[status as "confirm" | "check" | "approve" | "error" | "conflict" | "done"];
     const message: Message = {
       id,
@@ -556,6 +558,8 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       source,
       messages = source ? [source] : [],
       rework,
+      decided,
+      recordId,
       user = !!source,
     }: Origin & { rework?: boolean | undefined; user?: boolean } = {},
   ) {
@@ -585,6 +589,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           id: c.id,
           clientRequestId: "apply:" + id,
           rework,
+          ...(decided ? { decided } : {}),
           text,
           ...(source ? { source } : {}),
           messages,
@@ -596,15 +601,16 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
           (m) => !s.meta?.sources?.some((old) => old.messageId === m.messageId),
         );
         // A question from the agent may have no matching user quote.
-        if (!rework && !s.undelivered && (!source || !fresh.length)) return s;
+        if (!decided && !rework && !s.undelivered && (!source || !fresh.length)) return s;
         const next =
           rework && (s.stage === "active" || reopen)
             ? Model.rework(s, at, s.stage === "active")
             : s;
-        return {
+        const sent = {
           ...Struct.omit(next, ["undelivered"]),
           meta: { ...next.meta, sources: Model.sources(next.meta?.sources, fresh) },
         };
+        return decided ? Model.decide(sent, decided, at, recordId) : sent;
       },
     );
     yield* delivery(id);
@@ -993,7 +999,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     const ids = new Set(
       (original?.messages ?? (original?.source ? [original.source] : [])).map((m) => m.messageId),
     );
-    if (ids.size) {
+    if (ids.size || Object.values(c.meta?.decisionRecords ?? {}).includes(recordId)) {
       const from = (g: Model.State["grants"][number]) => g.source && ids.has(g.source.messageId);
       const revoked = c.grants.filter(from).map((g) => g.gate);
       if (revoked.includes("merge") && io.cancelMerge) yield* io.cancelMerge(c);
@@ -1012,7 +1018,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
             if (Model.isError(pinned)) return pinned;
             next = pinned;
           }
-          return next;
+          return Model.retractDecisions(next, recordId);
         },
       );
     }
@@ -1130,7 +1136,19 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       const target = action.card ? yield* store.get(action.card.id) : c;
       if (action.kind !== "withdraw") {
         if (!target.leadThreadId) return yield* Model.invalid("目标任务尚未派出。");
-        yield* forward(target, "move:" + op.requestId, body.text, original);
+        // The transfer log expires. Move what is still on the source card, without its local ids.
+        const attached = c.decisions?.filter((d) => c.meta?.decisionRecords?.[d.id] === recordId);
+        const decided =
+          target.id !== c.id
+            ? (attached?.length ? attached : original?.decided)?.map(({ text }) => ({ text }))
+            : body.state === "withdrawn"
+              ? original?.decided
+              : undefined;
+        yield* forward(target, "move:" + op.requestId, body.text, {
+          ...original,
+          recordId,
+          decided,
+        });
       }
       if (body.state === "undelivered") yield* store.ack("forward:" + recordId);
       if (action.kind !== "resend" && (action.kind === "withdraw" || target.id !== c.id)) {
@@ -1306,7 +1324,9 @@ export const passOn = Effect.fn("TaskCardActions.passOn")(function* (
   text: string,
   original: Origin & { rework?: boolean | undefined },
 ) {
-  const result = yield* Effect.result(forward(c, "forward:" + key, text, original));
+  const result = yield* Effect.result(
+    forward(c, "forward:" + key, text, { ...original, recordId: key }),
+  );
   const state = result._tag === "Success" ? "sent" : "undelivered";
   yield* show(threadId, key, { kind: "forward", card: recordCard(c), text, state }, c.id);
   return result;

@@ -92,7 +92,8 @@ export function connection(
     [M.vibebossTaskCardsSubscribe]: store.subscribe,
     [M.vibebossTaskCardsGet]: ({ id }) => store.get(id).pipe(Effect.map(Model.toCard)),
     [M.vibebossTaskCardsThread]: ({ threadId }) => store.thread(threadId),
-    [M.vibebossTaskCardsSettled]: ({ before, limit }) => store.settled(before, limit),
+    [M.vibebossTaskCardsFinished]: ({ month, utcOffsetMinutes }) =>
+      store.archive(month, utcOffsetMinutes),
     [M.vibebossTaskCardsStats]: store.stats ?? (() => Effect.fail(unavailable())),
     [M.vibebossTaskCardsSettings]: () => store.settings,
     [M.vibebossTaskCardsSaveSettings]: store.saveSettings,

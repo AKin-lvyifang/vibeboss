@@ -5,6 +5,7 @@ import {
   TaskCardError,
   TaskCardRecord,
   TaskCardToolResult,
+  standingDecisions,
   TaskCardUpdateInput,
   TASK_CARD_METHODS,
   taskCardRecordText,
@@ -641,7 +642,9 @@ it.effect(
       yield* host.notify(done);
       yield* host.notify(done);
       expect(sent).toHaveLength(1);
-      expect(sent[0]?.text).toBe("任务有变化：#1 已完成");
+      expect(sent[0]?.text).toBe(
+        "任务有变化：#1 已完成\n这件事里有以后都要照做的，就更新「我怎么做事」，没有就不写。卡上定过的事有几条说的是同一件，就用 decided 归并成一条。",
+      );
     }).pipe(Effect.provide(db)),
 );
 it.effect("adoption answers one matching question and retry does not send twice", () =>
@@ -701,6 +704,161 @@ it.effect("requires a real merge request and supplies check choices", () =>
 );
 
 const active = { ...seed, stage: "active", id: "a", leadThreadId: lead } as const;
+it.effect(
+  "only the Super Agent records decisions, independently of a lead's plan and other undo",
+  () =>
+    Effect.gen(function* () {
+      const { api, store, sent } = yield* fixture;
+      const c = yield* store.create(active);
+      const blue = { card: c.id, clientRequestId: "blue", decided: [{ text: "蓝色" }] };
+      for (const by of [owner, { ...owner, role: "member" as const }])
+        expect((yield* Effect.flip(api.update(by, blue))).code).toBe("forbidden");
+      yield* api.update(me, blue);
+      yield* api.update(me, blue);
+      const after = yield* store.get(c.id);
+      expect(after).toMatchObject({
+        revision: c.revision + 1,
+        stage: c.stage,
+        unread: c.unread,
+        steps: c.steps,
+        description: c.description,
+        planVersion: c.planVersion,
+        decisions: [{ id: "d1", text: "蓝色" }],
+      });
+      yield* api.update(owner, {
+        card: c.id,
+        expectedRevision: c.revision,
+        steps: [{ title: "Build" }],
+        size: "small",
+      });
+      const paused = yield* store.change({ kind: "move", input: { id: c.id } }, (s, at) =>
+        Model.move(s, "later", at),
+      );
+      const green = {
+        card: c.id,
+        clientRequestId: "green",
+        decided: [{ text: "绿色", replaces: ["d1"] }],
+      };
+      yield* api.update(me, green);
+      yield* api.update(me, green);
+      expect(
+        (yield* Effect.flip(api.update(me, { ...green, clientRequestId: "stale" }))).code,
+      ).toBe("invalid_action");
+      expect((yield* store.get(c.id)).waiting).toEqual(paused.waiting);
+      const restored = yield* store.change(
+        { kind: "undo", input: { id: c.id, expectedRevision: paused.revision } },
+        Model.undo,
+      );
+      expect(standingDecisions(restored.decisions)).toMatchObject([
+        { decision: { id: "d2", text: "绿色" }, earlier: [{ id: "d1", text: "蓝色" }] },
+      ]);
+      yield* store.change({ kind: "finish", input: { id: c.id } }, (s, at) => ({
+        ...s,
+        stage: "done",
+        finishedAt: at,
+        unread: false,
+        followed: true,
+      }));
+      const [settled] = yield* store.settle([c.id], true);
+      yield* api.update(me, { card: c.id, decided: [{ text: "已确认" }] });
+      expect(yield* store.get(c.id)).toMatchObject({
+        stage: "done",
+        unread: false,
+        settledAt: settled!.settledAt,
+        finishedAt: settled!.finishedAt,
+      });
+      expect((yield* store.recent).cards[0]).not.toHaveProperty("decisions");
+      expect(sent).toEqual([]);
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "moves and retracts the decisions of a forward, leaving both cards' own decisions intact",
+  () =>
+    Effect.gen(function* () {
+      const { store, io, api, timeline, sent } = yield* fixture;
+      io.readRecord = (_, id) => Effect.succeed(timeline.findLast((r) => r.recordId === id)!);
+      const actions = yield* Actions.make(store, io);
+      yield* store.create(active);
+      const b = yield* store.create({ ...active, id: "b", leadThreadId: ThreadId.make("other") });
+      yield* api.update(me, { card: "a", decided: [{ text: "蓝" }] });
+      yield* api.update(me, { card: "b", decided: [{ text: "大号" }] });
+      const input = {
+        card: "a",
+        tell: "改成绿色",
+        decided: [{ text: "绿", replaces: ["d1"] }],
+        clientRequestId: "forward-green",
+      };
+      yield* api.update(me, input);
+      yield* api.update(me, input);
+      expect(sent).toHaveLength(1);
+      const current = (id: string) =>
+        store
+          .get(id)
+          .pipe(Effect.map((s) => standingDecisions(s.decisions).map((d) => d.decision.text)));
+      expect(yield* current("a")).toEqual(["绿"]);
+      const act = (kind: string) =>
+        actions.record({
+          kind: "record",
+          cardId: null,
+          requestId: kind,
+          input: {
+            threadId: superId,
+            recordId: input.clientRequestId,
+            action: { kind, card: actions.recordCard(b) },
+          },
+        });
+      yield* TestClock.adjust("91 days");
+      yield* store.clean;
+      expect(yield* store.forwarded(input.clientRequestId)).toBeUndefined();
+      yield* act("move");
+      expect(yield* current("a")).toEqual(["蓝"]);
+      expect(yield* current("b")).toEqual(["绿", "大号"]);
+      yield* act("withdraw");
+      expect(yield* current("b")).toEqual(["大号"]);
+      const after = yield* api.update(me, { card: "a", decided: [{ text: "红" }] });
+      expect(after.cards[0]?.decisions?.at(-1)?.id).toBe("d3");
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "lists finished work by month and project, including results and historical decisions, newest 60 only",
+  () =>
+    Effect.gen(function* () {
+      const { api, store } = yield* fixture;
+      for (let n = 0; n < 62; n++) {
+        const id = "c" + n;
+        yield* store.create({
+          ...active,
+          id,
+          projectTitle: "EchoInk",
+          leadThreadId: ThreadId.make("lead" + n),
+        });
+        yield* store.change({ kind: "finish", input: { id } }, (s) => ({
+          ...s,
+          stage: "done",
+          finishedAt: n === 0 ? "2026-11-15T00:00:00.000Z" : "2026-12-15T00:00:00.000Z",
+          report: { outcome: "修好登录", done: "OK", verified: "OK" },
+        }));
+      }
+      yield* store.settle(["c61"], true);
+      yield* api.update(me, { card: "c61", decided: [{ text: "按钮蓝色" }] });
+      yield* api.update(me, { card: "c61", decided: [{ text: "按钮绿色", replaces: ["d1"] }] });
+      expect((yield* api.read(me, {})).summaries).toEqual([]);
+      const page = yield* api.read(me, { month: "2026-12", query: "echoink 登录" });
+      expect(page.cards).toEqual([]);
+      expect(page.summaries).toHaveLength(60);
+      expect(page.notice).toContain("还有 1 张");
+      expect(page.summaries?.[0]).toMatchObject({
+        id: "c61",
+        statusLine: "修好登录",
+        finishedAt: "2026-12-15T00:00:00.000Z",
+      });
+      expect((yield* api.read(me, { query: "蓝色" })).summaries?.map((c) => c.id)).toEqual(["c61"]);
+      expect((yield* api.read(me, { card: "c61" })).cards[0]?.decisions).toHaveLength(2);
+    }).pipe(Effect.provide(db)),
+);
+
 const msg = (text: string, id = "u") => ({
   ...user,
   messageId: MessageId.make(id),
@@ -2055,6 +2213,10 @@ it.effect(
       });
       const result = yield* api.read(me, { card: 1 });
       expect(result.cards[0]?.ask?.detail).toBe("建议选猫，更好认");
+      const list = yield* api.read(me, { status: "needsUser" });
+      expect(list.cards).toEqual([]);
+      expect(list.notice).toContain("按卡号读详情");
+      expect(list.notice).toContain("#1");
       expect(Tools.advise(me, result).notice).toContain("#1");
       expect(Tools.advise(owner, result).notice).toBeUndefined();
     }).pipe(Effect.provide(db)),

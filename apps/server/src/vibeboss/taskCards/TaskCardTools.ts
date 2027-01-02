@@ -6,9 +6,12 @@ import type {
   TaskCardUpdateInput,
   TaskCardStep,
   TaskCardRecord,
+  TaskCardRecordCard,
+  TaskCardError,
   TaskCard,
   TaskCardToolResult,
 } from "@t3tools/contracts/vibebossTaskCards";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -688,7 +691,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
   });
 
   const update = Effect.fn("TaskCardTools.update")(function* (p: Caller, i: TaskCardUpdateInput) {
-    if (p.role === "member") return yield* denied();
+    if (p.role === "member" || (i.decided && p.role !== "super")) return yield* denied();
     // A lead that was told to rework tends to copy these two into its new plan. They add nothing there.
     if (p.role === "lead" && (i.tell || i.rework)) {
       i = Struct.omit(i, ["tell", "rework"]);
@@ -724,6 +727,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
         "expectedRevision",
         "clientRequestId",
         "answer",
+        "decided",
         "tell",
         "rework",
         "send",
@@ -758,6 +762,29 @@ export function make(store: Store, actions: Actions, io: Ports) {
       return yield* error("conflict", "Read the latest card first: " + encode(details(c)));
     if (i.steps && !i.size) return yield* Model.invalid("Send size with the plan.");
     const key = i.clientRequestId ?? (yield* uuid);
+    if (i.decided) {
+      if (
+        Object.keys(i).some(
+          (k) =>
+            !["card", "expectedRevision", "clientRequestId", "decided", "tell", "rework"].includes(
+              k,
+            ),
+        )
+      )
+        return yield* Model.invalid("定过的事请单独记，或与 tell 一起交。");
+      if (!i.tell) {
+        const decided = i.decided;
+        const saved = yield* store.change(
+          {
+            kind: "decide",
+            by: "agent",
+            input: { id: c.id, clientRequestId: "update:" + key, decided },
+          },
+          (s, at) => Model.decide(s, decided, at),
+        );
+        return { cards: [details(saved)] };
+      }
+    }
     if (i.ask?.file) {
       if (/^(?:[a-z]:|[\\/])|(?:^|[\\/])\.\.(?:[\\/]|$)/iu.test(i.ask.file))
         return yield* Model.invalid("方案文件须在主控工作目录内。");
@@ -820,6 +847,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
             "expectedRevision",
             "clientRequestId",
             "answer",
+            "decided",
             "tell",
             "rework",
             "send",
@@ -988,6 +1016,7 @@ export function make(store: Store, actions: Actions, io: Ports) {
         source,
         messages,
         rework: i.rework,
+        decided: i.decided,
       });
       if (result._tag === "Failure") return yield* result.failure;
       return {
@@ -1012,38 +1041,102 @@ export function make(store: Store, actions: Actions, io: Ports) {
     yield* actions.notify(settled);
     return { cards: [details(settled)] };
   });
-  const read = Effect.fn("TaskCardTools.read")(function* (p: Caller, i: TaskCardReadInput) {
+  const read = Effect.fn("TaskCardTools.read")(function* (
+    p: Caller,
+    i: TaskCardReadInput,
+  ): Effect.fn.Return<
+    TaskCardToolResult & { refs?: readonly TaskCardRecordCard[] },
+    TaskCardError
+  > {
     const all = yield* mine(p);
-    const ids = i.cards ?? (i.card !== undefined ? [i.card] : []);
-    const cards = rank(
-      all.filter((c) => {
-        if (i.show === "choose" && !c.leadThreadId) return false;
-        if (ids.length) return ids.some((id) => matches(c, id));
-        switch (i.status) {
-          case "needsUser":
-            return ["error", "check", "approve", "confirm", "conflict"].includes(
-              Model.toCard(c).status,
-            );
-          case "all":
-            return true;
-          case "done":
-            return c.stage === "done";
-          case "ideas":
-            return c.stage === "idea";
-          default:
-            return live(c) || c.stage === "draft";
-        }
-      }),
-      ids.length ? undefined : i.query,
-    ).slice(0, 20);
+    const ids = i.cards?.length ? i.cards : i.card !== undefined ? [i.card] : [];
+    const listing = p.role === "super" && !ids.length;
+    const terms = listing ? i.query?.toLowerCase().trim().split(/\s+/u) : undefined;
+    const zone = listing && i.month ? DateTime.zoneMakeLocal() : undefined;
+    const matchesFilter = (c: Model.State) => {
+      if (i.show === "choose" && !c.leadThreadId) return false;
+      if (ids.length) return ids.some((id) => matches(c, id));
+      if (zone) {
+        if (c.stage !== "done" || !c.finishedAt) return false;
+        const local = DateTime.setZone(DateTime.makeUnsafe(c.finishedAt), zone);
+        if (DateTime.formatIsoDate(local).slice(0, 7) !== i.month) return false;
+      }
+      if (terms) {
+        const content = [
+          c.projectTitle,
+          c.title,
+          c.description,
+          c.report?.outcome,
+          ...(c.decisions ?? []).map((d) => d.text),
+        ]
+          .join("\n")
+          .toLowerCase();
+        if (!terms.every((term) => content.includes(term))) return false;
+      }
+      switch (i.status) {
+        case "needsUser":
+          return ["error", "check", "approve", "confirm", "conflict"].includes(
+            Model.toCard(c).status,
+          );
+        case "all":
+          return true;
+        case "done":
+          return c.stage === "done";
+        case "ideas":
+          return c.stage === "idea";
+        default:
+          return (listing && !!(i.month || terms)) || live(c) || c.stage === "draft";
+      }
+    };
+    const filtered = all.filter(matchesFilter);
+    const cards = listing
+      ? filtered
+          .sort(
+            (a, b) =>
+              (b.finishedAt ?? b.updatedAt).localeCompare(a.finishedAt ?? a.updatedAt) ||
+              b.number - a.number,
+          )
+          .slice(0, 60)
+      : rank(filtered, ids.length ? undefined : i.query).slice(0, 20);
     if (ids.length && !cards.length)
       return yield* error("not_found", "No card with that number that you can read.");
-    if (i.show && cards.length) {
-      const refs = cards.map(actions.recordCard);
+    const refs = i.show ? cards.map(actions.recordCard) : [];
+    if (!p.remote && refs.length) {
       const body = yield* readRecordBody(i, refs, io, p.threadId);
       yield* actions.show(p.threadId, yield* uuid, body, cards[0]!.id);
     }
-    return { cards: cards.map(details) };
+    if (!listing) return { cards: cards.map(details) };
+    const receivedAt = yield* now;
+    const detailsForList = cards.map(details);
+    const summaries = detailsForList.map(
+      ({ id, number, projectTitle, title, status, statusLine, finishedAt, updatedAt }) => ({
+        environmentId: io.environmentId,
+        label: "本机",
+        id,
+        number,
+        projectTitle,
+        title,
+        status,
+        statusLine,
+        finishedAt,
+        updatedAt,
+        receivedAt,
+      }),
+    );
+    const reminder = advise(p, { cards: detailsForList }).notice;
+    const notice = [
+      reminder && "请按卡号读详情。" + reminder,
+      filtered.length > cards.length &&
+        "还有 " + (filtered.length - cards.length) + " 张，加月份或关键词缩小范围",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return {
+      cards: [],
+      summaries,
+      ...(notice ? { notice } : {}),
+      ...(p.remote && refs.length ? { refs } : {}),
+    };
   });
   /**
    * The computer a call is for. Agents put a project's id, or its computer's name, where the

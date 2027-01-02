@@ -16,6 +16,8 @@ import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts
 import { threadId } from "./Identity.ts";
 import * as TestClock from "effect/testing/TestClock";
 import * as Model from "../taskCards/TaskCardModel.ts";
+import * as Tools from "../taskCards/TaskCardTools.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import { OrchestratorProviderSelectionBusyError } from "../../orchestration-v2/Orchestrator.ts";
@@ -1185,6 +1187,129 @@ const done = (b: Machine, id: string) =>
 const forPair = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 it.live(
+  "finds settled work on both machines, keeps local results offline and shows remote choices",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const remote = yield* assign(a, b);
+        const tools = Tools.make(a.cards.store, a.executor, a.io);
+        const cmd = {
+          kind: "update",
+          input: {
+            environmentId: b.id,
+            card: remote.id,
+            decided: Array.from({ length: 5 }, (_, i) => ({ text: "决定" + i })),
+            clientRequestId: "decisions",
+          },
+        } as const;
+        yield* a.peer.tasks.run(inbox, cmd);
+        yield* a.peer.tasks.run(inbox, cmd);
+        const choose = yield* a.peer.tasks.run(inbox, {
+          kind: "read",
+          input: { environmentId: b.id, show: "choose" },
+        });
+        expect(choose.cards).toEqual([]);
+        expect(a.records.at(-1)?.body).toMatchObject({
+          kind: "choose",
+          cards: [{ id: remote.id, environmentId: b.id }],
+        });
+        expect((yield* a.cards.agent.remoteCards)[0]?.cards[0]).toMatchObject({
+          decisionCount: 5,
+          latestDecisions: [{ id: "d5" }, { id: "d4" }, { id: "d3" }],
+        });
+        yield* a.cards.store.create({
+          ...order(b).input,
+          id: "local",
+          projectId: null,
+          projectTitle: "Docs",
+          stage: "active",
+          origin: "superAgent",
+        });
+        for (const [machine, id] of [
+          [a, "local"],
+          [b, remote.id],
+        ] as const) {
+          yield* machine.cards.store.change({ kind: "finish", input: { id } }, (c) => ({
+            ...c,
+            stage: "done",
+            finishedAt: "2026-12-10T00:00:00.000Z",
+          }));
+          yield* machine.cards.store.settle([id], true);
+        }
+        const query = { month: "2026-12", query: "Docs" };
+        const read = tools
+          .read(inbox, query)
+          .pipe(Effect.flatMap((local) => a.peer.tasks.list(inbox, query, local)));
+        const online = yield* read;
+        expect(online.cards).toEqual([]);
+        expect(online.summaries?.map((c) => c.environmentId)).toEqual([a.id, b.id]);
+        expect((yield* a.cards.agent.remoteCards)[0]?.cards).toEqual([]);
+        const historical = yield* a.peer.tasks.run(inbox, {
+          kind: "read",
+          input: { environmentId: b.id, month: "2026-12", query: "决定1" },
+        });
+        expect(historical.summaries?.map((c) => c.id)).toEqual([remote.id]);
+        a.net.online = false;
+        const offline = yield* read;
+        expect(offline.notice).toMatch(/B.*(不在线|未查到)/u);
+        expect(offline.summaries?.map((c) => c.id)).toEqual(["local"]);
+      }),
+    ),
+);
+
+it.live(
+  "only the current host can read a linked project's index, text, search and continuation",
+  () =>
+    forPair(
+      Effect.gen(function* () {
+        const { a, b } = yield* linked;
+        const fs = yield* FileSystem.FileSystem;
+        const workspaceRoot = b.dir + "/project";
+        const memory = workspaceRoot + "/.vibeboss-memory";
+        yield* fs.makeDirectory(memory + "/spec", { recursive: true });
+        yield* Context.get(b.ctx, ProjectService).create({
+          commandId: CommandId.make("docs"),
+          projectId: ProjectId.make("docs-B"),
+          title: "Docs",
+          workspaceRoot,
+        });
+        yield* fs.writeFileString(memory + "/current.md", "本周准备发版");
+        const path = "spec/发版.md";
+        const text = "# 发版\n介绍：发版时读\n先写更新说明\n" + "文".repeat(3000) + "\n完成";
+        yield* fs.writeFileString(memory + "/" + path, text);
+        const read = a.peer.tasks.readMemory;
+        const index = yield* read(inbox, b.id, "Docs", {}, false);
+        expect(index.text).toContain("本周准备发版");
+        expect(index.text).toContain(path);
+        expect(index.text).not.toContain("先写更新说明");
+        const first = yield* read(inbox, b.id, "docs-B", { path }, true);
+        expect(first.nextCursor).toBeTruthy();
+        const next = yield* read(inbox, b.id, "Docs", { path, cursor: first.nextCursor! }, true);
+        expect(next.version).toBe(first.version);
+        expect(first.text + next.text).toBe(text);
+        expect((yield* read(inbox, b.id, "Docs", { query: "更新说明" }, false)).text).toContain(
+          "先写更新说明",
+        );
+        for (const role of ["lead", "member"] as const)
+          expect(
+            (yield* Effect.flip(read({ ...inbox, role }, b.id, "Docs", { path }, false))).code,
+          ).toBe("forbidden");
+        expect(
+          (yield* Effect.flip(b.peer.tasks.readMemory(inbox, a.id, "Docs", {}, false))).code,
+        ).toBe("forbidden");
+        expect((yield* Effect.flip(read(inbox, b.id, workspaceRoot, {}, false))).code).toBe(
+          "not_found",
+        );
+        a.net.online = false;
+        expect((yield* Effect.flip(read(inbox, b.id, "Docs", {}, false))).detail).toContain(
+          "不在线",
+        );
+      }),
+    ),
+);
+
+it.live(
   "S5b 1: the executor owns the only card and lead, listing and offline reads retain its identity",
   () =>
     forPair(
@@ -1307,17 +1432,34 @@ it.live("S5b 5: only verified speech is forwarded, with its source and one deliv
       a.source.runId = RunId.make("correction-run");
       const cmd = {
         kind: "update",
-        input: { environmentId: b.id, card: c.id, tell: a.source.text, clientRequestId: "edit" },
+        input: {
+          environmentId: b.id,
+          card: c.id,
+          tell: a.source.text,
+          decided: [{ text: "说明用中文" }],
+          clientRequestId: "edit",
+        },
       } as const;
       yield* a.peer.tasks.run(inbox, cmd);
       yield* a.peer.tasks.run(inbox, cmd);
       expect(b.sent.filter((m) => m.text.includes(a.source.text))).toHaveLength(1);
+      expect((yield* b.cards.store.get(c.id)).decisions).toMatchObject([
+        { id: "d1", text: "说明用中文" },
+      ]);
       expect((yield* b.cards.store.get(c.id)).meta?.sources?.at(-1)).toMatchObject({
         environmentId: a.id,
         messageId: "correction",
         runId: "correction-run",
         createdAt: a.source.createdAt,
       });
+      const row = a.records.find((r) => r.body.kind === "forward")!;
+      yield* a.peer.tasks.record({
+        kind: "withdraw",
+        threadId,
+        recordId: row.recordId,
+        card: { id: c.id, environmentId: b.id },
+      });
+      expect((yield* b.cards.store.get(c.id)).decisions).toEqual([]);
       expect(
         (yield* Effect.flip(
           a.peer.tasks.run(inbox, {
@@ -1356,7 +1498,9 @@ it.live("S5b 7: an offline question superseded by completion delivers just the c
       yield* a.peer.exchange(b.id);
       yield* a.peer.exchange(b.id);
       yield* b.peer.exchange(a.id);
-      expect(a.sent.map((m) => m.text)).toEqual([expect.stringContaining("已完成")]);
+      expect(a.sent.map((m) => m.text)).toEqual([
+        expect.stringContaining("已完成\n这件事里有以后都要照做的"),
+      ]);
     }),
   ),
 );
@@ -2031,6 +2175,8 @@ it.live(
         expect(first?.note).toContain("office workflow");
         expect((yield* readMerge)[0]?.merge).toContain("office workflow");
         yield* first!.accepted;
+        expect(back.host.mergingMemory("new")).toBe(true);
+        expect(back.host.mergingMemory("another")).toBe(false);
         expect((yield* readMerge)[0]?.merge).toBeNull();
       }),
     ),

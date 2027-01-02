@@ -19,7 +19,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Config from "../../config.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
@@ -344,6 +343,8 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
       !!last?.freshContext && last.status !== "completed" && (yield* isAuto(last.userMessageId))
     );
   });
+  // Only the run that received the handover differences may merge older story passages.
+  let mergeRun: string | undefined;
   const prepare = Effect.fn("SuperAgent.delivery")(
     function* (
       instanceId: ProviderInstanceId,
@@ -381,9 +382,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
           WHERE updated_at >= ${since} AND project_id IS NOT NULL AND json_extract(body,'$.removed') IS NOT 1
         ) GROUP BY id`;
       const last = new Map(activity.map((a) => [a.id, a]));
-      const snapshot = yield* store.subscribe().pipe(Stream.runHead);
-      const cards =
-        Option.isSome(snapshot) && snapshot.value.kind === "snapshot" ? snapshot.value.cards : [];
+      const cards = yield* store.forAgent;
       const projectList = yield* Effect.forEach(
         yield* visible,
         Effect.fnUntraced(function* (p) {
@@ -429,6 +428,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
         projects: projectList,
         cards,
         remote: yield* agent.remoteCards,
+        archive: yield* store.recent,
         recent: options.messageId && withRecent ? yield* recent(options.messageId) : [],
       });
       if (moved?.merge) pack.sections.story += "\n" + moved.merge;
@@ -442,6 +442,11 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
       return {
         ...delivery,
         accepted: delivery.accepted.pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (moved.merge) mergeRun = target.runId;
+            }),
+          ),
           Effect.andThen(
             sql`UPDATE vibeboss_super_agent_peer SET pending=NULL WHERE pending=${moved.pending}`.pipe(
               Effect.ignore,
@@ -480,6 +485,7 @@ export const make = Effect.fn("SuperAgent.Host")(function* ({
     stateDir,
     projections,
     profile,
+    mergingMemory: (runId: string) => mergeRun === runId,
     prepare,
     intake,
     selection,

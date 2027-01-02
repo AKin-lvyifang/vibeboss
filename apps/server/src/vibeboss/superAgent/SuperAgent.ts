@@ -6,6 +6,7 @@ import type { SuperAgentDriver, SuperAgentHost } from "@t3tools/contracts/vibebo
 import * as DateTime from "effect/DateTime";
 import * as Semaphore from "effect/Semaphore";
 import * as Identity from "./Identity.ts";
+import { earlierThreads } from "./EarlierThreads.ts";
 import type * as Profile from "./Profile.ts";
 import {
   DEFAULT_SUPER_AGENT_AUTO_START,
@@ -246,6 +247,8 @@ export const make = Effect.fn("SuperAgent.make")(function* (store: Store) {
     [M.vibebossSuperAgentOpen]: () => (service ? open(service.host) : unavailable()),
     [M.vibebossSuperAgentClaimHost]: (input) => remote?.claim(input) ?? unavailable(),
     [M.vibebossSuperAgentReleaseHost]: unavailable,
+    [M.vibebossSuperAgentEarlierThreads]: (input) =>
+      earlierThreads(sql, input).pipe(Effect.mapError(failed)),
     [M.vibebossSuperAgentProfile]: () => service?.profile.get ?? unavailable(),
     [M.vibebossSuperAgentSavePassage]: (input) => service?.profile.save(input) ?? unavailable(),
     [M.vibebossSuperAgentProfileHistory]: () => service?.profile.history ?? unavailable(),

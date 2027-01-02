@@ -55,6 +55,27 @@ export const layer = McpToolAccess.toLayer(
       project_memory_read: McpToolAccess.readsAsCaller(
         Effect.fnUntraced(function* (input) {
           const by = yield* caller(false);
+          if (input.environmentId) {
+            const scope = yield* McpInvocationContext.McpInvocationContext;
+            if (
+              !runtime ||
+              !isSuperAgent(by) ||
+              !scope.thread ||
+              scope.thread.subagent ||
+              scope.client
+            )
+              return yield* refuse("只有当前 Super Agent 能读取其他电脑的项目记忆。");
+            const to = yield* runtime.agent.environmentNamed(input.environmentId);
+            if (to !== scope.environmentId) {
+              if (!input.project) return yield* refuse("请指明另一台电脑上的项目。");
+              const tasks = runtime.agent.peerTasks();
+              if (scope.linkedEnvironments === false || !tasks)
+                return yield* refuse("关联电脑不可用。");
+              const who = yield* runtime.caller(by.threadId).pipe(invalid);
+              const { project, environmentId: _environmentId, ...query } = input;
+              return yield* tasks.readMemory(who, to, project, query, by.proxy).pipe(invalid);
+            }
+          }
           if (input.project !== undefined) {
             if (!isSuperAgent(by)) return yield* refuse("只能读取本项目的记忆。");
             const projects = yield* ProjectService.ProjectService;
@@ -84,6 +105,8 @@ export const layer = McpToolAccess.toLayer(
               yield* threads.getThreadRecords(by.threadId, ["runs"]).pipe(invalid),
             );
             if (!host || !run?.rootNodeId) return yield* refuse("找不到 Super Agent 的活动回合。");
+            if (input.path === "decisions.md" && !host.mergingMemory(run.id))
+              return yield* refuse("定过的事请用 task_card_update 的 decided 记到对应的任务卡上。");
             return yield* host.profile
               .write(input, { runId: run.id, nodeId: run.rootNodeId })
               .pipe(invalid);

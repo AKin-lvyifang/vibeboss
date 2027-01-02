@@ -2233,6 +2233,19 @@ it.live("keeps project memory internal and gives members read-only access", () =
       expect(
         (yield* special.call("project_memory_read", { path: "current.md" })).result?.isError,
       ).not.toBe(true);
+      for (const session of [main, member])
+        expect(
+          (yield* session.call("project_memory_read", {
+            project: "Test",
+            path,
+            environmentId: "remote",
+          })).result?.isError,
+        ).toBe(true);
+      const remoteWrite = yield* special.call("project_memory_write", {
+        ...input,
+        environmentId: "remote",
+      });
+      expect(remoteWrite.error?.message).toContain('Unknown argument "environmentId"');
       const crossWrite = yield* special.call("project_memory_write", { ...input, project: "Test" });
       expect(crossWrite.error?.message).toContain('Unknown argument "project"');
       expect(yield* member.listed).toContain("project_memory_read");
