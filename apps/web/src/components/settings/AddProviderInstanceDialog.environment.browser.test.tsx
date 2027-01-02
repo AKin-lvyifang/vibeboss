@@ -215,7 +215,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
       .toBeVisible();
     expect(scan).toHaveBeenCalledWith(expect.anything(), {
       environmentId: remoteEnvironmentId,
-      input: { acpPresetsOnly: true },
+      input: { acpPresetsOnly: true, agentScanGroup: "others" },
     });
     expect(settingsHooks.mutate).not.toHaveBeenCalled();
     await expect

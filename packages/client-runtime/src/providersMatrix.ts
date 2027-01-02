@@ -46,10 +46,10 @@ import {
   getProviderStatusKey,
   installedProviderVersion,
   providerStatusTone,
+  isProviderStatusPending,
 } from "./providerStatus.ts";
 import { hasProviderCompatibilityWarning, providerVersionState } from "./providerUpdate.ts";
 import {
-  isProviderCheckPending,
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
 } from "./state/providerInstanceDisplay.ts";
@@ -288,7 +288,7 @@ export function providerCellState(
     return !projectScoped ? { kind: "unknown", failed: false } : mixed ? MIXED : { kind: "on" };
   }
   // An ACP agent that is not prepared reports the same fields as one still being checked.
-  if (provider.driver !== "acpRegistry" && isProviderCheckPending(provider)) {
+  if (isProviderStatusPending(provider)) {
     return { kind: "unknown", failed: false };
   }
   if (!provider.installed) return { kind: "failed", text: msg("Not installed") };

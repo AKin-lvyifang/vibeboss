@@ -18,18 +18,23 @@ export function useInstalledAgents(
   useEffect(() => {
     if (!enabled) return;
     let current = true;
-    void runAtomCommand(
-      appAtomRegistry,
-      serverEnvironment.refreshProviders,
-      { environmentId, input: { acpPresetsOnly: true } },
-      { reportFailure: false, reportDefect: false },
-    ).then((reply) => {
-      if (current)
-        setResult({
-          environmentId,
-          agents: reply._tag === "Success" ? (reply.value.installedAgents ?? []) : [],
-        });
-    });
+    // DeepSeek performs a real process handshake. Its reply must not hold up the other tiles.
+    const groups: Record<"others" | "deepseek", InstalledAgents> = { others: [], deepseek: [] };
+    for (const agentScanGroup of ["others", "deepseek"] as const) {
+      void runAtomCommand(
+        appAtomRegistry,
+        serverEnvironment.refreshProviders,
+        { environmentId, input: { acpPresetsOnly: true, agentScanGroup } },
+        { reportFailure: false, reportDefect: false },
+      ).then((reply) => {
+        if (!current || reply._tag !== "Success") return;
+        // Older servers return the complete list for either request.
+        groups[agentScanGroup] = (reply.value.installedAgents ?? []).filter(
+          (agent) => (agent.id === "deepseek") === (agentScanGroup === "deepseek"),
+        );
+        setResult({ environmentId, agents: [...groups.others, ...groups.deepseek] });
+      });
+    }
     return () => {
       current = false;
     };

@@ -75,7 +75,7 @@ async function installedOnDisk(environmentId: EnvironmentId, fresh: boolean) {
   const result = await runAtomCommand(
     appAtomRegistry,
     serverEnvironment.refreshProviders,
-    { environmentId, input: { acpPresetsOnly: true, fresh } },
+    { environmentId, input: { acpPresetsOnly: true, agentScanGroup: "others", fresh } },
     fresh ? { reportFailure: true } : QUIET,
   );
   if (result._tag !== "Success") return null;

@@ -248,6 +248,59 @@ it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it)
       ),
   );
 
+  it.effect.each(["/custom/bin/dsh", "dsh"])(
+    "keeps %s pending without blocking snapshot reads while startup validation is stalled",
+    (commandPath) =>
+      Effect.gen(function* () {
+        const ready = yield* Deferred.make<void>();
+        const checking = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const instance = yield* local({ commandPath, commandArgs: dshArgs }).pipe(
+          Effect.updateService(ProviderHost.ProviderHost, (host) => ({
+            ...host,
+            awaitServerReady: Deferred.await(ready),
+          })),
+          Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+            ...catalog,
+            resolve: (config, cwd, env) =>
+              config.commandArgs[0] === "--version"
+                ? Deferred.succeed(checking, undefined).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(
+                      Effect.succeed({
+                        distribution: "local" as const,
+                        spawn: {
+                          command: process.execPath,
+                          args: ["-e", "process.exit(0)"],
+                          env: {},
+                        },
+                      }),
+                    ),
+                  )
+                : catalog.resolve(config, cwd, env),
+          })),
+        );
+        const initial = yield* instance.snapshot.getSnapshot.pipe(
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        assert.isFalse(yield* Deferred.isDone(checking));
+        const placeholder = yield* Fiber.join(initial);
+        assert.equal(placeholder.status, "warning");
+        assert.isFalse(placeholder.installed);
+        const result = yield* instance.snapshot.streamChanges.pipe(
+          Stream.filter((s) => s.status === "error"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* Deferred.succeed(ready, undefined);
+        yield* Deferred.await(checking);
+        assert.equal((yield* instance.snapshot.getSnapshot).status, "warning");
+        yield* Deferred.succeed(release, undefined);
+        const done = yield* Fiber.join(result);
+        assert.isTrue(done._tag === "Some" && done.value.setup?.canInstall);
+      }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+  );
+
   it.effect.each(["/custom/bin/dsh", "C:\\Users\\me\\dsh.cmd"])(
     "preserves a working custom path %s",
     (commandPath) =>

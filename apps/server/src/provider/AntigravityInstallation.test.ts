@@ -95,6 +95,7 @@ const assetRelease = (asset: AntigravityCliReleaseAsset) => ({
 
 interface HarnessOptions {
   readonly baseDir?: string;
+  readonly deleteUnusedReleases?: AntigravityInstallation.AntigravityInstallationOptions["deleteUnusedReleases"];
   readonly asset?: AntigravityCliReleaseAsset | null;
   readonly archive?: Buffer;
   readonly body?: Stream.Stream<Uint8Array> | undefined;
@@ -170,6 +171,7 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
   const installation = yield* AntigravityInstallation.makeAntigravityInstallation({
     baseDir,
     ...(options.native ? {} : { releaseAsset: asset }),
+    ...(options.deleteUnusedReleases ? { deleteUnusedReleases: options.deleteUnusedReleases } : {}),
     ...(options.updateChecksEnabled === undefined
       ? {}
       : { updateChecksEnabled: options.updateChecksEnabled }),
@@ -1028,14 +1030,52 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
       }),
   );
 
-  it.effect("cancels before the download fiber starts and allows an immediate retry", () =>
+  it.effect.each([false, true])("cancels immediately, with a previous runtime: %s", (previous) =>
     Effect.gen(function* () {
-      const { installation } = yield* makeHarness({ body: Stream.never });
+      const { installation } = yield* makeHarness({ body: Stream.never, previous });
       const first = yield* installation.start;
-      expect((yield* installation.cancel(first.operationId!)).phase).toBe("cancelled");
+      expect(yield* installation.cancel(first.operationId!)).toMatchObject({
+        phase: "cancelled",
+        canRemove: previous,
+      });
       const retry = yield* installation.start;
       expect(retry.operationId).not.toBe(first.operationId);
-      expect((yield* installation.cancel(retry.operationId!)).phase).toBe("cancelled");
+      expect(yield* installation.cancel(retry.operationId!)).toMatchObject({
+        phase: "cancelled",
+        canRemove: previous,
+      });
+    }),
+  );
+
+  it.effect("does not remove a candidate under verification when startup cleanup resumes", () =>
+    Effect.gen(function* () {
+      const { installation: initial, baseDir, fs, path } = yield* makeHarness({ previous: true });
+      const asset = yield* releaseAsset();
+      const release = assetRelease(asset);
+      yield* writeRelease(initial.managedDirectory, release, false);
+      const selected = yield* Deferred.make<ReadonlyArray<string>>();
+      const verifying = yield* Deferred.make<void>();
+      const pruned = yield* Deferred.make<void>();
+      const { installation } = yield* makeHarness({
+        baseDir,
+        asset,
+        validate: () =>
+          Deferred.succeed(verifying, undefined).pipe(Effect.andThen(Deferred.await(pruned))),
+        deleteUnusedReleases: (directories, withInstallLock) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(selected, directories);
+            yield* Deferred.await(verifying);
+            yield* withInstallLock((remove) =>
+              Effect.forEach(directories, remove, { discard: true }),
+            );
+            yield* Deferred.succeed(pruned, undefined);
+          }),
+      });
+      const candidate = path.join(initial.managedDirectory, "versions", release.releaseId);
+      expect(yield* Deferred.await(selected)).toContain(candidate);
+      yield* installation.start;
+      expect((yield* terminalState(installation)).phase).toBe("succeeded");
+      expect(yield* fs.exists(path.join(candidate, release.name))).toBe(true);
     }),
   );
 

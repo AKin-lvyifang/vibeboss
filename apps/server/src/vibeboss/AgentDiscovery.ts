@@ -379,6 +379,7 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
   history: ServerSettings["vibebossAgentDiscovery"],
   checkDeepSeek: (env: NodeJS.ProcessEnv) => Effect.Effect<boolean>,
   readOnly: boolean,
+  group?: "deepseek" | "others",
 ) {
   const platform = yield* HostProcess.Platform;
   const path = yield* Path.Path;
@@ -410,6 +411,7 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
     candidates,
     Effect.fn("AgentDiscovery.find")(function* (agent: Agent) {
       const id = agent.id;
+      if (group && (group === "deepseek") !== (id === "deepseek")) return;
       if (Object.hasOwn(history, id)) return;
       if (id === "deepseek" && (win || platform === "darwin")) {
         const env = { ...environment, PATH: [...new Set(common)].join(delimiter) };

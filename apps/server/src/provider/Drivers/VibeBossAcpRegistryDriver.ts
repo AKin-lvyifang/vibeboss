@@ -10,11 +10,16 @@ import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRe
 import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import { isDoubaoAcpCommand } from "@t3tools/shared/VibeBossDoubao";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { listExistingPosixCliDirs, mergePathEntries, setWindowsPath } from "@t3tools/shared/shell";
-import { type AcpCliPresetId, matchAcpCliPreset } from "@t3tools/shared/vendorCliInstall";
+import {
+  type AcpCliPresetId,
+  matchAcpCliPreset,
+  DEEPSEEK_CHECKING,
+} from "@t3tools/shared/vendorCliInstall";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -109,13 +114,7 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
       preset === "trae" && platform === "win32"
         ? yield* resolveLegacyTraeConfig(input.config, input.environment, env)
         : input.config;
-    const instance = yield* AcpRegistryDriver.create({ ...input, config }).pipe(
-      withAcpInstanceOptions(config),
-      Effect.flatMap((created) => withAcpMaintenance(created, config, input.environment)),
-      Effect.provideService(HostProcess.Environment, env),
-    );
     const saved = savedDeepSeekPath(config, platform);
-    if (!preset && !saved) return instance;
     const deepSeek =
       preset === "deepseek" && (platform === "darwin" || platform === "win32")
         ? yield* makeDeepSeekPaths
@@ -134,6 +133,33 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
       ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
       "5 minutes",
     );
+    let verified = false;
+    const check = working.pipe(
+      Effect.tap((ok) =>
+        Effect.sync(() => {
+          verified = ok;
+        }),
+      ),
+    );
+    // Wait in this instance's background task, before acquiring the shared discovery
+    // slot. A status read, another provider, or a user session never waits on this probe.
+    const instance = yield* AcpRegistryDriver.create({ ...input, config }).pipe(
+      withAcpInstanceOptions(config),
+      Effect.updateService(ProviderHost.ProviderHost, (host) =>
+        saved || deepSeek
+          ? {
+              ...host,
+              awaitServerReady: (host.awaitServerReady ?? Effect.void).pipe(
+                Effect.andThen(check),
+                Effect.asVoid,
+              ),
+            }
+          : host,
+      ),
+      Effect.flatMap((created) => withAcpMaintenance(created, config, input.environment)),
+      Effect.provideService(HostProcess.Environment, env),
+    );
+    if (!preset && !saved) return instance;
     const key =
       preset === "deepseek"
         ? input.environment.findLast(
@@ -151,7 +177,17 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
     const decorate = Effect.fn("VibeBossAcpRegistryDriver.snapshot")(function* (
       provider: ServerProvider,
     ): Effect.fn.Return<ServerProvider> {
-      if (saved && (yield* working)) return provider;
+      if ((saved || deepSeek) && !provider.installed && provider.status === "warning") {
+        return {
+          ...provider,
+          message: DEEPSEEK_CHECKING,
+          // The onboarding installer can use a known preset while the status is pending.
+          ...(deepSeek
+            ? { setup: { canAuthenticate: false, ...provider.setup, canInstall: true } }
+            : {}),
+        };
+      }
+      if (saved && provider.installed && verified) return provider;
       const managed = deepSeek ? yield* deepSeek.current : undefined;
       const result = {
         ...provider,
@@ -162,7 +198,7 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
           ...(managed ? { deepSeekRuntime: { node: managed.node, script: managed.script } } : {}),
         },
       };
-      if (saved || (deepSeek && provider.installed && !(yield* working)))
+      if (saved || (deepSeek && provider.installed && !verified))
         return { ...result, installed: false, status: "error" };
       if (!provider.installed) return result;
       const status = yield* verify;
@@ -192,11 +228,18 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
         ...snapshot,
         getSnapshot: snapshot.getSnapshot.pipe(Effect.flatMap(decorate)),
         refresh: invalidate.pipe(
-          Effect.andThen(resetWorking),
+          Effect.andThen(
+            saved || deepSeek ? resetWorking.pipe(Effect.andThen(check)) : Effect.void,
+          ),
           Effect.andThen(snapshot.refresh),
           Effect.flatMap(decorate),
         ),
-        streamChanges: snapshot.streamChanges.pipe(Stream.mapEffect(decorate)),
+        streamChanges: snapshot.streamChanges.pipe(
+          Stream.tap((provider) =>
+            (saved || deepSeek) && provider.installed ? check : Effect.void,
+          ),
+          Stream.mapEffect(decorate),
+        ),
       },
     };
   }),

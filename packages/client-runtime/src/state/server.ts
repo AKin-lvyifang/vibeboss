@@ -2119,6 +2119,7 @@ export function createServerEnvironmentAtoms<R, E>(
             input.refreshModels ?? false,
             input.modelCatalogOnly ?? false,
             input.acpPresetsOnly ?? false,
+            input.agentScanGroup ?? null,
             input.bindOnboardingAgents ?? false,
             input.limitsOnly ?? false,
             input.omitProviders ?? options.omitRefreshedProviders === true,

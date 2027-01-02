@@ -1,5 +1,6 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEEPSEEK_CHECKING } from "@t3tools/shared/vendorCliInstall";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getProviderSummary } from "./providerStatus.ts";
@@ -19,6 +20,20 @@ const provider: ServerProvider = {
 };
 
 describe("getProviderSummary", () => {
+  it("distinguishes a pending DeepSeek check from an unprepared registry agent", () => {
+    const row = {
+      ...provider,
+      driver: ProviderDriverKind.make("acpRegistry"),
+      installed: false,
+      status: "warning" as const,
+      auth: { status: "unknown" as const },
+    };
+    expect(getProviderSummary({ ...row, message: DEEPSEEK_CHECKING }).headline).toBe(
+      "Checking provider status",
+    );
+    expect(getProviderSummary(row).headline).toBe("Not installed");
+  });
+
   it("does not hide a provider error behind a previous authenticated state", () => {
     expect(
       getProviderSummary({

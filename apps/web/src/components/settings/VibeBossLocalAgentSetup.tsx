@@ -1,3 +1,4 @@
+import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
@@ -390,7 +391,12 @@ export function VibeBossLocalAgentSetup({
 
   // Servers that can install this preset get the shared two-step card; others keep the terminal.
   const setupRows =
-    provider?.setup?.canInstall === true ? (
+    setup.kind === "deepseek" && enabled && (!provider || isProviderCheckPending(provider)) ? (
+      <p
+        role="status"
+        className="px-3 py-2 text-xs text-muted-foreground sm:px-4"
+      >{gt`Checking installation…`}</p>
+    ) : provider?.setup?.canInstall === true ? (
       <VibeBossProviderSteps
         environmentId={environmentId}
         environmentLabel={environmentLabel}

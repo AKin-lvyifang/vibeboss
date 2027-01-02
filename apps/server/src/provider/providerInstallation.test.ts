@@ -385,7 +385,7 @@ describe("provider installation routing", () => {
       const home = yield* fs.makeTempDirectoryScoped();
       const resources = path.join(home, "Programs/DeepSeek Harness/resources");
       const { router, calls } = yield* makeHarness();
-      const detect = router.detectAcpPresets.pipe(
+      const detect = router.detectAcpPresets().pipe(
         Effect.provideService(HostProcess.Environment, {
           USERPROFILE: home,
           LOCALAPPDATA: home,
@@ -518,9 +518,9 @@ describe("provider installation routing", () => {
         );
         for (const id of ["pi", "goose", "workbuddy", "kimi-code", "minimax-code", "fx"])
           assert.notProperty(first.vibebossAgentDiscovery, id);
-        const local = yield* router.detectAcpPresets.pipe(
-          Effect.provideService(HostProcess.Environment, env),
-        );
+        const local = yield* router
+          .detectAcpPresets()
+          .pipe(Effect.provideService(HostProcess.Environment, env));
         assert.deepInclude(
           local.installedAgents?.find(({ id }) => id === "gemini"),
           {
@@ -598,7 +598,7 @@ describe("provider installation routing", () => {
         yield* fs.writeFileString(
           home + "/.npm-global/bin/dsh",
           `#!${process.execPath}
-if (process.argv.includes("--version")) console.log("0.4.0");
+if (process.argv.includes("--version")) { require("node:fs").writeFileSync(process.env.HOME+"/checked-dsh", ""); console.log("0.4.0"); }
 else require("node:readline").createInterface({input:process.stdin}).on("line", line => {
   const {id} = JSON.parse(line);
   console.log(JSON.stringify({jsonrpc:"2.0",id,result:{protocolVersion:1,agentCapabilities:{},authMethods:[]}}));
@@ -607,9 +607,25 @@ else require("node:readline").createInterface({input:process.stdin}).on("line", 
           { mode: 0o755 },
         );
         const { router, calls } = yield* makeHarness();
-        const result = yield* router.detectAcpPresets.pipe(
-          Effect.provideService(HostProcess.Environment, { HOME: home, PATH: home }),
+        const inspect = (group: "others" | "deepseek") =>
+          router
+            .detectAcpPresets(group)
+            .pipe(Effect.provideService(HostProcess.Environment, { HOME: home, PATH: home }));
+        const other = yield* inspect("others");
+        assert.deepEqual(
+          other.installedAgents?.map((agent) => agent.id),
+          ["trae", "workbuddy"],
         );
+        assert.isFalse(yield* fs.exists(home + "/checked-dsh"));
+        const checked = yield* inspect("deepseek");
+        assert.deepEqual(
+          checked.installedAgents?.map((agent) => agent.id),
+          ["deepseek"],
+        );
+        assert.isTrue(yield* fs.exists(home + "/checked-dsh"));
+        const result = yield* router
+          .detectAcpPresets()
+          .pipe(Effect.provideService(HostProcess.Environment, { HOME: home, PATH: home }));
         assert.deepEqual(
           result.installedAgents?.map(({ id, config, added }) => [id, config.commandPath, added]),
           [

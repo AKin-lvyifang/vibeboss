@@ -69,7 +69,9 @@ export class ProviderInstallation extends Context.Service<
   ProviderInstallation,
   {
     readonly bindOnboardingAgents: Effect.Effect<void>;
-    readonly detectAcpPresets: Effect.Effect<ServerProviderUpdatedPayload>;
+    readonly detectAcpPresets: (
+      group?: "deepseek" | "others",
+    ) => Effect.Effect<ServerProviderUpdatedPayload>;
     readonly start: (
       input: ProviderSetupInput,
     ) => Effect.Effect<ProviderInstallState, ProviderSetupError>;
@@ -122,7 +124,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const deepSeekPreset = decodeAcpSettings(acpCliPresetConfig("deepseek", platform));
   const { awaitShellPath } = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
   const findAgents = Effect.fn("ProviderInstallation.findAgents")(
-    function* (readOnly: boolean) {
+    function* (readOnly: boolean, group?: "deepseek" | "others") {
       yield* awaitShellPath;
       const env = yield* presetHostEnvironment();
       const history = readOnly ? {} : (yield* settings.getSettings).vibebossAgentDiscovery;
@@ -134,18 +136,27 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           ),
         readOnly,
+        group,
       );
     },
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(Path.Path, path),
   );
-  const bindOnboardingAgents = findAgents(false).pipe(
-    Effect.flatMap(settings.addInstalledAgents),
-    Effect.asVoid,
-    Effect.catchCause((cause) => Effect.logWarning("Could not discover installed agents", cause)),
+  const bindOnboardingAgents = Effect.forEach(
+    ["others", "deepseek"] as const,
+    (group) =>
+      findAgents(false, group).pipe(
+        Effect.flatMap(settings.addInstalledAgents),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not discover installed agents", cause),
+        ),
+      ),
+    { concurrency: "unbounded", discard: true },
   );
-  const detectAcpPresets = Effect.fn("ProviderInstallation.detectAcpPresets")(function* () {
-    const found = yield* findAgents(true).pipe(Effect.orElseSucceed(() => []));
+  const detectAcpPresets = Effect.fn("ProviderInstallation.detectAcpPresets")(function* (
+    group?: "deepseek" | "others",
+  ) {
+    const found = yield* findAgents(true, group).pipe(Effect.orElseSucceed(() => []));
     const instances = yield* settings.getSettings.pipe(
       Effect.map((current) => Object.values(current.providerInstances)),
       Effect.orElseSucceed(() => []),
@@ -161,7 +172,9 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         config: instance.config,
         added: added.has(id),
       })),
-      acpPresets: ids.map((id) => ({ id, installed: found.some((item) => item.id === id) })),
+      acpPresets: ids
+        .filter((id) => !group || (id === "deepseek") === (group === "deepseek"))
+        .map((id) => ({ id, installed: found.some((item) => item.id === id) })),
     };
   });
 
@@ -548,7 +561,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     subscribe,
     remove,
     bindOnboardingAgents,
-    detectAcpPresets: detectAcpPresets(),
+    detectAcpPresets,
   };
 });
 

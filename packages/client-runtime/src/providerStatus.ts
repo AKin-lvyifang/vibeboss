@@ -1,3 +1,4 @@
+import { DEEPSEEK_CHECKING } from "@t3tools/shared/vendorCliInstall";
 import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 import { mSource, msg, type M } from "gt-i18n";
 import { providerClients } from "./providerClients.ts";
@@ -64,17 +65,17 @@ export function missingProviderDetail(provider: ServerProvider, resolve: M) {
   return null;
 }
 
+// An unprepared ACP registry entry has the same fields as a pending local check.
+export const isProviderStatusPending = (provider: ServerProvider) =>
+  (provider.driver !== "acpRegistry" || provider.message === DEEPSEEK_CHECKING) &&
+  isProviderCheckPending(provider);
+
 /** The color of an instance's status dot under its effective switch. */
 export function providerStatusTone(
   provider: ServerProvider | undefined,
   enabled: boolean,
 ): "success" | "warning" | "danger" | "muted" {
-  // An ACP agent that is not prepared reports the same fields as one still being checked.
-  if (
-    !enabled ||
-    provider === undefined ||
-    (provider.driver !== "acpRegistry" && isProviderCheckPending(provider))
-  ) {
+  if (!enabled || provider === undefined || isProviderStatusPending(provider)) {
     return "muted";
   }
   switch (getProviderStatusKey({ ...provider, enabled })) {
@@ -118,12 +119,7 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
       detail: provider.message ?? resolve(msg("Turn this provider on to use it in new threads.")),
     };
   }
-  // An ACP agent that is not prepared reports the same fields as one still being checked.
-  if (
-    isProviderAvailable(provider) &&
-    provider.driver !== "acpRegistry" &&
-    isProviderCheckPending(provider)
-  ) {
+  if (isProviderAvailable(provider) && isProviderStatusPending(provider)) {
     return {
       headline: resolve(msg("Checking provider status")),
       detail: provider.message ?? null,
