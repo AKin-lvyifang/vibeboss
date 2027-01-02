@@ -272,6 +272,7 @@ const machine = Effect.fn("Hosts.machine")(function* (
           Effect.map((s) => s.threadId),
           Effect.orElseSucceed(() => null),
         ),
+        notifyLinked: Effect.suspend(() => cards.agent.notifyLinked()),
       };
       const executor = yield* Actions.make(cards.store, io);
       const peer = yield* Peer.start(
@@ -1501,6 +1502,26 @@ it.live("S5b 7: an offline question superseded by completion delivers just the c
       expect(a.sent.map((m) => m.text)).toEqual([
         expect.stringContaining("已完成\n这件事里有以后都要照做的"),
       ]);
+    }),
+  ),
+);
+it.live("linking a computer later does not tell again what was already told", () =>
+  forPair(
+    Effect.gen(function* () {
+      const a = yield* machine("A"),
+        b = yield* machine("B");
+      yield* a.open();
+      const told = () => a.sent.filter((m) => m.threadId === threadId).length;
+      const { id } = yield* work(a, "Before");
+      yield* a.executor.notify(yield* done(a, id));
+      expect(told()).toBe(1);
+      yield* pair(a, b);
+      yield* pair(b, a);
+      yield* b.peer.exchange(a.id);
+      yield* a.peer.exchange(b.id);
+      expect(told()).toBe(1);
+      yield* a.executor.notify(yield* ask(a, id));
+      expect(told()).toBe(2);
     }),
   ),
 );

@@ -267,9 +267,10 @@ it("keeps cards with the same id on two computers apart, and opens the details o
   await expect.element(details.getByRole("heading", { name: "Laptop task" })).toBeVisible();
 });
 
-it("reads the month again when a card is finished or written on afterwards", async () => {
+it("reads the month again when a card is finished, written on afterwards or taken up again", async () => {
   const first = finishedCard("first", "First task", "2026-12-15T04:00:00.000Z");
-  const cards = { [ENVIRONMENT_ID]: [first], [LAPTOP]: [] as TaskCard[] };
+  const putAway = finishedCard("put-away", "Put away", "2026-12-14T04:00:00.000Z");
+  const cards = { [ENVIRONMENT_ID]: [first, putAway], [LAPTOP]: [] as TaskCard[] };
   const { app, row, push } = await openStory(cards);
   await using _app = app;
   await expect.element(row("First task")).toBeVisible();
@@ -280,9 +281,15 @@ it("reads the month again when a card is finished or written on afterwards", asy
   await expect.element(row("Second task")).toBeVisible();
 
   const renamed = { ...first, revision: 2, title: "First task, renamed" };
-  cards[ENVIRONMENT_ID] = [renamed];
+  cards[ENVIRONMENT_ID] = [renamed, putAway];
   push(ENVIRONMENT_ID, renamed);
   await expect.element(row("First task, renamed")).toBeVisible();
+  await expect.element(row("Put away")).toBeVisible();
+
+  // The live list never had this one, so it never said the card was finished.
+  cards[ENVIRONMENT_ID] = [renamed];
+  push(ENVIRONMENT_ID, { ...putAway, revision: 2, status: "running", finishedAt: null });
+  await expect.element(row("Put away")).not.toBeInTheDocument();
 });
 
 it("opens an earlier thread on the computer it is on", async () => {

@@ -374,7 +374,10 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
     );
   });
   const notifyLinked = Effect.gen(function* () {
-    if (!(yield* copies()).some((c) => c.notices !== undefined)) return false;
+    if (!(yield* copies()).some((c) => c.notices !== undefined)) {
+      yield* store.told;
+      return false;
+    }
     yield* store.deliver(undefined).pipe(Effect.catch(Effect.logWarning));
     return true;
   }).pipe(Effect.orElseSucceed(() => false));

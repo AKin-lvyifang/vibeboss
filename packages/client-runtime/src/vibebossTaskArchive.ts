@@ -5,10 +5,13 @@ import * as DateTime from "effect/DateTime";
 
 import { type TaskCardEntry, type TaskCardFeed, taskCardKey } from "./vibebossTaskCards.ts";
 
-/** Changes whenever a card is finished, goes back to work, or is written on after it was done. */
+/**
+ * Changes whenever a card is finished, goes back to work, or is written on after it was done.
+ * Cards at work count too: one that was put away first shows up in the feed when it goes back.
+ */
 export const finishedCardsSignature = (feed: TaskCardFeed | null): string =>
   [...(feed?.cards.values() ?? [])]
-    .flatMap(({ id, revision, status }) => (status === "done" ? [`${id}:${revision}`] : []))
+    .map(({ id, revision, status }) => (status === "done" ? `${id}:${revision}` : id))
     .sort()
     .join("\n");
 

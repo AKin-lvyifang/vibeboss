@@ -280,5 +280,14 @@ export const make = Effect.fn("SuperAgent.replica")(function* (
       ),
     Effect.mapError(Profile.failed),
   );
-  return { send, accept, copy, snapshot, localSnapshot, retired, deliver: notices.deliver };
+  return {
+    send,
+    accept,
+    copy,
+    snapshot,
+    localSnapshot,
+    retired,
+    told: notices.told,
+    deliver: notices.deliver,
+  };
 });
