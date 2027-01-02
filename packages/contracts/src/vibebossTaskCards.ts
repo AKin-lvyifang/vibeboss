@@ -29,6 +29,8 @@ const Text = short(6000);
 export const TaskCardId = short(64);
 /** Short and never reused within a card, such as "s4". Titles and positions change, this does not. */
 export const TaskCardStepId = short(16);
+/** A month as people page through it, such as "2027-01". */
+export const TaskCardMonth = Schema.String.check(Schema.isPattern(/^\d{4}-(?:0[1-9]|1[0-2])$/));
 /** Points at a card from another machine's conversation or store. */
 export const TaskCardRef = Schema.Struct({ environmentId: EnvironmentId, id: TaskCardId });
 export type TaskCardRef = typeof TaskCardRef.Type;
@@ -260,6 +262,31 @@ export const TaskCardRole = Schema.Struct({
 });
 export type TaskCardRole = typeof TaskCardRole.Type;
 
+/** Something the user settled with the Super Agent after the card was made. One sentence each. */
+export const TaskCardDecision = Schema.Struct({
+  /** Given by the server, such as "d3". Counts up within the card. */
+  id: short(16),
+  at: IsoDateTime,
+  text: Line,
+  /** Earlier ones this takes the place of: a change of mind, or several put into one. */
+  replaces: Schema.optionalKey(Schema.Array(short(16))),
+});
+export type TaskCardDecision = typeof TaskCardDecision.Type;
+/** What stands now, newest first. `earlier` holds what it took the place of, newest first. */
+export function standingDecisions(all: readonly TaskCardDecision[] = []) {
+  const byId = new Map(all.map((decision) => [decision.id, decision]));
+  const replaced = new Set(all.flatMap((decision) => decision.replaces ?? []));
+  const before = (decision: TaskCardDecision): TaskCardDecision[] =>
+    [...(decision.replaces ?? [])].reverse().flatMap((id) => {
+      const old = byId.get(id);
+      return old ? [old, ...before(old)] : [];
+    });
+  return [...all]
+    .reverse()
+    .filter(({ id }) => !replaced.has(id))
+    .map((decision) => ({ decision, earlier: before(decision) }));
+}
+
 /** What the list draws. Small enough to push on every change. */
 export const TaskCardSummary = Schema.Struct({
   id: TaskCardId,
@@ -380,6 +407,8 @@ export const TaskCard = Schema.Struct({
     Schema.Struct({ gate: TaskCardGate, ask: Schema.Boolean, pinned: Schema.Boolean }),
   ),
   changes: Schema.Array(TaskCardChange),
+  /** In the order they were made, with the ones that were replaced. */
+  decisions: Schema.optionalKey(Schema.Array(TaskCardDecision)),
   qa: Schema.NullOr(TaskCardQa),
   report: Schema.NullOr(TaskCardReport),
   picks: Schema.Array(TaskCardPick),
@@ -688,7 +717,7 @@ export type TaskCardDraftStep = typeof TaskCardDraftStep.Type;
 export const TASK_CARD_METHODS = {
   vibebossTaskCardsSubscribe: "vibeboss.taskCards.subscribe",
   vibebossTaskCardsGet: "vibeboss.taskCards.get",
-  vibebossTaskCardsSettled: "vibeboss.taskCards.settled",
+  vibebossTaskCardsFinished: "vibeboss.taskCards.finished",
   vibebossTaskCardsThread: "vibeboss.taskCards.thread",
   vibebossTaskCardsStats: "vibeboss.taskCards.stats",
   vibebossTaskCardsSettings: "vibeboss.taskCards.settings",
@@ -711,6 +740,15 @@ export const TASK_CARD_METHODS = {
   vibebossTaskCardsActOnRecord: "vibeboss.taskCards.actOnRecord",
 } as const;
 
+export const TaskCardFinished = Schema.Struct({
+  month: Schema.NullOr(TaskCardMonth),
+  /** Newest first. Months without any are left out. */
+  months: Schema.Array(Schema.Struct({ month: TaskCardMonth, count: PositiveInt })),
+  /** The month's cards by `finishedAt`, newest first. */
+  cards: Schema.Array(TaskCardSummary),
+});
+export type TaskCardFinished = typeof TaskCardFinished.Type;
+
 const Failure = Schema.Union([TaskCardError, EnvironmentAuthorizationError]);
 const card = { success: TaskCard, error: Failure };
 const Empty = Schema.Struct({});
@@ -722,12 +760,14 @@ export const taskCardRpcs = [
     stream: true,
   }),
   Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsGet, { payload: Ref, ...card }),
-  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsSettled, {
-    payload: Schema.Struct({ before: IsoDateTime, limit: PositiveInt }),
-    success: Schema.Struct({
-      cards: Schema.Array(TaskCardSummary),
-      before: Schema.NullOr(IsoDateTime),
+  /** Everything this machine finished, one month at a time. A card in rework is left out until it is done again. */
+  Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsFinished, {
+    payload: Schema.Struct({
+      /** Left out: the latest month that has any. */
+      month: Schema.optionalKey(TaskCardMonth),
+      utcOffsetMinutes: Schema.Int,
     }),
+    success: TaskCardFinished,
     error: Failure,
   }),
   Rpc.make(TASK_CARD_METHODS.vibebossTaskCardsThread, {
@@ -952,6 +992,10 @@ export const TaskCardUpdateInput = Schema.Struct({
   ),
   /** A sentence from the user for the card's lead. */
   tell: Schema.optionalKey(Text),
+  /** What the user settled. Only the Super Agent writes these, also on a finished card. */
+  decided: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ text: Line, replaces: TaskCardDecision.fields.replaces })),
+  ),
   /** Invalidate previous QA when the user asks for changes. */
   rework: Schema.optionalKey(Schema.Literal(true)),
   qa: Schema.optionalKey(
@@ -983,6 +1027,8 @@ export const TaskCardReadInput = Schema.Struct({
   environmentId: Schema.optionalKey(EnvironmentId),
   card: Schema.optionalKey(CardRef),
   query: Schema.optionalKey(short(200)),
+  /** Cards finished in this month, by the clock of the machine that holds them. */
+  month: Schema.optionalKey(TaskCardMonth),
   status: Schema.optionalKey(Schema.Literals(["open", "needsUser", "ideas", "done", "all"])),
   /** Draw these in the conversation: as cards, as one list to confirm, or to ask which one is meant. */
   show: Schema.optionalKey(Schema.Literals(["cards", "confirmMany", "choose"])),
@@ -1011,6 +1057,8 @@ export const TaskCardToolResult = Schema.Struct({
         projectTitle: Schema.String,
         title: Line,
         status: TaskCardStatus,
+        statusLine: Schema.optionalKey(Schema.NullOr(Line)),
+        finishedAt: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
         updatedAt: IsoDateTime,
         receivedAt: IsoDateTime,
       }),

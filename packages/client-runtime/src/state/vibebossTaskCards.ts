@@ -34,9 +34,11 @@ export function createTaskCardAtoms<R, E>(runtime: Atom.AtomRuntime<EnvironmentR
       execute: (input: { readonly id: string; readonly revision: number }) =>
         request(WS_METHODS.vibebossTaskCardsGet, { id: input.id }),
     }),
-    settled: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "vibeboss:taskCards.settled",
-      tag: WS_METHODS.vibebossTaskCardsSettled,
+    /** One month of finished cards. Read it again whenever the feed changes. */
+    finished: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:taskCards.finished",
+      tag: WS_METHODS.vibebossTaskCardsFinished,
+      staleTimeMs: 0,
     }),
     /** The server computes them again every five minutes. */
     stats: createEnvironmentRpcQueryAtomFamily(runtime, {

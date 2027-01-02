@@ -238,7 +238,21 @@ export const SUPER_AGENT_METHODS = {
   vibebossSuperAgentProfileHistory: "vibeboss.superAgent.profileHistory",
   vibebossSuperAgentUndoPassage: "vibeboss.superAgent.undoPassage",
   vibebossSuperAgentCitation: "vibeboss.superAgent.citation",
+  vibebossSuperAgentEarlierThreads: "vibeboss.superAgent.earlierThreads",
 } as const;
+
+export const SuperAgentEarlierThreads = Schema.Struct({
+  /** Filled when no project was asked for. */
+  projects: Schema.Array(
+    Schema.Struct({ projectId: ProjectId, title: Schema.String, count: PositiveInt }),
+  ),
+  /** One page of the project that was asked for. */
+  threads: Schema.Array(
+    Schema.Struct({ threadId: ThreadId, title: Schema.String, createdAt: IsoDateTime }),
+  ),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+export type SuperAgentEarlierThreads = typeof SuperAgentEarlierThreads.Type;
 
 const Failure = Schema.Union([SuperAgentError, EnvironmentAuthorizationError]);
 const Empty = Schema.Struct({});
@@ -308,6 +322,19 @@ export const superAgentRpcs = [
   Rpc.make(SUPER_AGENT_METHODS.vibebossSuperAgentCitation, {
     payload: Schema.Struct({ id: Id }),
     success: SuperAgentCitation,
+    error: Failure,
+  }),
+  /**
+   * This machine's conversations from before the Super Agent was first opened, newest first. Without
+   * a project it counts them per project. Every machine answers, not only the host.
+   */
+  Rpc.make(SUPER_AGENT_METHODS.vibebossSuperAgentEarlierThreads, {
+    payload: Schema.Struct({
+      before: IsoDateTime,
+      projectId: Schema.optionalKey(ProjectId),
+      cursor: Schema.optionalKey(Schema.String),
+    }),
+    success: SuperAgentEarlierThreads,
     error: Failure,
   }),
 ] as const;
