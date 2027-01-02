@@ -158,6 +158,7 @@ const thread = {
   pendingRequestId: "request-1",
   session: null as { status: string } | null,
   latestTurn: { turnId: "turn", state: "running", completedAt: null as string | null },
+  askedAt: "2026-09-13T07:00:00.000Z",
 };
 let focused = false;
 let visibility = "visible";
@@ -200,6 +201,7 @@ function toV2ThreadShell(input: typeof thread) {
         : null,
     latestVisibleMessage: null,
     latestUserMessageAt: null,
+    latestUserAuthoredMessageAt: DateTime.makeUnsafe(input.askedAt),
     hasActionableProposedPlan: false,
     itemCount: 0,
     visibleItemCount: 0,
@@ -874,4 +876,39 @@ it("keeps a Super Agent reply quiet on its own page and opens that page from els
   expect(state.closeToast).toHaveBeenCalledWith("super-agent-toast");
   toast.actionProps.onClick();
   expect(state.navigate).toHaveBeenCalledWith({ to: "/super-agent" });
+});
+
+it("announces a Super Agent reply to the user, not one to a task card notice", async () => {
+  await using app = setup();
+  state.inApp = true;
+  focused = true;
+  const superAgent = { id: superAgentThreadId, title: "Super Agent" };
+  const completedAt = "2026-09-13T07:00:01.000Z";
+  state.shells.set("one", shell(superAgent));
+  app.start();
+  state.shells.set(
+    "one",
+    shell({
+      ...superAgent,
+      askedAt: "2026-09-13T06:50:00.000Z",
+      latestTurn: { turnId: "notice", state: "completed", completedAt },
+    }),
+  );
+  state.shells.set(
+    "two",
+    shell({ latestTurn: { turnId: "turn", state: "completed", completedAt } }),
+  );
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalled());
+  expect(state.toast.mock.calls.map(([toast]) => toast.description)).toEqual(["Test thread"]);
+
+  state.toast.mockClear();
+  state.shells.set(
+    "one",
+    shell({
+      ...superAgent,
+      latestTurn: { turnId: "asked", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
+    }),
+  );
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledOnce());
+  expect(state.toast.mock.calls[0]![0].description).toBe("Super Agent");
 });

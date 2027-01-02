@@ -13,6 +13,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import type { OrchestrationV2ThreadShell } from "./orchestrationV2.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import { TaskCardRef, type TaskCardSize } from "./vibebossTaskCards.ts";
 
@@ -344,4 +345,20 @@ export const superAgentProjectId = ProjectId.make("vibeboss-super-agent");
 export const superAgentThreadId = ThreadId.make("thread:vibeboss-super-agent");
 export function isSuperAgent(id: { threadId?: string | null; projectId?: string | null }) {
   return id.threadId === superAgentThreadId || id.projectId === superAgentProjectId;
+}
+
+/** The Super Agent's latest turn answers a task card notice, and the user has said nothing since. */
+export function isSuperAgentFollowUp(
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "id" | "latestRunRequestedAt" | "latestUserAuthoredMessageAt"
+  >,
+) {
+  const { latestRunRequestedAt: startedAt, latestUserAuthoredMessageAt: askedAt } = thread;
+  return (
+    isSuperAgent({ threadId: thread.id }) &&
+    startedAt != null &&
+    askedAt !== undefined &&
+    (askedAt === null || askedAt.epochMilliseconds < startedAt.epochMilliseconds)
+  );
 }

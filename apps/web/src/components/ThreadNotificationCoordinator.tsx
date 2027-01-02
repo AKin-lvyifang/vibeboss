@@ -17,7 +17,11 @@ import type {
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
-import { isSuperAgent, superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
+import {
+  isSuperAgent,
+  isSuperAgentFollowUp,
+  superAgentThreadId,
+} from "@t3tools/contracts/vibebossSuperAgent";
 import * as Option from "effect/Option";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
@@ -641,6 +645,7 @@ export function startThreadNotifications(
         quiet:
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
+          isSuperAgentFollowUp(state.raw) ||
           !inSidebarScope(environmentId, state.thread),
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });

@@ -8,8 +8,12 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
@@ -52,6 +56,7 @@ const harness = Effect.gen(function* () {
   const stillNeeded: Array<Effect.Effect<boolean>> = [];
   let enabled = true;
   let reads = 0;
+  let superAgentShell: OrchestrationV2ThreadShell | null = null;
   const threads = new Map<ThreadId, AgentAwarenessThread>([[parent, initial]]);
   yield* WebPushWorker.listen(
     {
@@ -64,6 +69,7 @@ const harness = Effect.gen(function* () {
           const thread = id && threads.get(id);
           return { threads: thread ? [thread] : [] };
         }),
+      getThreadShell: () => Effect.sync(() => superAgentShell),
     },
     env,
     {
@@ -106,6 +112,16 @@ const harness = Effect.gen(function* () {
     stillNeeded,
     threads,
     reads: () => reads,
+    askSuperAgent: (
+      latestUserAuthoredMessageAt: DateTime.Utc,
+      latestRunRequestedAt: DateTime.Utc,
+    ) => {
+      superAgentShell = {
+        id: superAgentThreadId,
+        latestUserAuthoredMessageAt,
+        latestRunRequestedAt,
+      } as OrchestrationV2ThreadShell;
+    },
     enable: (value: boolean) => {
       enabled = value;
     },
@@ -239,5 +255,25 @@ it.effect("stops needing a retry once the request is answered or a new run start
     expect(yield* stillNeeded[1]!).toBe(true);
     yield* emit({ status: "running", latestRunId: RunId.make("next") });
     expect(yield* stillNeeded[1]!).toBe(false);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("pushes a Super Agent reply to the user, not one to a task card notice", () =>
+  Effect.gen(function* () {
+    const { emit, alerts, askSuperAgent } = yield* harness;
+    const reply = Effect.fn(function* (run: string, asked: DateTime.Utc, started: DateTime.Utc) {
+      askSuperAgent(asked, started);
+      yield* emit({
+        ...completed,
+        id: superAgentThreadId,
+        latestRunId: RunId.make(run),
+        latestRunCompletedAt: yield* DateTime.now,
+      });
+      yield* TestClock.adjust("5 seconds");
+    });
+    yield* reply("notice", now, DateTime.makeUnsafe(1));
+    expect(alerts).toEqual([]);
+    yield* reply("question", now, now);
+    expect(alerts).toMatchObject([{ kind: "completed", threadId: superAgentThreadId }]);
   }).pipe(Effect.scoped),
 );
