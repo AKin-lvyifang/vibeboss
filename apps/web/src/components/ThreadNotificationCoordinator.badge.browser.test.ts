@@ -4,6 +4,7 @@ import type {
   DesktopThreadNotification,
   DesktopThreadNotificationEvent,
 } from "@t3tools/contracts/ipc";
+import { superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
@@ -259,7 +260,7 @@ function setup() {
       .mockImplementation(() => visibility as DocumentVisibilityState),
   );
   const routeListeners = new Set<() => void>();
-  const route = { params: {} as Record<string, string> };
+  const route = { params: {} as Record<string, string>, pathname: "/", search: {} };
   const router = {
     state: { matches: [route] },
     navigate: state.navigate,
@@ -275,6 +276,12 @@ function setup() {
     setEnvironmentIds: (ids: ReadonlyArray<string>) => testRegistry.set(environmentIdsAtom, ids),
     openThread: (environmentId: string, threadId: string) => {
       route.params = { environmentId, threadId };
+      route.pathname = `/${environmentId}/${threadId}`;
+      for (const listener of routeListeners) listener();
+    },
+    openSuperAgent: () => {
+      route.params = {};
+      route.pathname = "/super-agent";
       for (const listener of routeListeners) listener();
     },
     changeSettings: () => {
@@ -834,3 +841,37 @@ it.each(["macOS notification", "toast"])(
     else expect(TestNotification.sent[0]!.close).toHaveBeenCalledOnce();
   },
 );
+
+it("keeps a Super Agent reply quiet on its own page and opens that page from elsewhere", async () => {
+  await using app = setup();
+  state.inApp = true;
+  focused = true;
+  state.toast.mockReturnValue("super-agent-toast");
+  const superAgent = { id: superAgentThreadId, title: "Super Agent" };
+  const reply = (turnId: string, completedAt: string) =>
+    shell({ ...superAgent, latestTurn: { turnId, state: "completed", completedAt } });
+  state.shells.set("one", shell(superAgent));
+  app.start();
+  app.openSuperAgent();
+  state.shells.set("one", reply("turn-1", "2026-09-13T07:00:01.000Z"));
+  state.shells.set(
+    "two",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:02.000Z" },
+    }),
+  );
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalled());
+  expect(state.toast.mock.calls.map(([toast]) => toast.description)).toEqual(["Test thread"]);
+
+  app.openThread("two", "thread");
+  state.toast.mockClear();
+  state.closeToast.mockClear();
+  state.shells.set("one", reply("turn-2", "2026-09-13T07:05:00.000Z"));
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledOnce());
+  const toast = state.toast.mock.calls[0]![0];
+  expect(toast.description).toBe("Super Agent");
+  app.openSuperAgent();
+  expect(state.closeToast).toHaveBeenCalledWith("super-agent-toast");
+  toast.actionProps.onClick();
+  expect(state.navigate).toHaveBeenCalledWith({ to: "/super-agent" });
+});

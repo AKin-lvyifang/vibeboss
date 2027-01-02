@@ -17,6 +17,7 @@ import type {
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
+import { isSuperAgent, superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import * as Option from "effect/Option";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
@@ -157,6 +158,12 @@ export function startThreadNotifications(
       environmentId?: EnvironmentId;
       threadId?: ThreadId;
     };
+  /** The Super Agent's conversation has its own page, whose route names no thread. */
+  const onSuperAgentPage = () => {
+    const match = router.state.matches.at(-1);
+    if (match?.pathname !== "/super-agent") return false;
+    return !("page" in match.search) || match.search.page !== "profile";
+  };
   /** The thread in the open tab of the route thread's panel. */
   const activePanelThreadId = (byThreadKey = useRightPanelStore.getState().byThreadKey) => {
     const { environmentId, threadId } = activeThread();
@@ -168,6 +175,7 @@ export function startThreadNotifications(
   };
   /** Whether the main window shows the thread: on its own route, or a side chat as the open panel tab. */
   const isOnScreen = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
+    if (isSuperAgent({ threadId: thread.id }) && onSuperAgentPage()) return true;
     const active = activeThread();
     if (active.environmentId !== environmentId || active.threadId === undefined) return false;
     if (active.threadId === thread.id) return true;
@@ -262,6 +270,10 @@ export function startThreadNotifications(
     closeThreadNotifications(environmentId, threadId);
   };
   const closeOpenedThreadNotifications = () => {
+    if (onSuperAgentPage()) {
+      for (const id of watched.keys()) closeThreadNotifications(id, superAgentThreadId);
+      return;
+    }
     const { environmentId, threadId } = activeThread();
     if (environmentId === undefined || threadId === undefined) return;
     closeThreadNotifications(environmentId, threadId);
@@ -302,6 +314,18 @@ export function startThreadNotifications(
   // macOS can focus T3 before Notification Center finishes delivery. Withdrawing then
   // leaves an empty banner with no click target. Let the user open or dismiss it.
   const clearOnFocus = macDesktop ? clearBadge : clearPending;
+  const navigateToThread = (
+    threadRef: { environmentId: EnvironmentId; threadId: ThreadId },
+    thread: Parameters<typeof resolveThreadOpenRoute>[1],
+  ) =>
+    void router.navigate(
+      isSuperAgent(threadRef)
+        ? { to: "/super-agent" }
+        : {
+            to: "/$environmentId/$threadId",
+            params: resolveThreadOpenRoute(threadRef, thread, false),
+          },
+    );
   const openNotification = (
     { environmentId, threadId, sideChatParentId }: Omit<DesktopThreadNotificationTarget, "id">,
     focusBrowser: boolean,
@@ -316,10 +340,7 @@ export function startThreadNotifications(
       entry?.previous.get(threadId)?.thread ??
       entry?.restingSideChats.get(threadId) ??
       (sideChatParentId ? { lineage: { sideChat: true, parentThreadId: sideChatParentId } } : null);
-    void router.navigate({
-      to: "/$environmentId/$threadId",
-      params: resolveThreadOpenRoute(threadRef, thread, false),
-    });
+    navigateToThread(threadRef, thread);
   };
   const presentBrowserNotification = (input: Omit<DesktopThreadNotification, "id">) => {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
@@ -430,11 +451,6 @@ export function startThreadNotifications(
     const threadRef = { environmentId, threadId: thread.id };
     // A thread watched in its own focused window needs no toast or OS notification.
     if (isThreadPopoutFocused(threadRef)) return;
-    const openThread = () =>
-      void router.navigate({
-        to: "/$environmentId/$threadId",
-        params: resolveThreadOpenRoute(threadRef, thread, false),
-      });
     if (
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
@@ -468,7 +484,7 @@ export function startThreadNotifications(
           onClick: () => {
             toastManager.close(toastId);
             if (revealThreadPopout(threadRef)) return;
-            openThread();
+            navigateToThread(threadRef, thread);
           },
         },
       });
