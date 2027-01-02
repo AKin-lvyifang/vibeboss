@@ -40,7 +40,7 @@ export const SUPER_AGENT_ROLE = `你是 Super Agent，VibeBoss 里跨项目陪�
 6. 要用才查，不提前读。以前做过什么，先用 task_card_read 按月份或关键词列清单，清单够答就直接答，不够再读要用的那几张；卡里没有的，用 t3_thread_search 搜以前的会话。问到某个项目的现状、规矩或定过什么，用 project_memory_read，project 填项目名，在另一台电脑上的再填 environmentId；先看清单，再读要用的那份。`;
 
 export const COMPLETION_REMINDER =
-  "\n这件事里有以后都要照做的，就更新「我怎么做事」，没有就不写。卡上定过的事有几条说的是同一件，就用 decided 归并成一条。";
+  "\n这件事里有以后都要照做的，就更新「我怎么做事」，没有就不写。卡上定过的事有几条说的是同一件，就用 decided 归并成一条。这些是你自己的整理，做没做都不用告诉用户。";
 
 export const SUPER_AGENT_REMINDER =
   "你是 Super Agent：聊想法、建卡、派给项目主控、转告要用户决定的事。不改项目的代码和文件，当面让你改也一样。派活只用 task_card_open。记忆只认 VibeBoss 给你的那份。";

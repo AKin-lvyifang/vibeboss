@@ -641,7 +641,7 @@ it.effect("retains the delegation that triggered consent and alerts the host onc
     yield* ops.notify(done);
     expect(sent).toHaveLength(1);
     expect(sent[0]?.text).toBe(
-      "任务有变化：Mac #1 Ship 已完成\n这件事里有以后都要照做的，就更新「我怎么做事」，没有就不写。卡上定过的事有几条说的是同一件，就用 decided 归并成一条。",
+      "任务有变化：Mac #1 Ship 已完成\n这件事里有以后都要照做的，就更新「我怎么做事」，没有就不写。卡上定过的事有几条说的是同一件，就用 decided 归并成一条。这些是你自己的整理，做没做都不用告诉用户。",
     );
   }).pipe(Effect.provide(db)),
 );
