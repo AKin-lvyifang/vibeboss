@@ -4,6 +4,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { EnvironmentId, ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
+import { COMPLETION_REMINDER } from "../superAgent/SuperAgentText.ts";
 import * as Actions from "./TaskCardActions.ts";
 import * as Tools from "./TaskCardTools.ts";
 import * as Store from "./TaskCardStore.ts";
@@ -598,7 +599,7 @@ it.effect("closes reported work without state done and sends one notification", 
       finishedAt: expect.any(String),
       unread: true,
     });
-    expect(f.sent.map((m) => m.text)).toEqual(["任务有变化：#1 已完成"]);
+    expect(f.sent.map((m) => m.text)).toEqual(["任务有变化：#1 已完成" + COMPLETION_REMINDER]);
   }).pipe(Effect.provide(db)),
 );
 it.effect("waits for the last running assignment and accepts a report without QA", () =>
@@ -615,7 +616,7 @@ it.effect("waits for the last running assignment and accepts a report without QA
     yield* f.task("last", "completed");
     yield* f.task("last", "completed");
     expect((yield* f.read).stage).toBe("done");
-    expect(f.sent.map((m) => m.text)).toEqual(["任务有变化：#1 已完成"]);
+    expect(f.sent.map((m) => m.text)).toEqual(["任务有变化：#1 已完成" + COMPLETION_REMINDER]);
   }).pipe(Effect.provide(db)),
 );
 it.effect(
