@@ -1045,7 +1045,6 @@ it.effect("routes a task card pick through panel adoption and stops the other de
     const io: CardActions.Ports = {
       environmentId: EnvironmentId.make("test"),
       projects: Effect.succeed([]),
-      superThread: Effect.succeed(null),
       origin: () => Effect.succeed({ messages: [] }),
       prepare: () => Effect.die("unexpected"),
       record: () => Effect.void,

@@ -21,7 +21,7 @@ import * as Struct from "effect/Struct";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Model from "./TaskCardModel.ts";
 import type * as Store from "./TaskCardStore.ts";
-import { COMPLETION_REMINDER, LEAD_CARD_RULES } from "../superAgent/SuperAgentText.ts";
+import { LEAD_CARD_RULES } from "../superAgent/SuperAgentText.ts";
 function firstMessage(c: Model.State) {
   const messages = c.meta?.sources ?? [];
   const findings = c.idea?.findings ?? [];
@@ -103,8 +103,8 @@ type RemoteRecord = {
 export interface Ports {
   environmentId: EnvironmentId;
   projects: Result<readonly { id: ProjectId; title: string }[]>;
-  superThread: Result<ThreadId | null>;
-  notifyLinked?: Effect.Effect<boolean>;
+  /** Tells the Super Agent about every followed card that changed since it was last told. */
+  notifyHost?: Effect.Effect<void>;
   prepare: (
     card: Model.State,
     id: string,
@@ -284,47 +284,7 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
   const recordCard = (c: Model.State) => ref(c, io.environmentId);
   const show = (threadId: ThreadId, recordId: string, body: TaskCardRecord["body"], cardId = "") =>
     publish({ threadId, recordId, body, revision: 1 }, cardId);
-  const queueNotice = (cardId: string, message: Message) =>
-    store.queue(cardId, { id: message.id, target: "notice", body: { ...message, system: true } });
-  const notify = Effect.fn("TaskCardActions.notify")(function* (c: Model.State) {
-    const { status } = Model.toCard(c);
-    if (
-      !c.followed ||
-      !["confirm", "check", "approve", "error", "conflict", "done"].includes(status)
-    )
-      return;
-    if (io.notifyLinked && (yield* io.notifyLinked)) return;
-    const threadId = yield* io.superThread;
-    if (!threadId || threadId === c.leadThreadId) return;
-    const owner = (yield* io.origin(threadId, true)).messages.at(-1)?.messageId ?? "initial";
-    const reply = yield* store.lastButtonReply;
-    const id = "notify:" + threadId + ":" + owner + (reply ? ":button:" + reply : "");
-    const op = {
-      kind: "notify",
-      requestId: id,
-      cardId: null,
-      input: { threadId, owner },
-      by: "server" as const,
-    };
-    const receipt = yield* store.begin(op);
-    if (receipt.state !== "started") return;
-    const label = {
-      confirm: "等用户确认",
-      check: "等用户验收",
-      approve: "等用户批准",
-      error: "有异常",
-      conflict: "有冲突",
-      done: "已完成" + COMPLETION_REMINDER,
-    }[status as "confirm" | "check" | "approve" | "error" | "conflict" | "done"];
-    const message: Message = {
-      id,
-      threadId,
-      text: "任务有变化：#" + c.number + " " + label,
-    };
-    yield* queueNotice(c.id, message);
-    yield* store.complete(id, true);
-    yield* delivery(id);
-  }, Effect.catch(Effect.logWarning));
+  const notify = (c: Model.State) => (c.followed && io.notifyHost) || Effect.void;
   const nativeQuestion = Effect.fn("TaskCardActions.nativeQuestion")(function* (
     c: Model.State,
     threadId: ThreadId,
@@ -1255,10 +1215,6 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
       yield* schedule(d).pipe(Effect.catchCause(Effect.logWarning));
     }
     for (const op of pending.operations) {
-      if (op.kind === "notify") {
-        yield* store.complete(op.requestId, true);
-        continue;
-      }
       const work: Result<unknown> = op.kind === "record" ? record(op) : execute(op);
       yield* work.pipe(
         Effect.flatMap((result) => store.complete(op.requestId, result)),
@@ -1291,7 +1247,9 @@ export const make = Effect.fn("TaskCardActions.make")(function* (store: Store.St
     forward,
     notify,
     notice: (cardId: string, message: Message) =>
-      queueNotice(cardId, message).pipe(Effect.andThen(delivery(message.id))),
+      store
+        .queue(cardId, { id: message.id, target: "notice", body: { ...message, system: true } })
+        .pipe(Effect.andThen(delivery(message.id))),
     show,
     recordCard,
     adopt,

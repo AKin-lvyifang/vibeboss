@@ -85,12 +85,6 @@ export const make = Effect.fn("SuperAgent.cardNotices")(function* (
     }
     return result;
   });
-  /** Without a linked computer the host is told another way. Linking one later must not repeat it. */
-  const told = Effect.gen(function* () {
-    const current = yield* host.agent.state;
-    if (current.host?.environmentId === self && current.threadId === threadId)
-      yield* remember(self, yield* pending);
-  }).pipe(serial);
   const deliver = Effect.fn("SuperAgent.deliverNotice")(function* (
     peer:
       | undefined
@@ -129,5 +123,5 @@ export const make = Effect.fn("SuperAgent.cardNotices")(function* (
     if (peer?.notices) yield* send(peer.from, peer.label, peer.notices);
     yield* send(self, yield* host.local.label, yield* pending);
   }, serial);
-  return { pending, receipts, remember, told, deliver };
+  return { pending, receipts, remember, deliver };
 });

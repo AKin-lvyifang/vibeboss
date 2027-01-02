@@ -979,7 +979,6 @@ const cardRound = Effect.gen(function* () {
   const io: CardActions.Ports = {
     environmentId: EnvironmentId.make("local"),
     projects: Effect.succeed([]),
-    superThread: Effect.succeed(null),
     origin: () => Effect.succeed({ messages: [] }),
     prepare: () => Effect.die("unexpected dispatch"),
     record: () => Effect.void,

@@ -16,6 +16,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { ServerConfig } from "../../config.ts";
+import { hostHere } from "../superAgent/CardNotices.testkit.ts";
+import { threadId as hostThread } from "../superAgent/Identity.ts";
 import * as Actions from "./TaskCardActions.ts";
 import * as Memory from "../ProjectMemory.ts";
 import * as Files from "./TaskCardFiles.ts";
@@ -323,13 +325,11 @@ it.effect(
       const files = yield* Files.make(f.store, env).pipe(
         Effect.provideService(ServerConfig, { stateDir } as ServerConfig["Service"]),
       );
-      const host = ThreadId.make("super");
       const sent: Actions.Message[] = [];
-      const ops = yield* Actions.make(f.store, {
+      const io: Actions.Ports = {
         environmentId: env,
         projects: Effect.succeed([]),
         origin: () => Effect.succeed({ messages: [] }),
-        superThread: Effect.succeed(host),
         prepare: () => Effect.die("unexpected"),
         record: () => Effect.void,
         stop: () => Effect.void,
@@ -338,7 +338,9 @@ it.effect(
             sent.push(m);
           }),
         pr: (c, op) => f.api.pr(c, op),
-      });
+      };
+      const ops = yield* Actions.make(f.store, io);
+      yield* hostHere(f.store, io, ops);
       f.ports.notify = ops.notify;
       yield* f.init;
       const card = yield* f.store.change({ kind: "report", input: { id: "a" } }, (s) => ({
@@ -365,7 +367,9 @@ it.effect(
       expect(archived.content).toContain("完成备注");
       expect(archived.content).toContain("已交付");
       expect(yield* Memory.readOptional(yield* Memory.folderOf(root), "tasks/build.md")).toBeNull();
-      expect(sent.filter((m) => m.threadId === host && m.text.includes("已完成"))).toHaveLength(1);
+      expect(
+        sent.filter((m) => m.threadId === hostThread && m.text.includes("已完成")),
+      ).toHaveLength(1);
       expect(sent.filter((m) => m.threadId === threadId)).toHaveLength(0);
       yield* ops.card({ kind: "rework", cardId: "a", requestId: "redo", input: { text: "修改" } });
       yield* files.refresh("a");
@@ -430,7 +434,6 @@ const fakeTools = (f: Effect.Success<typeof make>, current: () => string, refres
           ],
         }),
       send: f.ports.send,
-      superThread: Effect.succeed(null),
       prepare: () => Effect.die("unexpected"),
       stop: () => Effect.void,
       record: () => Effect.void,

@@ -91,7 +91,6 @@ const fixture = Effect.fn("night")(function* (options: Partial<SuperAgentAutoSta
     stop: () => Effect.void,
     origin: () => Effect.succeed({ messages: [] }),
     projects: Effect.succeed([]),
-    superThread: Effect.succeed(null),
   };
   const executor = yield* Actions.make(store, io);
   const host = {

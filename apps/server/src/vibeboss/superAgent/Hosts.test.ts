@@ -268,11 +268,7 @@ const machine = Effect.fn("Hosts.machine")(function* (
           }),
         projects: Effect.succeed([{ id: ProjectId.make("docs-" + label), title: "Docs" }]),
         stop: () => Effect.void,
-        superThread: cards.agent.state.pipe(
-          Effect.map((s) => s.threadId),
-          Effect.orElseSucceed(() => null),
-        ),
-        notifyLinked: Effect.suspend(() => cards.agent.notifyLinked()),
+        notifyHost: Effect.suspend(() => cards.agent.notifyHost()),
       };
       const executor = yield* Actions.make(cards.store, io);
       const peer = yield* Peer.start(
@@ -1505,23 +1501,42 @@ it.live("S5b 7: an offline question superseded by completion delivers just the c
     }),
   ),
 );
-it.live("linking a computer later does not tell again what was already told", () =>
+it.live("tells every card once without a link, and not again when a computer is linked later", () =>
   forPair(
     Effect.gen(function* () {
       const a = yield* machine("A"),
         b = yield* machine("B");
       yield* a.open();
-      const told = () => a.sent.filter((m) => m.threadId === threadId).length;
-      const { id } = yield* work(a, "Before");
-      yield* a.executor.notify(yield* done(a, id));
-      expect(told()).toBe(1);
+      const told = () => a.sent.filter((m) => m.threadId === threadId).map((m) => m.text);
+      // Both come from one message of the user.
+      const first = yield* work(a, "First");
+      const second = yield* a.cards.store.create({
+        projectId: null,
+        projectTitle: "",
+        description: "Check",
+        origin: "superAgent",
+        kind: "doc",
+        size: "small",
+        id: "second",
+        title: "Second",
+        stage: "draft",
+      });
+      yield* a.executor.notify(yield* ask(a, first.id));
+      yield* a.executor.notify(yield* ask(a, second.id));
+      yield* a.executor.notify(yield* done(a, first.id));
+      expect(told()).toEqual([
+        expect.stringContaining("#1 First 等用户确认"),
+        expect.stringContaining("#2 Second 等用户确认"),
+        expect.stringContaining("#1 First 已完成"),
+      ]);
       yield* pair(a, b);
       yield* pair(b, a);
       yield* b.peer.exchange(a.id);
       yield* a.peer.exchange(b.id);
-      expect(told()).toBe(1);
-      yield* a.executor.notify(yield* ask(a, id));
-      expect(told()).toBe(2);
+      expect(told()).toHaveLength(3);
+      yield* a.executor.notify(yield* done(a, second.id));
+      expect(told()).toHaveLength(4);
+      expect(told()[3]).toContain("已完成");
     }),
   ),
 );

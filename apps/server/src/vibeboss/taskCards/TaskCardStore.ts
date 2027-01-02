@@ -129,15 +129,6 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows[0]?.at),
       Effect.mapError(failure),
     );
-  // A click can answer the host's notification without creating a chat message.
-  const lastButtonReply = sql<{ seq: number }>`SELECT l.seq FROM vibeboss_task_card_log l
-    JOIN vibeboss_task_cards c ON l.card_id=c.id
-    WHERE l.kind IN ('merging','apply-answer','apply-adopt') AND json_extract(l.body,'$.by')='user'
-      AND json_extract(c.body,'$.followed')=1
-    ORDER BY l.seq DESC LIMIT 1`.pipe(
-    Effect.map((rows) => rows[0]?.seq),
-    Effect.mapError(failure),
-  );
   const settings = Effect.gen(function* () {
     const rows = yield* sql<
       Body & { scope: string }
@@ -716,7 +707,6 @@ export const make = Effect.gen(function* () {
     defer,
     updateDeferred,
     settings,
-    lastButtonReply,
     lastNewPick,
     lastPeerOpen,
     saveSettings,

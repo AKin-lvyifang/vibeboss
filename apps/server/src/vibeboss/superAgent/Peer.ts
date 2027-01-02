@@ -373,14 +373,6 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
       Effect.mapError(Profile.failed),
     );
   });
-  const notifyLinked = Effect.gen(function* () {
-    if (!(yield* copies()).some((c) => c.notices !== undefined)) {
-      yield* store.told;
-      return false;
-    }
-    yield* store.deliver(undefined).pipe(Effect.catch(Effect.logWarning));
-    return true;
-  }).pipe(Effect.orElseSucceed(() => false));
   host.agent.attach({
     refresh,
     tasks,
@@ -388,7 +380,7 @@ export const start = Effect.fn("SuperAgent.peer")(function* (
     names,
     claim: moves.claim,
     elect,
-    notifyLinked,
+    notifyHost: store.deliver(undefined).pipe(Effect.catch(Effect.logWarning)),
   });
   const changes = Stream.fromPubSub(host.store.changes).pipe(
     Stream.filter((e) => !!(e.agent || e.ids)),

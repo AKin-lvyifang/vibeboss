@@ -4,6 +4,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { EnvironmentId, ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
+import { hostHere } from "../superAgent/CardNotices.testkit.ts";
 import { COMPLETION_REMINDER } from "../superAgent/SuperAgentText.ts";
 import * as Actions from "./TaskCardActions.ts";
 import * as Tools from "./TaskCardTools.ts";
@@ -28,7 +29,6 @@ const fixture = Effect.gen(function* () {
     environmentId: EnvironmentId.make("local"),
     projects: Effect.succeed([]),
     origin: () => Effect.succeed({ messages: [] }),
-    superThread: Effect.succeed(ThreadId.make("host")),
     prepare: () => Effect.succeed({ threadId, create: Effect.void }),
     record: () => Effect.void,
     stop: () => Effect.void,
@@ -38,6 +38,7 @@ const fixture = Effect.gen(function* () {
       }),
   };
   const ops = yield* Actions.make(store, io);
+  yield* hostHere(store, io, ops);
   const api = Tools.make(store, ops, io);
   const live: Progress.Activity = {};
   const flow = Progress.make(store, ops, () => Effect.succeed(live));
@@ -599,7 +600,9 @@ it.effect("closes reported work without state done and sends one notification", 
       finishedAt: expect.any(String),
       unread: true,
     });
-    expect(f.sent.map((m) => m.text)).toEqual(["任务有变化：#1 已完成" + COMPLETION_REMINDER]);
+    expect(f.sent.map((m) => m.text)).toEqual([
+      "任务有变化：Mac #1 Build 已完成" + COMPLETION_REMINDER,
+    ]);
   }).pipe(Effect.provide(db)),
 );
 it.effect("waits for the last running assignment and accepts a report without QA", () =>
@@ -616,7 +619,9 @@ it.effect("waits for the last running assignment and accepts a report without QA
     yield* f.task("last", "completed");
     yield* f.task("last", "completed");
     expect((yield* f.read).stage).toBe("done");
-    expect(f.sent.map((m) => m.text)).toEqual(["任务有变化：#1 已完成" + COMPLETION_REMINDER]);
+    expect(f.sent.map((m) => m.text)).toEqual([
+      "任务有变化：Mac #1 Build 已完成" + COMPLETION_REMINDER,
+    ]);
   }).pipe(Effect.provide(db)),
 );
 it.effect(

@@ -50,7 +50,6 @@ const fixture = Effect.gen(function* () {
   const io: Actions.Ports = {
     environmentId: EnvironmentId.make("local"),
     projects: Effect.succeed(projects),
-    superThread: Effect.succeed(threadId),
     prepare: (_c, id) =>
       Effect.succeed({ threadId: ThreadId.make("lead:" + id), create: Effect.void }),
     origin: () => Effect.succeed({ messages: [] }),

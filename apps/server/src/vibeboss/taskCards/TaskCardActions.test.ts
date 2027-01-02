@@ -24,13 +24,14 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
 import * as Store from "./TaskCardStore.ts";
+import { hostHere } from "../superAgent/CardNotices.testkit.ts";
+import { threadId as superId } from "../superAgent/Identity.ts";
 import * as Actions from "./TaskCardActions.ts";
 import * as Tools from "./TaskCardTools.ts";
 
 const env = EnvironmentId.make("local"),
   projectId = ProjectId.make("p"),
-  lead = ThreadId.make("lead"),
-  superId = ThreadId.make("super");
+  lead = ThreadId.make("lead");
 const me = { threadId: superId, projectId, role: "super" as const, title: "Inbox" };
 const user = { messageId: MessageId.make("owner"), threadId: superId, environmentId: env };
 const seed = {
@@ -74,7 +75,6 @@ const fixture = Effect.gen(function* () {
     origin: () =>
       Effect.succeed({ messages: [{ ...user, text: "做好了，就合并！", attachments: [] }] }),
     projects: Effect.succeed([{ id: projectId, title: "Test" }]),
-    superThread: Effect.succeed(null),
   };
   const ops = yield* Actions.make(store, io);
   const api = Tools.make(store, ops, io);
@@ -618,34 +618,32 @@ it.effect("delivers a new-task choice in Chinese with the original sentence", ()
   }).pipe(Effect.provide(db)),
 );
 
-it.effect(
-  "retains the delegation that triggered consent and only alerts the host once per user reply",
-  () =>
-    Effect.gen(function* () {
-      const { api, store, io, sent } = yield* fixture;
-      yield* store.saveSettings({ kind: "directCards", directCards: "ask" });
-      const p = { ...me, role: "lead" as const, threadId: lead };
-      yield* api.attach(
-        p,
-        {},
-        { taskId: "started", role: "implementation", threadId: ThreadId.make("child") },
-      );
-      expect((yield* store.thread(lead)).choice).toBe("asking");
-      yield* store.choose(lead, { ...seed, stage: "active", id: "a" });
-      expect(yield* store.owner("started")).toMatchObject({ id: "a" });
-      const host = yield* Actions.make(store, { ...io, superThread: Effect.succeed(superId) });
-      const done = yield* store.change({ kind: "test", input: { id: "a" } }, (c) => ({
-        ...c,
-        stage: "done",
-        followed: true,
-      }));
-      yield* host.notify(done);
-      yield* host.notify(done);
-      expect(sent).toHaveLength(1);
-      expect(sent[0]?.text).toBe(
-        "任务有变化：#1 已完成\n这件事里有以后都要照做的，就更新「我怎么做事」，没有就不写。卡上定过的事有几条说的是同一件，就用 decided 归并成一条。",
-      );
-    }).pipe(Effect.provide(db)),
+it.effect("retains the delegation that triggered consent and alerts the host once per change", () =>
+  Effect.gen(function* () {
+    const { api, ops, store, io, sent } = yield* fixture;
+    yield* hostHere(store, io, ops);
+    yield* store.saveSettings({ kind: "directCards", directCards: "ask" });
+    const p = { ...me, role: "lead" as const, threadId: lead };
+    yield* api.attach(
+      p,
+      {},
+      { taskId: "started", role: "implementation", threadId: ThreadId.make("child") },
+    );
+    expect((yield* store.thread(lead)).choice).toBe("asking");
+    yield* store.choose(lead, { ...seed, stage: "active", id: "a" });
+    expect(yield* store.owner("started")).toMatchObject({ id: "a" });
+    const done = yield* store.change({ kind: "test", input: { id: "a" } }, (c) => ({
+      ...c,
+      stage: "done",
+      followed: true,
+    }));
+    yield* ops.notify(done);
+    yield* ops.notify(done);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.text).toBe(
+      "任务有变化：Mac #1 Ship 已完成\n这件事里有以后都要照做的，就更新「我怎么做事」，没有就不写。卡上定过的事有几条说的是同一件，就用 decided 归并成一条。",
+    );
+  }).pipe(Effect.provide(db)),
 );
 it.effect("adoption answers one matching question and retry does not send twice", () =>
   Effect.gen(function* () {
@@ -1296,7 +1294,7 @@ it.effect("switches provider, accepts QA and reopens a finished card on a new pl
 it.effect("notifies for grouped questions without permitting a proxy answer", () =>
   Effect.gen(function* () {
     const { io, store, ops, sent } = yield* fixture;
-    io.superThread = Effect.succeed(superId);
+    yield* hostHere(store, io, ops);
     const c = yield* store.create(active);
     yield* ops.nativeQuestion(c, lead, {
       type: "user_input_request",
@@ -1645,7 +1643,6 @@ it.effect.each([true, false])("adopts the latest draft through a single route, u
     expect(c.picks.at(-1)?.versionId).toBe("v2");
     expect(sent.at(-1)?.attachments).toEqual(picture.attachments);
     expect(c.grants).toHaveLength(byUser ? 1 : 0);
-    expect(!!(yield* store.lastButtonReply)).toBe(byUser);
     if (byUser) expect(c.grants[0]?.quote).toBe("要第一稿");
     else expect(sent.at(-1)?.text).toContain("Super Agent 代答");
   }).pipe(Effect.provide(db)),
@@ -1949,9 +1946,9 @@ it.effect.each([true, false])(
   "delivers task notices outside user responses, available=%s",
   (available) =>
     Effect.gen(function* () {
-      const { api, store, io } = yield* fixture;
+      const { api, ops, store, io } = yield* fixture;
       const queued: Actions.Message[] = [];
-      io.superThread = Effect.succeed(superId);
+      yield* hostHere(store, io, ops);
       io.send = (m) =>
         Effect.gen(function* () {
           if (!available) return yield* Actions.error("failed", "offline");

@@ -87,10 +87,6 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const rules = Rules.readConfig();
   const resources = yield* Effect.context<Effect.Services<typeof rules>>();
-  const host = agent.state.pipe(
-    Effect.map((s) => (s.host?.environmentId === environmentId ? s.threadId : null)),
-    Effect.mapError(failed),
-  );
   const shell = Effect.fn("TaskCardLive.thread")(function* (threadId: ThreadId) {
     const t = yield* threads.getThreadShell(threadId);
     if (!t || t.archivedAt || t.deletedAt)
@@ -460,8 +456,7 @@ const make = Effect.gen(function* () {
         ),
       };
     }, Effect.mapError(failed)),
-    superThread: host,
-    notifyLinked: Effect.suspend(() => agent.notifyLinked()),
+    notifyHost: Effect.suspend(() => agent.notifyHost()),
     projects: projects.listShells().pipe(Effect.mapError(failed)),
     versions: (threadId, cardId, excludeAuthor) =>
       demo.versionsForCard(threadId, cardId, excludeAuthor).pipe(Effect.mapError(failed)),

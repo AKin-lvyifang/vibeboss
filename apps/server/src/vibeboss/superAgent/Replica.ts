@@ -287,7 +287,6 @@ export const make = Effect.fn("SuperAgent.replica")(function* (
     snapshot,
     localSnapshot,
     retired,
-    told: notices.told,
     deliver: notices.deliver,
   };
 });

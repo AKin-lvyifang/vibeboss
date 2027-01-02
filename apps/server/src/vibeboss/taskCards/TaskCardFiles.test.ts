@@ -152,7 +152,6 @@ const fixture = Effect.gen(function* () {
     environmentId: env,
     projects: Effect.succeed([]),
     origin: () => Effect.succeed({ messages: [] }),
-    superThread: Effect.succeed(null),
     prepare: () => Effect.die("unexpected"),
     send: (m) =>
       Effect.sync(() => {
