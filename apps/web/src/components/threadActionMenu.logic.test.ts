@@ -31,6 +31,18 @@ const baseState: ThreadActionMenuState = {
   ],
 };
 
+it("omits the thread link from both menus while keeping the other copy commands", () => {
+  for (const menu of [
+    buildThreadActionMenuItems(baseState),
+    buildSidebarThreadMenuItems({ ...baseState, confirmsDelete: true }),
+  ]) {
+    expect(menu.map((item) => item.id)).not.toContain("copy-thread");
+    expect(menu.find((item) => item.id === "copy")?.children).toContainEqual(
+      expect.objectContaining({ id: "copy-path" }),
+    );
+  }
+});
+
 describe("buildThreadActionMenuItems", () => {
   it.each([false, true])(
     "disables both lifecycle directions without permission (reversed: %s)",

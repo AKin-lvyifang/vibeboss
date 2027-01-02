@@ -56,6 +56,20 @@ describe("thread link destinations", () => {
 });
 
 describe("thread links", () => {
+  it("keeps punctuation and spaces inside the app in both plain and Markdown links", () => {
+    for (const thread of [ref("env.1", "a b!"), ref("lab/mac", "a<b>"), ref("env", "task%3A1.")]) {
+      for (const link of [
+        bareThreadLinkHref(thread),
+        formatThreadLink(thread, "Title"),
+        hostedThreadLink(thread),
+      ]) {
+        expect(link).toContain("t3-thread://v2/");
+        expect(link).not.toContain("t3.codes");
+        expect(threadLinkRefs(link, local)).toContainEqual(thread);
+      }
+    }
+  });
+
   it("takes the ids verbatim, percent escapes included", () => {
     expect(parseThreadLinkHref("t3-thread://v1/mcp:1234")).toEqual(v1("mcp:1234"));
     expect(parseThreadLinkHref("t3-thread://v1/thread:delegated-task:mcp%3A1")).toEqual(
@@ -88,7 +102,9 @@ describe("thread links", () => {
 
   it("recognizes bare thread URIs in prose without linking code or parts of other URLs", () => {
     const thread = ref("env-1", "thread:mcp:ns:review(1):0");
-    expect(threadLinkRefs(bareThreadLinkHref(thread), local)).toEqual([thread]);
+    const bare = bareThreadLinkHref(thread);
+    expect(bare).toMatch(/^t3-thread:\/\/v2\//);
+    expect(threadLinkRefs(bare, local)).toContainEqual(thread);
     expect(threadLinkRefs(`t3-thread://v2/env-1/${thread.threadId}`, local)).toEqual([]);
 
     const emphasized = ref("env-1", "thread:mcp:ns:_review_:0");
@@ -400,7 +416,7 @@ describe("hosted thread links", () => {
 
   it("escapes every id character a sentence or path could claim, and reads it back", () => {
     const thread = ref("env.1", "thread:delegated/mcp%3A1.");
-    const link = hostedThreadLink(thread);
+    const link = hostedThreadLink(thread, "https://app.t3.codes");
     expect(link).toBe("https://app.t3.codes/threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E");
     expect(parseThreadLinkHref(link)).toEqual({ ...thread, hosted: true });
     expect(hostedThreadLink(thread, "https://preview.t3.codes/")).toMatch(
@@ -408,7 +424,7 @@ describe("hosted thread links", () => {
     );
 
     const literal = ref("local", "task%3A1");
-    const literalUrl = hostedThreadLink(literal);
+    const literalUrl = hostedThreadLink(literal, "https://app.t3.codes");
     expect(literalUrl).toBe("https://app.t3.codes/threads/local/task%253A1");
     expect(threadLinkCandidates(parseThreadLinkHref(literalUrl)!, local)).toEqual([literal]);
     expect(threadLinkRefs(literalUrl, local)).toEqual([literal]);

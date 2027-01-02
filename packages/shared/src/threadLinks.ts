@@ -23,6 +23,7 @@ import { unified } from "unified";
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
 import {
   decodeMarkdownString,
+  safeDecodeURIComponent,
   SCRIPT_PUNCTUATION,
   UNFINISHED_DRIVE_PATH,
 } from "./markdownLinks.ts";
@@ -86,8 +87,9 @@ const hostedSegment = (id: string) =>
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-/** Opens the thread from anywhere: the hosted app offers the desktop app, the mobile app, or itself. */
-export function hostedThreadLink(ref: ScopedThreadRef, origin = DEFAULT_HOSTED_APP_URL): string {
+/** Only an explicit server origin can produce a web link. */
+export function hostedThreadLink(ref: ScopedThreadRef, origin?: string): string {
+  if (origin === undefined) return internalThreadLink(ref);
   const path = `/threads/${hostedSegment(ref.environmentId)}/${hostedSegment(ref.threadId)}`;
   return new URL(path, origin).toString();
 }
@@ -125,7 +127,7 @@ function parseAppThreadLink(href: string, appOrigins: ReadonlyArray<string>): Th
 }
 
 /**
- * The ids as written. Thread ids can hold percent escapes of their own, so they are not decoded,
+ * Thread ids can hold percent escapes of their own, so they are not decoded,
  * except in a hosted link, which escapes them itself. `appOrigins` are origins serving VibeBoss
  * (the page's own, a self-hosted server's), whose thread routes are hosted links too.
  */
@@ -145,7 +147,9 @@ export function parseThreadLinkHref(
   const path = href.slice(V2_PREFIX.length);
   const slash = path.indexOf("/");
   if (slash < 0) return null;
-  const environmentId = Option.getOrNull(decodeEnvironmentId(path.slice(0, slash)));
+  const environmentId = Option.getOrNull(
+    decodeEnvironmentId(safeDecodeURIComponent(path.slice(0, slash))),
+  );
   const threadId = Option.getOrNull(decodeThreadId(path.slice(slash + 1)));
   return environmentId === null || threadId === null ? null : { environmentId, threadId };
 }
@@ -190,8 +194,7 @@ export function guessThreadLinkRef(
   return null;
 }
 
-// A Markdown destination cannot hold these verbatim. v2 ids are written unescaped, so those links
-// become hosted links, which escape; v1 ids may be escaped because their readers also try decoding.
+// A Markdown destination cannot hold these verbatim.
 const UNSAFE_HREF = /[\s<>\\\p{Cc}]/u;
 
 function threadLinkHref({ environmentId, threadId }: ThreadLink): string {
@@ -199,24 +202,22 @@ function threadLinkHref({ environmentId, threadId }: ThreadLink): string {
     return V1_PREFIX + (UNSAFE_HREF.test(threadId) ? encodeURIComponent(threadId) : threadId);
   }
   // A v2 link splits at its first slash, so an environment id holding one cannot be written there.
-  return environmentId.includes("/") || UNSAFE_HREF.test(environmentId + threadId)
-    ? hostedThreadLink({ environmentId, threadId })
+  return /[/%]/.test(environmentId) || UNSAFE_HREF.test(environmentId + threadId)
+    ? internalThreadLink({ environmentId, threadId })
     : `${V2_PREFIX}${environmentId}/${threadId}`;
 }
 
 /** A plain link for use inside the app. Never route private thread ids through a hosted site. */
 export function internalThreadLink(ref: ScopedThreadRef): string {
   const href = `${V2_PREFIX}${ref.environmentId}/${ref.threadId}`;
-  return WHOLE_CUSTOM_LINK.test(href)
+  return !/[/%]/.test(ref.environmentId) && WHOLE_CUSTOM_LINK.test(href)
     ? href
     : `${V2_PREFIX}${hostedSegment(ref.environmentId)}/${hostedSegment(ref.threadId)}`;
 }
 
 /** A bare link has no Markdown delimiters to disambiguate punctuation in an ID. */
 export function bareThreadLinkHref(ref: ScopedThreadRef, hostedAppUrl?: string): string {
-  if (hostedAppUrl !== undefined) return hostedThreadLink(ref, hostedAppUrl);
-  const href = threadLinkHref(ref);
-  return href.startsWith(V2_PREFIX) && !WHOLE_CUSTOM_LINK.test(href) ? hostedThreadLink(ref) : href;
+  return hostedThreadLink(ref, hostedAppUrl);
 }
 
 // A label is plain text, such as a thread's title: escaped, its brackets, backslashes and inline
@@ -267,7 +268,7 @@ export function formatThreadLink(ref: ThreadLink, label?: string): string {
   return cleaned ? `[${cleaned}](${destination})` : `<${href}>`;
 }
 
-/** What a person copies out of VibeBoss: a Markdown link that opens the thread anywhere. */
+/** A labeled link to the supplied server, or an in-app link without one. */
 export function formatHostedThreadLink(
   ref: ScopedThreadRef,
   label: string,

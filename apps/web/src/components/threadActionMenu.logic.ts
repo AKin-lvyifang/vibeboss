@@ -5,7 +5,7 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
-import { VIBEBOSS_THREAD_HANDOFF } from "../vibeboss";
+import { VIBEBOSS_THREAD_HANDOFF, VIBEBOSS_THREAD_LINK_COPY } from "../vibeboss";
 
 export type ThreadActionMenuId =
   | "find"
@@ -281,6 +281,7 @@ function withShortcutDetails(
   shortcutLabel: ThreadActionMenuState["shortcutLabel"],
   canToggleUnread: boolean,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (!VIBEBOSS_THREAD_LINK_COPY) items = items.filter((item) => item.id !== "copy-thread");
   if (!shortcutLabel) return items;
   return items.map((item) => {
     if (item.id === "mark-unread" && !canToggleUnread) return item;

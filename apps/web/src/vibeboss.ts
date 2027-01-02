@@ -10,6 +10,10 @@ export {
 
 export { VIBEBOSS_THREAD_HANDOFF } from "@t3tools/shared/VibeBossThreadHandoff";
 
+/** Keep links in messages readable, but hide the dedicated thread and prompt copy actions. */
+export const VIBEBOSS_THREAD_LINK_COPY: boolean = false;
+export const VIBEBOSS_PROMPT_LINK_COPY = false;
+
 /** T3's anonymous usage analytics report to T3's servers; VibeBoss turns them off and hides the notices. */
 export const VIBEBOSS_T3_TELEMETRY = false;
 

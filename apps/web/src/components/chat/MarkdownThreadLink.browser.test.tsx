@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -204,6 +205,17 @@ function setup() {
   return { reply, registry };
 }
 
+function copySelection(element: Element) {
+  const range = document.createRange();
+  range.selectNode(element);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  const payload = chatMarkdownClipboardPayload(selection);
+  selection.removeAllRanges();
+  return payload?.text;
+}
+
 it("resolves an unloaded thread with its icon and the correct destination", async () => {
   const { reply, registry } = setup();
   using _registry = { [Symbol.dispose]: () => registry.dispose() };
@@ -235,6 +247,9 @@ it("resolves an unloaded thread with its icon and the correct destination", asyn
   );
   const link = screen.getByRole("link", { name: "Thread, Older essay" });
   await expect.element(link).toBeVisible();
+  expect(copySelection(link.element())).toBe(
+    "[Older essay](t3-thread://v2/environment/older-thread)",
+  );
   await expect.element(screen.getByRole("img", { name: "Essays project icon" })).toBeVisible();
   await link.click();
   await vi.waitFor(() =>
@@ -270,6 +285,7 @@ it.for([{ name: "a machine only this environment links to", linkedId: "linked-vm
       </RegistryContext>,
     );
     const chip = screen.getByRole("button", { name: "Thread, Thread on fs-17" });
+    expect(copySelection(chip.element())).toBe("[Thread on fs-17](t3-thread://v2/linked-vm/there)");
     await chip.click();
     const surface = linkedThreadSurface({
       viaEnvironmentId: environmentId,

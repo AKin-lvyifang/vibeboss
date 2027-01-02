@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
+import { VIBEBOSS_THREAD_LINK_COPY } from "../vibeboss";
 import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
@@ -361,7 +362,9 @@ describe("CommandPalette open intents", () => {
       const linked = page.getByRole("option", { name: /alpha linked/ });
       await linked.hover();
       await expect.element(linked).toHaveAttribute("data-active");
-      await expect.element(page.getByText("Copy thread", { exact: true })).toBeVisible();
+      const hint = page.getByText("Copy thread", { exact: true });
+      if (VIBEBOSS_THREAD_LINK_COPY) await expect.element(hint).toBeVisible();
+      else expect(hint.query()).toBeNull();
       const input = page.getByRole("combobox").element() as HTMLInputElement;
 
       input.setSelectionRange(1, 1);
@@ -380,7 +383,14 @@ describe("CommandPalette open intents", () => {
       expect(useCommandPaletteStore.getState().open).toBe(true);
 
       await userEvent.keyboard("{ArrowRight}");
-      await expect.element(page.getByText("Copy thread", { exact: true })).toBeVisible();
+      if (!VIBEBOSS_THREAD_LINK_COPY) {
+        expect(hint.query()).toBeNull();
+        expect(input.dispatchEvent(copy)).toBe(true);
+        expect(write).not.toHaveBeenCalled();
+        expect(useCommandPaletteStore.getState().open).toBe(true);
+        return;
+      }
+      await expect.element(hint).toBeVisible();
       await userEvent.keyboard(`{${modifier}>}c{/${modifier}}`);
       await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
       const copied = write.mock.calls[0]![0][0]!;

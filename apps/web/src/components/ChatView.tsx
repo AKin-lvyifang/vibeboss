@@ -3008,10 +3008,11 @@ export default function ChatView(props: ChatViewProps) {
             linkedPullRequestUrl: linkedThreadPullRequest?.url ?? null,
           },
   });
-  const copyActiveThreadReference = () => {
+  const copyActiveThreadReference = (repeat = false) => {
     const target = readActiveThreadReferenceCopyTarget();
-    if (target === null) return;
-    void copyActiveReference(target, { notifySuccess: true });
+    if (target === null) return false;
+    if (!repeat) void copyActiveReference(target, { notifySuccess: true });
+    return true;
   };
   const copyActiveThreadReferenceStable = useStableCallback(copyActiveThreadReference);
   const pullRequestPanelTarget = activeThread
@@ -3555,9 +3556,7 @@ export default function ChatView(props: ChatViewProps) {
         if (!activeRightPanelSurface) return false;
         if (!event.repeat) closeActiveRightPanelSurfaceStable();
       },
-      "thread.copyReference": ({ event }) => {
-        if (!event.repeat) copyActiveThreadReference();
-      },
+      "thread.copyReference": ({ event }) => copyActiveThreadReference(event.repeat),
       "thread.previousTurn": ({ event }) =>
         !event.isComposing &&
         event.keyCode !== 229 &&

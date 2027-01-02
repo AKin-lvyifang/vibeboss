@@ -60,6 +60,7 @@ import {
   updateClientSettings,
 } from "~/hooks/useSettings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
+import { openCommandPalette } from "~/commandPaletteBus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
@@ -178,6 +179,68 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
     },
   };
 });
+
+it.each([false, true])(
+  "keeps PR copy but hides thread and draft links (linked PR: %s)",
+  async (linked) => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    const url = "https://github.com/render/render/pull/42";
+    const thread = {
+      ...threadWithHistory(linked ? "link-pr" : "link-thread", 1),
+      pullRequests: linked
+        ? [
+            {
+              host: "github.com",
+              repository: "render/render",
+              number: 42,
+              url,
+              source: "manual" as const,
+              linkedAt: "2026-01-01T00:00:00.000Z",
+              snapshot: null,
+              stack: null,
+            },
+          ]
+        : [],
+    };
+    using _environment = installFakeEnvironment([thread], {
+      repositoryIdentity: {
+        canonicalKey: "github.com/render/render",
+        locator: {
+          source: "git-remote",
+          remoteName: "origin",
+          remoteUrl: "https://github.com/render/render",
+        },
+      },
+    });
+    using write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    using writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+    const editor = page.getByTestId("composer-editor");
+    await editor.click();
+    await insertText("Check this change");
+    await expect.element(editor).toHaveTextContent("Check this change");
+    const copy = () =>
+      new KeyboardEvent("keydown", {
+        key: "C",
+        code: "KeyC",
+        shiftKey: true,
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+    expect(editor.element().dispatchEvent(copy())).toBe(!linked);
+    if (linked) await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(url));
+    else expect(writeText).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    openCommandPalette({ query: "copy" });
+    await expect.element(page.getByRole("option", { name: /Copy/ }).first()).toBeVisible();
+    expect(page.getByText(/^Copy prompt link/).all()).toHaveLength(0);
+    expect(page.getByText("Copy thread", { exact: true }).query()).toBeNull();
+    if (linked) await expect.element(page.getByText("Copy PR link", { exact: true })).toBeVisible();
+    else expect(page.getByRole("combobox").element().dispatchEvent(copy())).toBe(true);
+  },
+);
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);
