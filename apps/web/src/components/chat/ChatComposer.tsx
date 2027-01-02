@@ -378,6 +378,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import {
   useHasSoftwareKeyboard,
   useSoftwareKeyboardOpen,
+  useTypesOnSoftwareKeyboard,
 } from "../../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { TimelineScrollKey } from "./pageScrollController";
@@ -1519,6 +1520,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [modelPickerOpen] = useState(() => createStore(() => false));
   const isMobileViewport = useMediaQuery("max-sm");
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const typesOnSoftwareKeyboard = useTypesOnSoftwareKeyboard();
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const [composerSubmissionError, setComposerSubmissionError] = useState<string | null>(null);
@@ -3035,7 +3037,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event,
       keybindings,
       context: () => getShortcutContext(event.target),
-      isSoftwareKeyboardOpen,
+      isSoftwareKeyboardOpen: typesOnSoftwareKeyboard,
       hasSoftwareKeyboard,
       isDraftThread: routeKind === "draft",
       sendShortcut: settings.sendShortcut,
@@ -3236,7 +3238,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         event,
         keybindings,
         context: getShortcutContext(event.target),
-        isSoftwareKeyboardOpen,
+        isSoftwareKeyboardOpen: typesOnSoftwareKeyboard,
         hasSoftwareKeyboard,
         isDraftThread: routeKind === "draft",
         isRunning: phase === "running" || phase === "connecting",
@@ -3402,7 +3404,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       phase,
       canSteer,
       followUpBehavior,
-      isSoftwareKeyboardOpen,
+      isSoftwareKeyboardOpen: typesOnSoftwareKeyboard,
       hasSoftwareKeyboard,
       isLiteralPendingAnswer,
       readPromptHistory,

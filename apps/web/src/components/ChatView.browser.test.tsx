@@ -1375,6 +1375,42 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
   await expect.element(editor).toHaveTextContent("Check the touch composer tests");
 });
 
+it("the on-screen Return on a phone adds a line, and the send button sends", async () => {
+  // A phone whose viewport never reports the keyboard, as in an iPhone home-screen app.
+  const realMatchMedia = window.matchMedia.bind(window);
+  using _phone = vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+    query.includes("max-device-width")
+      ? Object.assign(new EventTarget(), {
+          matches: true,
+          media: query,
+          onchange: null,
+          addListener() {},
+          removeListener() {},
+        })
+      : realMatchMedia(query),
+  );
+  const thread = threadWithHistory("phone-enter", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("first");
+  await userEvent.keyboard("{Enter}");
+  await insertText("second");
+  await vi.waitFor(() => expect(editor.element().textContent).toBe("firstsecond"));
+  expect(editor.element().querySelectorAll("p")).toHaveLength(2);
+  expect(dispatchedCommands().map((command) => command.type)).not.toContain("message.dispatch");
+
+  const send = editor.element().closest("form")?.querySelector<HTMLElement>('[type="submit"]');
+  expect(send).not.toBeNull();
+  await userEvent.click(send!);
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().map((command) => command.type)).toContain("message.dispatch"),
+  );
+});
+
 it("pastes oversized local files as path chips in full access and keeps the limit error otherwise", async () => {
   const thread = threadWithHistory("oversized-local-paste", 1);
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
