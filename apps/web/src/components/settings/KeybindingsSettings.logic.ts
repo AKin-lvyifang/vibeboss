@@ -20,6 +20,7 @@ import {
 import { foldSearchText } from "@t3tools/shared/path";
 import { mSource, msg, type Msg } from "gt-react";
 
+import { VIBEBOSS_THREAD_LINK_COPY } from "../../vibeboss";
 import type { MessageResolver } from "../../i18n/messages";
 import {
   formatShortcutKeyParts,
@@ -577,7 +578,9 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "composer.dictation": msg("Composer: Start or Finish Dictation"),
   "thread.steerQueuedMessage": msg("Queue: Send First Queued Message"),
   "thread.editQueuedMessage": msg("Queue: Edit Last Queued Message"),
-  "thread.copyReference": msg("Copy Link: Right Panel or Thread"),
+  "thread.copyReference": VIBEBOSS_THREAD_LINK_COPY
+    ? msg("Copy Link: Right Panel or Thread")
+    : msg("Copy link from right panel or PR"),
   "thread.recent.next": msg("Recent Threads: Next"),
   "thread.recent.previous": msg("Recent Threads: Previous"),
   "sidebar.toggle": msg("Sidebar: Toggle"),

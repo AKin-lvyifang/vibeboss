@@ -75,6 +75,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { VIBEBOSS_PROMPT_LINK_COPY } from "../../vibeboss";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
@@ -547,7 +548,7 @@ function AutomationMessageRow({
     "";
 
   const revertTurnCount = row.revertTurnCount;
-  const promptLink = promptLinkFor(text);
+  const promptLink = VIBEBOSS_PROMPT_LINK_COPY ? promptLinkFor(text) : null;
   // Find reads the DOM, so a folded prompt stays mounted but hidden while find is open.
   const bodyMounted = expanded || ctx.findActive;
 
@@ -886,7 +887,7 @@ function UserTimelineRow({
     resolvedContext.text,
     (reference) => reference.label,
   );
-  const promptLink = promptLinkFor(plainText);
+  const promptLink = VIBEBOSS_PROMPT_LINK_COPY ? promptLinkFor(plainText) : null;
   const foldSummary = folded
     ? composerFileLinksToPlainText(
         plainText

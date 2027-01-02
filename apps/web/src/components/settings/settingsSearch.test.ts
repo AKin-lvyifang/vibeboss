@@ -244,6 +244,7 @@ describe("searchSettings", () => {
     expect(searchSettings("mod+b")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("copy link")[0]).toMatchObject({
       id: "keybinding-thread.copyReference",
+      title: "Copy link from right panel or PR",
       to: "/settings/keybindings",
     });
   });

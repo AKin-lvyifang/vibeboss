@@ -2,7 +2,7 @@ import type { ComposerContextClipboardFragment } from "@t3tools/contracts/compos
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
-import { hostedThreadLink, internalThreadLink } from "@t3tools/shared/threadLinks";
+import { internalThreadLink } from "@t3tools/shared/threadLinks";
 
 import { resolveThreadCurrentPullRequestLink } from "./threadPullRequests.ts";
 import { mSource, msg } from "gt-i18n";
@@ -22,21 +22,18 @@ export interface ThreadReferenceCopyTarget {
 }
 
 /**
- * Pass null for an in-app link without a hosted fallback. Both formats paste back as a thread chip.
+ * Keep the upstream call signature, but never put the hosted site on the clipboard.
  */
 export function threadChipCopyTarget(
   threadRef: ScopedThreadRef,
   title: string,
-  hostedAppUrl?: string | null,
+  _hostedAppUrl?: string | null,
   resolve: M = mSource,
 ): ThreadReferenceCopyTarget {
   const record = threadContextRecord(threadRef, title);
   return {
     kind: "thread",
-    value:
-      hostedAppUrl === null
-        ? internalThreadLink(threadRef)
-        : hostedThreadLink(threadRef, hostedAppUrl),
+    value: internalThreadLink(threadRef),
     description: record.title,
     fragment: { version: 1, source: { environmentId: threadRef.environmentId }, records: [record] },
     clipboardTarget: "thread",

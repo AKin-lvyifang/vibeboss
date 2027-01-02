@@ -313,7 +313,7 @@ import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import { VIBEBOSS_WRAPPED } from "~/vibeboss";
+import { VIBEBOSS_PROMPT_LINK_COPY, VIBEBOSS_THREAD_LINK_COPY, VIBEBOSS_WRAPPED } from "~/vibeboss";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -1693,9 +1693,10 @@ function OpenCommandPaletteDialog(props: {
           threadModelSelection: activeThread?.modelSelection ?? null,
           threadStarted: threadHasStarted(activeThread),
         };
-  const plainPromptLink = promptLinkInput
-    ? composerPromptLink({ ...promptLinkInput, providers: [], withContext: false })
-    : null;
+  const plainPromptLink =
+    VIBEBOSS_PROMPT_LINK_COPY && promptLinkInput
+      ? composerPromptLink({ ...promptLinkInput, providers: [], withContext: false })
+      : null;
   if (promptLinkInput !== null && plainPromptLink !== null) {
     actionItems.push({
       kind: "action",
@@ -3268,14 +3269,14 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
     if (command === "thread.copyReference") {
+      if (activeThreadReferenceCopyTarget === null) return;
       event.preventDefault();
       event.stopPropagation();
-      if (activeThreadReferenceCopyTarget === null) return;
       setOpen(false);
       void copyActiveThreadReference();
       return;
     }
-    if (isCopy && command === null && !composing && !event.repeat) {
+    if (VIBEBOSS_THREAD_LINK_COPY && isCopy && command === null && !composing && !event.repeat) {
       const item = settleHighlightedItem(highlightedItemValue);
       if (item?.threadRef) {
         event.preventDefault();
@@ -3685,7 +3686,7 @@ function OpenCommandPaletteDialog(props: {
       highlightItemOnHover={!hasFooterSubmit}
       footerActionLabel={footerActionLabel}
       footerSubmit={footerSubmit}
-      showCopyThreadHint={hasHighlightedThread && !hasSelectedText}
+      showCopyThreadHint={VIBEBOSS_THREAD_LINK_COPY && hasHighlightedThread && !hasSelectedText}
       footerTrailing={footerTrailing}
       inputProps={{
         placeholder: inputPlaceholder,

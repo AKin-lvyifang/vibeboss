@@ -27,7 +27,8 @@ const crossRepositoryPullRequest: ThreadPullRequestLink = {
 
 it("pastes a thread with punctuation as its original chip without falling back to a hosted URL", () => {
   const ref = { ...thread.threadRef, threadId: ThreadId.make("thread:mcp:review(1):0") };
-  const target = threadChipCopyTarget(ref, thread.title, null);
+  const target = threadChipCopyTarget(ref, thread.title);
+  expect(threadChipCopyTarget(ref, thread.title, "https://app.t3.codes").value).toBe(target.value);
   expect(target.value).toMatch(/^t3-thread:\/\/v2\/env-1\//);
   const records = target.fragment!.records;
   expect(threadLinkContextReferences(target.value, records, () => undefined).records).toEqual(
@@ -72,8 +73,8 @@ describe("resolveThreadReferenceCopyTarget", () => {
         }),
       ],
     });
-    // The plain text opens the thread anywhere and pastes back as the copied record's chip.
-    expect(target!.value).toBe("https://app.t3.codes/threads/env-1/thread-1");
+    // The plain text pastes back as the copied record's chip.
+    expect(target!.value).toBe("t3-thread://v2/env-1/thread-1");
     expect(threadLinkContextReferences(target!.value, pasted!.records, () => undefined)).toEqual({
       text: `[Fix the login flow](t3-context://v1/thread/${pasted!.records[0]!.contextId})`,
       records: pasted!.records,

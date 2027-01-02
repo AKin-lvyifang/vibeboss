@@ -4,6 +4,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@t3tools/shared/composerContextClipboard";
 
+import * as visibility from "../vibeboss";
 import { toastManager } from "../components/ui/toast";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
 import { writePngToClipboard, writeTextToClipboard } from "./useCopyToClipboard";
@@ -103,6 +104,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
   });
 
   it("falls back to the thread reference when a browser tab is blank", () => {
+    using _enabled = vi.spyOn(visibility, "VIBEBOSS_THREAD_LINK_COPY", "get").mockReturnValue(true);
     expect(
       resolveActiveReferenceCopyTarget({
         activeSurface: { id: "browser:new", kind: "preview", resourceId: null },
@@ -111,7 +113,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
       }),
     ).toMatchObject({
       kind: "thread",
-      value: "https://app.t3.codes/threads/env-1/thread-1",
+      value: "t3-thread://v2/env-1/thread-1",
       paletteTitle: "Copy thread",
       successTitle: "Thread copied",
     });
@@ -268,7 +270,33 @@ describe("resolveActiveReferenceCopyTarget", () => {
     });
   });
 
+  it("offers no copy action for a thread, side chat or linked thread, even over a PR", () => {
+    const threadId = ThreadId.make("side-1");
+    expect(resolveActiveReferenceCopyTarget({ activeSurface: null, thread })).toBeNull();
+    for (const activeSurface of [
+      { threadId, id: "thread:side-1", kind: "thread" },
+      {
+        threadId,
+        id: "linked-thread:env-1:remote:side-1",
+        kind: "linked-thread",
+        viaEnvironmentId: envId,
+        environmentId: EnvironmentId.make("remote"),
+        label: "Remote",
+        title: "Other",
+      },
+    ] as const) {
+      expect(
+        resolveActiveReferenceCopyTarget({
+          activeSurface,
+          panelEnvironmentId: envId,
+          thread: { ...thread, pullRequests: [linkedPr] },
+        }),
+      ).toBeNull();
+    }
+  });
+
   it("copies side chat and linked thread references when open in the right panel", () => {
+    using _enabled = vi.spyOn(visibility, "VIBEBOSS_THREAD_LINK_COPY", "get").mockReturnValue(true);
     expect(
       resolveActiveReferenceCopyTarget({
         activeSurface: {
@@ -282,7 +310,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
       }),
     ).toMatchObject({
       kind: "thread",
-      value: "https://app.t3.codes/threads/env-1/side-1",
+      value: "t3-thread://v2/env-1/side-1",
       description: "Side investigation",
       successTitle: "Thread copied",
     });
@@ -302,13 +330,14 @@ describe("resolveActiveReferenceCopyTarget", () => {
       }),
     ).toMatchObject({
       kind: "thread",
-      value: "https://app.t3.codes/threads/env-2/remote-1",
+      value: "t3-thread://v2/env-2/remote-1",
       description: "Remote thread",
       successTitle: "Thread copied",
     });
   });
 
   it("preserves thread and linked PR fallback when the right panel is closed", () => {
+    using _enabled = vi.spyOn(visibility, "VIBEBOSS_THREAD_LINK_COPY", "get").mockReturnValue(true);
     expect(
       resolveActiveReferenceCopyTarget({
         activeSurface: null,
@@ -316,7 +345,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
       }),
     ).toMatchObject({
       kind: "thread",
-      value: "https://app.t3.codes/threads/env-1/thread-1",
+      value: "t3-thread://v2/env-1/thread-1",
     });
 
     expect(

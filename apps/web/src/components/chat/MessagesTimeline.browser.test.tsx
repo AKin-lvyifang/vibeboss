@@ -1309,6 +1309,7 @@ describe("MessagesTimeline messages", () => {
     );
     await userEvent.hover(page.getByText("A finished message.", { exact: true }));
     const button = await vi.waitFor(() => screen.button(row.action));
+    if (row.role === "user") expect(screen.buttons("Copy prompt link")).toHaveLength(0);
     const actions = button.closest<HTMLElement>(".transition-opacity")!;
     await expect.element(actions).toHaveStyle({ opacity: "1" });
 
@@ -1902,7 +1903,8 @@ describe("MessagesTimeline automation prompts", () => {
       (anchor) => anchor.textContent === "Open automation",
     );
     expect(link?.getAttribute("href")).toContain(`taskId=${TASK_ID}`);
-    expect(screen.buttons(/copy/i)).not.toHaveLength(0);
+    expect(screen.buttons("Copy message")).toHaveLength(1);
+    expect(screen.buttons("Copy prompt link")).toHaveLength(0);
   });
 });
 
