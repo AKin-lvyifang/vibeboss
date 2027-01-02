@@ -1,4 +1,5 @@
 import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
+import { ANTIGRAVITY_DOWNLOAD_ERROR } from "@t3tools/shared/vendorCliInstall";
 import * as NodeUtil from "node:util";
 
 type FailureReason = NonNullable<ProviderInstallState["failureReason"]>;
@@ -52,4 +53,19 @@ export function installDiagnostics(output: string, env: NodeJS.ProcessEnv, reaso
     .trim()
     .slice(-2000);
   return { failureReason, ...(logTail ? { logTail } : {}) };
+}
+
+export function antigravityFailureReason(error: {
+  operation: string;
+  detail: string;
+  cause?: unknown;
+}): FailureReason {
+  if (error.detail === ANTIGRAVITY_DOWNLOAD_ERROR) return "network_timeout";
+  const message = error.detail + " " + (error.cause instanceof Error ? error.cause.message : "");
+  if (/ENOSPC|no space left|disk full|MiB of free space/iu.test(message)) return "disk_full";
+  if (/checksum|size limit/iu.test(message)) return "checksum";
+  if (/ENOENT|not found|missing executable/iu.test(message)) return "missing_executable";
+  if (classify(message) === "permission_denied") return "permission_denied";
+  if (error.operation === "verify") return "startup_failed";
+  return "other";
 }

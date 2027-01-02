@@ -60,6 +60,29 @@ const driverLayer = Layer.mergeAll(
 
 const decode = Schema.decodeSync(AcpRegistrySettings);
 const instanceId = ProviderInstanceId.make("local-provider");
+const healthyDeepSeek = Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+  ...catalog,
+  resolve: () =>
+    Effect.succeed({
+      distribution: "local" as const,
+      spawn: {
+        command: process.execPath,
+        args: [
+          "-e",
+          `
+              if(process.argv.includes("--version")) console.log("0.4.0");
+              else require("node:readline").createInterface({input:process.stdin}).on("line", line=>{
+                const {id}=JSON.parse(line);
+                console.log(JSON.stringify({jsonrpc:"2.0",id,result:{protocolVersion:1,agentCapabilities:{},authMethods:[]}}));
+              });
+            `,
+          "--",
+          "--version",
+        ],
+        env: {},
+      },
+    }),
+}));
 const dshArgs = ["--profile", "acp"];
 
 it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it) => {
@@ -205,7 +228,7 @@ it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it)
       expected: true,
     },
     { platform: "win32", commandPath: "dsh", commandArgs: dshArgs, expected: true },
-    { platform: "darwin", commandPath: "/custom/dsh", commandArgs: dshArgs, expected: false },
+
     { platform: "darwin", commandPath: "dsh", commandArgs: ["web"], expected: false },
   ] as const)(
     "advertises installation only for preset $commandPath $commandArgs on $platform",
@@ -225,6 +248,102 @@ it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it)
       ),
   );
 
+  it.effect.each(["/custom/bin/dsh", "dsh"])(
+    "keeps %s pending without blocking snapshot reads while startup validation is stalled",
+    (commandPath) =>
+      Effect.gen(function* () {
+        const ready = yield* Deferred.make<void>();
+        const checking = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const instance = yield* local({ commandPath, commandArgs: dshArgs }).pipe(
+          Effect.updateService(ProviderHost.ProviderHost, (host) => ({
+            ...host,
+            awaitServerReady: Deferred.await(ready),
+          })),
+          Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+            ...catalog,
+            resolve: (config, cwd, env) =>
+              config.commandArgs[0] === "--version"
+                ? Deferred.succeed(checking, undefined).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(
+                      Effect.succeed({
+                        distribution: "local" as const,
+                        spawn: {
+                          command: process.execPath,
+                          args: ["-e", "process.exit(0)"],
+                          env: {},
+                        },
+                      }),
+                    ),
+                  )
+                : catalog.resolve(config, cwd, env),
+          })),
+        );
+        const initial = yield* instance.snapshot.getSnapshot.pipe(
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        assert.isFalse(yield* Deferred.isDone(checking));
+        const placeholder = yield* Fiber.join(initial);
+        assert.equal(placeholder.status, "warning");
+        assert.isFalse(placeholder.installed);
+        const result = yield* instance.snapshot.streamChanges.pipe(
+          Stream.filter((s) => s.status === "error"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* Deferred.succeed(ready, undefined);
+        yield* Deferred.await(checking);
+        assert.equal((yield* instance.snapshot.getSnapshot).status, "warning");
+        yield* Deferred.succeed(release, undefined);
+        const done = yield* Fiber.join(result);
+        assert.isTrue(done._tag === "Some" && done.value.setup?.canInstall);
+      }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+  );
+
+  it.effect.each(["/custom/bin/dsh", "C:\\Users\\me\\dsh.cmd"])(
+    "preserves a working custom path %s",
+    (commandPath) =>
+      Effect.gen(function* () {
+        const instance = yield* local({ commandPath, commandArgs: dshArgs }).pipe(healthyDeepSeek);
+        const snapshot = yield* instance.snapshot.refresh;
+        assert.equal(snapshot.installed, true);
+        assert.equal(snapshot.setup?.canInstall, false);
+      }).pipe(
+        Effect.provideService(
+          HostProcess.Platform,
+          commandPath.startsWith("/") ? "darwin" : "win32",
+        ),
+      ),
+  );
+
+  it.effect.each(["dsh", "/custom/bin/dsh", "C:\\Users\\me\\dsh.cmd"])(
+    "offers repair when %s exists but exits before the ACP handshake",
+    (commandPath) =>
+      Effect.gen(function* () {
+        const instance = yield* local({
+          ...acpCliPresetConfig("deepseek", "darwin"),
+          commandPath,
+        }).pipe(
+          Effect.updateService(AcpRegistrySupport.AcpRegistryCatalog, (catalog) => ({
+            ...catalog,
+            resolve: () =>
+              Effect.succeed({
+                distribution: "local" as const,
+                spawn: { command: process.execPath, args: ["-e", "process.exit(0)"], env: {} },
+              }),
+          })),
+        );
+        const snapshot = yield* instance.snapshot.refresh;
+        assert.equal(snapshot.installed, false);
+        assert.equal(snapshot.setup?.canInstall, true);
+      }).pipe(
+        Effect.provideService(
+          HostProcess.Platform,
+          commandPath.startsWith("C:") ? "win32" : "darwin",
+        ),
+      ),
+  );
   it.effect.each([
     { code: 401, expected: "unauthenticated" },
     { code: 503, expected: "unknown" },
@@ -246,6 +365,7 @@ it.layer(driverLayer, { excludeTestServices: true })("VibeBoss ACP driver", (it)
         if (code !== 200) assert.strictEqual(result.status, "warning");
         assert.notInclude(JSON.stringify(result), "test-key");
       }).pipe(
+        healthyDeepSeek,
         Effect.provideService(SpawnExecutableResolution, () => undefined),
         Effect.provideService(
           HttpClient.HttpClient,
@@ -703,7 +823,7 @@ const makeNpmAgents = Effect.fn("test.makeNpmAgents")(function* (
   });
   return {
     workbuddy: yield* create("workbuddy"),
-    deepseek: yield* create("deepseek"),
+    deepseek: yield* create("deepseek").pipe(healthyDeepSeek),
     "qoder-cn": yield* create("qoder-cn"),
   };
 });

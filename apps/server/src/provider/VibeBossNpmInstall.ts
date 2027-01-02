@@ -22,6 +22,41 @@ import { installDiagnostics } from "./VibeBossInstallDiagnostics.ts";
 // Leave time for the process group to stop and its exit to be observed before reporting failure.
 export const installTimeoutMs = Duration.toMillis("15 minutes") - 500;
 
+// npm's fetch-timeout starts after the proxy tunnel and TLS handshake. Observe the
+// pinned Node's request lifecycle from creation, without consuming response streams.
+// Only the private npm command gets this preload, never its install scripts or dsh.
+const monitor =
+  "--import=data:text/javascript," +
+  encodeURIComponent(`
+  import { subscribe } from "node:diagnostics_channel";
+  const pending = new Map();
+  let lastData = 0;
+  subscribe("http.client.request.created", ({ request }) => {
+    if (!pending.size) lastData = performance.now();
+    pending.set(request, 0);
+    request.once("close", () => {
+      if (request.res) lastData = performance.now();
+      pending.delete(request);
+    });
+  });
+  setInterval(() => {
+    if (!pending.size) return;
+    const now = performance.now();
+    for (const [request, previous] of pending) {
+      const received = request.socket?.bytesRead ?? 0;
+      if (received > previous) {
+        pending.set(request, received);
+        lastData = now;
+      }
+    }
+    if (lastData === now) process.stdout.write(".");
+    if (now - lastData >= 90000) {
+      console.error("npm network timeout");
+      process.exit(1);
+    }
+  }, 2000).unref();
+`);
+
 const official = "https://registry.npmjs.org";
 const mirror = "https://registry.npmmirror.com";
 const metadata = Schema.Struct({
@@ -57,13 +92,27 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
   return Effect.fn("VibeBossNpmInstall.install")(function* (
     driver: keyof typeof npmCliPackages,
     env: NodeJS.ProcessEnv,
+    runtime?: {
+      readonly node: string;
+      readonly npm: string;
+      readonly prefix: string;
+      readonly lookupOnly?: boolean;
+    },
   ) {
     const name = npmCliPackages[driver];
     const scopeKey = name.split("/")[0] + ":registry";
     let log = "";
     const run = Effect.fn("VibeBossNpmInstall.run")(
       function* (command: string, args: string[]) {
-        const resolved = yield* resolveSpawnCommand(command, args, { env });
+        const monitored = runtime && args[0] === "install";
+        const resolved = runtime
+          ? {
+              command: runtime.node,
+              args:
+                command === "npm" ? [...(monitored ? [monitor] : []), runtime.npm, ...args] : args,
+              shell: false,
+            }
+          : yield* resolveSpawnCommand(command, args, { env });
         const child = yield* spawner.spawn(
           ChildProcess.make(resolved.command, resolved.args, {
             env,
@@ -77,7 +126,17 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
         const [code, output] = yield* Effect.all(
           [
             child.exitCode,
-            collectUint8StreamText({ stream: child.stdout, maxBytes: 8192 }),
+            collectUint8StreamText({
+              stream: monitored
+                ? child.stdout.pipe(
+                    Stream.timeoutOrElse({
+                      duration: "45 minutes",
+                      orElse: () => Stream.fail("timeout" as const),
+                    }),
+                  )
+                : child.stdout,
+              maxBytes: 8192,
+            }),
             child.stderr.pipe(
               Stream.decodeText(),
               Stream.runForEach((chunk) =>
@@ -94,7 +153,7 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
       },
       Effect.scoped,
       (effect, _command, args) =>
-        args[0] === "install" ? effect : effect.pipe(Effect.timeout("15 seconds")),
+        args[0] !== "install" ? effect.pipe(Effect.timeout("15 seconds")) : effect,
     );
 
     const node = yield* run("node", ["--version"]).pipe(Effect.orElseSucceed(() => ""));
@@ -118,6 +177,7 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
       data: typeof metadata.Type,
       registry?: string,
     ) {
+      if (runtime?.lookupOnly) return data.version;
       const range = data.engines?.node?.trim();
       if (range && range !== "*" && !satisfiesSemverRange(node, range)) {
         return {
@@ -131,10 +191,11 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
         "install",
         "-g",
         name + "@" + data.version,
+        ...(runtime ? ["--prefix", runtime.prefix] : []),
         ...(registry ? ["--registry=" + registry] : []),
-        "--fetch-retries=1",
-        // npm streams tarballs with a socket idle timeout. A slow transfer can take several minutes.
-        "--fetch-timeout=60000",
+        ...(runtime
+          ? ["--fetch-retries=0", "--fetch-timeout=2700000"]
+          : ["--fetch-retries=1", "--fetch-timeout=60000"]),
         "--no-audit",
         "--no-fund",
       ]).pipe(Effect.result);
@@ -155,6 +216,20 @@ export const make = Effect.fn("VibeBossNpmInstall.make")(function* () {
             : /\bENOSPC\b|no space left on device/iu.test(log)
               ? NPM_DISK_FULL_ERROR
               : null;
+      if (runtime && message === NPM_DISK_FULL_ERROR)
+        return {
+          phase: "failed" as const,
+          message,
+          ...diagnostics,
+          failureReason: "disk_full" as const,
+        };
+      if (runtime && /\bEINTEGRITY\b/iu.test(log))
+        return {
+          phase: "failed" as const,
+          message: "Package integrity check failed.",
+          ...diagnostics,
+          failureReason: "checksum" as const,
+        };
       if (message) return { phase: "failed" as const, message, ...diagnostics };
       return yield* Effect.fail(result.failure);
     });

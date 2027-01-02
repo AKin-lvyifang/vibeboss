@@ -1,4 +1,5 @@
-import { agentEnvironment, leaseEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
+import { leaseAgentEgress } from "../../vibeboss/VibeBossWindowsProxy.ts";
+import { agentEnvironment, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -1025,7 +1026,7 @@ export const AntigravityDriver: ProviderDriver<
         );
       const { spawn } = yield* prepareSpawn(
         cwd,
-        agentEnvironment(processEnvironment, yield* leaseEgress),
+        agentEnvironment(processEnvironment, yield* leaseAgentEgress("antigravity")),
       );
       const failed = (detail: string, cause?: unknown) =>
         new ProviderSetupError({ instanceId, operation: "start", detail, cause });

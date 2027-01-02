@@ -1,3 +1,4 @@
+import { leaseAgentEgress } from "../../vibeboss/VibeBossWindowsProxy.ts";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -82,7 +83,7 @@ import {
   type AcpAdapterRuntimeInput,
 } from "@t3tools/provider-acp/server/adapter";
 import { AntigravityProviderCapabilities } from "../../provider/acp/AntigravityConfig.ts";
-import { leaseEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
+import { PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import { ensureServiceEgress } from "../../vibeboss/ClaudeEgress.ts";
 
 const ANTIGRAVITY_IDLE_TIMEOUT_MS = 30 * 60_000;
@@ -231,7 +232,7 @@ export function makeAntigravityAcpAdapterFlavor(
             );
       let profileMcpChecked = false;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
-      const route = yield* leaseEgress;
+      const route = yield* leaseAgentEgress("antigravity");
       yield* ensureServiceEgress("antigravity", "https://cloudcode-pa.googleapis.com", route).pipe(
         Effect.mapError(
           (cause) => new EffectAcpErrors.AcpTransportError({ detail: cause.detail, cause }),

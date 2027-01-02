@@ -75,7 +75,7 @@ async function installedOnDisk(environmentId: EnvironmentId, fresh: boolean) {
   const result = await runAtomCommand(
     appAtomRegistry,
     serverEnvironment.refreshProviders,
-    { environmentId, input: { acpPresetsOnly: true, fresh } },
+    { environmentId, input: { acpPresetsOnly: true, agentScanGroup: "others", fresh } },
     fresh ? { reportFailure: true } : QUIET,
   );
   if (result._tag !== "Success") return null;
@@ -124,7 +124,7 @@ export function InstallAgentsPage(props: ActionPageProps) {
 
   const providerOf = (agent: OnboardingAgent) => agentProvider(agent, providers, instances);
   const installed = (agent: OnboardingAgent) =>
-    onDisk?.has(agent.key) ||
+    (agent.key !== "deepseek" && onDisk?.has(agent.key)) ||
     isAgentInstalled(providerOf(agent)) ||
     summary.succeeded.some((install) => install.key === agent.key);
   const remaining = ONBOARDING_AGENTS.filter((agent) => picked.has(agent.key) && !installed(agent));
@@ -177,7 +177,7 @@ export function InstallAgentsPage(props: ActionPageProps) {
     if (!latest) return;
     const missing = remaining.filter(
       (agent) =>
-        !found.has(agent.key) &&
+        (agent.key === "deepseek" || !found.has(agent.key)) &&
         !isAgentInstalled(
           agentProvider(agent, latest.providers, latest.settings.providerInstances),
         ),
@@ -253,7 +253,9 @@ export function InstallAgentsPage(props: ActionPageProps) {
       const hint =
         pending &&
         (problem ??
-          (agent.key === "deepseek" && current?.phase === "running"
+          (agent.key === "deepseek" &&
+          current?.phase === "running" &&
+          current.downloadPercent === undefined
             ? deepSeekInstallHint(gt)
             : null));
       return (
@@ -267,8 +269,8 @@ export function InstallAgentsPage(props: ActionPageProps) {
           </div>
           {hint ? null : pending ? (
             <span className="mut">
-              {summary.indeterminate &&
-              agent.key === "antigravity" &&
+              {(agent.key === "deepseek" ||
+                (summary.indeterminate && agent.key === "antigravity")) &&
               current?.downloadPercent !== undefined ? (
                 `${current.downloadPercent}%`
               ) : (

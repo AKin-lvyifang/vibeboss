@@ -4,6 +4,7 @@ import {
   ProviderDriverKind,
 } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEEPSEEK_CHECKING } from "@t3tools/shared/vendorCliInstall";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { assert, it } from "@effect/vitest";
 
@@ -31,6 +32,29 @@ const makeProvider = (
 });
 
 it.layer(NodeServices.layer)("providerStatusCache", (it) => {
+  it("keeps cached models usable without showing a stale DeepSeek repair action", () => {
+    const acp = ProviderDriverKind.make("acpRegistry");
+    const cachedProvider = makeProvider(acp, {
+      installed: false,
+      status: "error",
+      setup: { canAuthenticate: false, canInstall: true },
+      models: [
+        { slug: "deepseek", name: "DeepSeek", isCustom: false, capabilities: emptyCapabilities },
+      ],
+    });
+    const fallbackProvider = makeProvider(acp, {
+      installed: false,
+      status: "warning",
+      auth: { status: "unknown" },
+      message: DEEPSEEK_CHECKING,
+      setup: { canAuthenticate: false, canInstall: false },
+    });
+    const row = hydrateCachedProvider({ cachedProvider, fallbackProvider });
+    assert.equal(row.status, "warning");
+    assert.isFalse(row.setup?.canInstall);
+    assert.equal(row.models[0]?.slug, "deepseek");
+  });
+
   it("hydrates cached provider status while preserving current settings-derived models", () => {
     const cachedCodex = makeProvider(CODEX_DRIVER, {
       checkedAt: "2026-04-10T12:00:00.000Z",

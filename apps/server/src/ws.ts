@@ -2621,7 +2621,7 @@ export const layerServerConfigWsRpc = (options: {
               return { providers: [] };
             }
             if (input.acpPresetsOnly === true) {
-              const detected = yield* providerInstallation.detectAcpPresets;
+              const detected = yield* providerInstallation.detectAcpPresets(input.agentScanGroup);
               return canManageProviders
                 ? detected
                 : { providers: [], acpPresets: detected.acpPresets ?? [] };
