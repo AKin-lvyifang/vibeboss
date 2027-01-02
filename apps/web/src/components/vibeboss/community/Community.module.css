@@ -302,7 +302,17 @@
   flex: none;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  gap: 4px;
   color: var(--foreground);
+}
+.repoCount b {
+  font-weight: 600;
+}
+.repoCount svg:first-child {
+  margin-right: 1px;
+}
+.repoCount svg:last-child {
+  color: light-dark(#eac54f, #e3b341);
 }
 .repoCount svg {
   flex: none;
@@ -310,8 +320,6 @@
   height: 15px;
 }
 .description .repoCount {
-  color: var(--muted-foreground);
-  gap: 4px;
   font-size: 12px;
 }
 .description .repoCount svg {
@@ -332,9 +340,6 @@
 .repoLink:hover > span:first-child {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.repoLink:hover .repoCount {
-  color: inherit;
 }
 .name > span:first-child {
   font-weight: 500;
