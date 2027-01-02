@@ -57,6 +57,7 @@ export interface ConnectorFacts {
   readonly origin: string | null;
   readonly protocol: string | null;
   readonly connectedOrConfiguredAt: Effect.Effect<number>;
+  readonly tunnelChanged: Effect.Effect<boolean>;
 }
 
 export type ConnectorProcessState = "running" | "stopped" | "srv-failed";
@@ -859,7 +860,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
               Effect.andThen(Effect.all([Ref.get(activeRef), Clock.currentTimeMillis])),
               Effect.tap(([active, now]) =>
                 active === connector
-                  ? Ref.update(connectedOrConfiguredAtRef, (at) => Math.max(at, now))
+                  ? Ref.update(connectedOrConfiguredAtRef, (at) => Math.max(at + 1, now))
                   : Effect.void,
               ),
               // Covers our forced HTTP/2 and cloudflared's own fallback under `auto`. A connector
@@ -1187,6 +1188,9 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
     );
 
   const inspectConnector = Effect.gen(function* () {
+    const connectedOrConfiguredAt = Ref.get(connectedOrConfiguredAtRef);
+    const inspectedAt = yield* connectedOrConfiguredAt;
+    const tunnelChanged = Effect.map(connectedOrConfiguredAt, (at) => at !== inspectedAt);
     const active = yield* Ref.get(activeRef);
     if (!active || !(yield* active.child.isRunning.pipe(Effect.orElseSucceed(() => false)))) {
       return null;
@@ -1200,7 +1204,8 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
         hostname: null,
         origin: null,
         protocol,
-        connectedOrConfiguredAt: Ref.get(connectedOrConfiguredAtRef),
+        connectedOrConfiguredAt,
+        tunnelChanged,
       } satisfies ConnectorFacts;
     }
     const metricsUrl = `http://${yield* Deferred.await(active.metricsAddress)}`;
@@ -1227,7 +1232,8 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
       exclusiveIngress,
       origin: hostnameRule?.service ?? null,
       protocol,
-      connectedOrConfiguredAt: Ref.get(connectedOrConfiguredAtRef),
+      connectedOrConfiguredAt,
+      tunnelChanged,
     } satisfies ConnectorFacts;
   });
 

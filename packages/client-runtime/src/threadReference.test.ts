@@ -7,7 +7,7 @@ import {
 import { threadLinkContextReferences } from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveThreadReferenceCopyTarget } from "./threadReference.ts";
+import { resolveThreadReferenceCopyTarget, threadChipCopyTarget } from "./threadReference.ts";
 
 const thread = {
   threadRef: { environmentId: EnvironmentId.make("env-1"), threadId: ThreadId.make("thread-1") },
@@ -24,6 +24,16 @@ const crossRepositoryPullRequest: ThreadPullRequestLink = {
   snapshot: null,
   stack: null,
 };
+
+it("pastes a thread with punctuation as its original chip without falling back to a hosted URL", () => {
+  const ref = { ...thread.threadRef, threadId: ThreadId.make("thread:mcp:review(1):0") };
+  const target = threadChipCopyTarget(ref, thread.title, null);
+  expect(target.value).toMatch(/^t3-thread:\/\/v2\/env-1\//);
+  const records = target.fragment!.records;
+  expect(threadLinkContextReferences(target.value, records, () => undefined).records).toEqual(
+    records,
+  );
+});
 
 describe("resolveThreadReferenceCopyTarget", () => {
   it("prefers the open panel pull request over the thread pull request", () => {

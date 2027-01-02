@@ -12,22 +12,24 @@ export const CursorProviderCapabilities = {
     canCreateEmptyThread: true,
     canReadThreadSnapshot: true,
     canRollbackThread: true,
-    canForkThread: false,
-    canForkFromTurn: false,
+    canForkThread: true,
+    canForkFromTurn: true,
+    canForkWhileSourceRunning: true,
     canForkFromSubagentThread: false,
     exposesNativeThreadId: true,
   },
   turns: {
+    supportsNativeGoals: true,
     exposesNativeTurnId: true,
     emitsTurnStarted: true,
     emitsTurnCompleted: true,
     supportsInterrupt: true,
     supportsNativeResume: true,
     supportsActiveSteering: true,
-    // A steer can move a foreground subagent to the background. Mailbox wakes
-    // stay queued so a notification does not cut into the live turn.
+    // A steer moves a running command to the background. Cursor's own subagents hold it instead,
+    // for up to five minutes. Mailbox wakes stay queued so a notification does not cut into the
+    // live turn.
     activeSteeringInterruptsTools: true,
-    activeSteeringAcceptsAttachments: false,
     supportsSteeringByInterruptRestart: true,
     supportsQueuedMessages: true,
     terminalStatusQuality: "strong",
@@ -49,13 +51,13 @@ export const CursorProviderCapabilities = {
     supportsBackgroundWait: true,
   },
   approvals: {
-    supportsCommandApproval: false,
-    supportsFileReadApproval: false,
-    supportsFileChangeApproval: false,
+    supportsCommandApproval: true,
+    supportsFileReadApproval: true,
+    supportsFileChangeApproval: true,
     supportsApplyPatchApproval: false,
     approvalsHaveNativeRequestIds: false,
-    approvalCallbacksAreLiveOnly: false,
-    approvalsCanOriginateFromSubagents: false,
+    approvalCallbacksAreLiveOnly: true,
+    approvalsCanOriginateFromSubagents: true,
   },
   planning: {
     emitsPlanUpdated: true,
@@ -99,3 +101,9 @@ export const CursorProviderCapabilities = {
     enforcement: "native",
   },
 } satisfies OrchestrationV2ProviderCapabilities;
+
+// The extra question tool also adds its schema to the model's input.
+export const cursorCapabilities = (extraContext: boolean) => ({
+  ...CursorProviderCapabilities,
+  planning: { ...CursorProviderCapabilities.planning, supportsStructuredQuestions: extraContext },
+});

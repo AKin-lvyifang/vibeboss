@@ -199,7 +199,7 @@ const config: ExpoConfig = {
   slug: "vibeboss",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.3",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.4",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
@@ -410,6 +410,7 @@ const config: ExpoConfig = {
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidEdgeToEdgeBars.cjs",
     "./plugins/withAndroidInputBackground.cjs",
+    "./plugins/withAndroidScrollView.cjs",
     "./plugins/withAndroidLayoutDirection.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",
     "./plugins/withAndroidModernAlertDialog.cjs",

@@ -1110,6 +1110,20 @@ function makeLocalCommandHarness(input: {
           getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
           getThreadRecords,
           getTurnStartContext,
+          getProviderWakeUpIds: (id, messageIds) =>
+            Effect.succeed(
+              new Set(
+                projection.messages
+                  .filter(
+                    (message) =>
+                      message.threadId === id &&
+                      messageIds.includes(message.id) &&
+                      message.createdBy === "agent" &&
+                      message.creationSource === "provider",
+                  )
+                  .map((message) => message.id),
+              ),
+            ),
           getTurnItem: () => Effect.succeed(null),
           getInheritedBackgroundTurnItems,
           getThread,

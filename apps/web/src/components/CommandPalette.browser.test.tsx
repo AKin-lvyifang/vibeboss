@@ -1,4 +1,6 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { decodeComposerContextClipboardHtml } from "@t3tools/shared/composerContextClipboard";
+import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -338,4 +340,59 @@ describe("CommandPalette open intents", () => {
     expect(entities.handleNewThread).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(opens));
   });
+
+  it.each([
+    ["MacIntel", "Meta"],
+    ["Linux x86_64", "Control"],
+  ])(
+    "%s copy prefers selected search text over the highlighted thread",
+    async (platform, modifier) => {
+      using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+      // Its linked PR must not replace the thread the user picked.
+      setupThreadWithLinkedPullRequest();
+      const others = makeSearchableThreads(2);
+      const picked = { ...entities.threads[0]!, title: "alpha linked" };
+      entities.threads = [...others, picked];
+      entities.activeThread = others[0];
+      using write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+      await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+      openCommandPalette({ query: "alpha" });
+      const linked = page.getByRole("option", { name: /alpha linked/ });
+      await linked.hover();
+      await expect.element(linked).toHaveAttribute("data-active");
+      await expect.element(page.getByText("Copy thread", { exact: true })).toBeVisible();
+      const input = page.getByRole("combobox").element() as HTMLInputElement;
+
+      input.setSelectionRange(1, 1);
+      await userEvent.keyboard("{Shift>}{ArrowRight>3/}{/Shift}");
+      await expect.element(page.getByText("Copy thread", { exact: true })).not.toBeInTheDocument();
+      const copy = new KeyboardEvent("keydown", {
+        key: "c",
+        metaKey: modifier === "Meta",
+        ctrlKey: modifier === "Control",
+        bubbles: true,
+        cancelable: true,
+      });
+      expect(input.dispatchEvent(copy)).toBe(true);
+      expect(window.getSelection()?.toString()).toBe("lph");
+      expect(write).not.toHaveBeenCalled();
+      expect(useCommandPaletteStore.getState().open).toBe(true);
+
+      await userEvent.keyboard("{ArrowRight}");
+      await expect.element(page.getByText("Copy thread", { exact: true })).toBeVisible();
+      await userEvent.keyboard(`{${modifier}>}c{/${modifier}}`);
+      await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+      const copied = write.mock.calls[0]![0][0]!;
+      const text = await (await copied.getType("text/plain")).text();
+      expect(text).not.toContain("t3.codes");
+      const ref = { environmentId: picked.environmentId, threadId: picked.id };
+      expect(parseThreadLinkHref(text)).toEqual(ref);
+      const html = await (await copied.getType("text/html")).text();
+      expect(decodeComposerContextClipboardHtml(html)?.records).toEqual([
+        expect.objectContaining({ kind: "thread", ...ref, title: picked.title }),
+      ]);
+      expect(useCommandPaletteStore.getState().open).toBe(false);
+    },
+  );
 });

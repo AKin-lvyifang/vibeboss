@@ -1,5 +1,6 @@
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   type EnvironmentCatalogState,
   enabledEnvironmentIds,
@@ -19,6 +20,7 @@ import {
 import { isBranchPullRequestLinkedElsewhere } from "@t3tools/client-runtime/thread-pull-requests";
 import {
   createEnvironmentRpcQueryAtomFamily,
+  type AtomCommand,
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -27,6 +29,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -50,11 +53,41 @@ export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
 );
-export const threadEnvironment = createThreadEnvironmentAtoms(
+const threadCommands = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
   threadFamilies.snapshotAtom,
   environmentShell.commandHistoryAtom,
 );
+type Triage = "settle" | "unsettle" | "snooze" | "unsnooze" | "pin";
+/** The last one sent in each thread, until its reply. */
+const pendingTriages = new Map<string, { readonly action: Triage }>();
+/** False once another press came in between: settle, un-settle or pin, settle must all be sent. */
+export const isLatestPendingTriage = (thread: ScopedThreadRef, action: Triage) =>
+  pendingTriages.get(scopedThreadKey(thread))?.action === action;
+const triage = <Input extends { readonly threadId: ThreadId }, A, E>(
+  action: Triage,
+  command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: Input }, A, E>,
+): typeof command => ({
+  ...command,
+  run: (registry, target) => {
+    const key = scopedThreadKey({ ...target, threadId: target.input.threadId });
+    const press = { action };
+    pendingTriages.set(key, press);
+    const clear = Effect.sync(() => {
+      if (pendingTriages.get(key) === press) pendingTriages.delete(key);
+    });
+    return command.run(registry, target).pipe(Effect.ensuring(clear));
+  },
+});
+export const threadEnvironment = {
+  ...threadCommands,
+  settle: triage("settle", threadCommands.settle),
+  unsettle: triage("unsettle", threadCommands.unsettle),
+  snooze: triage("snooze", threadCommands.snooze),
+  unsnooze: triage("unsnooze", threadCommands.unsnooze),
+  // Pinning un-settles and wakes the thread.
+  pin: triage("pin", threadCommands.pin),
+};
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadStateAtom = environmentThreads.stateAtom;
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
@@ -104,6 +137,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   snapshotAtom: threadEnvironment.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
+  subagentsSourceAtom: environmentThreadDetails.subagentsSourceAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });

@@ -49,6 +49,7 @@ const nitroCopyFiles = [
   "apps/mobile-nitro/src/ui/uikit.ts",
 ];
 const webCopyFiles = [
+  "apps/web/src/composerDraftStore.ts",
   "apps/web/src/lib/telemetryFleet.logic.ts",
   "apps/desktop/src/permissions/macPermissionHelper.html",
   "apps/server/src/speech/signIn.raw.html",

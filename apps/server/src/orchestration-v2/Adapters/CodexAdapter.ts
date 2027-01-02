@@ -60,6 +60,7 @@ import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   isOrchestrationV2WorkActive,
+  TOOL_STOPPED_AWAITING_APPROVAL,
   OrchestrationV2ProviderGoal,
   parseGoalCommand,
   isDelegatedAppThread,
@@ -102,7 +103,7 @@ import {
 } from "@t3tools/contracts/settings";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { userTextOfExpandedCitations } from "@t3tools/shared/assistantCitations";
-import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
+import { matchSkillMentions, SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -588,7 +589,7 @@ function codexSkillMentionText(text: string): string {
 }
 
 function mentionsCodexSkill(text: string, skillNames: ReadonlySet<string>): boolean {
-  return text.matchAll(SKILL_MENTION_PATTERN).some((match) => skillNames.has(match[2] ?? ""));
+  return matchSkillMentions(text).some(({ name }) => skillNames.has(name));
 }
 
 /** A skill named only in a quoted reply is not invoked. Quotes are removed only after a match. */
@@ -1647,6 +1648,8 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   readonly runningWebSearchItems: Map<string, CodexWebSearchItem>;
   // Modern approval requests omit paths; keep the kinds without retaining patch bodies.
   readonly pendingFileChanges: Map<string, PendingFileChange>;
+  /** Items whose approval Stop found unanswered, so they never ran. */
+  stoppedAwaitingApprovalItemIds?: Set<string>;
   readonly messagePhases: Map<string, "commentary" | "partial_answer" | "final_answer">;
   readonly asyncMessageIds: Set<string>;
   readonly finalAnswerItemIds: Set<string>;
@@ -1828,6 +1831,8 @@ type PendingCodexRuntimeRequest =
       readonly type: "approval";
       readonly requestKind: ProviderRequestKind;
       readonly decision: Deferred.Deferred<ProviderApprovalDecision, never>;
+      /** The command or file change that cannot start before this is answered. */
+      readonly gatedItem?: { readonly context: ActiveCodexTurnContext; readonly itemId: string };
     }
   | {
       readonly type: "user_input";
@@ -4074,6 +4079,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               completedAt,
               updatedAt: completedAt,
               type: "command_execution",
+              ...(status === "interrupted" &&
+              context.stoppedAwaitingApprovalItemIds?.has(tracked.id) === true
+                ? { toolNonExecutionKind: TOOL_STOPPED_AWAITING_APPROVAL }
+                : {}),
               input: tracked.command,
               ...(tracked.aggregatedOutput === undefined
                 ? {}
@@ -5732,7 +5741,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               startedAt,
               completedAt,
               updatedAt,
-              ...(item.status === "declined" ? { toolNonExecutionKind: "declined" } : {}),
+              ...(item.status === "declined"
+                ? { toolNonExecutionKind: "declined" }
+                : item.status === "interrupted" &&
+                    context.stoppedAwaitingApprovalItemIds?.has(item.id) === true
+                  ? { toolNonExecutionKind: TOOL_STOPPED_AWAITING_APPROVAL }
+                  : {}),
               type: "file_change",
               fileName: changes[0].path,
               ...(diffStr === undefined ? {} : { diffStr }),
@@ -7738,6 +7752,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 type: "approval",
                 requestKind: "command",
                 decision,
+                // Network and follow-up approvals come from a command that is already running.
+                ...(payload.approvalId == null && payload.networkApprovalContext == null
+                  ? { gatedItem: { context, itemId: payload.itemId } }
+                  : {}),
               });
               return updated;
             });
@@ -7767,6 +7785,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               ),
             );
+            // An answer that lands after an unconfirmed Stop lets the command run after all.
+            context.stoppedAwaitingApprovalItemIds?.delete(payload.itemId);
             if (resolved === "acceptForSession" || resolved === "acceptAlways") {
               allowance.add("command");
             }
@@ -7816,6 +7836,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 type: "approval",
                 requestKind: "file-change",
                 decision,
+                gatedItem: { context, itemId: payload.itemId },
               });
               return updated;
             });
@@ -7846,6 +7867,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ),
             );
             yield* fileChangeApproval(context, payload.itemId, resolved);
+            context.stoppedAwaitingApprovalItemIds?.delete(payload.itemId);
             if (resolved === "acceptForSession" || resolved === "acceptAlways") {
               allowance.add("file-change");
             }
@@ -11176,6 +11198,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               });
               for (const context of interruptTargetContexts) {
                 yield* trackInterruptTarget(context);
+              }
+              const runningCommands = yield* Ref.get(runningCommandItemsByTurn);
+              for (const pending of (yield* Ref.get(pendingRuntimeRequests)).values()) {
+                if (pending.type !== "approval" || pending.gatedItem === undefined) continue;
+                const { context, itemId } = pending.gatedItem;
+                if (!trackedInterruptNativeTurnIds.has(context.nativeTurnId)) continue;
+                // Codex asks again for a command that already ran in the sandbox and failed.
+                const command = runningCommands.get(context.nativeTurnId)?.get(itemId);
+                if (command?.processId !== undefined || command?.aggregatedOutput) continue;
+                (context.stoppedAwaitingApprovalItemIds ??= new Set()).add(itemId);
               }
               const registeredActiveTurns = yield* Ref.get(activeTurns);
               for (const target of interruptTargets) {
