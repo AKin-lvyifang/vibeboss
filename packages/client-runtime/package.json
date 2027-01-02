@@ -109,6 +109,7 @@
     "./provider-update-all": "./src/providerUpdateAll.ts",
     "./vibeboss-demo-panel": "./src/vibebossDemoPanel.ts",
     "./vibeboss-task-cards": "./src/vibebossTaskCards.ts",
+    "./vibeboss-task-archive": "./src/vibebossTaskArchive.ts",
     "./vibeboss-task-card-stats": "./src/vibebossTaskCardStats.ts",
     "./vibeboss-quota-rings": "./src/vibebossQuotaRings.ts",
     "./vibeboss-task-card-text": "./src/vibebossTaskCardText.ts",

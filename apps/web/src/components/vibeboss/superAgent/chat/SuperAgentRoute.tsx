@@ -1,13 +1,16 @@
 import { taskCardKey } from "@t3tools/client-runtime/vibeboss-task-cards";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TaskCardRef } from "@t3tools/contracts/vibebossTaskCards";
+import { useState } from "react";
 
 import { ThreadRouteView } from "~/components/ThreadRouteView";
 import { SidebarInset } from "~/components/ui/sidebar";
-import { TaskCardScope } from "~/components/vibeboss/taskCards/TaskCards";
+import { TaskCardNoticeBar, TaskCardScope } from "~/components/vibeboss/taskCards/TaskCards";
 import { useTaskCardStore } from "~/components/vibeboss/taskCards/taskCardStore";
 import { useLiveTaskCards } from "~/components/vibeboss/taskCards/useLiveTaskCards";
 
 import { SuperAgentProfile } from "../profile/SuperAgentProfile";
+import { useTaskArchive } from "../profile/useTaskArchive";
 import { type SuperAgentComputer, useSuperAgentComputers } from "../superAgentState";
 import { SuperAgentWelcome } from "../welcome/SuperAgentWelcome";
 import { useShownSetup } from "../welcome/superAgentWelcomeState";
@@ -16,18 +19,28 @@ import { useOpenSuperAgent } from "./superAgentOpen";
 
 function ProfilePage({ computer }: { readonly computer: SuperAgentComputer }) {
   const source = useLiveTaskCards(null);
+  const [asked, setAsked] = useState<TaskCardRef | null>(null);
+  const { state } = computer;
+  const archive = useTaskArchive(
+    state?.firstOpenedAt ?? state?.host?.claimedAt ?? null,
+    asked,
+    source.entries,
+  );
   return (
-    <TaskCardScope source={source}>
+    <TaskCardScope source={source} archive={archive}>
       <div className="flex min-h-0 flex-1 flex-col">
         <SuperAgentProfile
           environmentId={computer.environmentId}
-          live={computer.state}
-          onOpenTask={({ environmentId, id }) =>
+          live={state}
+          archive={archive}
+          onOpenTask={(ref) => {
+            setAsked(ref);
             useTaskCardStore.setState({
-              details: { key: taskCardKey(environmentId, id), report: false },
-            })
-          }
+              details: { key: taskCardKey(ref.environmentId, ref.id), report: false },
+            });
+          }}
         />
+        <TaskCardNoticeBar />
       </div>
     </TaskCardScope>
   );

@@ -911,6 +911,137 @@ button.node {
     opacity: 1;
   }
 }
+
+/* A finished task in the Super Agent's profile: on the page itself, without a frame. */
+.archived {
+  --inset: 28px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+
+  &:last-child {
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  }
+  &:hover {
+    background: none;
+  }
+  & .head {
+    margin-inline: -12px;
+    border-radius: 8px;
+
+    &:hover {
+      background: color-mix(in srgb, var(--foreground) 2.6%, transparent);
+    }
+  }
+  & .hit {
+    border-radius: 8px;
+  }
+  & > .section {
+    margin-inline: var(--inset) 0;
+  }
+  & > .tree {
+    margin-inline: calc(var(--inset) - 6px) -6px;
+  }
+}
+.outcome {
+  padding: 2px 0 10px var(--inset);
+  color: color-mix(in srgb, var(--foreground) 90%, var(--card));
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  animation: section-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  & h4 {
+    margin: 10px 0 2px;
+    color: var(--foreground);
+    font-weight: 600;
+    line-height: 22px;
+  }
+}
+@container (max-width: 655px) {
+  .archived {
+    --inset: 0px;
+  }
+}
+.decisions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.7;
+
+  & li {
+    position: relative;
+    padding-left: 14px;
+    overflow-wrap: anywhere;
+  }
+  &:not([data-dated]) li::before {
+    position: absolute;
+    top: 10px;
+    left: 1px;
+    width: 5px;
+    height: 5px;
+    background: var(--info);
+    content: "";
+  }
+  &[data-dated] li {
+    display: flex;
+    gap: 8px;
+    padding: 2px 0;
+  }
+  & time {
+    min-width: 42px;
+    flex: none;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+  & li > span {
+    min-width: 0;
+  }
+  & s {
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    text-decoration-thickness: 1px;
+  }
+}
+.formerToggle {
+  display: inline-flex;
+  height: 22px;
+  cursor: pointer;
+  align-items: center;
+  gap: 1px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  vertical-align: 1px;
+  white-space: nowrap;
+
+  &:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  & svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+.restButton {
+  display: inline-flex;
+  height: 28px;
+  cursor: pointer;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--info-foreground);
+  font-size: 13px;
+
+  &:hover {
+    background: var(--accent);
+  }
+}
 .settle {
   display: grid;
   width: 28px;
@@ -2066,8 +2197,21 @@ button.node {
   .prAction {
     height: 28px;
   }
-  .toggle {
+  .toggle,
+  .formerToggle {
     height: 30px;
+  }
+  .formerToggle {
+    position: relative;
+
+    &::after {
+      position: absolute;
+      inset: -5px -6px;
+      content: "";
+    }
+  }
+  .restButton {
+    height: 38px;
   }
   .tabs > button {
     height: 46px;
@@ -2152,6 +2296,7 @@ button.node {
   .check path,
   .pr svg,
   .section,
+  .outcome,
   .count,
   .noticeBar {
     animation: none !important;

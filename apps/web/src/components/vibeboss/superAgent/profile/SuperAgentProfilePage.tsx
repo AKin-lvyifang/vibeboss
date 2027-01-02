@@ -15,6 +15,7 @@ import { ProfileCard } from "./ProfileCard";
 import { ProfileHistoryDialog, type ProfileHistory } from "./ProfileHistoryDialog";
 import { type PassageSave, ProfileJournal } from "./ProfileJournal";
 import type { RobotAction } from "./robot";
+import type { TaskArchive } from "./StoryChapter";
 import styles from "./SuperAgentProfile.module.css";
 import { useLevelUp } from "./useLevelUp";
 
@@ -36,6 +37,7 @@ export interface SuperAgentProfilePageProps {
   readonly onOpenHistory: () => void;
   /** Opens the task's own details dialog. */
   readonly onOpenTask: (ref: TaskCardRef) => void;
+  readonly archive: TaskArchive;
   /** Null where this connection may only read. */
   readonly onSelectRobot: ((robot: SuperAgentRobot) => void) | null;
   readonly onSavePassage: ((save: PassageSave) => Promise<boolean>) | null;
@@ -105,6 +107,7 @@ export function SuperAgentProfilePage(props: SuperAgentProfilePageProps) {
             onStartEdit={() => perform("think")}
             onSaved={() => perform("send")}
             onOpenTask={props.onOpenTask}
+            archive={props.archive}
           />
         </section>
       </div>

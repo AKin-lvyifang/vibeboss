@@ -40,6 +40,12 @@ export function createSuperAgentAtoms<R, E>(runtime: Atom.AtomRuntime<Environmen
       tag: WS_METHODS.vibebossSuperAgentProfile,
       staleTimeMs: 0,
     }),
+    /** Threads from before the Super Agent. They only change when one is renamed or deleted. */
+    earlierThreads: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:superAgent.earlierThreads",
+      tag: WS_METHODS.vibebossSuperAgentEarlierThreads,
+      staleTimeMs: 5 * 60_000,
+    }),
     taskSettings: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "vibeboss:taskCards.settings",
       tag: WS_METHODS.vibebossTaskCardsSettings,

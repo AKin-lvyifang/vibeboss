@@ -23,6 +23,7 @@ import css from "./taskCards.module.css";
 import { useTaskCardHost } from "./taskCardHost";
 import { TaskDispatchButton, TaskProjectRow } from "./TaskChatCard";
 import { TaskFollowToggle, TaskWaitingButton } from "./TaskPanelCard";
+import { TaskDecisions, useTaskDecisionsTitle } from "./TaskDecisions";
 import { TaskAnswers } from "./TaskPrompt";
 import { TaskPullRequestRow } from "./TaskPullRequestRow";
 import { TaskGateList, TaskStepList } from "./TaskSteps";
@@ -110,6 +111,7 @@ function Details(props: {
   const [reportOpen, setReportOpen] = useState(props.report);
   const host = useTaskCardHost();
   const m = useMessages();
+  const decisionsTitle = useTaskDecisionsTitle();
   const { card } = entry;
   const { online } = host.machine(entry.environmentId);
   const { leadThreadId, status } = card;
@@ -168,6 +170,12 @@ function Details(props: {
                     <TaskGateList entry={entry} card={detail} />
                   </>
                 )
+              )}
+              {detail.decisions !== undefined && detail.decisions.length > 0 && (
+                <>
+                  <h3>{decisionsTitle}</h3>
+                  <TaskDecisions decisions={detail.decisions} full />
+                </>
               )}
               <TaskChanges card={detail} />
               {pullRequests.length > 0 && (

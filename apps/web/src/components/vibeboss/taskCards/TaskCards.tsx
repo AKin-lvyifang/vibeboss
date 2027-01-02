@@ -164,18 +164,25 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
 /** Gives what is inside it cards to draw, and shows the details of the one that is open. */
 export function TaskCardScope(props: {
   readonly source: TaskCardSource;
+  /** Cards that left the lists and can still be opened. They are in no list of `source`. */
+  readonly archive?: Pick<TaskCardSource, "entries" | "details">;
   readonly children: ReactNode;
 }) {
   const { source } = props;
   const host = useTaskCardHostOf(source);
   const details = useTaskCardStore((state) => state.details);
-  const entry = source.entries.find((one) => one.key === details?.key) ?? null;
+  const isOpen = (one: TaskCardEntry) => one.key === details?.key;
+  const entry = source.entries.find(isOpen) ?? props.archive?.entries.find(isOpen) ?? null;
   return (
     <TaskCardHostProvider value={host}>
       {props.children}
       <TaskDetailsDialog
         entry={entry}
-        detail={entry === null ? null : (source.details.get(entry.key) ?? null)}
+        detail={
+          entry === null
+            ? null
+            : (source.details.get(entry.key) ?? props.archive?.details.get(entry.key) ?? null)
+        }
         report={details?.report ?? false}
         onClose={() => useTaskCardStore.setState({ details: null })}
       />

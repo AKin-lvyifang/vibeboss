@@ -1,4 +1,4 @@
-import type { TaskCard } from "@t3tools/contracts/vibebossTaskCards";
+import type { TaskCard, TaskCardSummary } from "@t3tools/contracts/vibebossTaskCards";
 import {
   isTaskCardFinished,
   nextTaskCardLevel,
@@ -35,6 +35,7 @@ import {
   TaskStepPips,
   useTaskProjectName,
 } from "./parts";
+import { TaskDecisions, useTaskDecisionsTitle } from "./TaskDecisions";
 import css from "./taskCards.module.css";
 import { useTaskCardHost } from "./taskCardHost";
 import { TaskPrompt, TaskReworkForm } from "./TaskPrompt";
@@ -129,11 +130,36 @@ function SettleButton({ entry }: { readonly entry: TaskCardEntry }) {
   );
 }
 
+/** How a task in the archive ended, and what the user settled on the way. */
+function Outcome({
+  card,
+  detail,
+}: {
+  readonly card: TaskCardSummary;
+  readonly detail: TaskCard | null;
+}) {
+  const m = useMessages();
+  const title = useTaskDecisionsTitle();
+  const decisions = detail?.decisions ?? [];
+  return (
+    <div className={css.outcome}>
+      <p dir="auto">{taskCardStatusText(card, { resolve: m })}</p>
+      {decisions.length > 0 && (
+        <>
+          <h4>{title}</h4>
+          <TaskDecisions decisions={decisions} />
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The pull requests, the work tree and the footer. */
 function SecondLevel(props: {
   readonly entry: TaskCardEntry;
   readonly detail: TaskCard | null;
   readonly asked: boolean;
+  readonly archived: boolean;
 }) {
   const { entry, detail } = props;
   const host = useTaskCardHost();
@@ -146,7 +172,8 @@ function SecondLevel(props: {
         ? []
         : [card.pullRequest];
   const reworking = host.rework?.key === entry.key;
-  const started = card.leadThreadId !== null || card.startedAt !== null;
+  const { leadThreadId } = card;
+  const started = leadThreadId !== null || card.startedAt !== null;
   return (
     <>
       {pullRequests.map((pullRequest) => (
@@ -196,6 +223,15 @@ function SecondLevel(props: {
           )}
         {card.origin === "lead" && !isTaskCardFinished(card) && <TaskFollowToggle entry={entry} />}
         <div className={css.spring} />
+        {props.archived && leadThreadId !== null && (
+          <Button
+            size="card-foot"
+            variant="ghost-muted"
+            onClick={() => host.openThread(entry, leadThreadId)}
+          >
+            <T>Open thread</T>
+          </Button>
+        )}
         <Button size="card-foot" variant="ghost-muted" onClick={() => host.openDetails(entry)}>
           <T>Task details</T>
         </Button>
@@ -217,6 +253,8 @@ export interface TaskPanelCardProps {
   readonly first?: boolean;
   /** One of the waiting or finished rows, which share a frame and have no status. */
   readonly row?: boolean;
+  /** A row of the archive: says how it ended and what was decided, and has nothing left to settle. */
+  readonly archived?: boolean;
 }
 
 /**
@@ -224,7 +262,8 @@ export interface TaskPanelCardProps {
  * the third closes it. A task that asks nothing opens all the way at once.
  */
 export function TaskPanelCard(props: TaskPanelCardProps) {
-  const { entry, detail, row = false } = props;
+  const { entry, detail, archived = false } = props;
+  const row = archived || (props.row ?? false);
   const gt = useGT();
   const m = useMessages();
   const host = useTaskCardHost();
@@ -242,17 +281,20 @@ export function TaskPanelCard(props: TaskPanelCardProps) {
     reworking,
   });
   const next = nextTaskCardLevel(level, prompt !== null);
-  const reason = row
-    ? !finished || card.pullRequest === null
-      ? taskCardStatusText(card, { resolve: m, formatWhen: host.formatWhen })
-      : null
-    : finished && card.pullRequest === null
-      ? taskCardStatusText(card, { resolve: m })
-      : null;
+  const reason = archived
+    ? null
+    : row
+      ? !finished || card.pullRequest === null
+        ? taskCardStatusText(card, { resolve: m, formatWhen: host.formatWhen })
+        : null
+      : finished && card.pullRequest === null
+        ? taskCardStatusText(card, { resolve: m })
+        : null;
   return (
     <article
       className={cn(
         row ? css.row : css.card,
+        archived && css.archived,
         !host.machine(entry.environmentId).online && css.offline,
       )}
       data-level={level}
@@ -282,7 +324,7 @@ export function TaskPanelCard(props: TaskPanelCardProps) {
           </span>
           {!row ? (
             <TaskStatusBadge entry={entry} />
-          ) : finished ? (
+          ) : archived ? null : finished ? (
             <>
               {card.unread && (
                 <i className={css.unread} role="img" aria-label={gt`Not looked at yet`} />
@@ -333,7 +375,10 @@ export function TaskPanelCard(props: TaskPanelCardProps) {
           )}
         </div>
       )}
-      {level === 2 && <SecondLevel entry={entry} detail={detail} asked={prompt !== null} />}
+      {level === 2 && archived && <Outcome card={card} detail={detail} />}
+      {level === 2 && (
+        <SecondLevel entry={entry} detail={detail} asked={prompt !== null} archived={archived} />
+      )}
     </article>
   );
 }

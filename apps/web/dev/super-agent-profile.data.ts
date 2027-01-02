@@ -66,6 +66,15 @@ export const PROFILE: SuperAgentProfile = {
   },
 };
 
+/** The third chapter's passages as the design for finished tasks shows them. */
+export const STORY = [
+  "双机自动同步：VibeBoss 已在两台电脑实测打通同步，记忆、规则和技能不用再手动搬。",
+  "项目记忆迁移：VibeBoss 完成了 6 个项目的旧记忆迁移和任务、现状整理。",
+  "发版流程升级：VibeBoss 改用 GitHub 打包，首次发布成功，两台电脑均已升级并正常启动。",
+  "首批插件上线：VibeBoss 的白板、Markmap 和 Marp 插件已上架，断网修复也通过了线上验证。",
+  "宣传片制作：DeepSeek-dsh 宣传片已完成并通过验收。",
+].map((text, index) => ({ id: `earlier-${index}`, text, group: "大事" }));
+
 export const FIRST_OPEN: SuperAgentProfile = {
   revision: "0",
   level: { level: 1, points: 0, target: 100 },

@@ -22,7 +22,22 @@ import type { RobotAction } from "../src/components/vibeboss/superAgent/profile/
 import { SuperAgentProfileView } from "../src/components/vibeboss/superAgent/profile/SuperAgentProfile";
 import { refreshTheme } from "../src/hooks/useTheme";
 import catalog from "../src/i18n/translations/zh.json";
-import { CHANGES, failure, FIRST_OPEN, PROFILE, SampleHost } from "./super-agent-profile.data";
+import { TaskCardScope } from "../src/components/vibeboss/taskCards/TaskCards";
+import {
+  archivedEntries,
+  type SampleArchive,
+  SAMPLE_TASK_SOURCE,
+  useSampleArchive,
+} from "./fixtures/taskArchive";
+import { EARLIER } from "../src/components/vibeboss/superAgent/profile/StoryChapter";
+import {
+  CHANGES,
+  failure,
+  FIRST_OPEN,
+  PROFILE,
+  SampleHost,
+  STORY,
+} from "./super-agent-profile.data";
 import draftCatalog from "./super-agent-profile.zh.json";
 
 const query = new URLSearchParams(location.search);
@@ -75,6 +90,27 @@ if (state === "B9-没有任务卡") {
   };
 }
 
+if (state.startsWith("C")) {
+  const story = state === "C5-空的" || state === "C7-正在读" ? [] : STORY;
+  host.profile = { ...PROFILE, finishedCards: 13, chapters: { ...PROFILE.chapters, story } };
+  host.live = { ...host.live, level: { level: 4, points: 73, target: 140 } };
+}
+
+/** What the third chapter holds. The states of B look at the passages that were there before. */
+const ARCHIVES: Readonly<Record<string, SampleArchive>> = {
+  "C3-更早的事": { shown: EARLIER },
+  "C3-更早的事-翻页": { shown: EARLIER, long: true },
+  "C5-空的": { empty: true },
+  "C6-一台没连上": { away: true },
+  "C7-正在读": { status: "loading" },
+  "C7-没读到": { status: "failed" },
+};
+const archiveSample =
+  ARCHIVES[state] ??
+  (state.startsWith("C") || state === "B13-第一次打开-一起做过的事"
+    ? { empty: state.startsWith("B13") }
+    : { shown: EARLIER });
+
 /** Opened as they are, or with the sample data changed above. */
 const RESTING = [
   "B1-浅色",
@@ -96,14 +132,55 @@ const RESTING = [
   "B13-连不上",
   "B13-只能看",
 ];
+/** Opens the finished task with this title. */
+const openCard = (title: string) =>
+  all("article button[aria-expanded]")
+    .find((button) => button.getAttribute("aria-label")?.includes(title))
+    ?.click();
 const openTask = async (index: number) => {
   openChapter(2);
   await rest(100);
   press("[role=tabpanel] button[aria-haspopup=dialog]", index);
 };
 
+const openStory = async (then?: () => void | Promise<void>) => {
+  openChapter(2);
+  await rest(100);
+  await then?.();
+};
+
 /** What to do on the page to reach a state that is not there on opening. */
 const STEPS: Readonly<Record<string, () => void | Promise<void>>> = {
+  "C1-一起做过的事": () => openStory(() => openCard("会话详情加上任务卡")),
+  "C1-月份菜单": () => openStory(() => press("[data-slot=menu-trigger]")),
+  "C2-定过12条": () =>
+    openStory(async () => {
+      openCard("右侧面板定稿");
+      await rest(50);
+      all("article button")
+        .find((button) => /^(还有|\d+ more)/.test(button.innerText))
+        ?.click();
+      await rest(50);
+      for (const button of all("li button[aria-expanded=false]")) button.click();
+      await rest(350);
+      all("article:has(li button)")[0]?.scrollIntoView({ block: "start" });
+    }),
+  "C2-定过12条-收着": () => openStory(() => openCard("右侧面板定稿")),
+  "C2-任务详情": () =>
+    openStory(async () => {
+      openCard("右侧面板定稿");
+      await rest(50);
+      all("article button")
+        .find((button) => /^(任务详情|Task details)$/.test(button.innerText))
+        ?.click();
+    }),
+  "C3-更早的事": () => openStory(() => press("section article > button")),
+  "C3-更早的事-翻页": () => openStory(() => press("section article > button")),
+  "C4-两台电脑": () => openStory(),
+  "C5-空的": () => openStory(),
+  "C6-一台没连上": () => openStory(),
+  "C7-正在读": () => openStory(),
+  "C7-没读到": () => openStory(),
   "B5-升级": () => host.push({ level: { level: 15, points: 11, target: 489 } }, 127),
   "B6-打开": () => press("button[aria-haspopup=dialog][aria-label]", 1),
   "B3-睡觉": () => dress(3),
@@ -200,6 +277,7 @@ function ProfileState() {
         : failure(read);
   return (
     <SuperAgentProfileView
+      archive={useSampleArchive(archiveSample)}
       live={read === "ready" ? host.live : null}
       onOpenTask={(ref) => toastManager.add({ type: "info", title: `onOpenTask ${ref.id}` })}
       source={{
@@ -286,7 +364,9 @@ function DevPage() {
             {state === "机器人" || state in SIDEBAR_ACTIONS ? (
               <RobotState />
             ) : state in STEPS || RESTING.includes(state) ? (
-              <ProfileState />
+              <TaskCardScope source={SAMPLE_TASK_SOURCE} archive={archivedEntries}>
+                <ProfileState />
+              </TaskCardScope>
             ) : (
               <StateList />
             )}

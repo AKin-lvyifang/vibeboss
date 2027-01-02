@@ -26,6 +26,19 @@ export function useTaskDates() {
     chinese ? date.slice(5) : format(date, locale, { month: "short", day: "numeric" });
   return {
     day,
+    /** "2027-01" as 2027 年 1 月. */
+    month: (month: string) =>
+      chinese
+        ? `${month.slice(0, 4)} 年 ${Number(month.slice(5))} 月`
+        : format(`${month}-01`, locale, { year: "numeric", month: "long" }),
+    monthOfYear: (month: string) =>
+      chinese ? `${Number(month.slice(5))} 月` : format(`${month}-01`, locale, { month: "long" }),
+    year: (month: string) =>
+      chinese ? `${month.slice(0, 4)} 年` : format(`${month}-01`, locale, { year: "numeric" }),
+    longDay: (date: string) =>
+      chinese
+        ? `${Number(date.slice(5, 7))} 月 ${Number(date.slice(8))} 日`
+        : format(date, locale, { month: "long", day: "numeric" }),
     weekday: (date: string) => format(date, locale, { weekday: chinese ? "narrow" : "short" }),
     longWeekday: (date: string) => format(date, locale, { weekday: chinese ? "short" : "long" }),
     dayAndWeekday: (date: string) =>

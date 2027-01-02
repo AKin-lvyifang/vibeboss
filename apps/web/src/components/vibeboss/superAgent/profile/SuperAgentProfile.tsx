@@ -21,6 +21,7 @@ import { type EnvironmentQueryView, useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { ProfileChange, ProfileHistory } from "./ProfileHistoryDialog";
 import type { PassageSave } from "./ProfileJournal";
+import type { TaskArchive } from "./StoryChapter";
 import { SuperAgentProfilePage } from "./SuperAgentProfilePage";
 import { superAgentProfileState as atoms } from "./superAgentProfileState";
 
@@ -74,11 +75,13 @@ export function SuperAgentProfile({
   environmentId,
   live,
   onOpenTask,
+  archive,
 }: {
   readonly environmentId: EnvironmentId;
   /** The latest `superAgent.subscribe` value. Null until it arrives. */
   readonly live: SuperAgentState | null;
   readonly onOpenTask: (ref: TaskCardRef) => void;
+  readonly archive: TaskArchive;
 }) {
   const profile = useEnvironmentQuery(atoms.profile({ environmentId, input: {} }));
   const allowed = useAtomValue(atoms.savePassage.permissionAtom(environmentId));
@@ -90,6 +93,7 @@ export function SuperAgentProfile({
     <SuperAgentProfileView
       live={live}
       onOpenTask={onOpenTask}
+      archive={archive}
       source={{
         profile,
         allowed,
@@ -107,10 +111,12 @@ export function SuperAgentProfileView({
   source,
   live,
   onOpenTask,
+  archive,
 }: {
   readonly source: SuperAgentProfileSource;
   readonly live: Pick<SuperAgentState, "robot" | "robotChosen" | "level"> | null;
   readonly onOpenTask: (ref: TaskCardRef) => void;
+  readonly archive: TaskArchive;
 }) {
   const gt = useGT();
   const reason = useFailureReason();
@@ -242,6 +248,7 @@ export function SuperAgentProfileView({
       onRetry={query.refresh}
       onOpenHistory={() => void openHistory()}
       onOpenTask={onOpenTask}
+      archive={archive}
       onSelectRobot={allowed ? (next) => void selectRobot(next) : null}
       onSavePassage={allowed ? save : null}
       onUndo={allowed ? undo : null}

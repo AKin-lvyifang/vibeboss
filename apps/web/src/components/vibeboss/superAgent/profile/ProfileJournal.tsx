@@ -27,6 +27,7 @@ import {
   type TextPiece,
 } from "./profile.logic";
 import { useChapterLabels } from "./profileLabels";
+import { StoryChapter, type TaskArchive } from "./StoryChapter";
 import styles from "./SuperAgentProfile.module.css";
 
 export interface PassageSave {
@@ -249,6 +250,7 @@ export function ProfileJournal({
   onStartEdit,
   onSaved,
   onOpenTask,
+  archive,
 }: {
   /** Null until they arrive. */
   readonly chapters: ProfileChapters | null;
@@ -260,6 +262,7 @@ export function ProfileJournal({
   readonly onStartEdit: () => void;
   readonly onSaved: () => void;
   readonly onOpenTask: (ref: TaskCardRef) => void;
+  readonly archive: TaskArchive;
 }) {
   const gt = useGT();
   const labels = useChapterLabels();
@@ -349,7 +352,7 @@ export function ProfileJournal({
   const emptyText = {
     manner: gt`Nothing here yet. Tell it how you like things done and it writes that down here.`,
     about: gt`Nothing here yet. What it learns about you goes here.`,
-    story: gt`Nothing here yet. Finish something together and it writes that down here.`,
+    story: null,
   }[chapter];
 
   let body: ReactNode;
@@ -367,7 +370,8 @@ export function ProfileJournal({
       <div key={line} aria-hidden className={cn(styles.prose, styles.blank)} />
     ));
   } else if (passages.length === 0) {
-    body = <p className={cn(styles.prose, "cursor-auto")}>{emptyText}</p>;
+    body =
+      emptyText === null ? null : <p className={cn(styles.prose, "cursor-auto")}>{emptyText}</p>;
   } else {
     body = groupPassages(passages).map((group) => (
       <section key={group.at} className={styles.group}>
@@ -418,7 +422,10 @@ export function ProfileJournal({
         tabIndex={-1}
         className={styles.entry}
         data-turned={turned ? "" : undefined}
-        aria-busy={chapters === null && problem === null}
+        aria-busy={
+          chapter === "story" ? archive.status === "loading" : chapters === null && problem === null
+        }
+        data-touch-controls
       >
         {chapter === "about" && passages.length > 0 && problem === null ? (
           <div className={styles.share}>
@@ -426,7 +433,18 @@ export function ProfileJournal({
             {gt`All agents can read this`}
           </div>
         ) : null}
-        {body}
+        {chapter === "story" ? (
+          <StoryChapter
+            archive={archive}
+            passages={body}
+            onShow={(month) => {
+              entryRef.current?.scrollTo({ top: 0 });
+              archive.onShow(month);
+            }}
+          />
+        ) : (
+          body
+        )}
       </Tabs.Panel>
       <Footer chapter={chapter} turned={turned} />
     </Tabs.Root>
