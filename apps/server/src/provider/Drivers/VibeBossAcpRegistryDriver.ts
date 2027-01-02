@@ -129,7 +129,7 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
         catalog,
         config,
         home,
-        saved ? yield* mergeProviderInstanceEnvironment(input.environment, env) : env,
+        saved || deepSeek ? yield* mergeProviderInstanceEnvironment(input.environment, env) : env,
       ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
       "5 minutes",
     );

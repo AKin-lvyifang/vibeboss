@@ -464,7 +464,12 @@ describe("DeepSeek private installation", () => {
         if (process.argv[2] === "config") {
           console.log("registry=https://registry.npmjs.org/");
           console.log("@deepseek-ai:registry=undefined");
-        } else {
+        } else if (process.argv[2] === "ci") {
+          const directory = process.argv[process.argv.indexOf("--prefix")+1];
+          const tree = JSON.parse(fs.readFileSync(directory + "/package-lock.json","utf8"));
+          delete tree.packages[""];
+          fs.mkdirSync(directory + "/node_modules",{recursive:true});
+          fs.writeFileSync(directory + "/node_modules/.package-lock.json",JSON.stringify(tree));
           const registry = process.argv.find(arg => arg.startsWith("--registry="));
           const first = !fs.existsSync("first");
           fs.writeFileSync(first ? "first" : "second", registry);
@@ -514,6 +519,65 @@ describe("DeepSeek private installation", () => {
         ["--registry=https://registry.npmjs.org", "--registry=https://registry.npmmirror.com"],
       );
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("retries a broken tarball and never rebuilds an incomplete platform tree", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const npm = home + "/npm.mjs";
+      yield* fs.writeFileString(
+        npm,
+        `
+        import fs from "node:fs";
+        const [action, ...args] = process.argv.slice(2);
+        if (action === "config") {
+          console.log("registry=https://registry.npmjs.org/");
+          console.log("@deepseek-ai:registry=undefined");
+        } else if (action === "ci" && args.includes("--ignore-scripts")) {
+          const directory = args[args.indexOf("--prefix") + 1];
+          const lock = JSON.parse(fs.readFileSync(directory + "/package-lock.json","utf8"));
+          const pkg = lock.packages["node_modules/@deepseek-ai/dsh"];
+          fs.appendFileSync("attempts",new URL(pkg.resolved).hostname + " ");
+          if (pkg.resolved.startsWith("https://registry.npmmirror.com/")) {
+            console.error("npm error code EINTEGRITY");
+            process.exit(1);
+          }
+          // npm ci can exit successfully after dropping a damaged optional dependency.
+          delete lock.packages[""];
+          delete lock.packages["node_modules/@vscode/ripgrep-win32-x64"];
+          fs.mkdirSync(directory + "/node_modules",{recursive:true});
+          fs.writeFileSync(directory + "/node_modules/.package-lock.json",JSON.stringify(lock));
+        } else fs.writeFileSync("ran", action);
+      `,
+      );
+      const install = yield* VibeBossNpmInstall.make().pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            assert.equal(request.method, "HEAD");
+            return Effect.succeed(HttpClientResponse.fromWeb(request, new Response()));
+          }),
+        ),
+      );
+      const result = yield* install(
+        "deepseek",
+        { HOME: home, USERPROFILE: home },
+        { node: process.execPath, npm, prefix: home },
+      );
+      assert.equal(
+        (yield* fs.readFileString(home + "/attempts")).trim(),
+        "registry.npmmirror.com registry.npmjs.org",
+      );
+      assert.deepInclude(result, { phase: "failed", failureReason: "checksum" });
+      assert.isFalse(yield* fs.exists(home + "/ran"));
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.Architecture, "x64"),
+      Effect.scoped,
+      Effect.provide(testLayer),
+    ),
   );
 
   it.effect("can cancel DeepSeek immediately and start a new operation", () =>

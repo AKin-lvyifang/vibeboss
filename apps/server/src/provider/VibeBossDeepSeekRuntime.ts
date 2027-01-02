@@ -21,7 +21,7 @@ export const makeDeepSeekPaths = Effect.gen(function* () {
   const files = (prefix: string) => {
     const modules = path.join(prefix, windows ? "" : "lib", "node_modules");
     const bin = windows ? prefix : path.join(prefix, "bin");
-    const dir = path.join(modules, "@deepseek-ai", "dsh");
+    const dir = path.join(prefix, "dsh", "node_modules", "@deepseek-ai", "dsh");
     return {
       prefix,
       bin,

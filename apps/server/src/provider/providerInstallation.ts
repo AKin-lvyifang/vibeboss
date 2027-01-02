@@ -343,7 +343,12 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
           ...acpCliPresetConfig(preset, platform),
           commandArgs: ["--version"],
         });
-        const resolveVersionCommand = catalog.resolve(config, home, env).pipe(
+        // Resolve and test dsh with the instance's PATH. Keep npm on the host environment.
+        const probeEnv =
+          preset === "deepseek" && (platform === "darwin" || platform === "win32")
+            ? yield* mergeProviderInstanceEnvironment(entry?.environment, env)
+            : env;
+        const resolveVersionCommand = catalog.resolve(config, home, probeEnv).pipe(
           Effect.scoped,
           Effect.map(({ spawn }) => spawn),
           Effect.orElseSucceed(() => undefined),

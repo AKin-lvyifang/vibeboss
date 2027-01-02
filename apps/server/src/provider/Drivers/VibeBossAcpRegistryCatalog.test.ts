@@ -60,7 +60,7 @@ describe("VibeBoss ACP catalog", () => {
           const script = path.join(
             root,
             release,
-            windows ? "" : "lib",
+            "dsh",
             "node_modules/@deepseek-ai/dsh/lib/bin.js",
           );
           for (const file of [node, script]) {

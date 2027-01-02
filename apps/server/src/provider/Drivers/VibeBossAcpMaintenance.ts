@@ -1,3 +1,4 @@
+import { deepSeekVersion } from "../VibeBossDeepSeekPackages.ts";
 import * as DeepSeek from "../VibeBossDeepSeekInstallation.ts";
 import {
   ProviderDriverKind,
@@ -437,10 +438,7 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
               installationId,
               commandPath: installationId,
               packageName: packages.deepseek.name,
-              latestVersionCacheKey: installationId,
-              requireVerifiedLatestVersion: true,
-              latestVersion: null,
-              lookupLatestVersion: deepSeek.latest(hostEnv),
+              latestVersion: deepSeekVersion,
               managedUpdate: {
                 lockKey: installationId,
                 run: () =>
