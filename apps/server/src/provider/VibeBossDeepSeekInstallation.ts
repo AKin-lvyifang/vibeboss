@@ -275,6 +275,18 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
         }),
       );
       yield* report?.({ phase: "extracting", downloadedBytes: 0, totalBytes: null }) ?? Effect.void;
+      // Windows can read long files, but npm starts cmd.exe with each dependency as
+      // its working directory. Keep that directory below MAX_PATH for dsh's postinstall.
+      const helper = path.join(
+        staging,
+        "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-subprocess-local",
+      );
+      const unpack =
+        windows && helper.length >= 260
+          ? path.resolve(
+              yield* fs.makeTempDirectoryScoped({ directory: path.join(home, ".vibeboss") }),
+            )
+          : staging;
       const extractTar = Effect.gen(function* () {
         const tar = yield* spawner.spawn(
           ChildProcess.make(
@@ -301,7 +313,7 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
       });
       yield* (
         windows
-          ? extractWindowsNode(archive, staging, release + "/").pipe(
+          ? extractWindowsNode(archive, unpack, release + "/").pipe(
               Effect.provideService(FileSystem.FileSystem, fs),
               Effect.provideService(Path.Path, path),
             )
@@ -317,11 +329,17 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
       yield* (
         report?.({ phase: "downloading", downloadedBytes: 0, totalBytes: null }) ?? Effect.void
       );
-      const failure = yield* runNpm(runtime, env);
+      const failure = yield* runNpm(paths.files(unpack), env);
       if (failure && typeof failure !== "string") {
         if ("requiredNodeVersion" in failure || failure.failureReason === "missing_node_or_npm")
           return yield* Effect.fail(startup);
         return yield* Effect.fail(failure);
+      }
+      // Publish only after checking the final paths. An interrupted move leaves the old version active.
+      if (unpack !== staging) {
+        for (const name of yield* fs.readDirectory(unpack)) {
+          yield* fs.rename(path.join(unpack, name), path.join(staging, name));
+        }
       }
       yield* report?.({ phase: "verifying", downloadedBytes: 0, totalBytes: null }) ?? Effect.void;
       if (!(yield* fs.exists(runtime.script)))
