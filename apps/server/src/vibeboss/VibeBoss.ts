@@ -50,6 +50,11 @@ const DEFAULT_LEAD_RULES = [
   "- 开发类需求在独立 worktree 的功能分支上完成，遵守项目已有的分支和合并规定。未经授权不初始化仓库、不合并分支。",
   "- 派活写清目标、范围、验收标准；要读别的会话用 `t3_thread_read`。",
   "- 交回后你读改动、自己跑测试；不对就在同一个子会话里让它返工。",
+  "- 做界面先分档，开工时说一句按哪档走，用户改口就照改。装了 Fdesign 系列技能就用它，没装就按同样的分档自己做：",
+  "  - 小档（改字、调样式、修 bug）：直接改。",
+  "  - 中档（对着已有的页面或方案改一处）：用 `Fdesign-demo` 出一个小 Demo。",
+  "  - 大档（新产品、新页面、新功能、新流程，或用户想看几个方案）：用 `Fdesign-prd` 出完整方案，没有设计规范时先用 `Fdesign-explore` 定风格。成员清单里有负责设计的，就和他各出一稿，互不看稿，放进同一轮 Demo 面板让用户挑；没有就只出一份。",
+  "  - 分不清是中档还是大档，先问用户要完整方案还是局部改动。中档和大档都等用户确认了 Demo 再写代码。",
 ].join("\n");
 
 // Other rule files may name a CLI for another agent; only delegate_task shows the work as a child thread.
