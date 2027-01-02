@@ -37,7 +37,6 @@ import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settin
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
 import { Route as ChatSettingsToolsRouteImport } from './routes/_chat.settings.tools'
 import { Route as ChatSettingsThreadsRouteImport } from './routes/_chat.settings.threads'
-import { Route as ChatSettingsTaskCardsRouteImport } from './routes/_chat.settings.task-cards'
 import { Route as ChatSettingsSuperAgentRouteImport } from './routes/_chat.settings.super-agent'
 import { Route as ChatSettingsStorageRouteImport } from './routes/_chat.settings.storage'
 import { Route as ChatSettingsSourceControlRouteImport } from './routes/_chat.settings.source-control'
@@ -210,11 +209,6 @@ const ChatSettingsToolsRoute = ChatSettingsToolsRouteImport.update({
 const ChatSettingsThreadsRoute = ChatSettingsThreadsRouteImport.update({
   id: '/threads',
   path: '/threads',
-  getParentRoute: () => ChatSettingsRoute,
-} as any)
-const ChatSettingsTaskCardsRoute = ChatSettingsTaskCardsRouteImport.update({
-  id: '/task-cards',
-  path: '/task-cards',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
 const ChatSettingsSuperAgentRoute = ChatSettingsSuperAgentRouteImport.update({
@@ -440,7 +434,6 @@ export interface FileRoutesByFullPath {
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
   '/settings/super-agent': typeof ChatSettingsSuperAgentRoute
-  '/settings/task-cards': typeof ChatSettingsTaskCardsRoute
   '/settings/threads': typeof ChatSettingsThreadsRoute
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
@@ -502,7 +495,6 @@ export interface FileRoutesByTo {
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
   '/settings/super-agent': typeof ChatSettingsSuperAgentRoute
-  '/settings/task-cards': typeof ChatSettingsTaskCardsRoute
   '/settings/threads': typeof ChatSettingsThreadsRoute
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
@@ -566,7 +558,6 @@ export interface FileRoutesById {
   '/_chat/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/_chat/settings/storage': typeof ChatSettingsStorageRoute
   '/_chat/settings/super-agent': typeof ChatSettingsSuperAgentRoute
-  '/_chat/settings/task-cards': typeof ChatSettingsTaskCardsRoute
   '/_chat/settings/threads': typeof ChatSettingsThreadsRoute
   '/_chat/settings/tools': typeof ChatSettingsToolsRoute
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
@@ -630,7 +621,6 @@ export interface FileRouteTypes {
     | '/settings/source-control'
     | '/settings/storage'
     | '/settings/super-agent'
-    | '/settings/task-cards'
     | '/settings/threads'
     | '/settings/tools'
     | '/settings/voice'
@@ -692,7 +682,6 @@ export interface FileRouteTypes {
     | '/settings/source-control'
     | '/settings/storage'
     | '/settings/super-agent'
-    | '/settings/task-cards'
     | '/settings/threads'
     | '/settings/tools'
     | '/settings/voice'
@@ -755,7 +744,6 @@ export interface FileRouteTypes {
     | '/_chat/settings/source-control'
     | '/_chat/settings/storage'
     | '/_chat/settings/super-agent'
-    | '/_chat/settings/task-cards'
     | '/_chat/settings/threads'
     | '/_chat/settings/tools'
     | '/_chat/settings/voice'
@@ -973,13 +961,6 @@ declare module '@tanstack/react-router' {
       path: '/threads'
       fullPath: '/settings/threads'
       preLoaderRoute: typeof ChatSettingsThreadsRouteImport
-      parentRoute: typeof ChatSettingsRoute
-    }
-    '/_chat/settings/task-cards': {
-      id: '/_chat/settings/task-cards'
-      path: '/task-cards'
-      fullPath: '/settings/task-cards'
-      preLoaderRoute: typeof ChatSettingsTaskCardsRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
     '/_chat/settings/super-agent': {
@@ -1238,7 +1219,6 @@ interface ChatSettingsRouteChildren {
   ChatSettingsSourceControlRoute: typeof ChatSettingsSourceControlRoute
   ChatSettingsStorageRoute: typeof ChatSettingsStorageRoute
   ChatSettingsSuperAgentRoute: typeof ChatSettingsSuperAgentRoute
-  ChatSettingsTaskCardsRoute: typeof ChatSettingsTaskCardsRoute
   ChatSettingsThreadsRoute: typeof ChatSettingsThreadsRoute
   ChatSettingsToolsRoute: typeof ChatSettingsToolsRoute
   ChatSettingsVoiceRoute: typeof ChatSettingsVoiceRoute
@@ -1274,7 +1254,6 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsSourceControlRoute: ChatSettingsSourceControlRoute,
   ChatSettingsStorageRoute: ChatSettingsStorageRoute,
   ChatSettingsSuperAgentRoute: ChatSettingsSuperAgentRoute,
-  ChatSettingsTaskCardsRoute: ChatSettingsTaskCardsRoute,
   ChatSettingsThreadsRoute: ChatSettingsThreadsRoute,
   ChatSettingsToolsRoute: ChatSettingsToolsRoute,
   ChatSettingsVoiceRoute: ChatSettingsVoiceRoute,

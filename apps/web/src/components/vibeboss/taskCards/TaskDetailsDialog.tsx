@@ -116,7 +116,7 @@ function Details(props: {
   const { online } = host.machine(entry.environmentId);
   const { leadThreadId, status } = card;
   const asks = taskCardPrompt(card) !== null;
-  const reworkable = status === "done" && online;
+  const reworkable = status === "done" && online && !host.isHere(entry);
   const offersMore = asks || reworkable || (status === "waiting" && online);
   const pullRequests = detail?.pullRequests ?? [];
   const settable = !isTaskCardFinished(card) && !["draft", "idea", "check"].includes(status);
@@ -253,7 +253,7 @@ function Details(props: {
               size="card"
               variant="outline"
               disabled={!host.may(entry, "rework")}
-              onClick={() => host.setRework({ key: entry.key, text: "" })}
+              onClick={() => host.startRework(entry)}
             >
               <T context="send finished work back">Rework</T>
             </Button>

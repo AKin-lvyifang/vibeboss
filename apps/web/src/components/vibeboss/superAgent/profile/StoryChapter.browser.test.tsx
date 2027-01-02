@@ -126,10 +126,13 @@ const monthOf = ({ finishedAt }: TaskCard) => finishedAt!.slice(0, 7);
 
 /** One per computer for the whole file, as the app keeps its subscription from test to test. */
 const feeds = new Map<EnvironmentId, Queue.Queue<TaskCardEvent>>();
+// Finished cards that were put away are in no live list.
+const NONE_LIVE: TaskCardEvent = { kind: "snapshot", cards: [], threads: [], settledBefore: null };
 
 /** The third chapter in the whole app, with what each of two computers finished. */
 async function openStory(cards: Record<string, TaskCard[]>) {
   await using stack = new AsyncDisposableStack();
+  for (const feed of feeds.values()) Queue.offerUnsafe(feed, NONE_LIVE);
   stack.use(installFakeEnvironment([threadWithHistory(superAgentThreadId, 0)]));
   const asked: { environmentId: EnvironmentId; month?: string | undefined }[] = [];
   const answer = (...args: Parameters<typeof answerRpc>) => stack.use(answerRpc(...args));
@@ -143,8 +146,7 @@ async function openStory(cards: Record<string, TaskCard[]>) {
       Effect.gen(function* () {
         const feed = yield* Queue.unbounded<TaskCardEvent>();
         feeds.set(environmentId, feed);
-        // Finished cards that were put away are in no live list.
-        yield* Queue.offer(feed, { kind: "snapshot", cards: [], threads: [], settledBefore: null });
+        yield* Queue.offer(feed, NONE_LIVE);
         return Stream.fromQueue(feed);
       }),
     ),
@@ -271,7 +273,7 @@ it("reads the month again when a card is finished, written on afterwards or take
   const first = finishedCard("first", "First task", "2026-12-15T04:00:00.000Z");
   const putAway = finishedCard("put-away", "Put away", "2026-12-14T04:00:00.000Z");
   const cards = { [ENVIRONMENT_ID]: [first, putAway], [LAPTOP]: [] as TaskCard[] };
-  const { app, row, push } = await openStory(cards);
+  const { app, story, month, row, push } = await openStory(cards);
   await using _app = app;
   await expect.element(row("First task")).toBeVisible();
 
@@ -289,6 +291,11 @@ it("reads the month again when a card is finished, written on afterwards or take
   // The live list never had this one, so it never said the card was finished.
   cards[ENVIRONMENT_ID] = [renamed];
   push(ENVIRONMENT_ID, { ...putAway, revision: 2, status: "running", finishedAt: null });
+  await expect.element(story.getByRole("heading", { name: "Under way" })).toBeVisible();
+  await expect.element(row("Put away")).toBeVisible();
+  await month.click();
+  await page.getByRole("menuitemradio", { name: /December/ }).click();
+  await expect.element(row("Second task")).toBeVisible();
   await expect.element(row("Put away")).not.toBeInTheDocument();
 });
 

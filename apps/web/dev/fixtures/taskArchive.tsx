@@ -1,9 +1,10 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type {
-  TaskCard,
-  TaskCardDecision,
-  TaskCardKind,
-  TaskCardSize,
+import {
+  type TaskCard,
+  type TaskCardDecision,
+  type TaskCardKind,
+  type TaskCardSize,
+  TaskCardId,
 } from "@t3tools/contracts/vibebossTaskCards";
 import {
   mergeEarlierProjects,
@@ -410,6 +411,15 @@ export interface SampleArchive {
   readonly status?: TaskArchive["status"];
 }
 
+const WORKING: ReadonlyArray<TaskCardEntry> = CARDS.slice(0, 1).map((one) => {
+  const id = TaskCardId.make("working");
+  return {
+    ...one,
+    key: taskCardKey(one.environmentId, id),
+    card: { ...one.card, id, title: "补上列表为空时的提示", status: "running", finishedAt: null },
+  };
+});
+
 export function useSampleArchive(sample: SampleArchive): TaskArchive {
   const [shown, setShown] = useState(sample.shown ?? "2027-01");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -424,9 +434,11 @@ export function useSampleArchive(sample: SampleArchive): TaskArchive {
     retry: () => say("retry"),
     months: mergeFinishedMonths([
       { months: all.map((one) => ({ month: monthOf(one), count: 1 })) },
+      { months: sample.empty ? [] : [{ month: "2027-01", count: WORKING.length }] },
     ]),
     shown,
     onShow: setShown,
+    working: shown === "2027-01" && !sample.empty ? WORKING : [],
     cards: all
       .filter((one) => monthOf(one) === shown)
       .sort((a, b) => b.card.finishedAt!.localeCompare(a.card.finishedAt!)),
@@ -481,6 +493,8 @@ export const SAMPLE_TASK_SOURCE: TaskCardSource = {
   modelName: () => "Opus 5.6",
   formatWhen: (when) => when.slice(11, 16),
   may: () => true,
+  isHere: () => false,
+  writeToLead: () => false,
   openThread: ({ environmentId }, id) => say(`openThread ${environmentId} ${id}`),
   openPullRequest: (_entry, { number }) => say(`openPullRequest #${number}`),
   openView: () => {},

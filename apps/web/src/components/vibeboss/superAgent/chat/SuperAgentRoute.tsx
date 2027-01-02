@@ -1,4 +1,4 @@
-import { taskCardKey } from "@t3tools/client-runtime/vibeboss-task-cards";
+import { type TaskCardEntry, taskCardKey } from "@t3tools/client-runtime/vibeboss-task-cards";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { TaskCardRef } from "@t3tools/contracts/vibebossTaskCards";
 import { useState } from "react";
@@ -26,8 +26,16 @@ function ProfilePage({ computer }: { readonly computer: SuperAgentComputer }) {
     asked,
     source.entries,
   );
+  // The input is in the card's row, and a card another chapter points at may have none.
+  const writeToLead = (entry: TaskCardEntry) => {
+    const { leadThreadId } = entry.card;
+    const inRow = [...archive.working, ...archive.cards].some(({ key }) => key === entry.key);
+    if (inRow || leadThreadId === null) return false;
+    source.openThread(entry, leadThreadId);
+    return true;
+  };
   return (
-    <TaskCardScope source={source} archive={archive}>
+    <TaskCardScope source={{ ...source, writeToLead }} archive={archive}>
       <div className="flex min-h-0 flex-1 flex-col">
         <SuperAgentProfile
           environmentId={computer.environmentId}

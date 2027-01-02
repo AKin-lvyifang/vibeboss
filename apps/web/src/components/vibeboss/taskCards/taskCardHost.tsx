@@ -76,6 +76,10 @@ export interface TaskCardHost {
   /** Writing what is wrong with a card, one card at a time. */
   readonly rework: { readonly key: string; readonly text: string } | null;
   readonly setRework: (rework: { readonly key: string; readonly text: string } | null) => void;
+  /** Takes the user to where they write what is wrong. */
+  readonly startRework: (entry: TaskCardEntry) => void;
+  /** In the task's own conversation, writing to the lead is all it takes to send work back. */
+  readonly isHere: (entry: TaskCardEntry) => boolean;
   readonly openThread: (entry: TaskCardEntry, threadId: ThreadId) => void;
   readonly openPullRequest: (entry: TaskCardEntry, pullRequest: TaskCardPullRequest) => void;
   /** The plan or the designs a question is about. */

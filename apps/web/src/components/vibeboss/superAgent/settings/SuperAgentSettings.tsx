@@ -1,8 +1,9 @@
 import { clockHour } from "@t3tools/client-runtime/vibeboss-super-agent";
 import type { SuperAgentAutoStart } from "@t3tools/contracts/vibebossSuperAgent";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
-import { BrainIcon, ListChecksIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { BrainIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import {
@@ -15,7 +16,9 @@ import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { PHONE_MARGINS, SavingMark, SettingLine, SettingLink, SettingSelect } from "./parts";
 import { SuperAgentDriverIcon, SuperAgentModelSelects } from "./SuperAgentModelSelects";
+import { TaskCardSettings } from "./TaskCardSettings";
 import { type SuperAgentConfig, useSuperAgentConfig } from "./useSuperAgentConfig";
+import { useTaskCardSettings } from "./useTaskCardSettings";
 
 const FROM_HOURS = [21, 22, 23] as const;
 const TO_HOURS = [6, 7, 8] as const;
@@ -23,40 +26,46 @@ const KEEP_PERCENTS = [10, 20, 30, 40] as const;
 const AT_ONCE = [1, 2, 3] as const;
 const PAUSE_AT = [3, 5, 8] as const;
 
-export type SuperAgentSettingsPage = "taskCards" | "environments" | "memory";
+export type SuperAgentSettingsPage = "environments" | "memory";
 
 export function SuperAgentSettings() {
   const navigate = useNavigate();
   const config = useSuperAgentConfig();
+  const taskCards = useTaskCardSettings();
   return (
     <SettingsPageContainer className={PHONE_MARGINS}>
-      <SuperAgentSettingsView
-        config={config}
-        onOpen={(page) => {
-          if (page === "taskCards") void navigate({ to: "/settings/task-cards" });
-          else if (page === "environments") {
-            void navigate({ to: "/settings/connections", hash: "super-agent-host" });
-          } else void navigate({ to: "/super-agent", search: { page: "profile" } });
-        }}
-      />
+      {config.loading || taskCards.loading ? (
+        <SettingsLoadingNotice />
+      ) : (
+        <SuperAgentSettingsView
+          config={config}
+          taskCards={<TaskCardSettings store={taskCards} />}
+          onOpen={(page) => {
+            if (page === "environments") {
+              void navigate({ to: "/settings/connections", hash: "super-agent-host" });
+            } else void navigate({ to: "/super-agent", search: { page: "profile" } });
+          }}
+        />
+      )}
     </SettingsPageContainer>
   );
 }
 
 export function SuperAgentSettingsView({
   config,
+  taskCards,
   onOpen,
 }: {
   readonly config: SuperAgentConfig;
+  /** The sections about task cards. */
+  readonly taskCards: ReactNode;
   readonly onOpen: (page: SuperAgentSettingsPage) => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const setting = useSearchableSetting();
   const { autoStart, locked, saving, computer } = config;
   const set = (patch: Partial<SuperAgentAutoStart>) =>
     void config.save({ autoStart: { ...autoStart, ...patch } });
-  if (config.loading) return <SettingsLoadingNotice />;
   const mark = <SavingMark saving={saving} label={gt`Saving`} />;
   const tasks = (count: number) =>
     gt({ context: "a number of tasks in a picker" })`${{ count }} tasks`;
@@ -85,22 +94,7 @@ export function SuperAgentSettingsView({
           <SuperAgentModelSelects config={config} field="effort" />
         </SettingLine>
       </SettingsSection>
-      <SettingsSection title={gt({ context: "handing out work" })`Dispatch`}>
-        <SettingLink
-          icon={<ListChecksIcon aria-hidden className="size-4" />}
-          title={m(setting("task-card-gates").title)}
-          detail={gt`Task cards`}
-          onOpen={() => onOpen("taskCards")}
-        />
-        {computer === null ? null : (
-          <SettingLink
-            icon={<EnvironmentMachineIcon kind={computer.kind} aria-hidden className="size-4" />}
-            title={gt`Runs on ${{ computer: computer.label }}`}
-            detail={gt`Environments`}
-            onOpen={() => onOpen("environments")}
-          />
-        )}
-      </SettingsSection>
+      {taskCards}
       <SettingsSection {...setting("super-agent-auto-start")}>
         <SettingLine
           title={gt({ context: "verb: turn a feature on" })`Enable`}
@@ -182,7 +176,15 @@ export function SuperAgentSettingsView({
           </SettingLine>
         </div>
       </SettingsSection>
-      <SettingsSection title={gt`Agent profile`}>
+      <SettingsSection title={gt`Related settings`}>
+        {computer === null ? null : (
+          <SettingLink
+            icon={<EnvironmentMachineIcon kind={computer.kind} aria-hidden className="size-4" />}
+            title={gt`Runs on ${{ computer: computer.label }}`}
+            detail={gt`Environments`}
+            onOpen={() => onOpen("environments")}
+          />
+        )}
         <SettingLink
           id="super-agent-memory"
           icon={<BrainIcon aria-hidden className="size-4" />}

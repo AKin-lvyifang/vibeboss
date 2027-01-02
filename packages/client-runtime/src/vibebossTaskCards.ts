@@ -92,6 +92,13 @@ export const taskCardNeedsUser = (card: TaskCardSummary) =>
 export const isTaskCardFinished = (card: TaskCardSummary) =>
   card.status === "done" || card.status === "dropped";
 
+/** Somebody began it and it is not over, whether it runs, asks or waits. */
+export const isTaskCardUnderWay = (card: TaskCardSummary) =>
+  card.startedAt !== null &&
+  !isTaskCardFinished(card) &&
+  card.status !== "idea" &&
+  card.status !== "draft";
+
 /** A guess from the plan: how long a finished card stays where it was before it moves down. */
 const FINISHED_STAYS_MS = 10 * 60_000;
 

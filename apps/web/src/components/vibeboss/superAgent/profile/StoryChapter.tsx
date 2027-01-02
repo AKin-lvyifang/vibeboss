@@ -60,6 +60,8 @@ export interface TaskArchive {
   /** The month on the page, such as "2027-01", or `EARLIER`. */
   readonly shown: string;
   readonly onShow: (month: string) => void;
+  /** What is being done now, on this month's page only. */
+  readonly working: ReadonlyArray<TaskCardEntry>;
   readonly cards: ReadonlyArray<TaskCardEntry>;
   readonly utcOffsetMinutes: number;
   readonly details: ReadonlyMap<string, TaskCard>;
@@ -95,7 +97,8 @@ function MonthMenu({
 }) {
   const gt = useGT();
   const dates = useTaskDates();
-  const { shown, cards } = archive;
+  const { shown } = archive;
+  const count = archive.working.length + archive.cards.length;
   const earlierLabel = gt({
     context: "in place of a month, what was done before the Super Agent was first opened",
   })`Earlier`;
@@ -145,7 +148,7 @@ function MonthMenu({
       <span className={styles.monthCount}>
         {shown === EARLIER
           ? gt`${plural({ count: earlierCount }, { one: "1 thread", other: part`${{ count: earlierCount }} threads` })}`
-          : gt`${plural({ count: cards.length }, { one: "1 task", other: part`${{ count: cards.length }} tasks` })}`}
+          : gt`${plural({ count }, { one: "1 task", other: part`${{ count }} tasks` })}`}
       </span>
     </div>
   );
@@ -170,27 +173,40 @@ function Missing({ computers }: { readonly computers: ReadonlyArray<MissingCompu
 function Month({ archive }: { readonly archive: TaskArchive }) {
   const gt = useGT();
   const dates = useTaskDates();
-  const { cards, details, open } = archive;
-  if (cards.length === 0) {
+  const { working, cards, details, open } = archive;
+  if (working.length + cards.length === 0) {
     return (
       <p className={cn(styles.prose, "cursor-auto")}>{gt`Finished tasks go here by themselves.`}</p>
     );
   }
-  return finishedCardDays(cards, archive.utcOffsetMinutes).map(({ day, entries }) => (
-    <section key={day} className={styles.day}>
-      <time dateTime={day}>{dates.longDay(day)}</time>
-      {entries.map((entry) => (
-        <TaskPanelCard
-          key={entry.key}
-          archived
-          entry={entry}
-          detail={details.get(entry.key) ?? null}
-          stored={open.has(entry.key) ? 2 : 0}
-          onLevelChange={(level) => archive.onOpenChange(entry.key, level > 0)}
-        />
+  const row = (entry: TaskCardEntry) => (
+    <TaskPanelCard
+      key={entry.key}
+      archived
+      entry={entry}
+      detail={details.get(entry.key) ?? null}
+      stored={open.has(entry.key) ? 2 : 0}
+      onLevelChange={(level) => archive.onOpenChange(entry.key, level > 0)}
+    />
+  );
+  return (
+    <>
+      {working.length > 0 && (
+        <section className={styles.day}>
+          <h3>
+            <T context="heading over the tasks that are being done now">Under way</T>
+          </h3>
+          {working.map(row)}
+        </section>
+      )}
+      {finishedCardDays(cards, archive.utcOffsetMinutes).map(({ day, entries }) => (
+        <section key={day} className={styles.day}>
+          <time dateTime={day}>{dates.longDay(day)}</time>
+          {entries.map(row)}
+        </section>
       ))}
-    </section>
-  ));
+    </>
+  );
 }
 
 function EarlierProjectRow({
@@ -258,7 +274,7 @@ function EarlierProjectRow({
   );
 }
 
-/** The third chapter: finished tasks by month, and under Earlier what came before the Super Agent. */
+/** The third chapter: tasks by month, with what is being done on top, and under Earlier what came before the Super Agent. */
 export function StoryChapter({
   archive,
   passages,

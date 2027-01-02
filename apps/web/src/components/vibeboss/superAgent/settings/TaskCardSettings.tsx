@@ -10,18 +10,14 @@ import {
 import { useGT } from "gt-react";
 import { useState } from "react";
 
-import {
-  SettingsLoadingNotice,
-  SettingsPageContainer,
-  SettingsSection,
-} from "~/components/settings/settingsLayout";
+import { SettingsSection } from "~/components/settings/settingsLayout";
 import { useSearchableSetting } from "~/components/settings/settingsSearch";
 import { useSettingsProjectGroups } from "~/components/settings/useSettingsProjectGroups";
 import { Button } from "~/components/ui/button";
-import { PHONE_MARGINS, SavingMark, SettingLine, SettingSelect } from "./parts";
+import { SavingMark, SettingLine, SettingSelect } from "./parts";
 import css from "./taskGates.module.css";
 import { TaskGateMatrix } from "./TaskGateMatrix";
-import { type TaskCardSettingsChange, useTaskCardSettings } from "./useTaskCardSettings";
+import type { TaskCardSettingsChange, useTaskCardSettings } from "./useTaskCardSettings";
 
 /** The Super Agent's own project never holds task work. */
 const SUPER_AGENT_PROJECT = "vibeboss-super-agent";
@@ -46,8 +42,12 @@ export interface TaskCardSettingsActions {
   readonly setRetries: (retries: Settings["retries"]) => void;
 }
 
-export function TaskCardSettings() {
-  const store = useTaskCardSettings();
+/** Two sections of the Super Agent's page. */
+export function TaskCardSettings({
+  store,
+}: {
+  readonly store: ReturnType<typeof useTaskCardSettings>;
+}) {
   const groups = useSettingsProjectGroups();
   const everywhere = (patch: TaskCardSettingsPatch) =>
     store.save(new Map(store.computers.map(({ environmentId }) => [environmentId, patch])));
@@ -69,46 +69,39 @@ export function TaskCardSettings() {
     members.find(({ group }) => group.projectKey === key)?.reachable ?? [];
 
   return (
-    <SettingsPageContainer className={PHONE_MARGINS}>
-      {store.loading ? (
-        <SettingsLoadingNotice />
-      ) : (
-        <TaskCardSettingsView
-          settings={
-            (store.shown === null ? null : store.settingsOf(store.shown)) ??
-            DEFAULT_TASK_CARD_SETTINGS
+    <TaskCardSettingsView
+      settings={
+        (store.shown === null ? null : store.settingsOf(store.shown)) ?? DEFAULT_TASK_CARD_SETTINGS
+      }
+      projects={projects}
+      locked={store.locked}
+      saving={store.saving}
+      actions={{
+        setGate: (project, gate, size, ask) => {
+          if (project === null) {
+            return everywhere({ kind: "gate", projectId: null, gate, size, ask });
           }
-          projects={projects}
-          locked={store.locked}
-          saving={store.saving}
-          actions={{
-            setGate: (project, gate, size, ask) => {
-              if (project === null) {
-                return everywhere({ kind: "gate", projectId: null, gate, size, ask });
-              }
-              const change: TaskCardSettingsChange = new Map(
-                membersOf(project).map((member) => [
-                  member.environmentId,
-                  { kind: "gate", projectId: member.id, gate, size, ask },
-                ]),
-              );
-              store.save(change);
-            },
-            resetProject: (project) =>
-              store.save(
-                new Map(
-                  membersOf(project).map((member) => [
-                    member.environmentId,
-                    { kind: "resetProject", projectId: member.id },
-                  ]),
-                ),
-              ),
-            setDirectCards: (directCards) => everywhere({ kind: "directCards", directCards }),
-            setRetries: (retries) => everywhere({ kind: "retries", retries }),
-          }}
-        />
-      )}
-    </SettingsPageContainer>
+          const change: TaskCardSettingsChange = new Map(
+            membersOf(project).map((member) => [
+              member.environmentId,
+              { kind: "gate", projectId: member.id, gate, size, ask },
+            ]),
+          );
+          store.save(change);
+        },
+        resetProject: (project) =>
+          store.save(
+            new Map(
+              membersOf(project).map((member) => [
+                member.environmentId,
+                { kind: "resetProject", projectId: member.id },
+              ]),
+            ),
+          ),
+        setDirectCards: (directCards) => everywhere({ kind: "directCards", directCards }),
+        setRetries: (retries) => everywhere({ kind: "retries", retries }),
+      }}
+    />
   );
 }
 

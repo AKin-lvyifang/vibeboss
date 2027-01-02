@@ -180,8 +180,21 @@ function LiveCards(
       useRightPanelStore.getState().open(threadRef, "super-workstation");
     },
   };
+  // Without the list beside it, its input has to be brought in, or the lead's conversation opened.
+  const writeToLead = (one: TaskCardEntry) => {
+    if (source.writeToLead(one)) return true;
+    const { leadThreadId } = one.card;
+    if (!superAgent && leadThreadId !== null) {
+      source.openThread(one, leadThreadId);
+      return true;
+    }
+    useRightPanelStore.getState().open(threadRef, "super-workstation");
+    return false;
+  };
   return (
-    <TaskCardScope source={workstationOpen ? { ...source, entries: [] } : source}>
+    <TaskCardScope
+      source={workstationOpen ? { ...source, entries: [] } : { ...source, writeToLead }}
+    >
       <Publish store={props.store} chat={chat} />
       {workstationOpen ? null : <TaskCardNoticeBar over='[data-workspace-area="composer"]' />}
     </TaskCardScope>

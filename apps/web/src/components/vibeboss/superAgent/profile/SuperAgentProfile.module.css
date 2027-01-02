@@ -797,7 +797,7 @@ button.prose::after {
   flex: none;
   line-height: 1.5;
 }
-.day > time {
+.day > :is(h3, time) {
   display: block;
   margin-bottom: 2px;
   color: var(--sub);

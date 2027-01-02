@@ -5,7 +5,11 @@ import {
   mergeFinishedCards,
   mergeFinishedMonths,
 } from "@t3tools/client-runtime/vibeboss-task-archive";
-import { type TaskCardEntry, taskCardKey } from "@t3tools/client-runtime/vibeboss-task-cards";
+import {
+  isTaskCardUnderWay,
+  type TaskCardEntry,
+  taskCardKey,
+} from "@t3tools/client-runtime/vibeboss-task-cards";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { TaskCardRef } from "@t3tools/contracts/vibebossTaskCards";
 import { useNavigate } from "@tanstack/react-router";
@@ -169,7 +173,9 @@ export function useTaskArchive(
   const known = environments.filter(({ entry }) => entry.enabled);
   const ids = known.map(({ environmentId }) => environmentId);
   const [{ utcOffsetMinutes, thisMonth }] = useState(readClock);
-  const month = picked === EARLIER ? null : picked;
+  const working = listed.filter(({ card }) => isTaskCardUnderWay(card));
+  // What is being done is on this month's page, which may have nothing finished yet.
+  const month = picked === EARLIER ? null : (picked ?? (working.length > 0 ? thisMonth : null));
   const read = useAtomValue(
     archiveAtom(JSON.stringify([ids, month, utcOffsetMinutes] satisfies ArchiveKey)),
   );
@@ -194,13 +200,14 @@ export function useTaskArchive(
   if (!loading && settled?.read !== read) setSettled({ ids: idsKey, read });
   const shown = loading && settled?.ids === idsKey ? settled.read : read;
 
+  const shownMonth = shown.month ?? thisMonth;
   const cards = mergeFinishedCards(
     shown.computers.map((computer, index) => ({
       environmentId: ids[index]!,
       online: isOnline(ids[index]!),
       cards: computer.cards ?? [],
     })),
-  );
+  ).filter(({ key }) => !working.some((one) => one.key === key));
   const askedKey = asked === null ? null : taskCardKey(asked.environmentId, asked.id);
   const isListed = (key: string) =>
     listed.some((one) => one.key === key) || cards.some((one) => one.key === key);
@@ -210,7 +217,9 @@ export function useTaskArchive(
       : detail({ environmentId: asked.environmentId, input: { id: asked.id, revision: 0 } }),
   ).data;
   const details = new Map(
-    useTaskCardDetails(cards.filter(({ key }) => open.has(key) || key === openKey)),
+    useTaskCardDetails(
+      [...working, ...cards].filter(({ key }) => open.has(key) || key === openKey),
+    ),
   );
   const entries = [...cards];
   if (lone !== null && asked !== null && askedKey !== null) {
@@ -257,9 +266,13 @@ export function useTaskArchive(
         if (month !== null) appAtomRegistry.refresh(finishedOf(id, utcOffsetMinutes, month));
       }
     },
-    months: shown.months,
-    shown: picked === EARLIER ? EARLIER : (shown.month ?? thisMonth),
+    months:
+      working.length === 0
+        ? shown.months
+        : mergeFinishedMonths([shown, { months: [{ month: thisMonth, count: working.length }] }]),
+    shown: picked === EARLIER ? EARLIER : shownMonth,
     onShow: setPicked,
+    working: shownMonth === thisMonth ? working : [],
     cards,
     utcOffsetMinutes,
     details,

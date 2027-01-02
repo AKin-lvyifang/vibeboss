@@ -151,7 +151,7 @@ function useConfig(): SuperAgentConfig {
     providers: PROVIDERS,
     ...saved,
     modelSelection: variant === "没用过" ? null : saved.modelSelection,
-    loading: variant === "正在读",
+    loading: false,
     locked,
     saving,
     save: async (patch) => {
@@ -173,7 +173,7 @@ const PROJECT_NAMES = [
   "视频",
 ];
 
-function TaskCardPage() {
+function TaskCardSections() {
   const [settings, setSettings] = useState<TaskCardSettings>(() =>
     patchTaskCardSettings(DEFAULT_TASK_CARD_SETTINGS, {
       kind: "gate",
@@ -322,6 +322,7 @@ function SuperAgentPage() {
   return (
     <SuperAgentSettingsView
       config={useConfig()}
+      taskCards={<TaskCardSections />}
       onOpen={(page) => void toastManager.add({ type: "info", title: page })}
     />
   );
@@ -344,7 +345,6 @@ const SHELLS: Readonly<Record<string, readonly [path: string, waiting: number]>>
   "1c": ["/today", 4],
   "1d": ["/super-agent", 12],
   "3a": ["/settings/super-agent", 4],
-  "3b": ["/settings/task-cards", 4],
   "21b": ["/super-agent", 4],
 };
 /** The app's registry with a set number in place of the count that needs a server. */
@@ -388,9 +388,9 @@ const PAGES: Readonly<Record<string, readonly [title: string, page: () => ReactN
   "2": ["小件", SmallParts],
   "5": ["Super Agent", SuperAgentPage],
   "6": ["Super Agent", SuperAgentPage],
-  "7": ["任务卡", TaskCardPage],
-  "8": ["任务卡", TaskCardPage],
-  "9": ["任务卡", TaskCardPage],
+  "7": ["Super Agent", SuperAgentPage],
+  "8": ["Super Agent", SuperAgentPage],
+  "9": ["Super Agent", SuperAgentPage],
   "10": ["共享与访问", HostPage],
   "11": ["共享与访问", HostPage],
   "12": ["离线条", BarPage],
@@ -399,9 +399,9 @@ const PAGES: Readonly<Record<string, readonly [title: string, page: () => ReactN
   "15": ["分工 & 规则", RolesPage],
 };
 const STATES = [
-  "1a 1b 1c 1d 3a 3b 21b",
+  "1a 1b 1c 1d 3a 21b",
   "2a 5a 5b 5c 6a 6b 6c 7a 7b 7c 8a 8b 8c 8d 9a 9b 10a 10b 10c 11a 11b 12a 12b 13a 14a 14b 14c",
-  "15a 15b 5a-没权限 5a-版本太旧 5a-主机离线 5a-保存中 5a-没保存上 5a-没用过 5a-正在读 7a-没权限",
+  "15a 15b 5a-没权限 5a-版本太旧 5a-主机离线 5a-保存中 5a-没保存上 5a-没用过 7a-没权限",
   "7a-保存中 7a-没保存上 10a-没权限 10a-切换中 10a-没换成 10a-没用过 10a-只有一台 12a-没有别的",
   "14a-没权限 15a-没权限",
 ]
@@ -509,11 +509,7 @@ function DevPage() {
               ) : (
                 <div data-body className="min-h-0 flex-1 overflow-y-auto">
                   <WorkspacePageContainer
-                    className={
-                      Page === SuperAgentPage || Page === TaskCardPage
-                        ? `gap-8 ${PHONE_MARGINS}`
-                        : "gap-8"
-                    }
+                    className={Page === SuperAgentPage ? `gap-8 ${PHONE_MARGINS}` : "gap-8"}
                     width={Page === RolesPage ? "wide" : "readable"}
                   >
                     <Page />

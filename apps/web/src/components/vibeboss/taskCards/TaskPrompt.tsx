@@ -54,7 +54,7 @@ export function TaskAnswers(props: {
         }
         return;
       case "rework":
-        host.setRework({ key: entry.key, text: "" });
+        host.startRework(entry);
         return;
       case "view":
         if (action.target === "pullRequest") {

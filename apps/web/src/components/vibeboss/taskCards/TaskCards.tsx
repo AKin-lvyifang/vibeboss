@@ -30,8 +30,10 @@ type Undo = () => Promise<unknown>;
 /** Where cards come from and what carries out a click: the user's computers, or sample data. */
 export interface TaskCardSource extends Omit<
   TaskCardHost,
-  "isBusy" | "run" | "rework" | "setRework" | "openDetails"
+  "isBusy" | "run" | "rework" | "setRework" | "startRework" | "openDetails"
 > {
+  /** Takes the user to a conversation to write in. False leaves it to the input in the list. */
+  readonly writeToLead: (entry: TaskCardEntry) => boolean;
   readonly entries: ReadonlyArray<TaskCardEntry>;
   readonly questions: ReadonlyArray<TaskCardQuestion>;
   /** loading and failed are for when no computer has reported anything. */
@@ -146,11 +148,15 @@ function useTaskCardHostOf(source: TaskCardSource): TaskCardHost {
     isBusy: (entry) => busy.has(entry.key),
     run,
     rework,
-    setRework: (next) => {
-      // A card in the details is written on in the list, where the input is.
-      if (next !== null && next.key !== rework?.key) {
-        useTaskCardStore.setState({ rework: next, details: null, tab: "tasks" });
-      } else useTaskCardStore.setState({ rework: next });
+    setRework: (next) => useTaskCardStore.setState({ rework: next }),
+    startRework: (entry) => {
+      const { key } = entry;
+      useTaskCardStore.setState({ details: null });
+      if (source.writeToLead(entry)) return;
+      useTaskCardStore.setState({
+        rework: rework?.key === key ? rework : { key, text: "" },
+        tab: "tasks",
+      });
     },
     openDetails: (entry, options) => {
       if (entry.card.unread) source.markRead(entry);

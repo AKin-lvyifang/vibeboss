@@ -26,6 +26,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AgentIcon, providerModelLabel } from "~/components/chat/VibeBossThreadTeam";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { showDemosBeside } from "~/components/vibeboss/VibeBossDemoPanelState";
+import { useComposerHandleContext } from "~/composerHandleContext";
 import { readRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
 import { useClientSettings } from "~/hooks/useSettings";
 import { randomUUID } from "~/lib/utils";
@@ -255,6 +256,7 @@ function useReconnectNotice(machines: TaskCardSource["machines"], withCards: Rea
 export function useLiveTaskCards(threadRef: ScopedThreadRef | null): TaskCardSource {
   const m = useMessages();
   const navigate = useNavigate();
+  const composer = useComposerHandleContext();
   const { environments, isReady } = useEnvironments();
   const providers = useEnvironmentProviders();
   const projects = useProjects();
@@ -293,6 +295,12 @@ export function useLiveTaskCards(threadRef: ScopedThreadRef | null): TaskCardSou
       online: false,
     };
   const providersOf = ({ environmentId }: TaskCardEntry) => providers.get(environmentId) ?? [];
+  const isHere = ({ environmentId, card }: TaskCardEntry) =>
+    composer !== null &&
+    threadRef !== null &&
+    !isSuperAgent(threadRef) &&
+    environmentId === threadRef.environmentId &&
+    card.leadThreadId === threadRef.threadId;
   const openThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
     // The details are kept outside the page, so they would stay on top of the conversation.
     useTaskCardStore.setState({ details: null });
@@ -334,6 +342,13 @@ export function useLiveTaskCards(threadRef: ScopedThreadRef | null): TaskCardSou
     formatWhen: (iso) => formatUpcomingTimestamp(iso, timestampFormat, undefined, undefined, m),
     may: ({ environmentId }, kind) =>
       (kind === "pullRequest" ? writesCode : operates)[ids.indexOf(environmentId)] === true,
+    isHere,
+    writeToLead: (entry) => {
+      if (!isHere(entry)) return false;
+      // The details give the focus back as they close.
+      requestAnimationFrame(() => composer?.current?.focusAtEnd());
+      return true;
+    },
     openThread: ({ environmentId }, threadId) => openThread(environmentId, threadId),
     openPullRequest: ({ environmentId, card }, { host, repository, number, url }) => {
       const { projectId } = card;

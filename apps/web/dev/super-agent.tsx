@@ -275,6 +275,8 @@ function useSampleSource(state: TaskCardState): TaskCardSource {
     modelName: (_entry, { driver }) => MODELS[driver ?? ""] ?? null,
     formatWhen: (iso) => iso.slice(11, 16),
     may: () => true,
+    isHere: () => false,
+    writeToLead: () => false,
     openThread: (_entry, id) => say(`openThread ${id}`),
     openPullRequest: (_entry, { number }) => say(`openPullRequest #${number}`),
     openView: (_entry, target) => say(`openView ${target}`),

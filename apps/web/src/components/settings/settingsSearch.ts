@@ -36,7 +36,6 @@ export type SettingsPath =
   | "/settings/snap-shot"
   | "/settings/providers"
   | "/settings/super-agent"
-  | "/settings/task-cards"
   | "/settings/memory"
   | "/settings/tools"
   | "/settings/threads"
@@ -131,7 +130,6 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
   "/settings/super-agent": "Super Agent",
-  "/settings/task-cards": msg`Task cards`,
   "/settings/memory": msg({ context: "settings page about agent memory, not RAM" })`Memory`,
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
@@ -187,7 +185,6 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     paths: [
       "/settings/providers",
       "/settings/super-agent",
-      "/settings/task-cards",
       "/settings/memory",
       "/settings/tools",
       "/settings/threads",
@@ -315,7 +312,7 @@ const SETTINGS_ROWS = [
   {
     id: "task-card-gates",
     title: msg`Which steps ask you first`,
-    to: "/settings/task-cards",
+    to: "/settings/super-agent",
     searchTerms: [
       msg(
         "task cards confirm approve start plan design review conflicts merge release go live small medium large",
@@ -325,13 +322,13 @@ const SETTINGS_ROWS = [
   {
     id: "task-card-direct",
     title: msg`When you go straight to a project's lead`,
-    to: "/settings/task-cards",
+    to: "/settings/super-agent",
     searchTerms: [msg("task cards create card automatically ask")],
   },
   {
     id: "task-card-retries",
     title: msg`Retry a failed step automatically`,
-    to: "/settings/task-cards",
+    to: "/settings/super-agent",
     searchTerms: [msg("task cards retry attempts problem")],
   },
   {
@@ -2430,7 +2427,6 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/super-agent": null,
-  "/settings/task-cards": null,
   "/settings/memory": null,
   "/settings/threads": null,
   "/settings/browser": null,

@@ -198,12 +198,12 @@ function SecondLevel(props: {
         </p>
       )}
       <div className={cn(css.section, css.foot)}>
-        {card.status === "done" && !reworking && online && (
+        {card.status === "done" && !reworking && online && !host.isHere(entry) && (
           <Button
             size="card-foot"
             variant="ghost-muted"
             disabled={!host.may(entry, "rework")}
-            onClick={() => host.setRework({ key: entry.key, text: "" })}
+            onClick={() => host.startRework(entry)}
           >
             <T context="send finished work back">Rework</T>
           </Button>
@@ -253,7 +253,7 @@ export interface TaskPanelCardProps {
   readonly first?: boolean;
   /** One of the waiting or finished rows, which share a frame and have no status. */
   readonly row?: boolean;
-  /** A row of the archive: says how it ended and what was decided, and has nothing left to settle. */
+  /** A row of the archive: says how it went and what was decided, and has nothing left to settle. */
   readonly archived?: boolean;
 }
 
@@ -322,7 +322,7 @@ export function TaskPanelCard(props: TaskPanelCardProps) {
           <span className={css.title} dir="auto">
             {title}
           </span>
-          {!row ? (
+          {!row || (archived && !finished) ? (
             <TaskStatusBadge entry={entry} />
           ) : archived ? null : finished ? (
             <>
