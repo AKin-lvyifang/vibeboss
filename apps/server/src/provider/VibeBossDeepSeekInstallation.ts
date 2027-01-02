@@ -1,3 +1,6 @@
+import * as NodeStream from "@effect/platform-node/NodeStream";
+import * as Stream from "effect/Stream";
+import { openZipArchive } from "../zipArchive.ts";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerSettingsService } from "../serverSettings.ts";
 import * as Equal from "effect/Equal";
@@ -148,6 +151,42 @@ export const canLaunchDeepSeek = (
     Effect.isSuccess,
   );
 
+// The Windows runtime is a pinned ZIP. Avoid passing non-ASCII or long user paths
+// through tar.exe. Only regular files under this release's directory are allowed.
+const extractWindowsNode = Effect.fn("DeepSeek.extractWindowsNode")(function* (
+  archive: string,
+  destination: string,
+  root: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const invalid = problem("missing_executable", "Node.js could not be extracted.");
+  const zip = yield* openZipArchive(archive, () => invalid);
+  for (;;) {
+    const entry = yield* zip.next;
+    if (!entry) break;
+    if (!entry.fileName.startsWith(root)) return yield* Effect.fail(invalid);
+    const relative = entry.fileName.slice(root.length);
+    if (entry.fileName.endsWith("/")) continue;
+    const type = (entry.externalFileAttributes >>> 16) & 0o170000;
+    const target = path.resolve(destination, relative);
+    if (
+      (type !== 0 && type !== 0o100000) ||
+      relative.includes(":") ||
+      !target.startsWith(destination + path.sep)
+    )
+      return yield* Effect.fail(invalid);
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+    yield* Effect.gen(function* () {
+      const readable = yield* zip.streamEntry(entry);
+      yield* NodeStream.fromReadable<Uint8Array, typeof invalid>({
+        evaluate: () => readable,
+        onError: () => invalid,
+      }).pipe(Stream.run(fs.sink(target, { flag: "wx" })));
+    }).pipe(Effect.scoped);
+  }
+}, Effect.scoped);
+
 export const make = Effect.fn("DeepSeek.make")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -201,7 +240,8 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
       const checksum = digests[target];
       if (!checksum)
         return yield* Effect.fail(problem("other", "Unsupported platform for DeepSeek Harness."));
-      const file = "node-" + nodeRelease + "-" + target + (windows ? ".zip" : ".tar.gz");
+      const release = "node-" + nodeRelease + "-" + target;
+      const file = release + (windows ? ".zip" : ".tar.gz");
       yield* fs.makeDirectory(paths.root, { recursive: true });
       let activated = false;
       const staging = yield* Effect.acquireRelease(
@@ -235,7 +275,7 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
         }),
       );
       yield* report?.({ phase: "extracting", downloadedBytes: 0, totalBytes: null }) ?? Effect.void;
-      const [code, output] = yield* Effect.gen(function* () {
+      const extractTar = Effect.gen(function* () {
         const tar = yield* spawner.spawn(
           ChildProcess.make(
             cliArchiveTarCommand(platform, env),
@@ -248,23 +288,31 @@ export const make = Effect.fn("DeepSeek.make")(function* () {
             },
           ),
         );
-        return yield* Effect.all(
+        const [code, output] = yield* Effect.all(
           [tar.exitCode, collectUint8StreamText({ stream: tar.stderr, maxBytes: 4096 })],
           { concurrency: "unbounded" },
         );
-      }).pipe(
+        if (Number(code) !== 0)
+          return yield* Effect.fail(
+            /ENOSPC|no space left|disk full/iu.test(output.text)
+              ? problem("disk_full", "Insufficient disk space.")
+              : problem("missing_executable", "Node.js could not be extracted."),
+          );
+      });
+      yield* (
+        windows
+          ? extractWindowsNode(archive, staging, release + "/").pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+            )
+          : extractTar
+      ).pipe(
         Effect.scoped,
         Effect.timeoutOrElse({
           duration: "3 minutes",
           orElse: () => Effect.fail(problem("missing_executable", "Node.js extraction timed out.")),
         }),
       );
-      if (Number(code) !== 0)
-        return yield* Effect.fail(
-          /ENOSPC|no space left|disk full/iu.test(output.text)
-            ? problem("disk_full", "Insufficient disk space.")
-            : problem("missing_executable", "Node.js could not be extracted."),
-        );
       yield* fs.remove(archive);
       yield* (
         report?.({ phase: "downloading", downloadedBytes: 0, totalBytes: null }) ?? Effect.void
