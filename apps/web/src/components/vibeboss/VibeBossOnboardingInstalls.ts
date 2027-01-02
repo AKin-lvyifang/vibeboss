@@ -201,9 +201,12 @@ export function summarizeInstalls(
       : Math.round(entries.reduce((sum, entry) => sum + (entry?.percent ?? 0), 0) / entries.length);
   return {
     active: running.length > 0,
-    // npm reports no byte counts, so no aggregate percentage is available while dsh installs.
+    // The runtime reports bytes. npm does not.
     indeterminate: installs.some(
-      (install) => install.key === "deepseek" && progress[install.instanceId]?.phase === "running",
+      (install) =>
+        install.key === "deepseek" &&
+        progress[install.instanceId]?.phase === "running" &&
+        progress[install.instanceId]?.downloadPercent === undefined,
     ),
     percent: Math.min(running.length > 0 ? 99 : 100, Math.max(1, percent)),
     failed: installs.filter((install) => progress[install.instanceId]?.phase === "failed"),

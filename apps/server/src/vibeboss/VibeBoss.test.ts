@@ -534,6 +534,7 @@ it.effect("keeps a fresh team pending until a real lead is installed and skips o
       assert.include(lead, '"providerInstanceId":"coding","model":"chosen"');
       assert.include(lead, "职责：代码");
       assert.include(lead, "worktree");
+      assert.match(lead, /小档[^]*Fdesign-demo[^]*大档[^]*Fdesign-prd/);
       assert.notMatch(lead, /@(reviewer|frontend|backend)\b/);
       assert.isFalse(yield* fs.exists(paths.target("agy")));
       assert.notInclude(yield* fs.readFileString(paths.configPath), "onboardingPending");

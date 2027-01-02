@@ -317,6 +317,7 @@ import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import * as ManagedProviders from "./policy/managedProviders.ts";
+import { batchRpcFrames } from "./rpcFrameSocket.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
@@ -2631,7 +2632,7 @@ export const layerServerConfigWsRpc = (options: {
               return { providers: [] };
             }
             if (input.acpPresetsOnly === true) {
-              const detected = yield* providerInstallation.detectAcpPresets;
+              const detected = yield* providerInstallation.detectAcpPresets(input.agentScanGroup);
               return canManageProviders
                 ? detected
                 : { providers: [], acpPresets: detected.acpPresets ?? [] };
@@ -3021,18 +3022,11 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
-      const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
+      const random = yield* SecureRandom.SecureRandom;
+      // RPC client ids are only unique within one socket; leases are shared across sockets.
+      const rpcClientId = RpcClientId.make(yield* random.intBetween(0, Number.MAX_SAFE_INTEGER));
       yield* Effect.addFinalizer(() =>
-        Ref.get(rpcClientIds).pipe(
-          Effect.flatMap((clientIds) =>
-            Effect.forEach(
-              clientIds,
-              (clientId) => backgroundPolicy.removeRpcClient(currentSessionId, clientId),
-              { discard: true },
-            ),
-          ),
-          Effect.ignore,
-        ),
+        backgroundPolicy.removeRpcClient(currentSessionId, rpcClientId),
       );
       return ServerLifecycleAndTelemetryWsRpcGroup.of({
         [WS_METHODS.serverReportClientError]: (input) => analytics.recordError(input),
@@ -3041,20 +3035,8 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
           resourceTelemetry.readHistory(input),
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
-        [WS_METHODS.serverReportClientActivity]: (input, metadata) =>
-          Ref.update(rpcClientIds, (clientIds) => {
-            const next = new Set(clientIds);
-            next.add(RpcClientId.make(metadata.client.id));
-            return next;
-          }).pipe(
-            Effect.andThen(
-              backgroundPolicy.reportClientActivity(
-                currentSessionId,
-                RpcClientId.make(metadata.client.id),
-                input,
-              ),
-            ),
-          ),
+        [WS_METHODS.serverReportClientActivity]: (input) =>
+          backgroundPolicy.reportClientActivity(currentSessionId, rpcClientId, input),
         [WS_METHODS.subscribeServerLifecycle]: (_input) =>
           Stream.unwrap(
             Effect.gen(function* () {
@@ -6025,9 +6007,10 @@ export const makeWsRoute = <E, R>(
                   () =>
                     sessions.dailyActivity?.connect(request, sessions.mobileAccess) ?? Effect.void,
                 ),
-                Effect.map((socket) =>
-                  withSocketHeartbeat(splitFrames ? splitLargeSocketFrames(socket) : socket),
-                ),
+                Effect.map((socket) => {
+                  batchRpcFrames(NodeHttpServerRequest.toIncomingMessage(request).socket);
+                  return withSocketHeartbeat(splitFrames ? splitLargeSocketFrames(socket) : socket);
+                }),
               ),
             },
           }),

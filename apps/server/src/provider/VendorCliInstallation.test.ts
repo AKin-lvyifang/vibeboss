@@ -1,3 +1,7 @@
+import { pruneDeepSeekReleases } from "./VibeBossDeepSeekRuntime.ts";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as TestClock from "effect/testing/TestClock";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -22,6 +26,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as VendorCliInstallation from "./VendorCliInstallation.ts";
+import * as VibeBossNpmInstall from "./VibeBossNpmInstall.ts";
 
 const testLayer = Layer.mergeAll(
   NodeServices.layer,
@@ -226,8 +231,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
   it.live("fails before running npm when the host lacks Node or npm", () =>
     Effect.gen(function* () {
       const { service, env, finished, fs, home } = yield* makeHarness('touch "$HOME/ran"');
-      const started = yield* service.start({ driver: "deepseek", env });
-      assert.deepInclude(yield* finished("deepseek", started.operationId), {
+      const started = yield* service.start({ driver: "qoder-cn", env });
+      assert.deepInclude(yield* finished("qoder-cn", started.operationId), {
         phase: "failed",
         failureReason: "missing_node_or_npm",
       });
@@ -236,7 +241,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
   );
 
   it.live(
-    "retries a failed dsh download with the other registry and checks its Node requirement",
+    "retries a failed Qoder download with the other registry and checks its Node requirement",
     () =>
       Effect.gen(function* () {
         const mirrorStarted = yield* Deferred.make<void>();
@@ -246,7 +251,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
             HttpClient.make((request) => {
               const mirror = new URL(request.url).hostname === "registry.npmmirror.com";
               const body = JSON.stringify({
-                name: "@deepseek-ai/dsh",
+                name: "@qodercn-ai/qoderclicn",
                 version: mirror ? "1.1.0" : "1.0.0",
                 engines: { node: mirror ? "^24.2.0 || >=26.1.0" : ">=20" },
               });
@@ -266,7 +271,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
           `#!/bin/sh
 if [ "$1" = config ]; then
   echo registry=https://registry.npmjs.org/
-  echo @deepseek-ai:registry=undefined
+  echo @qodercn-ai:registry=undefined
   exit 0
 fi
 echo "$*" >> "$HOME/attempts"
@@ -274,8 +279,8 @@ exit 1
 `,
           { mode: 0o755 },
         );
-        const started = yield* service.start({ driver: "deepseek", env });
-        assert.deepInclude(yield* finished("deepseek", started.operationId), {
+        const started = yield* service.start({ driver: "qoder-cn", env });
+        assert.deepInclude(yield* finished("qoder-cn", started.operationId), {
           phase: "failed",
           requiredNodeVersion: "^24.2.0 || >=26.1.0",
         });
@@ -433,6 +438,347 @@ exit 1
       // Afterwards it verifies on its own PATH; the first install's success never covers it.
       const later = yield* service.start({ driver: "claudeAgent", env: other });
       assert.strictEqual((yield* finished("claudeAgent", later.operationId)).phase, "failed");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+});
+
+describe("DeepSeek private installation", () => {
+  it.live("switches registries on a silent request but keeps a slow npm transfer alive", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const npm = home + "/npm.mjs";
+      // Advance only the subprocess clock. Real HTTP requests stay on loopback.
+      const clock = `
+        import {mock} from "node:test";
+        mock.timers.enable({apis:["setInterval"]});
+        let elapsed = 0;
+        Object.defineProperty(performance, "now", {value: () => elapsed});
+        globalThis.advance = ms => { elapsed += ms; mock.timers.tick(ms) };
+      `;
+      yield* fs.writeFileString(
+        npm,
+        `
+        import http from "node:http";
+        import fs from "node:fs";
+        if (process.argv[2] === "config") {
+          console.log("registry=https://registry.npmjs.org/");
+          console.log("@deepseek-ai:registry=undefined");
+        } else if (process.argv[2] === "ci") {
+          const directory = process.argv[process.argv.indexOf("--prefix")+1];
+          const tree = JSON.parse(fs.readFileSync(directory + "/package-lock.json","utf8"));
+          delete tree.packages[""];
+          fs.mkdirSync(directory + "/node_modules",{recursive:true});
+          fs.writeFileSync(directory + "/node_modules/.package-lock.json",JSON.stringify(tree));
+          const registry = process.argv.find(arg => arg.startsWith("--registry="));
+          const first = !fs.existsSync("first");
+          fs.writeFileSync(first ? "first" : "second", registry);
+          const server = http.createServer((_req, res) => {
+            if (first) advance(100000);
+            res.write("a");
+          });
+          server.listen(0, "127.0.0.1", () => {
+            const req = http.get("http://127.0.0.1:" + server.address().port, res => {
+              res.once("data", () => {
+                advance(60000);
+                advance(60000);
+                req.destroy();
+                server.close();
+              });
+            });
+          });
+        }
+      `,
+      );
+      const install = yield* VibeBossNpmInstall.make().pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json({ name: "@deepseek-ai/dsh", version: "0.4.0" }),
+              ),
+            ),
+          ),
+        ),
+      );
+      const result = yield* install(
+        "deepseek",
+        {
+          HOME: home,
+          USERPROFILE: home,
+          NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(clock),
+        },
+        { node: process.execPath, npm, prefix: home },
+      );
+      assert.isNull(result);
+      assert.sameMembers(
+        [yield* fs.readFileString(home + "/first"), yield* fs.readFileString(home + "/second")],
+        ["--registry=https://registry.npmjs.org", "--registry=https://registry.npmmirror.com"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("retries a broken tarball and never rebuilds an incomplete platform tree", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const npm = home + "/npm.mjs";
+      yield* fs.writeFileString(
+        npm,
+        `
+        import fs from "node:fs";
+        const [action, ...args] = process.argv.slice(2);
+        if (action === "config") {
+          console.log("registry=https://registry.npmjs.org/");
+          console.log("@deepseek-ai:registry=undefined");
+        } else if (action === "ci" && args.includes("--ignore-scripts")) {
+          const directory = args[args.indexOf("--prefix") + 1];
+          const lock = JSON.parse(fs.readFileSync(directory + "/package-lock.json","utf8"));
+          const pkg = lock.packages["node_modules/@deepseek-ai/dsh"];
+          fs.appendFileSync("attempts",new URL(pkg.resolved).hostname + " ");
+          if (pkg.resolved.startsWith("https://registry.npmmirror.com/")) {
+            console.error("npm error code EINTEGRITY");
+            process.exit(1);
+          }
+          // npm ci can exit successfully after dropping a damaged optional dependency.
+          delete lock.packages[""];
+          delete lock.packages["node_modules/@vscode/ripgrep-win32-x64"];
+          fs.mkdirSync(directory + "/node_modules",{recursive:true});
+          fs.writeFileSync(directory + "/node_modules/.package-lock.json",JSON.stringify(lock));
+        } else fs.writeFileSync("ran", action);
+      `,
+      );
+      const install = yield* VibeBossNpmInstall.make().pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            assert.equal(request.method, "HEAD");
+            return Effect.succeed(HttpClientResponse.fromWeb(request, new Response()));
+          }),
+        ),
+      );
+      const result = yield* install(
+        "deepseek",
+        { HOME: home, USERPROFILE: home },
+        { node: process.execPath, npm, prefix: home },
+      );
+      assert.equal(
+        (yield* fs.readFileString(home + "/attempts")).trim(),
+        "registry.npmmirror.com registry.npmjs.org",
+      );
+      assert.deepInclude(result, { phase: "failed", failureReason: "checksum" });
+      assert.isFalse(yield* fs.exists(home + "/ran"));
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.Architecture, "x64"),
+      Effect.scoped,
+      Effect.provide(testLayer),
+    ),
+  );
+
+  it.effect("can cancel DeepSeek immediately and start a new operation", () =>
+    Effect.gen(function* () {
+      const service = yield* VendorCliInstallation.make();
+      const start = service.start({
+        driver: "deepseek",
+        env: {},
+        resolveVersionCommand: Effect.never,
+      });
+      const first = yield* start;
+      assert.equal((yield* service.cancel("deepseek", first.operationId!)).phase, "cancelled");
+      const retry = yield* start;
+      assert.notEqual(retry.operationId, first.operationId);
+      assert.equal((yield* service.cancel("deepseek", retry.operationId!)).phase, "cancelled");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live.each(["missing", "empty", "broken ACP"] as const)(
+    "rejects a %s host and checks the runtime archive before extraction",
+    (host) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "vb 用户 " });
+        const urls: string[] = [];
+        const service = yield* VendorCliInstallation.make().pipe(
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              urls.push(request.url);
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(request, new Response("wrong archive")),
+              );
+            }),
+          ),
+        );
+        const script = home + "/dummy.cjs";
+        yield* fs.writeFileString(
+          script,
+          host === "empty" ? "" : "if(process.argv.includes('--version')) console.log('0.4.0')",
+        );
+        yield* service.start({
+          driver: "deepseek",
+          env: { HOME: home, USERPROFILE: home, PATH: home },
+          resolveVersionCommand: Effect.succeed(
+            host === "missing"
+              ? undefined
+              : { command: process.execPath, args: [script, "--version"] },
+          ),
+        });
+        const result = yield* service
+          .changes("deepseek")
+          .pipe(Stream.filter(isTerminal), Stream.runHead, Effect.map(Option.getOrThrow));
+        assert.equal(result.phase, "failed");
+        assert.deepEqual(
+          urls.map((url) => new URL(url).hostname),
+          ["cdn.npmmirror.com", "nodejs.org"],
+        );
+        assert.equal(result.failureReason, "checksum");
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(
+          HostProcess.Platform,
+          HostProcess.Platform.defaultValue() === "win32" ? "win32" : "darwin",
+        ),
+        Effect.provide(testLayer),
+      ),
+  );
+});
+
+describe("DeepSeek installation lifecycle", () => {
+  it.effect(
+    "prunes only inactive DeepSeek releases on startup and skips cleanup if the process list is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const root = path.join(home, ".vibeboss", "tools", "vendor", "deepseek");
+        const releases = [
+          "v-cur123",
+          "v-old123",
+          "v-tmp123",
+          "v-run123",
+          "v-new123",
+          "v-other",
+          "cache",
+        ];
+        for (const entry of releases)
+          yield* fs.makeDirectory(path.join(root, entry), { recursive: true });
+        yield* fs.writeFileString(path.join(root, "active"), "v-cur123");
+        yield* fs.writeFileString(path.join(root, "v-new123", ".installing"), String(process.pid));
+        const start = (running: string | undefined) =>
+          pruneDeepSeekReleases().pipe(
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.provideService(
+              HostProcess.Platform,
+              HostProcess.Platform.defaultValue() === "win32" ? "win32" : "darwin",
+            ),
+            Effect.updateService(ChildProcessSpawner.ChildProcessSpawner, (spawner) => ({
+              ...spawner,
+              string: () =>
+                running === undefined
+                  ? Effect.fail(
+                      PlatformError.systemError({
+                        _tag: "PermissionDenied",
+                        module: "ChildProcess",
+                        method: "spawn",
+                      }),
+                    )
+                  : Effect.succeed(running + "\ncomplete\n"),
+            })),
+          );
+        yield* start(undefined);
+        assert.isTrue(yield* fs.exists(path.join(root, "v-old123")));
+        yield* start(path.join(root, "v-run123", "bin", "node"));
+        const left = yield* fs.readDirectory(root);
+        assert.sameMembers(
+          [...left],
+          ["v-cur123", "v-run123", "v-new123", "v-other", "cache", "active"],
+        );
+        yield* start("no managed processes");
+        assert.isFalse(yield* fs.exists(path.join(root, "v-run123")));
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps a slow Node download alive after 15 minutes and reports real byte counts", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const first = yield* Deferred.make<void>();
+      let requests = 0;
+      const service = yield* VendorCliInstallation.make().pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            requests++;
+            const response = HttpClientResponse.fromWeb(
+              request,
+              new Response(null, { headers: { "content-length": "128" } }),
+            );
+            const body = Stream.fromIterable(Array.from({ length: 128 }, (_, n) => n)).pipe(
+              Stream.rechunk(1),
+              Stream.mapEffect((n) =>
+                (n === 0
+                  ? Deferred.succeed(first, undefined).pipe(Effect.asVoid)
+                  : Effect.sleep("10 seconds")
+                ).pipe(Effect.as(new Uint8Array([n]))),
+              ),
+            );
+            return Effect.succeed(Object.defineProperty(response, "stream", { value: body }));
+          }),
+        ),
+      );
+      const operation = yield* service.start({
+        driver: "deepseek",
+        env: { HOME: home, PATH: home, USERPROFILE: home },
+        resolveVersionCommand: Effect.undefined,
+      });
+      yield* Deferred.await(first);
+      yield* service.changes("deepseek").pipe(
+        Stream.filter((s) => s.downloadedBytes > 0),
+        Stream.runHead,
+      );
+      yield* TestClock.adjust("16 minutes");
+      const state = yield* service.state("deepseek");
+      assert.equal(requests, 1);
+      assert.equal(state.phase, "downloading");
+      assert.equal(state.totalBytes, 128);
+      assert.isAbove(state.downloadedBytes, 0);
+      assert.equal((yield* service.cancel("deepseek", operation.operationId!)).phase, "cancelled");
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(
+        HostProcess.Platform,
+        HostProcess.Platform.defaultValue() === "win32" ? "win32" : "darwin",
+      ),
+      Effect.provide(testLayer),
+    ),
+  );
+  it.effect("allows a cold dsh verification to continue beyond 30 seconds", () =>
+    Effect.gen(function* () {
+      const { verifyDeepSeek } = yield* Effect.promise(
+        () => import("./VibeBossDeepSeekInstallation.ts"),
+      );
+      const entered = yield* Deferred.make<void>();
+      const runner = ChildProcessSpawner.make(() =>
+        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+      );
+      const fiber = yield* verifyDeepSeek({ command: "dsh", args: ["--version"] }, {}, ".").pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, runner),
+        Effect.result,
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(entered);
+      yield* TestClock.adjust("45 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("45 seconds");
+      assert.equal((yield* Fiber.join(fiber))._tag, "Failure");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 });

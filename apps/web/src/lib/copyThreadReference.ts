@@ -24,6 +24,7 @@ import type { DiffPanelSelection } from "../diffPanelStore";
 import { type ClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import type { MessageResolver } from "../i18n/messages";
 import { linkedThreadTitle } from "../linkedThreadSurface";
+import { VIBEBOSS_THREAD_LINK_COPY } from "../vibeboss";
 import type { RightPanelSurface } from "../rightPanelStore";
 
 const COPY_FEEDBACK_TOAST_TIMEOUT_MS = 2_500;
@@ -147,7 +148,8 @@ function pullRequestCopyTarget(url: string, resolve: MessageResolver): ActiveRef
 function threadCopyTarget(
   target: ThreadReferenceCopyTarget,
   resolve: MessageResolver,
-): ActiveReferenceCopyTarget {
+): ActiveReferenceCopyTarget | null {
+  if (!VIBEBOSS_THREAD_LINK_COPY) return null;
   return {
     kind: "thread",
     value: target.value,

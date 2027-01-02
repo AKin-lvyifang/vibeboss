@@ -1,3 +1,4 @@
+import { DEEPSEEK_CHECKING } from "@t3tools/shared/vendorCliInstall";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   type ServerProvider,
@@ -80,6 +81,9 @@ export const hydrateCachedProvider = (input: {
 
   const { message: _fallbackMessage, ...fallbackWithoutMessage } = input.fallbackProvider;
   const models = mergeProviderModels(input.fallbackProvider.models, input.cachedProvider.models);
+  // Keep the model list usable without replaying a stale installation or repair status.
+  if (input.fallbackProvider.message === DEEPSEEK_CHECKING)
+    return { ...input.fallbackProvider, models, modelsIncomplete: true };
   const hydratedProvider: ServerProvider = {
     ...fallbackWithoutMessage,
     models: input.fallbackProvider.auth.subscriptionSharing

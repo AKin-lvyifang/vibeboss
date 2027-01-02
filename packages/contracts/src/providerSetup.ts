@@ -182,7 +182,16 @@ export const ProviderInstallState = Schema.Struct({
   source: Schema.optionalKey(Schema.NullOr(Schema.Literals(["managed", "local"]))),
   canRemove: Schema.Boolean,
   failureReason: Schema.optionalKey(
-    Schema.Literals(["network_timeout", "missing_node_or_npm", "permission_denied", "other"]),
+    Schema.Literals([
+      "network_timeout",
+      "missing_node_or_npm",
+      "permission_denied",
+      "other",
+      "disk_full",
+      "checksum",
+      "missing_executable",
+      "startup_failed",
+    ]),
   ),
   requiredNodeVersion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   logTail: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))),

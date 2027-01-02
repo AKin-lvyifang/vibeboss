@@ -1,3 +1,5 @@
+import { antigravityFailureReason } from "./VibeBossInstallDiagnostics.ts";
+import { withDownloadRoute } from "../vibeboss/VibeBossWindowsProxy.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Effect has no incremental digest or free-space query.
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -10,7 +12,7 @@ import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
 import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
 import { nodeRuntimeUnavailableMessage, resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
 import { compareSemverVersions } from "@t3tools/shared/semver";
-import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { ANTIGRAVITY_DOWNLOAD_ERROR } from "@t3tools/shared/vendorCliInstall";
 import * as EffectAcpErrors from "effect-acp/errors";
 import * as Cause from "effect/Cause";
@@ -40,6 +42,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import { lock } from "proper-lockfile";
 import * as ServerConfig from "../config.ts";
+import { fileSystemBlockSize } from "../fileSystemBlockSize.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import { antigravityServesT3Code } from "./acp/AntigravityConfig.ts";
@@ -47,6 +51,12 @@ import {
   buildAntigravityAcpSpawnInput,
   prepareAntigravityProfile,
 } from "./antigravityAuthSupport.ts";
+import {
+  commandCandidates,
+  isAntigravityCli,
+  makeDeleteUnusedReleases,
+  withoutEmptyPathEntries,
+} from "./managedRelease.ts";
 import {
   ANTIGRAVITY_CLI_MANIFEST_BASE,
   antigravityCliTarget,
@@ -154,17 +164,20 @@ export class AntigravityInstallation extends Context.Service<
       const settings = yield* ServerSettings.ServerSettingsService;
       return yield* makeAntigravityInstallation({
         baseDir: config.baseDir,
+        deleteUnusedReleases: yield* makeDeleteUnusedReleases,
         updateChecksEnabled: settings.getSettings.pipe(
           Effect.map((value) => value.enableProviderUpdateChecks),
           Effect.orElseSucceed(() => false),
         ),
       });
     }),
-  );
+  ).pipe(Layer.provide(ProcessRunner.layer));
 }
 
 export interface AntigravityInstallationOptions {
   readonly baseDir: string;
+  /** Checks for other users before deleting superseded releases; without it only leases count. */
+  readonly deleteUnusedReleases?: Effect.Success<typeof makeDeleteUnusedReleases>;
   readonly releaseAsset?: AntigravityCliReleaseAsset | null;
   readonly updateChecksEnabled?: Effect.Effect<boolean>;
   readonly validate?: (
@@ -182,12 +195,6 @@ const installationError = (operation: string, detail: string, cause?: unknown) =
 
 const wrapFailure = (operation: string, detail: string) => (cause: unknown) =>
   isInstallationError(cause) ? cause : installationError(operation, detail, cause);
-
-function isAntigravityCli(...candidates: ReadonlyArray<string>) {
-  return candidates.some((candidate) =>
-    /^(?:agy|antigravity)(?:\.(?:exe|cmd|bat))?$/iu.test(candidate.split(/[\\/]/u).at(-1) ?? ""),
-  );
-}
 
 function parseAntigravityCliVersion(output: string): string | null {
   const match = /^(?:v|agy_acp_server_)?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/u.exec(output.trim());
@@ -894,44 +901,18 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     },
   );
 
-  const commandPath = (command: string, env: NodeJS.ProcessEnv) =>
-    resolveCommandPath(command, { env }).pipe(
-      Effect.map((resolved) => (resolved === null ? null : path.resolve(resolved))),
+  // Every PATH match, so a candidate that is not the CLI falls through to later entries.
+  const cliCandidates = (command: string, processEnvironment = environment) =>
+    commandCandidates(
+      command,
+      withoutEmptyPathEntries(processEnvironment, platform),
+      () => false,
+    ).pipe(
+      Effect.map((candidates) => candidates.map((candidate) => path.resolve(candidate))),
       Effect.provideService(HostProcess.Platform, platform),
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
     );
-
-  // Resolve per PATH entry so a candidate that is not the CLI falls through to later entries.
-  const commandCandidates = Effect.fn("AntigravityInstallation.commandCandidates")(function* (
-    command: string,
-    processEnvironment = environment,
-  ) {
-    if (command.includes("/") || command.includes("\\")) {
-      const resolved = yield* commandPath(command, processEnvironment);
-      return resolved === null ? [] : [resolved];
-    }
-    // Copy only what the PATH search reads: copying process.env scans the environment per key.
-    const searchEnvironment: NodeJS.ProcessEnv = {};
-    let pathValue: string | undefined;
-    if (platform === "win32") {
-      const keys = Object.keys(processEnvironment);
-      const pathKey = keys.findLast((key) => key.toUpperCase() === "PATH");
-      pathValue = pathKey === undefined ? undefined : processEnvironment[pathKey];
-      for (const key of keys) {
-        if (key.toUpperCase() === "PATHEXT") searchEnvironment[key] = processEnvironment[key];
-      }
-    } else {
-      pathValue = processEnvironment.PATH;
-    }
-    const candidates: string[] = [];
-    for (const entry of (pathValue ?? "").split(platform === "win32" ? ";" : ":")) {
-      if (entry.length === 0) continue;
-      const resolved = yield* commandPath(command, { ...searchEnvironment, PATH: entry });
-      if (resolved !== null) candidates.push(resolved);
-    }
-    return candidates;
-  });
 
   const resolveManagedUnlocked = Effect.fn("AntigravityInstallation.resolveManagedUnlocked")(
     function* () {
@@ -962,7 +943,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
 
   const resolveOverrideUnlocked = Effect.fn("AntigravityInstallation.resolveOverrideUnlocked")(
     function* (override: string, processEnvironment: NodeJS.ProcessEnv) {
-      for (const candidate of yield* commandCandidates(override, processEnvironment)) {
+      for (const candidate of yield* cliCandidates(override, processEnvironment)) {
         if (!(yield* executableFile(candidate))) continue;
         const realExecutablePath = yield* fs.realPath(candidate);
         if (yield* isManagedVersionCandidate(realExecutablePath)) {
@@ -992,7 +973,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   ) {
     // Resolve an external CLI outside versions/ without taking the managed lock so a read-only
     // managed parent never blocks unrelated overrides.
-    for (const candidate of yield* commandCandidates(override, processEnvironment)) {
+    for (const candidate of yield* cliCandidates(override, processEnvironment)) {
       if (!(yield* executableFile(candidate))) continue;
       const realExecutablePath = yield* fs.realPath(candidate).pipe(Effect.option);
       if (Option.isNone(realExecutablePath)) continue;
@@ -1020,7 +1001,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   ) {
     let incompatible: AntigravityExecutable | null = null;
     let unversioned: AntigravityExecutable | null = null;
-    for (const candidate of yield* commandCandidates("agy", processEnvironment)) {
+    for (const candidate of yield* cliCandidates("agy", processEnvironment)) {
       if (!(yield* executableFile(candidate))) continue;
       const resolved = yield* fs.realPath(candidate).pipe(Effect.option);
       if (Option.isNone(resolved)) continue;
@@ -1210,33 +1191,49 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       }),
     );
 
-  // Each update lands in its own directory. Best effort: a busy gate means a session is
-  // resolving, so the next start or update finishes the cleanup.
-  const pruneInactiveReleasesBody = Effect.fn("AntigravityInstallation.pruneInactiveReleasesBody")(
-    function* (ensureLockHeld: LockGuard) {
-      if ((yield* isSymlink(managedDirectory)) || (yield* isSymlink(versionsDirectory))) return;
-      const active = yield* readRecord(activePath, ActiveRelease);
-      for (const entry of yield* fs.readDirectory(versionsDirectory)) {
-        if (entry === active.releaseId || !/^[a-f0-9]{64}$/u.test(entry)) continue;
-        const directory = path.join(versionsDirectory, entry);
-        if (leases.has(directory)) continue;
-        yield* ensureLockHeld;
-        yield* removeReleaseDirectory(directory, ensureLockHeld).pipe(Effect.ignore);
-      }
-    },
-  );
+  const supersededReleases = Effect.gen(function* () {
+    const active = yield* readRecord(activePath, ActiveRelease);
+    return (yield* fs.readDirectory(versionsDirectory))
+      .filter((entry) => entry !== active.releaseId && /^[a-f0-9]{64}$/u.test(entry))
+      .map((entry) => path.join(versionsDirectory, entry));
+  });
+  const removeSuperseded = (ensureLockHeld: LockGuard) =>
+    Effect.fnUntraced(
+      function* (directory: string) {
+        if ((yield* hasSymlinkedManagedRoot) || leases.has(directory)) return;
+        // Another server may have activated it since it was listed.
+        const active = yield* readRecord(activePath, ActiveRelease);
+        if (active.releaseId !== path.basename(directory))
+          yield* removeReleaseDirectory(directory, ensureLockHeld);
+      },
+      (removal) => Effect.ignore(removal),
+    );
 
-  const pruneInactiveReleases = Effect.gen(function* () {
+  // Each update lands in its own directory. Best effort: what stays is checked again on the next
+  // start or update.
+  const pruneNow = Effect.gen(function* () {
     if (!(yield* fs.exists(activePath))) return;
-    yield* withManagedLock("activate", pruneInactiveReleasesBody);
-  }).pipe(
-    gate.withPermitsIfAvailable(1),
-    Effect.ignore,
-    Effect.withSpan("AntigravityInstallation.pruneInactiveReleases"),
-  );
+    const superseded = yield* supersededReleases;
+    const withInstallLock = (
+      use: (remove: ReturnType<typeof removeSuperseded>) => Effect.Effect<void>,
+    ) =>
+      withManagedLock("activate", (ensureLockHeld) => use(removeSuperseded(ensureLockHeld))).pipe(
+        // An install may be verifying a release that is already on disk.
+        Effect.when(SubscriptionRef.get(state).pipe(Effect.map((current) => !isRunning(current)))),
+        gate.withPermit,
+        Effect.ignore,
+      );
+    yield* options.deleteUnusedReleases
+      ? options.deleteUnusedReleases(superseded, withInstallLock)
+      : withInstallLock((remove) => Effect.forEach(superseded, remove, { discard: true }));
+  }).pipe(Effect.ignore, Effect.withSpan("AntigravityInstallation.pruneInactiveReleases"));
+  // Reading the process list is slow, so startup and activation do not wait for it.
+  const pruneInactiveReleases = options.deleteUnusedReleases
+    ? pruneNow.pipe(Effect.interruptible, Effect.forkIn(serviceScope), Effect.asVoid)
+    : pruneNow;
 
   const install = Effect.fn("AntigravityInstallation.install")(
-    function* (asset: AntigravityCliReleaseAsset) {
+    function* (asset: AntigravityCliReleaseAsset, deadline: number) {
       yield* ensureEligible(asset.version);
       // Release IDs are 64 hex characters, so a release is named by its SHA-512's prefix.
       const releaseId = asset.sha512.slice(0, 64);
@@ -1282,7 +1279,12 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         });
         yield* ensureLockHeld;
         yield* fs.rename(pointerPath, activePath);
-        yield* pruneInactiveReleasesBody(ensureLockHeld).pipe(Effect.ignore);
+        yield* options.deleteUnusedReleases
+          ? pruneInactiveReleases
+          : supersededReleases.pipe(
+              Effect.flatMap(Effect.forEach(removeSuperseded(ensureLockHeld), { discard: true })),
+              Effect.ignore,
+            );
         yield* SubscriptionRef.update(
           state,
           (current) =>
@@ -1343,7 +1345,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       const required = MAX_DOWNLOAD_BYTES + MAX_EXECUTABLE_BYTES + FREE_SPACE_MARGIN;
       if (
         Option.isSome(available) &&
-        available.value.bavail * available.value.bsize < BigInt(required)
+        available.value.bavail * fileSystemBlockSize(available.value) < BigInt(required)
       ) {
         return yield* installationError(
           "download",
@@ -1360,6 +1362,8 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       const archivePath = path.join(staging, "download");
       const pairDirectory = path.join(staging, "runtime");
       yield* fs.makeDirectory(pairDirectory);
+      let received = false;
+      const remaining = Math.max(0, deadline - (yield* Clock.currentTimeMillis));
       yield* download({
         url: asset.url,
         path: archivePath,
@@ -1367,9 +1371,27 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         resumeInterrupted: true,
         maxBytes: MAX_DOWNLOAD_BYTES,
         timeout: DOWNLOAD_TIMEOUT,
-        progress: (downloadedBytes, totalBytes) =>
-          SubscriptionRef.update(state, (current) => ({ ...current, downloadedBytes, totalBytes })),
+        progress: (downloadedBytes, totalBytes) => {
+          if (downloadedBytes > 0) received = true;
+          return SubscriptionRef.update(state, (current) => ({
+            ...current,
+            downloadedBytes,
+            totalBytes,
+          }));
+        },
       }).pipe(
+        withDownloadRoute("antigravity"),
+        // The deadline stops applying once the body starts, including on subsequent retries.
+        // oxlint-disable-next-line effecttsgo/race-first-with-sleep-to-timeout -- timeoutOrElse would interrupt a healthy transfer
+        Effect.raceFirst(
+          Effect.sleep(remaining).pipe(
+            Effect.flatMap(() =>
+              received
+                ? Effect.never
+                : Effect.fail(installationError("download", ANTIGRAVITY_DOWNLOAD_ERROR)),
+            ),
+          ),
+        ),
         Effect.catchTags({
           AgentDownloadError: (cause) =>
             installationError(
@@ -1656,6 +1678,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           Effect.flatMap(HttpClientResponse.filterStatusOk),
           Effect.flatMap((response) => response.json),
           Effect.map((json) => parseAntigravityCliRelease(json, platform, arch, musl)),
+          withDownloadRoute("antigravity"),
           Effect.timeout("10 seconds"),
           Effect.orElseSucceed(() => null),
         );
@@ -1707,7 +1730,13 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   const start = Effect.gen(function* () {
     const current = yield* SubscriptionRef.get(state);
     if (isRunning(current)) return current;
-    yield* refreshRelease(true);
+    const deadline = (yield* Clock.currentTimeMillis) + 60_000;
+    yield* refreshRelease(true).pipe(
+      Effect.timeoutOrElse({
+        duration: "60 seconds",
+        orElse: () => Effect.fail(installationError("start", ANTIGRAVITY_DOWNLOAD_ERROR)),
+      }),
+    );
     return yield* gate.withPermit(
       Effect.gen(function* () {
         const current = yield* SubscriptionRef.get(state);
@@ -1752,7 +1781,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         yield* SubscriptionRef.set(state, next);
         const work = (
           reuse === undefined
-            ? install(asset!)
+            ? install(asset!, deadline)
             : validate(reuse, reuse.version!).pipe(
                 Effect.scoped,
                 withValidationTimeout,
@@ -1769,6 +1798,9 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                 ),
               )
         ).pipe(
+          // Install is interruptible, but its cancellation handler must be in place even
+          // when the caller cancels before the new fiber gets its first turn.
+          Effect.interruptible,
           Effect.mapError(
             wrapFailure("verify", "Could not verify the installed Antigravity runtime."),
           ),
@@ -1793,6 +1825,12 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                       }
                     : {}),
                   phase: cancelled ? "cancelled" : "failed",
+                  canRemove: yield* holdsManagedRuntime.pipe(
+                    Effect.orElseSucceed(() => value.canRemove),
+                  ),
+                  ...(!cancelled && Option.isSome(error)
+                    ? { failureReason: antigravityFailureReason(error.value) }
+                    : {}),
                   message: cancelled
                     ? "Installation cancelled. The previous runtime is unchanged."
                     : Option.isSome(error)
@@ -1809,7 +1847,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             }),
           ),
         );
-        const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
+        const fiber = yield* Effect.forkIn(work, serviceScope, { uninterruptible: true });
         running = { operationId, fiber };
         return next;
       }).pipe(Effect.uninterruptible),

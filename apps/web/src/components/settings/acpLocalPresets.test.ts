@@ -85,3 +85,17 @@ describe("acpLocalPresets", () => {
     expect(matchesAcpLocalPreset(doubao!, "qwen")).toBe(false);
   });
 });
+
+it("quotes the managed dsh login on macOS and Windows without falling back to PATH", async () => {
+  const { deepSeekLoginCommand } = await import("./localAgentSetup");
+  expect(
+    deepSeekLoginCommand({ node: "/中文 名/bin/node", script: "/中文 名/bin.js" }, "darwin"),
+  ).toBe("'/中文 名/bin/node' '/中文 名/bin.js' web");
+  expect(
+    deepSeekLoginCommand(
+      { node: "C:/User's Home/node.exe", script: "C:/User's Home/bin.js" },
+      "windows",
+    ),
+  ).toBe("& 'C:/User''s Home/node.exe' 'C:/User''s Home/bin.js' web");
+  expect(deepSeekLoginCommand({ node: "/bin/node", script: "bad\ninput" }, "darwin")).toBeNull();
+});

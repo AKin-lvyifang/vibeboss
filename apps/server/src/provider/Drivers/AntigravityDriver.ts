@@ -1,4 +1,5 @@
-import { agentEnvironment, leaseEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
+import { leaseAgentEgress } from "../../vibeboss/VibeBossWindowsProxy.ts";
+import { agentEnvironment, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -1025,7 +1026,7 @@ export const AntigravityDriver: ProviderDriver<
         );
       const { spawn } = yield* prepareSpawn(
         cwd,
-        agentEnvironment(processEnvironment, yield* leaseEgress),
+        agentEnvironment(processEnvironment, yield* leaseAgentEgress("antigravity")),
       );
       const failed = (detail: string, cause?: unknown) =>
         new ProviderSetupError({ instanceId, operation: "start", detail, cause });
@@ -1052,15 +1053,19 @@ export const AntigravityDriver: ProviderDriver<
         Effect.ignore,
         Effect.forkScoped,
       );
+      let blockedByConfiguration = false;
       const output = yield* child.stdout.pipe(
         Stream.decodeText(),
         Stream.splitLines,
         Stream.map((line) => line.trim()),
-        Stream.runForEach((line) =>
-          line.startsWith("https://accounts.google.com/")
+        Stream.runForEach((line) => {
+          if (line.includes("sign-in isn't available in this configuration")) {
+            blockedByConfiguration = true;
+          }
+          return line.startsWith("https://accounts.google.com/")
             ? input.onAuthorizationUrl(line)
-            : Effect.void,
-        ),
+            : Effect.void;
+        }),
         Effect.forkScoped,
       );
       yield* Stream.runDrain(child.stderr).pipe(Effect.ignore, Effect.forkScoped);
@@ -1078,7 +1083,9 @@ export const AntigravityDriver: ProviderDriver<
           );
           if (Number(exitCode) !== 0) {
             return yield* failed(
-              "Antigravity could not finish Google sign-in. Start sign-in again.",
+              blockedByConfiguration
+                ? "Antigravity's configuration does not allow Google sign-in. A custom gateway (AGY_LLM_GATEWAY_URL) is a common cause."
+                : "Antigravity could not finish Google sign-in. Start sign-in again.",
             );
           }
         }),

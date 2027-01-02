@@ -1,3 +1,4 @@
+import { routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
 import {
   connectedPairingEndpoints,
   delegatableScopes,
@@ -38,6 +39,7 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { type ComponentProps, Fragment, type ReactNode, useState } from "react";
 import { SessionPermissions } from "./SessionPermissions";
+import * as Option from "effect/Option";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -47,6 +49,7 @@ import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { authEnvironment } from "~/state/auth";
+import { relayEnvironmentDiscovery } from "~/state/relay";
 import {
   desktopNetworkAccessStateAtom,
   refreshDesktopNetworkAccessState,
@@ -72,6 +75,7 @@ import {
   readEnvironmentScope,
   useEnvironmentScope,
   useEnvironmentSessionState,
+  usePreparedConnection,
 } from "~/state/session";
 import { useUiStateStore } from "~/uiStateStore";
 import {
@@ -501,6 +505,15 @@ function ConnectionsSettingsContent({
   const canManageRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayWriteScope);
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
+  const connectedAccessEnvironmentId = isPrimaryAccess ? null : accessEnvironmentId;
+  const accessPreparedConnection = Option.getOrNull(
+    usePreparedConnection(connectedAccessEnvironmentId),
+  );
+  const accessConnectHttpBaseUrl = useAtomValue(relayEnvironmentDiscovery.stateValueAtom, (state) =>
+    connectedAccessEnvironmentId === null
+      ? undefined
+      : state.environments.get(connectedAccessEnvironmentId)?.environment.endpoint.httpBaseUrl,
+  );
   const authAccessChanges = useEnvironmentQuery(
     showsAccess && canReadAccess && accessEnvironmentId !== null
       ? authEnvironment.accessChanges({
@@ -754,21 +767,25 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const defaultDesktopAdvertisedEndpointKey = defaultDesktopAdvertisedEndpoint
     ? endpointDefaultPreferenceKey(defaultDesktopAdvertisedEndpoint)
     : null;
-  // With Remote Access on, this machine's server listens on its network addresses even when the
-  // desktop's network access is off, so the desktop has none to offer while the server reports them.
-  const usesReportedAddresses =
-    isPrimaryAccess &&
-    visibleDesktopAdvertisedEndpoints.every((endpoint) => endpoint.status === "unavailable") &&
-    !desktopServerExposureState?.endpointUrl &&
-    resolveCurrentOriginPairingUrl("", window.location.href) === null;
+  // The desktop's addresses are only this machine's. With Remote Access on, this machine's server also
+  // listens on its network addresses when the desktop's network access is off, so the desktop has
+  // none to offer while the server reports them.
+  const usesConnectedAddresses =
+    !isPrimaryAccess ||
+    (visibleDesktopAdvertisedEndpoints.every((endpoint) => endpoint.status === "unavailable") &&
+      !desktopServerExposureState?.endpointUrl &&
+      resolveCurrentOriginPairingUrl("", window.location.href) === null);
   const pairingEndpoints =
-    usesReportedAddresses && accessEnvironment
+    usesConnectedAddresses && accessEnvironment
       ? connectedPairingEndpoints(
           {
             entry: accessEnvironment.entry,
             directEndpoints: accessEnvironment.serverConfig?.directEndpoints,
-            prepared: null,
-            connectHttpBaseUrl: undefined,
+            prepared: accessPreparedConnection,
+            connectHttpBaseUrl: accessConnectHttpBaseUrl,
+            hostOnlyHttpBaseUrl: isDesktopLocalConnectionTarget(accessEnvironment.entry.target)
+              ? routeHttpBaseUrl(accessEnvironment.entry)
+              : null,
           },
           m,
         )

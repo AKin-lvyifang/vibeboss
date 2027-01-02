@@ -1,3 +1,8 @@
+import {
+  bindWindowsEgress,
+  makeWindowsSelection,
+  WindowsProxyReader,
+} from "./VibeBossWindowsProxy.ts";
 import { checkedProxy } from "@t3tools/shared/VibeBossProxyAddress";
 // VibeBoss: one setting decides where this server's own requests (text generators, memory tidy)
 // and the agents it starts go out. "system" keeps whatever the machine already uses.
@@ -230,6 +235,7 @@ export const start = Effect.fn("VibeBossNetworkEgress.start")(function* () {
             .string(ChildProcess.make("scutil", ["--proxy"]))
             .pipe(Effect.timeout("2 seconds")),
         );
+  const readWindows = makeWindowsSelection(yield* WindowsProxyReader);
   let key: string | undefined;
   let releasePac: (() => void) | undefined;
   let dispatcher: Undici.Dispatcher | undefined;
@@ -248,9 +254,24 @@ export const start = Effect.fn("VibeBossNetworkEgress.start")(function* () {
             readSystemPac,
             platform === "darwin",
           );
-          const nextKey = JSON.stringify(selected);
+          const windows =
+            platform === "win32"
+              ? await readWindows(selected, settings.networkEgressMode)
+              : undefined;
+          const nextKey = JSON.stringify([selected, windows]);
           if (key === nextKey) return;
-          return { nextKey, ...(await prepareRoute(selected, key === undefined ? "" : version)) };
+          const base = await prepareRoute(selected, key === undefined ? "" : version);
+          if (!windows) return { nextKey, ...base };
+          const custom = await prepareRoute(windows, version).catch(() => undefined);
+          if (!custom)
+            return previousSettings === settingsKey
+              ? undefined
+              : { nextKey: "retry-windows", ...base };
+          return {
+            nextKey,
+            route: bindWindowsEgress(base.route, custom.route),
+            release: custom.release,
+          };
         };
         const next = yield* Effect.tryPromise({
           try: build,

@@ -906,13 +906,13 @@ it("matches loopback redirects on everything but the port, and https redirects e
   expect(matches("https://bot.example/cb", "https://evil.example/cb")).toBe(false);
 });
 
-it.effect(
-  "gives outside clients thread links that do not need T3 Connect when a policy turns it off",
-  () => {
+it.effect.each([true, false])(
+  "gives outside clients issue access and links on the server they used (connect: %s)",
+  (connect) => {
     const layerPolicy = ManagedPolicy.layerTest({
       schemaVersion: 1,
       organization: "Example",
-      limits: { connect: false },
+      limits: { connect },
     });
     const layerAuth = EnvironmentAuth.layer.pipe(
       Layer.provide(layerPolicy),
@@ -937,14 +937,15 @@ it.effect(
       });
       const scope = yield* authenticator.authenticate(
         HttpServerRequest.fromWeb(
-          new Request("http://127.0.0.1:39123/mcp", {
+          at("/mcp", {
             headers: { authorization: `Bearer ${client.token}` },
           }),
         ),
       );
       expect(scope).toBeDefined();
+      expect(scope!.capabilities.has("issues")).toBe(true);
       const link = McpInvocationContext.threadLinkFor(scope!, ThreadId.make("thread-1"));
-      expect(link.startsWith("https://app.t3.codes/")).toBe(false);
+      expect(link).toBe(`${ORIGIN}/threads/environment-1/thread-1`);
     }).pipe(
       Effect.provide(
         McpOAuth.layerMcpClientAuthenticator.pipe(

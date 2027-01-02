@@ -70,7 +70,10 @@ const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120
 const OrchestratorMcpBrief = Schema.optional(
   Schema.String.annotate({ description: "Round goal (~17 chars)" }),
 );
-const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+export const ORCHESTRATOR_MCP_TITLE_MAX_LENGTH = 512;
+const OrchestratorMcpTitle = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(ORCHESTRATOR_MCP_TITLE_MAX_LENGTH),
+);
 export const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(256))
   .check(
     Schema.makeFilter((value) =>
@@ -159,7 +162,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "With `environmentId`: its project to run in. Default: the one with this project's repository.",
+        "Project to run in. Default: this one, or the one with its repository in `environmentId`.",
     }),
   ),
 });
@@ -853,6 +856,8 @@ export const OrchestratorMcpThreadWaitResult = Schema.Struct({
   resultRun: Schema.optional(Schema.Struct({ runId: RunId, status: OrchestrationV2RunStatus })),
   /** What the run returned against the `outputSchema` it was sent with. Absent until submitted. */
   output: Schema.optional(Schema.Json),
+  /** The failed run's failure code. Only for linked environments, and missing from older peers. */
+  failureCode: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadWaitResult = typeof OrchestratorMcpThreadWaitResult.Type;
 
@@ -988,7 +993,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
   /** A No project move carries its folder as a pending tar upload instead of a project. */
   projectId: Schema.optional(ProjectId),
   scratch: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+  title: OrchestratorMcpTitle,
   modelSelection: ModelSelection,
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
@@ -1060,6 +1065,36 @@ export const OrchestratorMcpThreadImportResult = Schema.Struct({
   runId: Schema.NullOr(RunId),
 });
 export type OrchestratorMcpThreadImportResult = typeof OrchestratorMcpThreadImportResult.Type;
+
+/** A thread whose `delegatedFrom` names `parentThreadId`. */
+export const OrchestratorMcpDelegationClaim = Schema.Struct({
+  threadId: ThreadId,
+  parentThreadId: ThreadId,
+});
+export type OrchestratorMcpDelegationClaim = typeof OrchestratorMcpDelegationClaim.Type;
+
+export const MAX_DELEGATION_CLAIMS_RELEASED = 100;
+
+export const OrchestratorMcpDelegationClaimsInput = Schema.Struct({
+  /** Not `environmentId`: forwarding strips that one. */
+  parentEnvironmentId: EnvironmentId,
+  /** Claims to release. Omitted, the call lists them. */
+  release: Schema.optional(
+    Schema.Array(OrchestratorMcpDelegationClaim).check(
+      Schema.isMaxLength(MAX_DELEGATION_CLAIMS_RELEASED),
+    ),
+  ),
+});
+export type OrchestratorMcpDelegationClaimsInput = typeof OrchestratorMcpDelegationClaimsInput.Type;
+
+export const OrchestratorMcpDelegationClaimsResult = Schema.Struct({
+  /** The claims listed, or those released. */
+  claims: Schema.Array(OrchestratorMcpDelegationClaim),
+  /** Listed claims of threads too new to release. */
+  recentClaims: Schema.Array(OrchestratorMcpDelegationClaim),
+});
+export type OrchestratorMcpDelegationClaimsResult =
+  typeof OrchestratorMcpDelegationClaimsResult.Type;
 
 export const OrchestratorMcpThreadHandoffInput = Schema.Struct({
   environmentId: Schema.optional(

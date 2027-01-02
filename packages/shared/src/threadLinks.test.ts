@@ -56,6 +56,20 @@ describe("thread link destinations", () => {
 });
 
 describe("thread links", () => {
+  it("keeps punctuation and spaces inside the app in both plain and Markdown links", () => {
+    for (const thread of [ref("env.1", "a b!"), ref("lab/mac", "a<b>"), ref("env", "task%3A1.")]) {
+      for (const link of [
+        bareThreadLinkHref(thread),
+        formatThreadLink(thread, "Title"),
+        hostedThreadLink(thread),
+      ]) {
+        expect(link).toContain("t3-thread://v2/");
+        expect(link).not.toContain("t3.codes");
+        expect(threadLinkRefs(link, local)).toContainEqual(thread);
+      }
+    }
+  });
+
   it("takes the ids verbatim, percent escapes included", () => {
     expect(parseThreadLinkHref("t3-thread://v1/mcp:1234")).toEqual(v1("mcp:1234"));
     expect(parseThreadLinkHref("t3-thread://v1/thread:delegated-task:mcp%3A1")).toEqual(
@@ -88,7 +102,9 @@ describe("thread links", () => {
 
   it("recognizes bare thread URIs in prose without linking code or parts of other URLs", () => {
     const thread = ref("env-1", "thread:mcp:ns:review(1):0");
-    expect(threadLinkRefs(bareThreadLinkHref(thread), local)).toEqual([thread]);
+    const bare = bareThreadLinkHref(thread);
+    expect(bare).toMatch(/^t3-thread:\/\/v2\//);
+    expect(threadLinkRefs(bare, local)).toContainEqual(thread);
     expect(threadLinkRefs(`t3-thread://v2/env-1/${thread.threadId}`, local)).toEqual([]);
 
     const emphasized = ref("env-1", "thread:mcp:ns:_review_:0");
@@ -372,21 +388,35 @@ describe("thread links", () => {
 describe("hosted thread links", () => {
   it("reads either thread route on an app origin, and nothing else there", () => {
     const origins = ["https://t3.example.com:8443"];
-    const thread = { environmentId: "env-1", threadId: "thread-1", hosted: true };
-    for (const path of ["/threads/env-1/thread-1", "/env-1/thread-1"]) {
-      expect(parseThreadLinkHref(`https://t3.example.com:8443${path}`, origins)).toEqual(thread);
+    const uuid = "0b9f6c1e-3d52-4c7a-9e18-5f2a7d40c6b3";
+    for (const [path, environmentId] of [
+      ["/threads/env-1/thread-1", "env-1"],
+      [`/${uuid}/thread-1`, uuid],
+    ]) {
+      expect(parseThreadLinkHref(`https://t3.example.com:8443${path}`, origins)).toEqual({
+        environmentId,
+        threadId: "thread-1",
+        hosted: true,
+      });
       expect(parseThreadLinkHref(`https://t3.example.com:8443${path}`)).toBeNull();
       expect(parseThreadLinkHref(`https://t3.example.com:9443${path}`, origins)).toBeNull();
       expect(parseThreadLinkHref(`https://t3.example.com:8443${path}?x=1`, origins)).toBeNull();
     }
-    for (const path of ["/api/environment", "/settings/about", "/draft/draft-1", "/a/b/c"]) {
+    for (const path of [
+      "/api/environment",
+      "/settings/about",
+      "/draft/draft-1",
+      "/build-shelf/Reader-a1b2.apk",
+      "/build-shelf/manual",
+      `/${uuid}/b/c`,
+    ]) {
       expect(parseThreadLinkHref(`https://t3.example.com:8443${path}`, origins)).toBeNull();
     }
   });
 
   it("escapes every id character a sentence or path could claim, and reads it back", () => {
     const thread = ref("env.1", "thread:delegated/mcp%3A1.");
-    const link = hostedThreadLink(thread);
+    const link = hostedThreadLink(thread, "https://app.t3.codes");
     expect(link).toBe("https://app.t3.codes/threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E");
     expect(parseThreadLinkHref(link)).toEqual({ ...thread, hosted: true });
     expect(hostedThreadLink(thread, "https://preview.t3.codes/")).toMatch(
@@ -394,7 +424,7 @@ describe("hosted thread links", () => {
     );
 
     const literal = ref("local", "task%3A1");
-    const literalUrl = hostedThreadLink(literal);
+    const literalUrl = hostedThreadLink(literal, "https://app.t3.codes");
     expect(literalUrl).toBe("https://app.t3.codes/threads/local/task%253A1");
     expect(threadLinkCandidates(parseThreadLinkHref(literalUrl)!, local)).toEqual([literal]);
     expect(threadLinkRefs(literalUrl, local)).toEqual([literal]);
@@ -491,5 +521,36 @@ describe("hosted thread links", () => {
     expect(threadLinkRefs("https://app.t3.codes/threads/local/task.foo?prompt=go", local)).toEqual(
       [],
     );
+  });
+
+  it("resolves thread links after script punctuation that ends another URL", () => {
+    const title = titlesIn({ e1: { t1: "One", t2: "Two", "thread:_review_:0": "Review" } });
+    const relabel = (markdown: string) => relabelThreadLinks(markdown, local, title);
+    const one = "https://app.t3.codes/threads/e1/t1";
+    const two = "https://app.t3.codes/threads/e1/t2";
+    for (const [source, expected] of [
+      [`请看${one}、${two}。`, "请看[One](t3-thread://v2/e1/t1)、[Two](t3-thread://v2/e1/t2)。"],
+      [`见www.example.com/a.b（${two}）`, "见www.example.com/a.b（[Two](t3-thread://v2/e1/t2)）"],
+      [`انظر https://example.com،${two}؟`, "انظر https://example.com،[Two](t3-thread://v2/e1/t2)؟"],
+      [`**https://example.com**、${two}`, "**https://example.com**、[Two](t3-thread://v2/e1/t2)"],
+      [
+        "https://example.com、t3-thread://v2/e1/thread:_review_:0。",
+        "https://example.com、[Review](t3-thread://v2/e1/thread:_review_:0)。",
+      ],
+      // A definition switches to the full document grammar.
+      [
+        `> https://example.com、${two}\n\n[ref]: https://example.org`,
+        "> https://example.com、[Two](t3-thread://v2/e1/t2)\n\n[ref]: https://example.org",
+      ],
+    ] as const) {
+      expect(relabel(source)).toBe(expected);
+    }
+    // Code stays as written. Renderers keep a non-ASCII URL whole, so a link inside it stays too.
+    for (const source of [
+      `https://example.com、\`${two}\``,
+      `https://example.com/中文、${two}。`,
+    ]) {
+      expect(relabel(source)).toBe(source);
+    }
   });
 });

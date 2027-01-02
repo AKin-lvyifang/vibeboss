@@ -269,29 +269,25 @@ const READ: SuperAgentSetup["finished"] = [
   { step: "saving" },
 ];
 const NOTES: SuperAgentSetup["notes"] = [
-  { chapter: "about", text: "产品经理，没有开发经验", source: { kind: "personal" } },
-  { chapter: "about", text: "用中文，先说结论，分点写", source: { kind: "personal" } },
+  { chapter: "about", text: "产品经理，没有开发经验" },
+  { chapter: "about", text: "用中文，先说结论，分点写" },
   {
     chapter: "manner",
     text: "合并和发版先问你，改字和小样式直接做",
-    source: { kind: "rules" },
   },
-  { chapter: "manner", text: "修 Bug 要附修好前后的记录", source: { kind: "rules" } },
-  { chapter: "manner", text: "界面稿由你本人定，不替你选", source: { kind: "lessons" } },
+  { chapter: "manner", text: "修 Bug 要附修好前后的记录" },
+  { chapter: "manner", text: "界面稿由你本人定，不替你选" },
   {
     chapter: "story",
     text: "VibeBoss 的手机推送已修好，正在真机验收",
-    source: { kind: "project", title: "VibeBoss" },
   },
   {
     chapter: "story",
     text: "EchoInk 攒几个改动再一起发版",
-    source: { kind: "project", title: "EchoInk" },
   },
   {
     chapter: "story",
     text: "Tripplanner 的预订管理一期在评审",
-    source: { kind: "project", title: "Tripplanner" },
   },
 ];
 /** The first memory with this many steps done, with the notes the approved demo has by then. */

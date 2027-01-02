@@ -552,10 +552,10 @@ describe("ThreadTitleRegenerationService", () => {
           command: "command:title:link:source",
           thread: "mcp:02882a58-6774-4857-afe8-f16a56d6bfbe",
         });
-        const link = hostedThreadLink({
-          environmentId: EnvironmentId.make("environment-1"),
-          threadId: sourceThreadId,
-        });
+        const link = hostedThreadLink(
+          { environmentId: EnvironmentId.make("environment-1"), threadId: sourceThreadId },
+          "https://app.t3.codes",
+        );
         const chip = threadContextRecord(
           { environmentId: EnvironmentId.make("environment-1"), threadId: sourceThreadId },
           "Old title",

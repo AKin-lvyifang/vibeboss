@@ -18,7 +18,7 @@ import * as PersonalMemory from "./PersonalMemory.ts";
 import * as VibeBoss from "./VibeBoss.ts";
 
 // A text generator gets the prompt as is and must reply in the operation's JSON shape.
-const REPLY_FORMAT = [
+export const REPLY_FORMAT = [
   "",
   "",
   "Wire format: return exactly one JSON object. Its transcription field must be a STRING containing your complete answer. Escape every double quote and newline inside the string. Do not put an object in transcription.",

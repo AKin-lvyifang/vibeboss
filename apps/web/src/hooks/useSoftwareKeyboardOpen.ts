@@ -26,3 +26,16 @@ export function useHasSoftwareKeyboard() {
   const isTouchFirst = useMediaQuery({ pointer: "coarse" });
   return isTouchFirst && !isElectron;
 }
+
+/**
+ * Whether Enter comes from a software keyboard. iPhone reports its on-screen Return exactly like a
+ * physical key, and a home-screen app can resize in ways the viewport check misses, so a phone
+ * always counts. Tablets often have a hardware keyboard and keep the viewport check.
+ */
+export function useTypesOnSoftwareKeyboard() {
+  const isOpen = useSoftwareKeyboardOpen();
+  const isPhone = useMediaQuery(
+    "(pointer: coarse) and (max-device-width: 599px), (pointer: coarse) and (max-device-height: 599px)",
+  );
+  return isOpen || (isPhone && !isElectron);
+}

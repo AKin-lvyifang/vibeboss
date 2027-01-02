@@ -24,6 +24,7 @@ export const npmCliPackages = {
   "qoder-cn": "@qodercn-ai/qoderclicn",
 } as const;
 
+export const DEEPSEEK_CHECKING = "Checking DeepSeek Harness.";
 export const ANTIGRAVITY_DOWNLOAD_ERROR =
   "Could not download Antigravity. Use a network or proxy that can reach Google, then try again.";
 export const NPM_DISK_FULL_ERROR =
@@ -156,7 +157,7 @@ function vendorCliInstallDirectory(
 }
 
 export function vendorPackageDirectory(
-  driver: "codex" | "claudeAgent",
+  driver: "codex" | "claudeAgent" | "deepseek",
   input: {
     readonly platform: NodeJS.Platform;
     readonly home: string;

@@ -9,7 +9,7 @@ import { flushSync } from "react-dom";
 import { sortScopedProjectsForSidebar } from "~/components/Sidebar.logic";
 import { toastManager } from "~/components/ui/toast";
 import { useClientSettings } from "~/hooks/useSettings";
-import { dispatchSnapShotComposerFocus } from "~/lib/desktopSnapShot";
+import { focusSnapShotComposer } from "~/lib/desktopSnapShot";
 import { vibeBossEnvironment } from "~/rpc/vibeboss";
 import { useProjects, useServerConfigs, useVisibleThreadShells } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -28,6 +28,8 @@ export function useShownSetup(computer: SuperAgentComputer | undefined) {
   if (due !== null && due !== shown) setShown(due);
   const leaving = due === null && shown !== null;
   const entered = setup?.entered === true;
+  const environmentId = computer?.environmentId;
+  const threadId = computer?.state?.threadId;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the guide leaves the page when its fade ends, and only then can the composer under it take the cursor
   useEffect(() => {
     if (!leaving) return;
@@ -35,12 +37,13 @@ export function useShownSetup(computer: SuperAgentComputer | undefined) {
     const timer = setTimeout(
       () => {
         flushSync(() => setShown(null));
-        if (entered) dispatchSnapShotComposerFocus();
+        if (entered && environmentId && threadId)
+          focusSnapShotComposer({ environmentId, threadId });
       },
       still ? 0 : LEAVE_MS,
     );
     return () => clearTimeout(timer);
-  }, [leaving, entered]);
+  }, [leaving, entered, environmentId, threadId]);
   return { setup: due ?? shown, leaving };
 }
 

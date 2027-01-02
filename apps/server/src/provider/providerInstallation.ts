@@ -1,3 +1,10 @@
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import {
+  activateDeepSeekRepair,
+  canLaunchDeepSeek,
+  savedDeepSeekPath,
+} from "./VibeBossDeepSeekInstallation.ts";
+import { makeDeepSeekPaths } from "./VibeBossDeepSeekRuntime.ts";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   ProviderSetupError,
@@ -19,7 +26,6 @@ import {
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveCommandPath } from "@t3tools/shared/shell";
 import {
   acpCliPresetConfig,
   acpCliPresetIds,
@@ -42,6 +48,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import { presetHostEnvironment } from "./Drivers/VibeBossAcpRegistryDriver.ts";
+import { customBinaryPaths } from "./managedRelease.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import { deriveProviderInstanceConfigMap } from "./ProviderInstanceRegistryHydration.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
@@ -52,7 +59,6 @@ const decodeAcpSettings = Schema.decodeSync(AcpRegistrySettings);
 const ANTIGRAVITY = ProviderDriverKind.make("antigravity");
 const CODEX = ProviderDriverKind.make("codex");
 const CLAUDE = ProviderDriverKind.make("claudeAgent");
-const hasBinaryPath = Schema.is(Schema.Struct({ binaryPath: Schema.String }));
 const decodeCodexSettings = Schema.decodeUnknownEffect(CodexSettings);
 const decodeAntigravitySettings = Schema.decodeUnknownEffect(AntigravitySettings);
 const decodeClaudeSettings = Schema.decodeUnknownEffect(ClaudeSettings);
@@ -63,7 +69,9 @@ export class ProviderInstallation extends Context.Service<
   ProviderInstallation,
   {
     readonly bindOnboardingAgents: Effect.Effect<void>;
-    readonly detectAcpPresets: Effect.Effect<ServerProviderUpdatedPayload>;
+    readonly detectAcpPresets: (
+      group?: "deepseek" | "others",
+    ) => Effect.Effect<ServerProviderUpdatedPayload>;
     readonly start: (
       input: ProviderSetupInput,
     ) => Effect.Effect<ProviderInstallState, ProviderSetupError>;
@@ -111,30 +119,44 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const platform = yield* HostProcess.Platform;
   const home = yield* HostProcess.HomeDirectory;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const deepSeekPaths = yield* makeDeepSeekPaths;
+  const deepSeekPreset = decodeAcpSettings(acpCliPresetConfig("deepseek", platform));
   const { awaitShellPath } = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
   const findAgents = Effect.fn("ProviderInstallation.findAgents")(
-    function* (readOnly: boolean) {
+    function* (readOnly: boolean, group?: "deepseek" | "others") {
       yield* awaitShellPath;
       const env = yield* presetHostEnvironment();
       const history = readOnly ? {} : (yield* settings.getSettings).vibebossAgentDiscovery;
-      const desktopDeepSeek = catalog
-        .inspect(decodeAcpSettings(acpCliPresetConfig("deepseek", platform)), env)
-        .pipe(
-          Effect.map((inspection) => inspection.status === "ready"),
-          Effect.orElseSucceed(() => false),
-        );
-      return yield* findInstalledAgents(env, history, desktopDeepSeek, readOnly);
+      return yield* findInstalledAgents(
+        env,
+        history,
+        (environment) =>
+          canLaunchDeepSeek(catalog, deepSeekPreset, home, environment).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          ),
+        readOnly,
+        group,
+      );
     },
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(Path.Path, path),
   );
-  const bindOnboardingAgents = findAgents(false).pipe(
-    Effect.flatMap(settings.addInstalledAgents),
-    Effect.asVoid,
-    Effect.catchCause((cause) => Effect.logWarning("Could not discover installed agents", cause)),
+  const bindOnboardingAgents = Effect.forEach(
+    ["others", "deepseek"] as const,
+    (group) =>
+      findAgents(false, group).pipe(
+        Effect.flatMap(settings.addInstalledAgents),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not discover installed agents", cause),
+        ),
+      ),
+    { concurrency: "unbounded", discard: true },
   );
-  const detectAcpPresets = Effect.fn("ProviderInstallation.detectAcpPresets")(function* () {
-    const found = yield* findAgents(true).pipe(Effect.orElseSucceed(() => []));
+  const detectAcpPresets = Effect.fn("ProviderInstallation.detectAcpPresets")(function* (
+    group?: "deepseek" | "others",
+  ) {
+    const found = yield* findAgents(true, group).pipe(Effect.orElseSucceed(() => []));
     const instances = yield* settings.getSettings.pipe(
       Effect.map((current) => Object.values(current.providerInstances)),
       Effect.orElseSucceed(() => []),
@@ -150,7 +172,9 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         config: instance.config,
         added: added.has(id),
       })),
-      acpPresets: ids.map((id) => ({ id, installed: found.some((item) => item.id === id) })),
+      acpPresets: ids
+        .filter((id) => !group || (id === "deepseek") === (group === "deepseek"))
+        .map((id) => ({ id, installed: found.some((item) => item.id === id) })),
     };
   });
 
@@ -192,22 +216,23 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     driver: VendorCliInstallDriver,
     env: NodeJS.ProcessEnv,
     resolveVersionCommand?: VendorCliInstallation.VendorCliInstallInput["resolveVersionCommand"],
+    deepSeekRepair?: VendorCliInstallation.VendorCliInstallInput["deepSeekRepair"],
   ): InstallRoute => ({
-    start: vendorInstallation.start({ driver, env, resolveVersionCommand }),
+    start: vendorInstallation.start({ driver, env, resolveVersionCommand, deepSeekRepair }),
     cancel: (operationId) => vendorInstallation.cancel(driver, operationId),
     changes: vendorInstallation.changes(driver),
     checkForUpdate: Effect.void,
     remove: undefined,
   });
 
-  // On macOS and Linux Google's script puts `agy` on PATH. If it fails, switch to the managed
+  // On Linux Google's script puts `agy` on PATH. If it fails, switch to the managed
   // runtime within the same operation.
   // A managed runtime that is already there keeps its own updates and reinstalls, and a compatible
   // `agy` already on PATH means the user asked for the managed runtime (the script would stop there).
   const antigravityRoute = (env: NodeJS.ProcessEnv): InstallRoute => {
     const managed = managedRoute(antigravityInstallation);
-    // The Windows script times out on slow links and restarts the whole download without progress.
-    if (platform === "win32") return managed;
+    // The vendor script times out on slow links and restarts the whole download without progress.
+    if (platform === "win32" || platform === "darwin") return managed;
     const compatiblePath = antigravityInstallation.resolveCompatiblePath(env);
     const vendorStart = vendorInstallation.start({
       driver: "antigravity",
@@ -274,19 +299,56 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     const driver = instance?.driverKind;
     if (driver === ACP && instance?.enabled) {
       const entry = (yield* readEntries(instanceId, operation))[instanceId];
-      const preset =
-        entry?.driver === ACP && resolveProviderInstanceEnabled(entry)
-          ? matchAcpCliPreset(entry.config, platform)
-          : undefined;
+      const enabled = entry?.driver === ACP && resolveProviderInstanceEnabled(entry);
+      const saved = enabled ? savedDeepSeekPath(entry.config, platform) : undefined;
+      if (saved && operation !== "remove-install") {
+        const env = yield* presetHostEnvironment();
+        // Only an explicit click for an instance that failed its own launch check may switch it.
+        if (operation === "install") {
+          const row = yield* instance.snapshot.getSnapshot;
+          if (row.installed || !row.setup?.canInstall)
+            return yield* new ProviderSetupError({
+              instanceId,
+              operation,
+              detail: "This DeepSeek command does not need repair.",
+            });
+        }
+        const activate = activateDeepSeekRepair(settings, instanceId, saved, platform).pipe(
+          Effect.mapError(
+            (cause) =>
+              new VendorCliInstallation.VendorCliInstallationError({
+                driver: "deepseek",
+                operation: "install",
+                detail: "Could not switch the DeepSeek command. Check its settings and try again.",
+                cause,
+              }),
+          ),
+        );
+        const managedVersion = deepSeekPaths.current.pipe(
+          Effect.map((runtime) =>
+            runtime ? { command: runtime.node, args: [runtime.script, "--version"] } : undefined,
+          ),
+        );
+        return {
+          driver,
+          route: vendorRoute("deepseek", env, managedVersion, { instanceId, activate }),
+        };
+      }
+      const preset = enabled ? matchAcpCliPreset(entry.config, platform) : undefined;
       if (preset) {
         // The script receives no instance secrets or user-supplied commands. Resolve --version
         // through the local ACP launcher, including Windows npm shims, just like a real session.
-        const env = yield* presetHostEnvironment();
+        const env = yield* presetHostEnvironment(preset);
         const config = decodeAcpSettings({
           ...acpCliPresetConfig(preset, platform),
           commandArgs: ["--version"],
         });
-        const resolveVersionCommand = catalog.resolve(config, home, env).pipe(
+        // Resolve and test dsh with the instance's PATH. Keep npm on the host environment.
+        const probeEnv =
+          preset === "deepseek" && (platform === "darwin" || platform === "win32")
+            ? yield* mergeProviderInstanceEnvironment(entry?.environment, env)
+            : env;
+        const resolveVersionCommand = catalog.resolve(config, home, probeEnv).pipe(
           Effect.scoped,
           Effect.map(({ spawn }) => spawn),
           Effect.orElseSucceed(() => undefined),
@@ -479,24 +541,20 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       });
     }
     const entries = yield* readEntries(input.instanceId, "remove-install");
-    const protectedPaths = yield* Effect.forEach(
-      Object.values(entries),
-      Effect.fnUntraced(function* (entry) {
-        if (!hasBinaryPath(entry.config) || !entry.config.binaryPath.trim()) {
-          return [];
-        }
-        const binaryPath = entry.config.binaryPath.trim();
-        const resolved = yield* resolveCommandPath(binaryPath, {
-          env: yield* mergeProviderInstanceEnvironment(entry.environment),
-        }).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, path),
-        );
-        return resolved === null ? [binaryPath] : [binaryPath, resolved];
-      }),
+    const protectedPaths = yield* customBinaryPaths(entries).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
     );
+    if (protectedPaths === null) {
+      return yield* new ProviderSetupError({
+        instanceId: input.instanceId,
+        operation: "remove-install",
+        detail:
+          "A provider instance finds its command through a secret PATH. Set its full executable path before removing this runtime.",
+      });
+    }
     const state = yield* route
-      .remove(protectedPaths.flat())
+      .remove(protectedPaths)
       .pipe(Effect.mapError(failure(input.instanceId)));
     yield* refreshDriverInstances(driver);
     return state;
@@ -508,7 +566,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     subscribe,
     remove,
     bindOnboardingAgents,
-    detectAcpPresets: detectAcpPresets(),
+    detectAcpPresets,
   };
 });
 

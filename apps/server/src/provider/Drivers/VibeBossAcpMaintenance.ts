@@ -1,3 +1,5 @@
+import { deepSeekVersion } from "../VibeBossDeepSeekPackages.ts";
+import * as DeepSeek from "../VibeBossDeepSeekInstallation.ts";
 import {
   ProviderDriverKind,
   type ResolvedProviderInstanceEnvironment,
@@ -415,8 +417,40 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
       },
     };
   });
+  const deepSeek =
+    preset === "deepseek" && config.commandPath.trim() === "dsh" && !command
+      ? yield* DeepSeek.make()
+      : undefined;
   const resolveTarget = Effect.fn("VibeBossAcpMaintenance.resolveTarget")(
     function* (): Effect.fn.Return<Target | null> {
+      if (deepSeek) {
+        const active = yield* deepSeek.current;
+        if (active) {
+          const installationId = yield* identify(["deepseek", normalize(deepSeek.root)]);
+          return {
+            current: fs.readFileString(active.manifest).pipe(
+              Effect.flatMap(decodePackage),
+              Effect.map((data) => data.version),
+              Effect.orElseSucceed(() => null),
+            ),
+            capabilities: {
+              ...manual,
+              installationId,
+              commandPath: installationId,
+              packageName: packages.deepseek.name,
+              latestVersion: deepSeekVersion,
+              managedUpdate: {
+                lockKey: installationId,
+                run: () =>
+                  deepSeek.install(hostEnv).pipe(
+                    Effect.mapError((error) => new MaintenanceError({ message: error.message })),
+                    Effect.asVoid,
+                  ),
+              },
+            },
+          };
+        }
+      }
       const located = yield* executable(config.commandPath.trim());
       if (!located) return null;
       const { found, real: binary } = located;

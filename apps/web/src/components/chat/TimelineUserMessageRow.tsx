@@ -23,6 +23,7 @@ import {
   resolveUserMessageDelivery,
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
+  withLiteralBareMarkers,
 } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import { SideThreadsOpenContext } from "../../hooks/useSideThreadTrigger";
@@ -77,6 +78,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { VIBEBOSS_PROMPT_LINK_COPY } from "../../vibeboss";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
@@ -570,7 +572,7 @@ function AutomationMessageRow({
     "";
 
   const revertTurnCount = row.revertTurnCount;
-  const promptLink = promptLinkFor(text);
+  const promptLink = VIBEBOSS_PROMPT_LINK_COPY ? promptLinkFor(text) : null;
   // Find reads the DOM, so a folded prompt stays mounted but hidden while find is open.
   const bodyMounted = expanded || ctx.findActive;
 
@@ -600,7 +602,9 @@ function AutomationMessageRow({
             <div
               ref={revealRef}
               hidden={!expanded}
-              className={cn("px-3 pb-3", !ctx.findActive && "max-h-96 overflow-auto")}
+              aria-keyshortcuts="Space Shift+Space"
+              className="max-h-96 overflow-auto px-3 pb-3"
+              data-thread-find-scroll=""
               data-thread-find-text="true"
             >
               <UserMessageBody text={text} skills={ctx.skills} markdownCwd={ctx.markdownCwd} />
@@ -907,7 +911,7 @@ function UserTimelineRow({
     resolvedContext.text,
     (reference) => reference.label,
   );
-  const promptLink = promptLinkFor(plainText);
+  const promptLink = VIBEBOSS_PROMPT_LINK_COPY ? promptLinkFor(plainText) : null;
   const foldSummary = folded
     ? composerFileLinksToPlainText(
         plainText
@@ -1312,10 +1316,9 @@ function UserTimelineRow({
               ref={folded ? revealFoldRef : undefined}
               hidden={folded && !expanded}
               dir={markdownProseDirection(resolvedContext.text)}
-              className={cn(
-                folded && "px-3 pb-3",
-                folded && !ctx.findActive && "max-h-96 overflow-auto",
-              )}
+              aria-keyshortcuts={folded ? "Space Shift+Space" : undefined}
+              className={cn(folded && "max-h-96 overflow-auto px-3 pb-3")}
+              data-thread-find-scroll={folded ? "" : undefined}
             >
               {!mediaAboveText && mediaBlock}
               {userAudio.length > 0 ? (
@@ -1671,7 +1674,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
   };
   return (
     <ChatMarkdown
-      text={text}
+      text={withLiteralBareMarkers(text)}
       cwd={props.markdownCwd}
       threadRef={ctx.threadRef ?? undefined}
       skills={props.skills}

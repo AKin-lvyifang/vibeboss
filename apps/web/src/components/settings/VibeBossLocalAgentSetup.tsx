@@ -1,3 +1,4 @@
+import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
@@ -17,6 +18,7 @@ import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { VibeBossAgentKey } from "./VibeBossAgentKey";
 import type { LocalAgentTerminalSession } from "./VibeBossLocalAgentTerminal";
 import {
+  deepSeekLoginCommand,
   localAgentInstallCommand,
   localAgentShellExecutable,
   type LocalAgentSetup,
@@ -71,8 +73,13 @@ export function VibeBossLocalAgentSetup({
   const [checkState, setCheckState] = useState<"idle" | "checking" | "failed">("idle");
   const install = localAgentInstallCommand(setup, platform);
   const executableCommand = localAgentShellExecutable(executable, platform);
-  const signIn =
-    executableCommand && setup.signInArgs
+  const managed =
+    setup.kind === "deepseek" && executable === "dsh"
+      ? provider?.setup?.deepSeekRuntime
+      : undefined;
+  const signIn = managed
+    ? deepSeekLoginCommand(managed, platform)
+    : executableCommand && setup.signInArgs
       ? `${executableCommand} ${setup.signInArgs}`
       : executableCommand;
   const verify =
@@ -298,7 +305,7 @@ export function VibeBossLocalAgentSetup({
                 onOpen={openTerminal}
               />
             ) : null}
-            {windowsDeepSeek && installed && !signedIn && executable === "dsh" ? (
+            {windowsDeepSeek && !managed && installed && !signedIn && executable === "dsh" ? (
               <p className="text-xs text-muted-foreground">
                 {gt`If ${{ command: "dsh web" }} is unavailable with the desktop app, use an API key or sign in directly in the app.`}
               </p>
@@ -384,7 +391,12 @@ export function VibeBossLocalAgentSetup({
 
   // Servers that can install this preset get the shared two-step card; others keep the terminal.
   const setupRows =
-    provider?.setup?.canInstall === true ? (
+    setup.kind === "deepseek" && enabled && (!provider || isProviderCheckPending(provider)) ? (
+      <p
+        role="status"
+        className="px-3 py-2 text-xs text-muted-foreground sm:px-4"
+      >{gt`Checking installation…`}</p>
+    ) : provider?.setup?.canInstall === true ? (
       <VibeBossProviderSteps
         environmentId={environmentId}
         environmentLabel={environmentLabel}

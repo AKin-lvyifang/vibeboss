@@ -35,6 +35,54 @@ const windowsCatalog = VibeBossAcpRegistryCatalog.layer.pipe(
 
 describe("VibeBoss ACP catalog", () => {
   it.effect(
+    "repairs a shadowed preset without taking over custom commands, even after an update",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "vb user " });
+        const windows = (yield* HostProcess.Platform) === "win32";
+        const root = path.join(home, ".vibeboss", "tools", "vendor", "deepseek");
+        const local = settings({
+          source: "local",
+          commandPath: "dsh",
+          commandArgs: ["--profile", "acp"],
+        });
+        const custom = path.join(home, "user.exe");
+        const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog.pipe(
+          Effect.provide(windowsCatalog),
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(SpawnExecutableResolution, () => custom),
+          Effect.provideService(HostProcess.Platform, windows ? "win32" : "darwin"),
+        );
+        for (const release of ["v-abc123", "v-def456"]) {
+          const node = path.join(root, release, windows ? "node.exe" : "bin/node");
+          const script = path.join(
+            root,
+            release,
+            "dsh",
+            "node_modules/@deepseek-ai/dsh/lib/bin.js",
+          );
+          for (const file of [node, script]) {
+            yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+            yield* fs.writeFileString(file, "");
+          }
+          yield* fs.writeFileString(path.join(root, "active"), release);
+          const launch = (yield* catalog.resolve(local, home, {})).spawn;
+          expect(launch).toMatchObject({
+            command: node,
+            args: [script, "--profile", "acp"],
+            shell: false,
+          });
+          for (const override of [{ commandPath: custom }, { commandArgs: ["custom"] }]) {
+            expect(
+              (yield* catalog.resolve({ ...local, ...override }, home, {})).spawn.command,
+            ).toBe(custom);
+          }
+        }
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+  it.effect(
     "uses a complete DeepSeek desktop installation only when dsh is missing from PATH",
     () => {
       const resolve = vi.fn<() => Promise<string | undefined>>(async () => undefined);

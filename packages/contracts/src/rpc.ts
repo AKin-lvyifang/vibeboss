@@ -1108,6 +1108,8 @@ export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProv
     modelCatalogOnly: Schema.optional(Schema.Boolean),
     /** Inspect only local preset executables, including those without an instance. */
     acpPresetsOnly: Schema.optional(Schema.Boolean),
+    /** Let file-based discovery finish independently of DeepSeek's startup check. */
+    agentScanGroup: Schema.optional(Schema.Literals(["deepseek", "others"])),
     bindOnboardingAgents: Schema.optional(Schema.Boolean),
     /**
      * Usage limits view refreshed: refresh usage limit sources and provider usage limits in

@@ -1,3 +1,4 @@
+import { leaseAgentEgress } from "../../vibeboss/VibeBossWindowsProxy.ts";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -82,7 +83,7 @@ import {
   type AcpAdapterRuntimeInput,
 } from "@t3tools/provider-acp/server/adapter";
 import { AntigravityProviderCapabilities } from "../../provider/acp/AntigravityConfig.ts";
-import { leaseEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
+import { PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import { ensureServiceEgress } from "../../vibeboss/ClaudeEgress.ts";
 
 const ANTIGRAVITY_IDLE_TIMEOUT_MS = 30 * 60_000;
@@ -96,6 +97,20 @@ const ANTIGRAVITY_PROMPT_ACTIVITY: ReadonlySet<string> = new Set([
   "tool_call_update",
   "plan",
 ]);
+// Built-in agy slash commands neutralized inside `<assistant_citations>` before session commands arrive.
+const ANTIGRAVITY_BUILTIN_SLASH_COMMANDS = [
+  "goal",
+  "swarm",
+  "teamwork",
+  "compact",
+  "schedule",
+  "browser",
+  "plan",
+  "grill-me",
+  "learn",
+  "boost",
+  "logout",
+];
 
 /** Thread variables reach the driver here; `makeAntigravityAcpRuntime` never reads them. */
 export type AntigravityAdapterRuntimeInput = Omit<
@@ -217,7 +232,7 @@ export function makeAntigravityAcpAdapterFlavor(
             );
       let profileMcpChecked = false;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
-      const route = yield* leaseEgress;
+      const route = yield* leaseAgentEgress("antigravity");
       yield* ensureServiceEgress("antigravity", "https://cloudcode-pa.googleapis.com", route).pipe(
         Effect.mapError(
           (cause) => new EffectAcpErrors.AcpTransportError({ detail: cause.detail, cause }),
@@ -440,6 +455,7 @@ export function makeAntigravityAcpAdapterFlavor(
     runtimeHarness: "Antigravity",
     capabilities: AntigravityProviderCapabilities,
     supportsNativeGoals: options.supportsNativeGoals ?? Effect.succeed(false),
+    neutralizeCitationSlashCommands: ANTIGRAVITY_BUILTIN_SLASH_COMMANDS,
     // Agents that advertise HTTP MCP skip the stdio bridge process; others keep stdio.
     mcpOverHttp: true,
     // Antigravity freezes its toolbox per turn, so optional VibeBoss tools run through `tool_call`.

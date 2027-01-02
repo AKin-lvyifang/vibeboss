@@ -1,3 +1,5 @@
+import { pruneDeepSeekReleases } from "./VibeBossDeepSeekRuntime.ts";
+import * as DeepSeek from "./VibeBossDeepSeekInstallation.ts";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
@@ -72,12 +74,20 @@ export interface VendorCliInstallInput {
     | Effect.Effect<
         | {
             readonly command: string;
+            readonly env?: NodeJS.ProcessEnv;
             readonly args: ReadonlyArray<string>;
           }
         | undefined
       >
     | undefined;
   readonly fallback?: VendorCliFallback;
+  /** An explicit repair of one saved dsh path. Switch only after the private runtime works. */
+  readonly deepSeekRepair?:
+    | {
+        readonly instanceId: string;
+        readonly activate: Effect.Effect<void, VendorCliInstallationError>;
+      }
+    | undefined;
 }
 
 export class VendorCliInstallation extends Context.Service<
@@ -168,6 +178,8 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
   const installPackage = yield* VibeBossVendorPackage.make();
   const installNpm = yield* VibeBossNpmInstall.make();
+  const deepSeek = yield* DeepSeek.make();
+  const managedDsh = platform === "darwin" || platform === "win32";
   const gate = yield* Semaphore.make(1);
   const resolveExecutable = yield* SpawnExecutableResolution;
 
@@ -194,7 +206,12 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   // The one install running per driver. While it runs, its operation is the driver's state.
   const running = new Map<
     VendorCliInstallDriver,
-    { operationId: string; env: NodeJS.ProcessEnv; fiber: Fiber.Fiber<void> }
+    {
+      operationId: string;
+      env: NodeJS.ProcessEnv;
+      fiber: Fiber.Fiber<void>;
+      repairFor: string | undefined;
+    }
   >();
   // Watches the fallback after an operation that had one, so a later change to it supersedes the result.
   const followers = new Map<VendorCliInstallDriver, Fiber.Fiber<void>>();
@@ -251,6 +268,13 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         `The ${name} installer finished, but VibeBoss cannot find the CLI.`,
       );
     const { executablePath } = spawn;
+    if (driver === "deepseek" && managedDsh) {
+      const version = yield* DeepSeek.verifyDeepSeek(spawn, env, home).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.mapError(() => failure(driver, "verify", "DeepSeek Harness could not start.")),
+      );
+      return { executablePath, version };
+    }
     const output = yield* Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(spawn.command, spawn.args, {
@@ -356,7 +380,10 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         // A published result frees the driver; the old fiber only has bookkeeping left.
         if (active !== undefined && !isTerminal(current)) {
           // Each environment verifies on its own PATH, so another one cannot share this result.
-          if (!sameEnvironment(active.env, input.env)) {
+          if (
+            active.repairFor !== input.deepSeekRepair?.instanceId ||
+            !sameEnvironment(active.env, input.env)
+          ) {
             return yield* failure(
               driver,
               "install",
@@ -374,18 +401,25 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         // result stale. Read before each terminal state is published, so no change is missed.
         let fallbackSeen: ProviderInstallState | undefined;
         const settle = Effect.fnUntraced(function* (patch: Partial<ProviderInstallState>) {
+          // Cancellation stops the mirror before the fallback finishes cleaning up.
+          const mirrored = fallbackSeen;
           if (input.fallback) fallbackSeen = yield* input.fallback.state;
+          if (mirrored && fallbackSeen) patch = { ...patch, canRemove: fallbackSeen.canRemove };
           yield* update(patch);
         });
-        const succeed = (executable: VendorCliExecutable) =>
-          settle({
-            phase: "succeeded",
-            source: "local",
-            executablePath: executable.executablePath,
-            installedVersion: executable.version,
-            version: executable.version,
-            message: null,
-          });
+        const succeed = (executable: VendorCliExecutable, source: "local" | "managed" = "local") =>
+          (input.deepSeekRepair?.activate ?? Effect.void).pipe(
+            Effect.andThen(
+              settle({
+                phase: "succeeded",
+                source: input.deepSeekRepair ? "managed" : source,
+                executablePath: executable.executablePath,
+                installedVersion: executable.version,
+                version: executable.version,
+                message: null,
+              }),
+            ),
+          );
         const next: ProviderInstallState = {
           ...idle(driver),
           operationId,
@@ -454,6 +488,26 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           if (Option.isSome(existing)) return yield* succeed(existing.value);
           yield* update({ phase: "downloading", message: `Running the ${name} installer.` });
           output = "";
+          if (driver === "deepseek" && managedDsh) {
+            const result = yield* deepSeek
+              .install(input.env, (stage) =>
+                update({
+                  ...stage,
+                  message:
+                    stage.phase === "verifying"
+                      ? "Checking DeepSeek Harness."
+                      : stage.phase === "extracting"
+                        ? "Extracting Node.js."
+                        : stage.totalBytes !== null
+                          ? "Downloading Node.js."
+                          : "Installing DeepSeek Harness.",
+                }),
+              )
+              .pipe(Effect.result);
+            if (result._tag === "Failure") return yield* settle(result.failure);
+            (yield* CommandResolutionCache).clear();
+            return yield* succeed(result.success, "managed");
+          }
           if (
             driver === "deepseek" ||
             driver === "qoder-cn" ||
@@ -480,7 +534,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           });
           if (driver === "deepseek" || driver === "qoder-cn") {
             const problem = yield* installNpm(driver, input.env);
-            if (problem) return yield* settle(problem);
+            if (problem && typeof problem !== "string") return yield* settle(problem);
             return yield* succeed(yield* checkInstalled());
           }
           const primary = yield* runScript(driver, input.env, append).pipe(
@@ -516,9 +570,9 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           yield* runFallback(input.fallback);
         });
 
-        // The deadline covers both probes and all registry attempts, outside the retry handler.
+        // Managed DeepSeek bounds each stage separately, so a progressing download cannot consume the npm budget.
         const installation =
-          driver === "deepseek" || driver === "qoder-cn"
+          (driver === "deepseek" && !managedDsh) || driver === "qoder-cn"
             ? run.pipe(
                 Effect.timeoutOrElse({
                   duration: VibeBossNpmInstall.installTimeoutMs,
@@ -582,7 +636,12 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           serviceScope,
           { uninterruptible: true },
         );
-        running.set(driver, { operationId, env: input.env, fiber });
+        running.set(driver, {
+          operationId,
+          env: input.env,
+          fiber,
+          repairFor: input.deepSeekRepair?.instanceId,
+        });
         return next;
       }).pipe(Effect.uninterruptible),
     );
@@ -617,4 +676,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   });
 });
 
-export const layer = Layer.effect(VendorCliInstallation, make());
+export const layer = Layer.effect(
+  VendorCliInstallation,
+  make().pipe(Effect.tap(() => Effect.forkScoped(pruneDeepSeekReleases()))),
+);

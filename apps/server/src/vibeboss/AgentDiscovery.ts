@@ -378,8 +378,9 @@ const native = [
 export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents")(function* (
   environment: NodeJS.ProcessEnv,
   history: ServerSettings["vibebossAgentDiscovery"],
-  desktopDeepSeek: Effect.Effect<boolean>,
+  checkDeepSeek: (env: NodeJS.ProcessEnv) => Effect.Effect<boolean>,
   readOnly: boolean,
+  group?: "deepseek" | "others",
 ) {
   const platform = yield* HostProcess.Platform;
   const path = yield* Path.Path;
@@ -411,7 +412,14 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
     candidates,
     Effect.fn("AgentDiscovery.find")(function* (agent: Agent) {
       const id = agent.id;
+      if (group && (group === "deepseek") !== (id === "deepseek")) return;
       if (Object.hasOwn(history, id)) return;
+      if (id === "deepseek" && (win || platform === "darwin")) {
+        const env = { ...environment, PATH: [...new Set(common)].join(delimiter) };
+        if (win) setWindowsPath(env, env.PATH);
+        // Verify the same preset that will be saved, including a managed or desktop runtime.
+        return (yield* checkDeepSeek(env)) ? installed(agent, "dsh", platform) : undefined;
+      }
       const preset = isAcpCliPreset(id) ? acpCliPresetConfig(id, platform).commandPath : undefined;
       const extra = (win ? agent.windows : agent.posix)?.map(expand) ?? [];
       const dirs =
@@ -436,8 +444,6 @@ export const findInstalledAgents = Effect.fn("AgentDiscovery.findInstalledAgents
           return installed(agent, !readOnly && standard ? preset : file, platform);
         }
       }
-      if (id === "deepseek" && win && (yield* desktopDeepSeek))
-        return installed(agent, "dsh", platform);
     }),
     { concurrency: 4 },
   );

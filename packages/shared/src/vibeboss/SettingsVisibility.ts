@@ -8,6 +8,8 @@ export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "guest-links",
   "shared-threads",
   "host-request-notifications",
+  "phone-alert-hold",
+  "fold-background-updates",
   "privacy-policy",
   "telemetry",
   "telemetry-export",

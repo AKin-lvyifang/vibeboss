@@ -273,7 +273,7 @@ describe("provider installation routing", () => {
   const deepseek = { source: "local", commandPath: "dsh", commandArgs: ["--profile", "acp"] };
 
   it.effect.each([
-    { ...deepseek, commandPath: "/custom/bin/dsh" },
+    { ...deepseek, commandPath: "/custom/bin/my-runner" },
     { ...deepseek, commandArgs: ["web"] },
     { ...deepseek, source: "registry" },
   ])("rejects non-preset ACP installs for $commandPath $commandArgs ($source)", (config) =>
@@ -286,6 +286,98 @@ describe("provider installation routing", () => {
       assert.include(error.detail, "not available");
       assert.deepEqual(harness.calls, []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each(["healthy", "broken", "edited during install"] as const)(
+    "only switches a saved dsh path after successful repair (%s)",
+    (scenario) =>
+      Effect.gen(function* () {
+        const saved = {
+          driver: acp,
+          enabled: true,
+          displayName: "My agent",
+          config: { ...deepseek, commandPath: "/old/bin/dsh", authMethodId: "custom" },
+        };
+        const healthy = scenario === "healthy";
+        const configured = Object.assign(instance(acp, presetId), { enabled: true });
+        Object.defineProperty(configured, "snapshot", {
+          value: {
+            getSnapshot: Effect.succeed({ installed: healthy, setup: { canInstall: !healthy } }),
+          },
+        });
+        const { router, settings, vendorStarts } = yield* makeHarness({
+          instance: configured,
+          settings: { providerInstances: { [presetId]: saved } },
+        });
+        const current = settings.getSettings.pipe(Effect.map((s) => s.providerInstances[presetId]));
+        yield* router.subscribe({ instanceId: presetId }).pipe(Stream.runHead);
+        assert.deepEqual(yield* current, saved);
+        const start = router.start({ instanceId: presetId });
+        if (healthy) {
+          yield* Effect.flip(start);
+          assert.isEmpty(vendorStarts);
+          return;
+        }
+        yield* start;
+        assert.deepEqual(yield* current, saved);
+        const request = vendorStarts[0]!;
+        assert.equal(request.driver, "deepseek");
+        const activate = request.deepSeekRepair!.activate;
+        if (scenario === "edited during install") {
+          const edited = { ...saved, config: { ...saved.config, commandPath: "/new/bin/dsh" } };
+          yield* settings.updateProviderInstance({
+            operation: "upsert",
+            instanceId: presetId,
+            instance: edited,
+          });
+          yield* Effect.flip(activate);
+          assert.deepEqual(yield* current, edited);
+          return;
+        }
+        yield* activate;
+        assert.deepEqual(yield* current, {
+          ...saved,
+          config: { ...saved.config, commandPath: "dsh" },
+        });
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provide(NodeServices.layer),
+      ),
+  );
+
+  it.effect("uses the dsh instance PATH for the pre-install probe but not for npm", () =>
+    Effect.gen(function* () {
+      const directory = "/instance-only";
+      const harness = yield* makeHarness({
+        instance: Object.assign(instance(acp, presetId), { enabled: true }),
+        settings: {
+          providerInstances: {
+            [presetId]: {
+              driver: acp,
+              config: deepseek,
+              environment: [
+                { name: "PATH", value: directory, sensitive: false },
+                { name: "EXAMPLE_TOKEN", value: "private", sensitive: false },
+              ],
+            },
+          },
+        },
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (command, _platform, env) =>
+          command === "dsh" && env.PATH === directory ? directory + "/dsh" : undefined,
+        ),
+      );
+      yield* harness.router.start({ instanceId: presetId });
+      const input = harness.vendorStarts[0]!;
+      assert.equal((yield* input.resolveVersionCommand!)?.command, directory + "/dsh");
+      assert.notEqual(input.env.PATH, directory);
+      assert.isUndefined(input.env.EXAMPLE_TOKEN);
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provide(NodeServices.layer),
+    ),
   );
 
   it.effect.each(["traex.exe", "traecli.exe"])(
@@ -320,14 +412,14 @@ describe("provider installation routing", () => {
       ),
   );
 
-  it.effect("detects DeepSeek desktop in onboarding without a dsh command on PATH", () =>
+  it.effect("does not advertise a broken Windows desktop runtime as installed", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped();
       const resources = path.join(home, "Programs/DeepSeek Harness/resources");
       const { router, calls } = yield* makeHarness();
-      const detect = router.detectAcpPresets.pipe(
+      const detect = router.detectAcpPresets().pipe(
         Effect.provideService(HostProcess.Environment, {
           USERPROFILE: home,
           LOCALAPPDATA: home,
@@ -344,7 +436,7 @@ describe("provider installation routing", () => {
         yield* fs.makeDirectory(path.dirname(target), { recursive: true });
         yield* fs.writeFileString(target, "");
       }
-      assert.isTrue(yield* detect);
+      assert.isFalse(yield* detect);
       assert.deepEqual(calls, []);
     }).pipe(
       Effect.scoped,
@@ -422,9 +514,9 @@ describe("provider installation routing", () => {
           "code-acp",
           "fx",
           "doubao",
-          "dsh",
         ])
           yield* program(bin + "/" + command);
+        yield* fs.writeFileString(bin + "/dsh", "#!/bin/sh\nexit 0\n", { mode: 0o755 });
         const env = { HOME: home, PATH: "", T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
         const updates = yield* DesktopTelemetryReceiver.makeDesktopShellEnvironmentUpdates(
           env,
@@ -447,6 +539,7 @@ describe("provider installation routing", () => {
         yield* Fiber.join(binding);
         assert.deepEqual(calls, []);
         const first = yield* settings.getSettings;
+        assert.notProperty(first.vibebossAgentDiscovery, "deepseek");
         const entries = Object.values(first.providerInstances);
         assert.deepInclude(
           entries.find((item) => item.driver === "opencode"),
@@ -460,9 +553,9 @@ describe("provider installation routing", () => {
         );
         for (const id of ["pi", "goose", "workbuddy", "kimi-code", "minimax-code", "fx"])
           assert.notProperty(first.vibebossAgentDiscovery, id);
-        const local = yield* router.detectAcpPresets.pipe(
-          Effect.provideService(HostProcess.Environment, env),
-        );
+        const local = yield* router
+          .detectAcpPresets()
+          .pipe(Effect.provideService(HostProcess.Environment, env));
         assert.deepInclude(
           local.installedAgents?.find(({ id }) => id === "cxb"),
           {
@@ -489,7 +582,7 @@ describe("provider installation routing", () => {
           [...(local.acpPresets ?? [])],
           [
             { id: "doubao", installed: true },
-            { id: "deepseek", installed: true },
+            { id: "deepseek", installed: false },
           ],
         );
         const packageRoot = home + "/node_modules/@earendil-works/pi-coding-agent";
@@ -533,27 +626,56 @@ describe("provider installation routing", () => {
   );
 
   it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "detects existing local CLIs without creating or running an instance",
+    "verifies dsh before discovery and returns the preset without running unrelated CLIs",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const home = yield* fs.makeTempDirectoryScoped();
         yield* fs.makeDirectory(home + "/.local/bin", { recursive: true });
-        for (const file of ["/.local/bin/traecli", "/codebuddy", "/dsh"]) {
+        for (const file of ["/.local/bin/traecli", "/codebuddy"]) {
           yield* fs.writeFileString(home + file, '#!/bin/sh\n/usr/bin/touch "$HOME/ran"\n', {
             mode: 0o755,
           });
         }
-        const { router, calls } = yield* makeHarness();
-        const result = yield* router.detectAcpPresets.pipe(
-          Effect.provideService(HostProcess.Environment, { HOME: home, PATH: home }),
+        // Finder launches may omit the npm directory discovery already searches.
+        yield* fs.makeDirectory(home + "/.npm-global/bin", { recursive: true });
+        yield* fs.writeFileString(
+          home + "/.npm-global/bin/dsh",
+          `#!${process.execPath}
+if (process.argv.includes("--version")) { require("node:fs").writeFileSync(process.env.HOME+"/checked-dsh", ""); console.log("0.4.0"); }
+else require("node:readline").createInterface({input:process.stdin}).on("line", line => {
+  const {id} = JSON.parse(line);
+  console.log(JSON.stringify({jsonrpc:"2.0",id,result:{protocolVersion:1,agentCapabilities:{},authMethods:[]}}));
+});
+`,
+          { mode: 0o755 },
         );
+        const { router, calls } = yield* makeHarness();
+        const inspect = (group: "others" | "deepseek") =>
+          router
+            .detectAcpPresets(group)
+            .pipe(Effect.provideService(HostProcess.Environment, { HOME: home, PATH: home }));
+        const other = yield* inspect("others");
+        assert.deepEqual(
+          other.installedAgents?.map((agent) => agent.id),
+          ["trae", "workbuddy"],
+        );
+        assert.isFalse(yield* fs.exists(home + "/checked-dsh"));
+        const checked = yield* inspect("deepseek");
+        assert.deepEqual(
+          checked.installedAgents?.map((agent) => agent.id),
+          ["deepseek"],
+        );
+        assert.isTrue(yield* fs.exists(home + "/checked-dsh"));
+        const result = yield* router
+          .detectAcpPresets()
+          .pipe(Effect.provideService(HostProcess.Environment, { HOME: home, PATH: home }));
         assert.deepEqual(
           result.installedAgents?.map(({ id, config, added }) => [id, config.commandPath, added]),
           [
             ["trae", home + "/.local/bin/traecli", false],
             ["workbuddy", home + "/codebuddy", false],
-            ["deepseek", home + "/dsh", false],
+            ["deepseek", "dsh", false],
           ],
         );
         assert.deepEqual(
@@ -731,7 +853,7 @@ describe("provider installation routing", () => {
     { kind: "codex", config: { setupMode: "existing" }, expected: "vendor-start:codex" },
     { kind: "codex", config: { setupMode: "managed" }, expected: "codex-start" },
     { kind: "antigravity", config: {}, platform: "win32", expected: "start" },
-    { kind: "antigravity", config: {}, platform: "darwin", expected: "vendor-start:antigravity" },
+    { kind: "antigravity", config: {}, platform: "darwin", expected: "start" },
     { kind: "antigravity", config: {}, platform: "linux", expected: "vendor-start:antigravity" },
     // Settings' Update and Reinstall keep maintaining a managed runtime that is already there.
     { kind: "antigravity", config: {}, managedRuntime: true, expected: "start" },
@@ -741,6 +863,7 @@ describe("provider installation routing", () => {
       config: {},
       managedRuntime: true,
       vendorPhase: "downloading",
+      platform: "linux",
       expected: "vendor-start:antigravity",
     },
     // Settings' Install managed runtime next to a compatible `agy` on PATH, which the script would keep.
@@ -781,7 +904,11 @@ describe("provider installation routing", () => {
       const harness = yield* makeHarness({ vendorOperations: ["vendor-1"] });
       yield* harness.router.cancel({ instanceId, operationId });
       assert.deepEqual(harness.calls, [expected]);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provide(NodeServices.layer),
+    ),
   );
 
   it.effect.each([

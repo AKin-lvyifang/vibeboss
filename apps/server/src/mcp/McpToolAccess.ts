@@ -27,6 +27,7 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as Cards from "./toolkits/taskCards/access.ts";
 import { Runtime as CardRuntime } from "../vibeboss/taskCards/TaskCardRuntime.ts";
+import { linkOnlyParameters } from "./advertisedJsonSchema.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
   assertFullAccessNamingLink,
@@ -513,6 +514,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       return yield* Effect.die(
         `${name} takes a linked environment, but it acts as its calling thread, which is here.`,
       );
+    const linkOnly = linkOnlyParameters(tool);
     const here = handlers[name] as (
       params: object,
     ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
@@ -526,11 +528,16 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
+        // The peer trusts these from this link, so only this server's own services set them.
+        const sent =
+          linkOnly.length === 0
+            ? params
+            : Object.fromEntries(Object.entries(params).filter(([key]) => !linkOnly.includes(key)));
         const result = yield* forwarding.value.call(scope, tool, target, {
-          ...params,
+          ...sent,
           environmentId,
         });
-        return forwarded === undefined ? result : yield* forwarded(params, target, result);
+        return forwarded === undefined ? result : yield* forwarded(sent, target, result);
       });
   }
   // Check before routing so a linked call cannot bypass the caller's card permissions.

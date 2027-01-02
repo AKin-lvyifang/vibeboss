@@ -53,3 +53,13 @@ export function localAgentShellExecutable(
 
   return null;
 }
+
+export function deepSeekLoginCommand(
+  runtime: { node: string; script: string },
+  platform: ExecutionEnvironmentPlatformOs | undefined,
+) {
+  const node = localAgentShellExecutable(runtime.node, platform);
+  const script = localAgentShellExecutable(runtime.script, platform);
+  if (!node || !script) return null;
+  return node + " " + (platform === "windows" ? script.replace(/^& /u, "") : script) + " web";
+}

@@ -29,6 +29,7 @@ it.effect(
       const open = agent.open({
         ...host,
         choices: Effect.succeed({ drivers, modelSelection }),
+        follow: () => Effect.void,
         ensure: () =>
           Effect.sync(() => {
             count++;

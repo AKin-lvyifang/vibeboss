@@ -7,7 +7,9 @@ import * as ProviderInstallation from "../providerInstallation.ts";
 export const layer = (acpPresets: NonNullable<ServerProviderUpdatedPayload["acpPresets"]> = []) =>
   Layer.succeed(ProviderInstallation.ProviderInstallation, {
     bindOnboardingAgents: Effect.void,
-    detectAcpPresets: Effect.succeed({ providers: [], acpPresets }),
+    detectAcpPresets: Effect.fn("TestProviderInstallation.detectAcpPresets")(() =>
+      Effect.succeed({ providers: [], acpPresets }),
+    ),
     start: Effect.fn("TestProviderInstallation.start")(() =>
       Effect.die("Unexpected provider installation"),
     ),

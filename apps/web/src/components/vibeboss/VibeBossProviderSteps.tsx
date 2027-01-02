@@ -266,11 +266,11 @@ function VibeBossInstallControl(
           ? gt`Automatic installation unavailable. Set a binary path or use another environment.`
           : active
             ? installation.phase === "downloading"
-              ? props.deepseek
+              ? props.deepseek && installation.totalBytes == null
                 ? deepSeekInstallHint(gt)
-                : gt`Downloading ${{ name }}…`
+                : gt`Downloading ${{ name: props.deepseek ? "Node.js" : name }}…`
               : installation.phase === "extracting"
-                ? gt`Extracting ${{ name }}…`
+                ? gt`Extracting ${{ name: props.deepseek ? "Node.js" : name }}…`
                 : gt`Checking ${{ name }}…`
             : installation?.phase === "cancelled"
               ? gt`Installation cancelled.`
@@ -339,7 +339,8 @@ function VibeBossInstallControl(
         </Button>
       ) : active ? null : (
         <Button
-          size="sm"
+          size={props.deepseek ? "sm-multiline" : "sm"}
+          className={props.deepseek ? "max-w-full wrap-anywhere" : undefined}
           disabled={pending || installation === undefined}
           onClick={() => void run(() => startInstall(target))}
         >
