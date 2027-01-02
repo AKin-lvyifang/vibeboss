@@ -32,7 +32,7 @@ export const superAgentMachineStatus = (
 
 /** The host every client agrees on. Null until the Super Agent is first opened. */
 export function chooseSuperAgentHost(
-  machines: ReadonlyArray<SuperAgentMachine>,
+  machines: ReadonlyArray<Pick<SuperAgentMachine, "state">>,
 ): SuperAgentHost | null {
   return machines.reduce<SuperAgentHost | null>((best, { state }) => {
     const host = state?.host;

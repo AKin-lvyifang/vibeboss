@@ -1,7 +1,9 @@
+import { useAtomValue } from "@effect/atom-react";
 import { waitingCountLabel } from "@t3tools/client-runtime/vibeboss-super-agent";
+import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";
-import { useSuperAgentWaitingCount } from "./superAgentState";
+import { superAgentUnreadAtom, useSuperAgentWaitingCount } from "./superAgentState";
 
 /** How many tasks wait for the user. Nothing waiting draws nothing. */
 export function WaitingCount({
@@ -25,6 +27,19 @@ export function WaitingCount({
   );
 }
 
-export function SuperAgentWaitingCount({ className }: { readonly className?: string }) {
-  return <WaitingCount count={useSuperAgentWaitingCount()} {...(className ? { className } : {})} />;
+/** On the way in to the Super Agent: the tasks that wait, or else a dot for an unread reply. */
+export function SuperAgentEntryBadge() {
+  const gt = useGT();
+  const count = useSuperAgentWaitingCount();
+  const unread = useAtomValue(superAgentUnreadAtom);
+  if (count > 0) return <WaitingCount count={count} />;
+  return unread ? (
+    <span
+      role="img"
+      data-slot="unread-dot"
+      aria-label={gt({ context: "thread status: finished, not opened yet" })`Unread`}
+      // A reply the user is watching is read within a moment; the delay keeps it from flashing.
+      className="size-2 rounded-full bg-primary ring-2 ring-sidebar transition-opacity delay-500 duration-200 ease-out starting:opacity-0"
+    />
+  ) : null;
 }

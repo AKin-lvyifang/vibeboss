@@ -11,6 +11,11 @@ import {
   superAgentLevel,
   superAgentThreadId,
 } from "@t3tools/contracts/vibebossSuperAgent";
+import {
+  type TaskCardEvent,
+  TaskCardId,
+  type TaskCardSummary,
+} from "@t3tools/contracts/vibebossTaskCards";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -83,6 +88,42 @@ const failedWith = (failure: NonNullable<SuperAgentSetup["failure"]>): SuperAgen
   failure,
 });
 
+const AT = "2026-12-20T01:00:00.000Z";
+const CARD: TaskCardSummary = {
+  id: TaskCardId.make("card-1"),
+  number: 1,
+  revision: 1,
+  projectId: PROJECT_ID,
+  projectTitle: "EchoInk",
+  title: "Larger title",
+  kind: "feature",
+  size: "small",
+  status: "running",
+  statusLine: null,
+  working: [],
+  reworkCount: 0,
+  ask: null,
+  waiting: null,
+  planVersion: 1,
+  provisional: false,
+  asksAt: [],
+  stepsDone: 0,
+  stepsTotal: 1,
+  stepMarks: ["doing"],
+  pullRequest: null,
+  pullRequestCount: 0,
+  leadThreadId: null,
+  followed: true,
+  origin: "superAgent",
+  idea: null,
+  unread: false,
+  settledAt: null,
+  startedAt: AT,
+  finishedAt: null,
+  createdAt: AT,
+  updatedAt: AT,
+};
+
 /** One server for the whole file, as the app keeps its connection from test to test. */
 const server = {
   setup: NEW_SUPER_AGENT_SETUP,
@@ -137,6 +178,41 @@ async function openWelcome(first: SuperAgentSetup) {
     composer: page.getByTestId("composer-editor"),
   };
 }
+
+it("dots the rail for a reply nobody opened, until a task needs the user", async () => {
+  const thread = threadWithHistory(superAgentThreadId, 1);
+  await using stack = new AsyncDisposableStack();
+  stack.use(installFakeEnvironment([{ ...thread, unread: true }]));
+  let feed: Queue.Queue<TaskCardEvent>;
+  const snapshot = (status: TaskCardSummary["status"]): TaskCardEvent => ({
+    kind: "snapshot",
+    cards: [{ ...CARD, status }],
+    threads: [],
+    settledBefore: null,
+  });
+  const show = (status: TaskCardSummary["status"]) => Queue.offerUnsafe(feed, snapshot(status));
+  const subscribeCards = Effect.gen(function* () {
+    feed = yield* Queue.unbounded<TaskCardEvent>();
+    yield* Queue.offer(feed, snapshot("running"));
+    return Stream.fromQueue(feed);
+  });
+  stack.use(answerRpc(WS_METHODS.vibebossTaskCardsSubscribe, () => Stream.unwrap(subscribeCards)));
+  server.show(DONE);
+  await page.viewport(1440, 900);
+  stack.use(await openApp("/today"));
+  const entry = page.getByRole("button", { name: "Super Agent", exact: true });
+  const dot = () => entry.element().querySelector("[data-slot=unread-dot]");
+  await expect.poll(dot).not.toBeNull();
+
+  show("confirm");
+  await expect.element(entry).toHaveTextContent("1");
+  expect(dot()).toBeNull();
+
+  show("running");
+  await expect.poll(dot).not.toBeNull();
+  stack.use(installFakeEnvironment([thread]));
+  await expect.poll(dot).toBeNull();
+});
 
 const clickTwice = (element: Element) => {
   (element as HTMLElement).click();

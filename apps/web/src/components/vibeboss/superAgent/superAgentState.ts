@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/vibeboss-super-agent";
 import { mergeTaskCards, taskCardNeedsUser } from "@t3tools/client-runtime/vibeboss-task-cards";
 import { isUnknownRequestTag } from "@t3tools/client-runtime/state/server";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -18,7 +19,11 @@ import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
-import { SuperAgentError, type SuperAgentState } from "@t3tools/contracts/vibebossSuperAgent";
+import {
+  SuperAgentError,
+  type SuperAgentState,
+  superAgentThreadId,
+} from "@t3tools/contracts/vibebossSuperAgent";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -36,6 +41,7 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
+import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 const atoms = vibeBossEnvironment.superAgent;
@@ -62,6 +68,26 @@ export const useSuperAgentWaitingCount = () => useAtomValue(superAgentWaitingCou
 const statesAtom = environmentAtomList("web-super-agent-states", (environmentId) =>
   atoms.state({ environmentId, input: {} }),
 );
+
+/** The Super Agent answered and the user has not opened its conversation since. */
+export const superAgentUnreadAtom = Atom.make((get) => {
+  const ids = [...get(environmentCatalog.catalogValueAtom).entries]
+    .filter(([, entry]) => entry.enabled)
+    .map(([environmentId]) => environmentId);
+  const unread = ids.filter((environmentId) => {
+    const ref = { environmentId, threadId: superAgentThreadId };
+    const thread = get(environmentThreadShells.quietThreadShellAtom(ref));
+    return thread !== null && hasUnseenCompletion(thread);
+  });
+  if (unread.length === 0) return false;
+  // A computer that used to run it keeps its old conversation, which no longer counts.
+  const host = chooseSuperAgentHost(
+    get(statesAtom(environmentIdsKey(ids))).map((result) => ({
+      state: AsyncResult.getOrElse(result, () => null),
+    })),
+  );
+  return host !== null && unread.includes(host.environmentId);
+}).pipe(Atom.withLabel("web-super-agent-unread"));
 
 export interface SuperAgentComputer extends SuperAgentMachine {
   readonly kind: EnvironmentMachineKind;

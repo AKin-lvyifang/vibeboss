@@ -39,7 +39,7 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebar, useSidebarMobile } from
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import { usePluginNavigation } from "./plugins/PluginNavigation";
 import styles from "./VibeBossRail.module.css";
-import { SuperAgentWaitingCount } from "./superAgent/SuperAgentWaitingCount";
+import { SuperAgentEntryBadge } from "./superAgent/SuperAgentWaitingCount";
 import { VibeBossAvatar } from "./VibeBossAvatar";
 import { hasLocalAccount, useOpenVibeBossAccount, useVibeBossAccount } from "./useVibeBossAccount";
 import { VibeBossRailTip } from "./VibeBossRailTip";
@@ -77,7 +77,7 @@ export function useVibeBossNavItems() {
       to: "/super-agent",
       label: SUPER_AGENT_NAME,
       icon: <WaypointsIcon />,
-      badge: <SuperAgentWaitingCount />,
+      badge: <SuperAgentEntryBadge />,
     },
     { to: "/today", label: gt`Today`, icon: <SunIcon /> },
     { to: "/settings/scheduled-tasks", label: gt`Scheduled tasks`, icon: <CalendarClockIcon /> },
@@ -207,7 +207,11 @@ function RailItem({
             }
           >
             {icon}
-            {badge ? <span className="absolute -top-px -right-[3px] flex">{badge}</span> : null}
+            {badge ? (
+              <span className="absolute -top-px -right-[3px] flex has-data-[slot=unread-dot]:top-1 has-data-[slot=unread-dot]:right-1">
+                {badge}
+              </span>
+            ) : null}
           </TooltipTrigger>
           <VibeBossRailTip>{label}</VibeBossRailTip>
         </Tooltip>
