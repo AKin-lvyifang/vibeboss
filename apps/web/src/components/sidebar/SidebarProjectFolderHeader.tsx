@@ -15,10 +15,12 @@ import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { MergedProjectIcon } from "../vibeboss/MergedProjectFolders";
+import { useAnyTaskAsks } from "../vibeboss/superAgent/TaskWaitingMark";
 import { SidebarProjectMemoryButton } from "../vibeboss/SidebarProjectMemoryButton";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+const NO_THREADS: readonly EnvironmentThreadShell[] = [];
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
 const FOLDER_DOT_CLASS_NAME = {
@@ -81,7 +83,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const [touched, setTouched] = useState(false);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
-  const dot = hasHiddenThreads
+  const threadDot = hasHiddenThreads
     ? resolveSidebarFolderDot(
         hiddenThreads.map((thread) => ({
           ...thread,
@@ -94,6 +96,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         })),
       )
     : null;
+  // A task that asks is one more reason for the dot a waiting thread has.
+  const dot = useAnyTaskAsks(collapsed ? hiddenThreads : NO_THREADS) ? "attention" : threadDot;
   const hasCount = collapsed && hiddenThreads.length > 0;
   return (
     <li

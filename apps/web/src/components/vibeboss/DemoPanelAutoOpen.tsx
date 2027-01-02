@@ -7,11 +7,10 @@ import * as Schema from "effect/Schema";
 import { useEffect } from "react";
 
 import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
-import { selectSelectedRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useQuietThreadVisibleTurnItemsValue } from "~/state/entities";
-import { observeDemoActivity, SeenDemoActivity, VIBEBOSS_DEMO_BACK_ACTION } from "~/vibebossDemos";
+import { observeDemoActivity, SeenDemoActivity } from "~/vibebossDemos";
 import { useDemoSnapshot } from "./VibeBossDemoStatuses";
-import { isOpenedDemoTab } from "./VibeBossDemoTabs";
 
 function selectChildOpen(items: ReadonlyArray<ThreadStructureVisibleTurnItem>) {
   return items.findLast(
@@ -65,18 +64,6 @@ export function DemoPanelAutoOpen({
   workspaceRoot,
   isSubagent,
 }: DemoPanelProps & { readonly isSubagent: boolean }) {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for Escape forwarded by the desktop app from a focused Demo page.
-  useEffect(() => {
-    return window.desktopBridge?.onMenuAction((action) => {
-      if (action !== VIBEBOSS_DEMO_BACK_ACTION) return;
-      const store = useRightPanelStore.getState();
-      const surface = selectSelectedRightPanelSurface(store.byThreadKey, threadRef);
-      if (surface?.kind !== "preview" || surface.resourceId === null) return;
-      if (!isOpenedDemoTab(threadRef, surface.resourceId)) return;
-      store.open(threadRef, "demo");
-    });
-  }, [threadRef]);
-
   return isSubagent ? (
     <ChildDemoAutoOpen threadRef={threadRef} />
   ) : (

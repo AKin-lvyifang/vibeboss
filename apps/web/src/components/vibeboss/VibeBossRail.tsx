@@ -22,6 +22,7 @@ import { CalendarClockIcon } from "../animate-ui/icons/calendar-clock";
 import { LibraryIcon } from "../animate-ui/icons/library";
 import { MessageSquareCodeIcon } from "../animate-ui/icons/message-square-code";
 import { SunIcon } from "../animate-ui/icons/sun";
+import { WaypointsIcon } from "../animate-ui/icons/waypoints";
 import { ChartNoAxesColumnIcon } from "../animate-ui/icons/chart-no-axes-column";
 import { CircleAlertIcon } from "../animate-ui/icons/circle-alert";
 import { EllipsisIcon } from "../animate-ui/icons/ellipsis";
@@ -38,11 +39,16 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebar, useSidebarMobile } from
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import { usePluginNavigation } from "./plugins/PluginNavigation";
 import styles from "./VibeBossRail.module.css";
+import { SuperAgentEntryBadge } from "./superAgent/SuperAgentWaitingCount";
 import { VibeBossAvatar } from "./VibeBossAvatar";
 import { hasLocalAccount, useOpenVibeBossAccount, useVibeBossAccount } from "./useVibeBossAccount";
 import { VibeBossRailTip } from "./VibeBossRailTip";
 
+/** A product name, the same in every language. */
+const SUPER_AGENT_NAME = "Super Agent";
+
 type VibeBossNavTarget =
+  | "/super-agent"
   | "/settings/scheduled-tasks"
   | "/usage"
   | "/agents"
@@ -61,7 +67,18 @@ export function useVibeBossNavItems() {
         ? search.environmentId
         : undefined,
   });
-  const items: ReadonlyArray<{ to: VibeBossNavTarget; label: string; icon: ReactNode }> = [
+  const items: ReadonlyArray<{
+    to: VibeBossNavTarget;
+    label: string;
+    icon: ReactNode;
+    badge?: ReactNode;
+  }> = [
+    {
+      to: "/super-agent",
+      label: SUPER_AGENT_NAME,
+      icon: <WaypointsIcon />,
+      badge: <SuperAgentEntryBadge />,
+    },
     { to: "/today", label: gt`Today`, icon: <SunIcon /> },
     { to: "/settings/scheduled-tasks", label: gt`Scheduled tasks`, icon: <CalendarClockIcon /> },
     { to: "/agents", label: gt`Roles & rules`, icon: <BotIcon /> },
@@ -85,6 +102,7 @@ interface RailEntry {
   active?: boolean;
   label: string;
   icon: ReactNode;
+  badge?: ReactNode;
   open: () => void;
   visible: boolean;
   toggle: () => void;
@@ -161,11 +179,13 @@ export function VibeBossRailToggle() {
 
 function RailItem({
   icon,
+  badge,
   label,
   active,
   onClick,
 }: {
   icon: ReactNode;
+  badge?: ReactNode;
   label: string;
   active: boolean;
   onClick: () => void;
@@ -187,6 +207,11 @@ function RailItem({
             }
           >
             {icon}
+            {badge ? (
+              <span className="absolute -top-px -right-[3px] flex has-data-[slot=unread-dot]:top-1 has-data-[slot=unread-dot]:right-1">
+                {badge}
+              </span>
+            ) : null}
           </TooltipTrigger>
           <VibeBossRailTip>{label}</VibeBossRailTip>
         </Tooltip>
@@ -441,10 +466,11 @@ function DesktopRail({ plugins }: { plugins: readonly RailPlugin[] }) {
   const [hiddenEntries, setHiddenEntries] = useHiddenNavigationEntries();
   const { entries: pluginEntries, hiddenPages, setHiddenPages } = usePluginEntries(plugins);
   const { height } = useViewportSize();
-  const pages = items.map((item) => ({
-    ...item,
-    ...visibility(item.to, hiddenPages, setHiddenPages),
-  }));
+  const pages = items.map((item) => {
+    const entry = { ...item, ...visibility(item.to, hiddenPages, setHiddenPages) };
+    // The Super Agent always stays on the rail.
+    return item.to === "/super-agent" ? { ...entry, visible: true } : entry;
+  });
   const tools: RailEntry[] = [];
   if (pullRequestsSupported) {
     tools.push({
@@ -488,11 +514,12 @@ function DesktopRail({ plugins }: { plugins: readonly RailPlugin[] }) {
     Math.floor((available - 13) / 36) - visibleTools.length - visiblePages.length,
   );
   const visiblePlugins = pluginEntries.filter((item) => item.visible).slice(0, pluginSlots);
-  const renderItem = ({ to, label, icon, open, active }: RailEntry) => (
+  const renderItem = ({ to, label, icon, badge, open, active }: RailEntry) => (
     <RailItem
       key={to}
       label={label}
       icon={icon}
+      badge={badge}
       active={active ?? (pathname === to || (to === "/agents" && pathname === "/rules"))}
       onClick={open}
     />
@@ -520,7 +547,11 @@ function DesktopRail({ plugins }: { plugins: readonly RailPlugin[] }) {
             {visiblePlugins.map(renderItem)}
           </>
         ) : null}
-        <RailMenu pages={pages} plugins={pluginEntries} tools={tools} />
+        <RailMenu
+          pages={pages.filter((page) => page.to !== "/super-agent")}
+          plugins={pluginEntries}
+          tools={tools}
+        />
       </ul>
       <ul className="mt-auto flex flex-col items-center gap-1">
         <SidebarUpdatePill rail />

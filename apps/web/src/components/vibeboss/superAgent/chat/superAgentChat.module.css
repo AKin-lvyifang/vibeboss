@@ -1,0 +1,607 @@
+/* Rows of the Super Agent's conversation, drawn to the approved demo. */
+
+.line {
+  display: flex;
+  min-height: 26.75px;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 2px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 22.75px;
+}
+@container (max-width: 470px) {
+  .line[data-wraps] {
+    flex-wrap: wrap;
+
+    & > .actions[data-end] {
+      margin-inline-start: 0;
+    }
+  }
+}
+/* The icon keeps to the first line when the words wrap. */
+.icon {
+  display: inline-flex;
+  width: 24px;
+  height: 22.75px;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  justify-content: center;
+
+  & svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+.words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.day {
+  padding-block: 6px 18px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+.link {
+  cursor: pointer;
+  text-align: start;
+
+  & > svg {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-inline-start: 4px;
+    opacity: 0.7;
+    vertical-align: -2px;
+  }
+  &:hover {
+    color: var(--foreground);
+  }
+}
+.link:focus-visible,
+.capsule:focus-visible {
+  border-radius: 6px;
+  outline: 2px solid var(--ring);
+}
+.struck {
+  opacity: 0.7;
+  text-decoration: line-through;
+}
+.capsule {
+  display: inline-flex;
+  min-width: 0;
+  cursor: pointer;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  color: var(--foreground);
+  font-weight: 500;
+
+  &:hover {
+    background: var(--accent);
+  }
+  & > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.capsuleIcon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 4px;
+}
+.problem {
+  align-self: center;
+  color: var(--destructive-foreground);
+  font-size: 12px;
+  line-height: 18px;
+}
+/* A message bubble, with the room a real one keeps below it. */
+.said {
+  display: flex;
+  justify-content: flex-end;
+  margin: 3px 0 16px;
+
+  & > div {
+    padding: 12px;
+    border-radius: 16px;
+    background: var(--message-surface);
+    color: var(--message-foreground);
+    font-size: 14px;
+    line-height: 22.75px;
+  }
+}
+.state {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+}
+.actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+
+  &[data-end] {
+    margin-inline-start: auto;
+  }
+  & > button {
+    height: 24px;
+    padding: 0 6px;
+    font-size: 12px;
+  }
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 6px;
+
+  &[data-below-question] {
+    margin-top: 14px;
+  }
+  & > button {
+    height: 32px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0 9px;
+    font-size: 14px;
+
+    & > span:last-child {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & svg {
+      margin: 0;
+    }
+  }
+  & > button:disabled {
+    opacity: 1;
+  }
+  & > button[data-picked="false"] {
+    opacity: 0.45;
+  }
+  & > button[data-picked="true"] {
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+}
+
+.cards {
+  container-type: inline-size;
+
+  /* Sent out tasks stand as far apart as messages of their own. */
+  &[data-sent] > * + * {
+    margin-top: 20px;
+  }
+}
+.idea {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  height: 72px;
+  cursor: pointer;
+  margin: 4px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 5%),
+    0 6px 16px -10px rgb(0 0 0 / 14%);
+  text-align: start;
+  transition:
+    border-color 0.16s,
+    box-shadow 0.16s,
+    transform 0.12s;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--foreground) 20%, transparent);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 6%),
+      0 12px 28px -14px rgb(0 0 0 / 22%);
+  }
+  &:active {
+    transform: scale(0.99);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+}
+:global(.dark) .idea {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
+}
+.ideaTitle {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 21px;
+
+  & > span:nth-child(2) {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.ideaFacts {
+  display: flex;
+  height: 22px;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+
+  & > svg:last-child {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin-inline-start: auto;
+  }
+}
+.ideaProject {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 4px;
+}
+.ideaProjectName {
+  min-width: 0;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--foreground) 78%, transparent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.priority {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--foreground);
+  font-weight: 500;
+
+  & svg {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+/* The question a lead's thread ends with. */
+.question {
+  max-width: 520px;
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 5%),
+    0 6px 16px -10px rgb(0 0 0 / 14%);
+}
+:global(.dark) .question {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
+}
+.threadBar {
+  padding-bottom: 12px;
+}
+
+/* Holds the place of a card until its computer sent it. */
+.placeholder {
+  display: flex;
+  width: 100%;
+  max-width: 520px;
+  height: 236px;
+  flex-direction: column;
+  margin: 4px 0;
+  padding: 13px 16px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22.5px;
+
+  & > div {
+    display: flex;
+    min-height: 20px;
+    align-items: center;
+    gap: 8px;
+  }
+  & > p {
+    margin: 6px 0 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & > small {
+    margin-top: auto;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18.2px;
+  }
+}
+
+.many {
+  margin: 0;
+  padding: 2px 4px 2px 21.5px;
+  color: color-mix(in srgb, var(--foreground) 90%, transparent);
+  font-size: 14px;
+  line-height: 22.75px;
+  list-style: decimal;
+
+  & li {
+    margin: 3.5px 0;
+    padding-inline-start: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  & button {
+    cursor: pointer;
+    font-weight: 600;
+    text-align: start;
+
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+}
+
+.want {
+  display: flex;
+  width: 100%;
+  max-width: 460px;
+  min-height: 46px;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 5%),
+    0 6px 16px -10px rgb(0 0 0 / 14%);
+  font-size: 13px;
+  line-height: 19.5px;
+
+  & > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--muted-foreground);
+  }
+  & > span {
+    min-width: 0;
+    flex: 1;
+  }
+  & > button {
+    height: 28px;
+    padding: 0 9px;
+    font-size: 14px;
+  }
+}
+
+.finished {
+  display: flex;
+  gap: 10px;
+  padding: 2px 4px;
+  font-size: 14px;
+  line-height: 21px;
+
+  & > span:first-child {
+    margin-top: 2.5px;
+  }
+  & b {
+    font-weight: 500;
+  }
+  & p {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 20.8px;
+    overflow-wrap: anywhere;
+  }
+}
+.finished + .finished {
+  margin-top: 12px;
+}
+
+/* The question of a lead's own thread. */
+.ask {
+  width: 100%;
+  max-width: 520px;
+  margin: 4px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 5%),
+    0 6px 16px -10px rgb(0 0 0 / 14%);
+
+  /* Its buttons start at the left, unlike those of a card. */
+  & > div:last-child {
+    justify-content: flex-start;
+  }
+}
+
+.header {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 21px;
+
+  & > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  & > h1 {
+    flex: none;
+    font-size: 14px;
+    font-weight: 500;
+  }
+}
+.headerButton {
+  display: inline-flex;
+  height: 28px;
+  min-width: 0;
+  flex: none;
+  cursor: pointer;
+  align-items: center;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  -webkit-app-region: no-drag;
+
+  &:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+  }
+  & svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+}
+/* The first visit's guide leaves only the title of a phone's top bar, and no panel buttons. */
+:global([data-covered]) .headerButton,
+:global([data-covered] [data-workspace-titlebar-controls]) {
+  visibility: hidden;
+}
+.host {
+  flex: 0 1 auto;
+  gap: 5px;
+  margin-inline-start: 6px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+
+  & svg {
+    width: 13px;
+    height: 13px;
+  }
+  & > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & > i {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    margin-inline-start: 4px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--foreground) 32%, transparent);
+    opacity: 0.45;
+  }
+}
+.memory {
+  gap: 6px;
+  margin-inline-start: auto;
+  padding: 0 9px;
+  font-weight: 500;
+}
+.panel {
+  gap: 8px;
+  padding: 0 6px;
+
+  & > span {
+    color: var(--warning-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+}
+.phoneOnly {
+  display: none;
+}
+@media (max-width: 767.98px) {
+  .header {
+    gap: 6px;
+
+    & > svg {
+      display: none;
+    }
+  }
+  .wideOnly {
+    display: none;
+  }
+  .phoneOnly {
+    display: inline;
+  }
+  .host {
+    margin-inline-start: 0;
+    padding: 0 6px;
+  }
+  .memory {
+    padding: 0 6px;
+  }
+}
+
+.citation {
+  cursor: pointer;
+  padding-bottom: 1px;
+  color: var(--info-foreground);
+
+  &:hover {
+    background: radial-gradient(circle, currentColor 0.75px, transparent 1px) 0 100% / 4px 2px
+      repeat-x;
+  }
+}
+.quote {
+  display: block;
+  margin: 9.1px 0;
+  padding-inline-start: 11.2px;
+  border-inline-start: 2px solid color-mix(in srgb, var(--muted-foreground) 35%, transparent);
+  color: var(--muted-foreground);
+
+  & > span {
+    display: block;
+  }
+  & > span:first-child {
+    color: var(--foreground);
+  }
+}
+
+:global([data-task-list]) {
+  width: min(440px, calc(100vw - 48px));
+  min-width: 0;
+  max-width: none;
+}
+@media (max-width: 767.98px) {
+  :global([data-task-list]) {
+    width: 100vw;
+  }
+}
+
+/* A row that draws nothing takes no room. All else is spaced as in any other conversation. */
+:global([data-super-agent-chat] [data-timeline-row-kind]:empty) {
+  padding-bottom: 0;
+}

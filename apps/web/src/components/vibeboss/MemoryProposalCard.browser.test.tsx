@@ -272,6 +272,20 @@ describe("MemoryProposalCard", () => {
     expect(marks).toEqual(["backend", "QA", "medium", "high"]);
   });
 
+  it("shows a written memory without Markdown or diff marks", async () => {
+    fresh();
+    const base = memoryProposalExamples.pitfall;
+    const card = answered(base, "button", {
+      text: "- - 住在上海\n+ ## 住处\n+ - 住在杭州",
+      changeKind: "edit",
+      destination: { kind: "personal", label: "个人记忆", scope: "global" },
+    });
+    await using _ = await renderCard(card);
+    await expect.element(page.getByText("住在杭州")).toBeVisible();
+    expect(document.querySelector("del")?.textContent).toBe("住在上海");
+    expect(item("button")?.textContent).not.toMatch(/##|[+−-] /u);
+  });
+
   it("leaves an automatic write as a trace that undoes and restores", async () => {
     fresh();
     const card = memoryProposalExamples.pitfall;

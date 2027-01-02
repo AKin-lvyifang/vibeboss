@@ -1108,6 +1108,7 @@ export const make = Effect.gen(function* () {
             (candidate.nodeId === null || !messageRequestNodeIds.has(candidate.nodeId)) &&
             !isAppOwnedDelegationItem(candidate) &&
             // A link card waits on the user, not the run, and answers by message.
+            candidate.type !== "task_card" &&
             candidate.type !== "memory_proposal" &&
             candidate.type !== "link_request" &&
             // So does a feedback card, answered from what it recorded.

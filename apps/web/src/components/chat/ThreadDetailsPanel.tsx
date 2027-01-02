@@ -28,6 +28,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import { ThreadTaskCardSection } from "../vibeboss/superAgent/chat/ThreadTaskCardSection";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
@@ -332,6 +333,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 environmentId={props.environmentId}
                 threadId={props.threadId}
               />
+            ) : null,
+          taskCard:
+            !props.draftId && visible.taskCard ? (
+              <ThreadTaskCardSection compact={density !== "full"} />
             ) : null,
           team:
             density === "full" && !props.draftId && visible.team ? (

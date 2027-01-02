@@ -1,3 +1,4 @@
+import { superAgentProjectId, superAgentThreadId } from "@t3tools/contracts/vibebossSuperAgent";
 import {
   EnvironmentId,
   ProjectId,
@@ -339,6 +340,36 @@ describe("v2 thread shell lists", () => {
     }
     dispose();
     registry.dispose();
+  });
+
+  it("excludes the Super Agent from navigation and project groups but preserves direct lookup", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    try {
+      const special = { ...v2ThreadShell, id: superAgentThreadId, projectId: superAgentProjectId };
+      registry.set(snapshotAtom(environmentId), {
+        ...v2ShellSnapshot,
+        threads: [special, v2ThreadShell],
+      });
+      expect(registry.get(threads.threadRefsAtom).map((ref) => ref.threadId)).toEqual([
+        v2ThreadShell.id,
+      ]);
+      expect(
+        registry.get(threads.threadShellAtom({ environmentId, threadId: special.id }))?.id,
+      ).toBe(special.id);
+      expect(
+        registry
+          .get(threads.environmentThreadRefsByProjectAtom(environmentId))
+          .has(special.projectId),
+      ).toBe(false);
+      expect(registry.get(threads.navigationThreadShellsAtom).map((t) => t.id)).toEqual([
+        v2ThreadShell.id,
+      ]);
+      expect(registry.get(threads.quietThreadShellsAtom).map((t) => t.id)).toEqual([
+        v2ThreadShell.id,
+      ]);
+    } finally {
+      registry.dispose();
+    }
   });
 
   it("preserves ordered reference arrays when a middle thread changes", () => {

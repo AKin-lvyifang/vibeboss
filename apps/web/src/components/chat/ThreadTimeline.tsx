@@ -1,4 +1,6 @@
+import { superAgentChatRows } from "@t3tools/client-runtime/vibeboss-super-agent-chat";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
@@ -42,7 +44,11 @@ export function ThreadTimeline({
   syncing: boolean;
   detailLoading: boolean;
 }) {
-  const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const turnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const visibleTurnItems =
+    threadDetailRef !== null && isSuperAgent(threadDetailRef)
+      ? superAgentChatRows(turnItems)
+      : turnItems;
   const nodes = useThreadNodes(threadDetailRef);
   // A thread reopened from memory reads "live" until its sync answers, so `syncing` misses it.
   // Only a working thread follows its end smoothly, so only that one listens.

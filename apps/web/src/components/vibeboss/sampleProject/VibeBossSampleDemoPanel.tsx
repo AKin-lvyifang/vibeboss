@@ -1,117 +1,140 @@
 import {
-  VIBEBOSS_DEMO_SLOTS,
-  type DemoLayout,
-  type VibeBossDemoVersion,
-} from "@t3tools/contracts/vibebossDemo";
-import { useGT } from "gt-react";
-import { LayoutGridIcon } from "lucide-react";
+  addDemoPosition,
+  demoDecision,
+  type DemoPosition,
+  demoSelection,
+  isOldDemoVersion,
+  placeDemoPosition,
+  removeDemoPosition,
+} from "@t3tools/client-runtime/vibeboss-demo-panel";
+import type { DemoAdoption, DemoSlot, VibeBossDemoVersion } from "@t3tools/contracts/vibebossDemo";
+import { FolderIcon } from "lucide-react";
+import { useState } from "react";
 
-import { Button } from "../../ui/button";
-import { DemoLibraryList, DemoSlotCard, DemoThumbnail } from "../VibeBossDemoSlots";
-import { sampleDemoPageUrl, sampleSlotStatuses } from "./sampleProjectData";
+import { type DemoNote, DemoPageFrame } from "../DemoPageStage";
+import { DemoPanelView } from "../DemoPanelView";
+import { useDemoPanelState } from "../VibeBossDemoPanelState";
+import { type DemoDraft, type DemoSource, DemoThumbnail } from "../VibeBossDemoSlots";
+import { sampleDemoPageUrl, sampleDemoThumbnailUrl } from "./sampleProjectData";
 
-const ignore = () => {};
+const NOTHING_FRESH: ReadonlySet<string> = new Set();
 
 /**
- * The Demo panel's slots and library, drawn by the parts the live panel uses, over the sample's
- * bundled pages. Arranging only moves them on this screen; nothing is saved.
+ * The live Demo panel over the sample's bundled pages. Arranging, adopting and notes only change
+ * this screen; nothing is saved or sent.
  */
 export function SampleDemoPanel(props: {
+  readonly title: string;
   readonly versions: ReadonlyArray<VibeBossDemoVersion>;
-  readonly layout: DemoLayout;
-  readonly onLayoutChange: (layout: DemoLayout) => void;
+  readonly positions: ReadonlyArray<DemoPosition>;
+  readonly onArrange: (positions: ReadonlyArray<DemoPosition>) => void;
   readonly libraryOpen: boolean;
+  readonly onCloseLibrary: () => void;
   readonly visible: boolean;
-  readonly onOpen: (versionId: string) => void;
 }) {
-  const { versions, layout } = props;
-  const statuses = sampleSlotStatuses(versions, layout);
-  const arrange = (pick: (id: DemoLayout[number], index: number) => DemoLayout[number]) =>
-    props.onLayoutChange([pick(layout[0], 0), pick(layout[1], 1), pick(layout[2], 2)]);
-  const place = (versionId: string, slot: (typeof VIBEBOSS_DEMO_SLOTS)[number]) =>
-    arrange((id, index) => (index === slot - 1 ? versionId : id === versionId ? null : id));
-  const clear = (slot: (typeof VIBEBOSS_DEMO_SLOTS)[number]) =>
-    arrange((id, index) => (index === slot - 1 ? null : id));
-  const slotCards = (compact: boolean) =>
-    VIBEBOSS_DEMO_SLOTS.map((slot) => {
-      const entry = statuses.find((candidate) => candidate.slot === slot);
-      return (
-        <DemoSlotCard
-          key={slot}
-          slot={slot}
-          entry={entry}
-          thumbnail={
-            entry?.versionId == null ? null : (
-              <DemoThumbnail url={sampleDemoPageUrl(entry.versionId)} />
-            )
-          }
-          compact={compact}
-          over={false}
-          dragging={false}
-          arrangeable
-          drop={undefined}
-          onDragStart={ignore}
-          onDragEnd={ignore}
-          onOpen={(opened) => opened.versionId && props.onOpen(opened.versionId)}
-          onClear={clear}
-        />
-      );
-    });
+  const { versions, positions } = props;
+  const [adoption, setAdoption] = useState<DemoAdoption | null>(null);
+  const [notes, setNotes] = useState<Readonly<Record<string, ReadonlyArray<DemoNote>>>>({});
+  const source: DemoSource = {
+    key: "sample",
+    title: props.title,
+    icon: <FolderIcon />,
+    size: null,
+  };
+  const draftOf = (version: VibeBossDemoVersion): DemoDraft => ({
+    key: version.id,
+    author: version,
+    title: version.title,
+    draftNumber: version.draftNumber ?? null,
+    label: null,
+    seq: version.seq,
+    old: isOldDemoVersion(version, versions),
+    mobile: version.mobile === true,
+    pending: null,
+    source,
+    decision: demoDecision({ versionId: version.id, adoption, card: null }),
+    pins: notes[version.id] ?? [],
+    movable: true,
+    removable: true,
+    feedback: true,
+  });
+  const drafts = positions.map((position) => {
+    const version = versions.find((candidate) => candidate.id === position?.versionId);
+    return version === undefined ? null : draftOf(version);
+  });
+  const filled = drafts.map((draft) => draft !== null);
+  const panel = useDemoPanelState(`sample:${props.title}`, filled);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {props.libraryOpen ? (
-        <>
-          <div className="flex h-37.5 shrink-0 gap-2 p-2 pb-1">{slotCards(true)}</div>
-          <div data-demo-library="" className="flex min-h-0 flex-1 flex-col">
-            <DemoLibraryList
-              versions={versions}
-              layout={layout}
-              freshCount={0}
-              visible={props.visible}
-              renderThumbnail={(version) => <DemoThumbnail url={sampleDemoPageUrl(version.id)} />}
-              arrangeable
-              draggingId={null}
-              onDragStart={ignore}
-              onDragEnd={ignore}
-              onOpen={(version) => props.onOpen(version.id)}
-              onPlace={(version, slot) => place(version.id, slot)}
-            />
-          </div>
-        </>
-      ) : (
-        <div className="flex h-full min-h-0 flex-col gap-2 p-2">{slotCards(false)}</div>
+    <DemoPanelView
+      drafts={drafts}
+      selected={panel.selected}
+      onSelect={panel.select}
+      arrangeable
+      canAdd
+      onAdd={() => {
+        props.onArrange(addDemoPosition(positions));
+        panel.select(positions.length, true);
+      }}
+      onRemove={(removed) => {
+        const next = removeDemoPosition(positions, removed);
+        const shrinks = next.length < positions.length;
+        props.onArrange(next);
+        panel.select(
+          demoSelection.afterRemoval({ selected: panel.selected, removed, filled, shrinks }),
+        );
+      }}
+      onPlace={(versionId, index) => {
+        props.onArrange(placeDemoPosition(positions, { versionId }, index));
+        panel.select(panel.selected);
+        props.onCloseLibrary();
+      }}
+      library={{
+        open: props.libraryOpen,
+        groups: [
+          {
+            source,
+            entries: versions
+              .map(draftOf)
+              .sort(
+                (left, right) =>
+                  (left.draftNumber ?? 0) - (right.draftNumber ?? 0) ||
+                  (right.seq ?? 0) - (left.seq ?? 0),
+              ),
+          },
+        ],
+        freshKeys: NOTHING_FRESH,
+        onClose: props.onCloseLibrary,
+      }}
+      running={props.visible}
+      renderPage={(draft) => (
+        <DemoPageFrame url={sampleDemoPageUrl(draft.key)} title={draft.title ?? ""} />
       )}
-    </div>
-  );
-}
-
-/** A sample demo page opened from a slot, as a browser tab shows it. */
-export function SampleDemoPreview(props: {
-  readonly version: VibeBossDemoVersion;
-  readonly onBackToSlots: () => void;
-}) {
-  const gt = useGT();
-  const { version } = props;
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border/60 pr-1.5 pl-3 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- the sample page's address, not copy */}
-          {`autumn-launch / ${version.agent.toLowerCase()}-v${version.seq}.html`}
-        </span>
-        <Button size="xs" variant="outline" onClick={props.onBackToSlots}>
-          <LayoutGridIcon />
-          {gt`Back to slots`}
-        </Button>
-      </div>
-      <iframe
-        key={version.id}
-        src={sampleDemoPageUrl(version.id)}
-        title={version.title ?? ""}
-        // Sample pages run their own scripts, but never with the app's origin.
-        sandbox="allow-scripts allow-forms"
-        className="min-h-0 w-full flex-1 border-0 bg-background"
-      />
-    </div>
+      renderThumbnail={(entry) => (
+        <DemoThumbnail
+          key={entry.key}
+          url={sampleDemoThumbnailUrl(entry.key)}
+          author={entry.author}
+          title={entry.title}
+        />
+      )}
+      onOpenSource={null}
+      note={panel.note}
+      onNoteChange={panel.setNote}
+      onAdopt={async (draft, index, text) => {
+        setAdoption({
+          versionId: draft.key,
+          requestId: draft.key,
+          slot: (index + 1) as DemoSlot,
+          text,
+          adoptedAt: new Date().toISOString(),
+          rejectedVersionIds: [],
+        });
+        return true;
+      }}
+      onAnnotate={async (draft, _index, note) => {
+        setNotes((current) => ({ ...current, [draft.key]: [...(current[draft.key] ?? []), note] }));
+        return true;
+      }}
+    />
   );
 }

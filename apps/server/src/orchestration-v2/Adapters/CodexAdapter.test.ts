@@ -353,6 +353,28 @@ describe("CodexAdapter runtime policy", () => {
     }),
   );
 
+  it.effect("splits long lead rules at UTF-8 boundaries without relying on MCP", () =>
+    Effect.gen(function* () {
+      const leadRules = "中".repeat(1333) + "📌" + "派给 @worker\n".repeat(3000);
+      const params = yield* CodexAdapter.buildCodexTurnStartParams({
+        nativeThreadId: "native-lead",
+        codexInput: [{ type: "text", text: "Who is on the team?" }],
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        leadRules,
+      });
+      const entries = Object.entries(params.additionalContext ?? {}).sort(([a], [b]) =>
+        a.localeCompare(b),
+      );
+      assert.isAbove(entries.length, 10);
+      for (const [, entry] of entries) {
+        assert.equal(entry.kind, "application");
+        assert.isAtMost(new TextEncoder().encode(entry.value).length, 4000);
+      }
+      assert.equal(entries.map(([, entry]) => entry.value).join(""), leadRules);
+    }),
+  );
+
   it.effect("sends MCP app model context as untrusted Codex context", () =>
     Effect.gen(function* () {
       const policy = { runtimeMode: "full-access", interactionMode: "default", cwd: null } as const;
@@ -1378,6 +1400,60 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         yield* turn.respond({ requestId: request.id, decision: "cancel" });
         yield* turn.awaitTerminal();
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    { serverName: "t3-code", tool: "task_card_read", asks: false },
+    { serverName: "t3-code", tool: "task_card_update", asks: false },
+    { serverName: "t3-code", tool: "task_card_open", asks: false },
+    { serverName: "t3-code", tool: "t3_thread_send", asks: true },
+    { serverName: "deploys", tool: "task_card_update", asks: true },
+  ])("asks before $serverName runs $tool: $asks", ({ serverName, tool, asks }) =>
+    Effect.gen(function* () {
+      const scenario = `task-card-approval-${serverName}-${tool}`;
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* sessions.set({
+        environmentId: EnvironmentId.make("test"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer test",
+        browserToolsAvailable: true,
+      });
+      let response: unknown;
+      const { harness, thread } = yield* openCodexHarness({
+        scenario,
+        runtimePolicy: { runtimeMode: "approval-required" },
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              response = yield* controller.sendServerRequest("mcpServer/elicitation/request", {
+                threadId,
+                turnId,
+                serverName,
+                mode: "form",
+                message: `Allow the ${serverName} MCP server to run tool "${tool}"?`,
+                _meta: {
+                  codex_approval_kind: "mcp_tool_call",
+                  tool_name: tool,
+                  persist: ["session", "always"],
+                },
+                requestedSchema: { type: "object", properties: {} },
+              });
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      const turn = yield* thread.startTurn("Update the card.");
+      if (asks) {
+        const request = yield* turn.awaitRequest();
+        yield* turn.respond({ requestId: request.id, decision: "decline" });
+      }
+      yield* turn.awaitTerminal();
+      assert.lengthOf(harness.requests(), asks ? 1 : 0);
+      assert.deepEqual(response, asks ? { action: "decline" } : { action: "accept", content: {} });
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("remembers a built-in tool across Codex sessions and asks again after revocation", () =>
@@ -3246,11 +3322,22 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
           authorizationHeader: "Bearer test",
           browserToolsAvailable: true,
         });
-        const { terminal } = yield* thread.turn("work", { modelSelection });
+        const leadRules = "Lead: @worker";
+        const { terminal } = yield* thread.turn("work", { modelSelection, leadRules });
         assert.equal(terminal.status, "completed");
+        const start = controller.requests().find((request) => request.method === "turn/start");
+        const params = start?.params as { additionalContext: Record<string, { value: string }> };
+        assert.lengthOf(
+          Object.values(params.additionalContext).filter((entry) => entry.value === leadRules),
+          1,
+        );
         if (restores) {
           yield* Deferred.await(restoreRequested);
           assert.deepEqual(wireOrder, ["item/completed", "turn/completed", "thread/inject_items"]);
+          const restored = controller
+            .requests()
+            .find((request) => request.method === "thread/inject_items");
+          assert.lengthOf(JSON.stringify(restored?.params).split(leadRules), 2);
         } else {
           assert.isFalse(
             controller.requests().some((request) => request.method === "thread/inject_items"),

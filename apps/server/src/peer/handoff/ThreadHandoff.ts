@@ -6,7 +6,11 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import { PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES } from "@t3tools/contracts/chatAttachment";
+import {
+  type ChatAttachment,
+  ChatAttachmentId,
+  PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
+} from "@t3tools/contracts/chatAttachment";
 import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
 import {
   isCompactionCommandMessage,
@@ -105,6 +109,14 @@ type HandoffState = OrchestrationV2ThreadHandoff["state"];
 export class ThreadHandoff extends Context.Service<
   ThreadHandoff,
   {
+    readonly uploadCard?: (
+      threadId: ThreadId,
+      target: EnvironmentId,
+      files: readonly ChatAttachment[],
+    ) => Effect.Effect<
+      { files: readonly ChatAttachment[]; discard: Effect.Effect<void> },
+      ThreadHandoffError
+    >;
     /** Where the thread can go: linked environments that can accept the move. */
     readonly options: (
       threadId: ThreadId,
@@ -925,6 +937,52 @@ const make = Effect.gen(function* () {
       });
     }
     return prepared.attachmentId;
+  });
+
+  const uploadCard: NonNullable<ThreadHandoff["Service"]["uploadCard"]> = Effect.fn(
+    "ThreadHandoff.uploadCard",
+  )(function* (threadId, target, files) {
+    const thread = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (!thread)
+      return yield* new ThreadHandoffError({ reason: "failed", message: "找不到附件所属的会话。" });
+    const scope = scopeFor(thread);
+    const plan = yield* planMoveFiles(
+      {
+        messages: [
+          { role: "user", text: "", createdAt: DateTime.formatIso(yield* DateTime.now), files },
+        ],
+        truncated: false,
+        messageCount: 1,
+      },
+      attachmentsDir,
+    ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+    if (plan.files.length !== files.length)
+      return yield* new ThreadHandoffError({
+        reason: "failed",
+        message: "附件缺失或过大，未派出任务。",
+      });
+    const staged: string[] = [];
+    const discard = Effect.suspend(() =>
+      Effect.forEach(
+        staged,
+        (attachmentId) =>
+          forwarding
+            .call(scope, AttachmentToolkit.tools.t3_attachment_discard, target, { attachmentId })
+            .pipe(Effect.ignore),
+        { discard: true },
+      ),
+    );
+    const uploaded = yield* Effect.forEach(
+      plan.files,
+      ({ file, path: bundlePath }, index) =>
+        upload(scope, target, { bundlePath, bundleBytes: file.sizeBytes, file }, (id) =>
+          Effect.sync(() => {
+            staged.push(id);
+          }),
+        ).pipe(Effect.map((id) => ({ ...files[index]!, id: ChatAttachmentId.make(id) }))),
+      { concurrency: 1 },
+    ).pipe(Effect.onError(() => discard));
+    return { files: uploaded, discard };
   });
 
   type Departing = Extract<OrchestrationV2ThreadHandoff, { state: "departing" }>;
@@ -2236,6 +2294,7 @@ const make = Effect.gen(function* () {
         new ThreadHandoffError({ reason: "refused", message: "Moving threads is disabled." }),
       );
     return ThreadHandoff.of({
+      uploadCard,
       options: refuse,
       propose: refuse,
       start: refuse,
@@ -2245,7 +2304,7 @@ const make = Effect.gen(function* () {
       settle,
     });
   }
-  return ThreadHandoff.of({ options, propose, start, cancel, adopt, start_, settle });
+  return ThreadHandoff.of({ uploadCard, options, propose, start, cancel, adopt, start_, settle });
 });
 
 export const layer = Layer.effect(ThreadHandoff, make).pipe(Layer.provide(PeerHttpClient.layer));

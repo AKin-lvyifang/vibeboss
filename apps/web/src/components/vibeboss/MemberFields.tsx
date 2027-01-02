@@ -79,6 +79,8 @@ function SimpleSelect(props: {
 }
 
 export function ModelSelect(props: {
+  /** The member it belongs to, for its accessible name. */
+  name?: string;
   provider: ServerProvider | undefined;
   value: string;
   disabled?: boolean;
@@ -91,7 +93,7 @@ export function ModelSelect(props: {
     .map((item) => ({ id: item.slug, label: item.name }));
   return (
     <SimpleSelect
-      label={gt`Model`}
+      label={props.name === undefined ? gt`Model` : gt`${{ name: props.name }} model`}
       value={model?.slug ?? ""}
       display={model?.name ?? (props.value === "" ? gt`Default` : props.value)}
       options={options}
@@ -129,6 +131,8 @@ export function EffortSelect(props: {
 
 /** Effort and speed in one menu, like the chat's picker: levels on top, standard or fast below. */
 export function MemberLevelSelect(props: {
+  /** The member it belongs to, for its accessible name. */
+  name?: string;
   model: ServerProviderModel | undefined;
   effort: string;
   speed: string | undefined;
@@ -157,7 +161,13 @@ export function MemberLevelSelect(props: {
         render={
           <SelectButton
             size="sm"
-            aria-label={gt({ context: "reasoning effort level of a model" })`Effort`}
+            aria-label={
+              props.name === undefined
+                ? gt({ context: "reasoning effort level of a model" })`Effort`
+                : gt({
+                    context: "reasoning effort level of a model",
+                  })`${{ name: props.name }} effort`
+            }
             className="w-full min-w-0"
           />
         }

@@ -37,6 +37,7 @@ import {
   Settings2Icon,
   ShieldCheckIcon,
   SmartphoneIcon,
+  WaypointsIcon,
   WrenchIcon,
   XIcon,
 } from "lucide-react";
@@ -118,6 +119,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
   "/settings/providers": BotIcon,
+  "/settings/super-agent": WaypointsIcon,
   "/settings/memory": BrainIcon,
   "/settings/tools": PlugIcon,
   "/settings/threads": MessagesSquareIcon,
@@ -566,6 +568,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                     )}
                                   >
                                     {m(SETTINGS_NAV_LABELS[to])}
+                                    {to === "/settings/super-agent" ? (
+                                      <span className="ms-1 text-destructive-foreground">
+                                        {gt`(beta)`}
+                                      </span>
+                                    ) : null}
                                   </span>
                                   {guide ? <VibeBossPhoneBadge placement="nav" /> : null}
                                 </SidebarMenuButton>

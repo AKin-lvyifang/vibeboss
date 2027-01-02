@@ -8674,6 +8674,44 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("keeps the lead system prompt across compaction and resumes only when it changes", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          launchArgs: '--append-system-prompt "Startup sentinel"',
+        },
+      });
+      const send = Effect.fnUntraced(function* (leadRules: string) {
+        yield* h.runtime.startTurn({
+          ...(yield* h.buildTurnInput("Who is on the team?")),
+          leadRules,
+        });
+        const prompt = h.claude.latestOptions()?.systemPrompt as { append: string };
+        assert.include(prompt.append, "Startup sentinel");
+        assert.lengthOf(prompt.append.split(leadRules), 2);
+        assert.notInclude(JSON.stringify(h.claude.offers().at(-1)?.message.content), leadRules);
+        yield* h.finishTurn();
+      });
+      yield* send("Lead Alpha");
+      yield* h.runtime.compactThread!({
+        ...(yield* h.buildTurnInput("/compact")),
+        leadRules: "Lead Alpha",
+      });
+      yield* h.claude.emitAndWait(F.compactBoundary({ trigger: "manual", pre_tokens: 1500 }));
+      yield* h.finishTurn();
+      yield* send("Lead Alpha");
+      assert.equal(h.claude.processCount(), 1);
+      yield* send("Lead Beta");
+      assert.equal(h.claude.processCount(), 2);
+      assert.equal(h.claude.latestOptions()?.resume, NATIVE_SESSION);
+      assert.notInclude(JSON.stringify(h.claude.latestOptions()?.systemPrompt), "Lead Alpha");
+      yield* h.startTurn("Continue without a lead role.");
+      assert.notInclude(JSON.stringify(h.claude.latestOptions()?.systemPrompt), "Lead Beta");
+      yield* h.finishTurn();
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("only changes Claude prompt suggestions when the query can safely resume", () =>
     Effect.gen(function* () {
       const promptSuggestions = yield* Ref.make(true);

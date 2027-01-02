@@ -1,3 +1,5 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import * as SuperRuntime from "../vibeboss/superAgent/Runtime.ts";
 import {
   NodeId,
   CommandId,
@@ -1206,6 +1208,20 @@ export const layer: Layer.Layer<
               ),
               Effect.tap((storedEvents) =>
                 Effect.gen(function* () {
+                  if (
+                    input.event.type === "turn.terminal" &&
+                    input.event.status === "completed" &&
+                    isSuperAgent(input)
+                  ) {
+                    const host = SuperRuntime.get(projections);
+                    if (host)
+                      yield* host.finalReply(input.event.runOrdinal).pipe(
+                        Effect.catch((cause) =>
+                          Effect.logWarning("Super Agent could not record the task card", cause),
+                        ),
+                        Effect.forkIn(scope),
+                      );
+                  }
                   if (
                     input.event.type !== "provider_turn.updated" &&
                     input.event.type !== "turn.terminal"

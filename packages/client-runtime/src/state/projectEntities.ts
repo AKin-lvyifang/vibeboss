@@ -1,3 +1,4 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
@@ -43,10 +44,12 @@ export function createEnvironmentProjectAtoms(input: {
   const environmentProjectRefsAtom = Atom.family((environmentId: EnvironmentId) => {
     let previous: ReadonlyArray<ScopedProjectRef> = [];
     return Atom.make((get) => {
-      const next = get(environmentProjectsAtom(environmentId)).map((project) => ({
-        environmentId,
-        projectId: project.id,
-      }));
+      const next = get(environmentProjectsAtom(environmentId))
+        .filter((p) => !isSuperAgent({ projectId: p.id }))
+        .map((project) => ({
+          environmentId,
+          projectId: project.id,
+        }));
       if (projectRefsEqual(previous, next)) {
         return previous;
       }

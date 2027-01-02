@@ -1,3 +1,6 @@
+import * as DateTime from "effect/DateTime";
+import { ProjectService } from "../../../project/ProjectService.ts";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
 import { graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
 
 import {
@@ -35,7 +38,7 @@ import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { withVisibleDel } from "../../../orchestration-v2/ContextHandoffDelivery.ts";
-import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -231,10 +234,36 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     Effect.gen(function* () {
       const { caller } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
+      const special = scope.thread && isSuperAgent(scope.thread);
       const threadSearch = yield* ThreadSearch.ThreadSearch;
       const { matches } = yield* threadSearch
-        .searchThreads({ ...input, projectId: input.projectId ?? caller?.projectId })
+        .searchThreads({
+          ...input,
+          projectId: input.projectId ?? (special ? undefined : caller?.projectId),
+        })
         .pipe(Effect.mapError(unavailable));
+      if (special) {
+        const projects = yield* (yield* ProjectService)
+          .listShells()
+          .pipe(Effect.mapError(unavailable));
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const results = yield* Effect.forEach(
+          matches,
+          Effect.fnUntraced(function* (match) {
+            const shell = yield* threads
+              .getThreadShell(match.threadId)
+              .pipe(Effect.mapError(unavailable));
+            return {
+              ...match,
+              projectTitle:
+                projects.find((p) => p.id === match.projectId)?.title ?? match.projectId,
+              ...(shell ? { updatedAt: DateTime.formatIso(shell.updatedAt) } : {}),
+              link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
+            };
+          }),
+        );
+        return { currentThreadId: scope.thread?.threadId ?? null, matches: results };
+      }
       return {
         currentThreadId: scope.thread?.threadId ?? null,
         matches: matches.map((match) => {

@@ -67,6 +67,8 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         'vibeboss_taste_messages',
         'vibeboss_taste_retries',
         'vibeboss_taste_state',
+        'vibeboss_task_cards','vibeboss_task_card_threads','vibeboss_task_card_log',
+        'vibeboss_task_card_outbox','vibeboss_task_card_prefs','vibeboss_super_agent','vibeboss_super_agent_peer',
         'vibeboss_memory_proposals','vibeboss_memory_actions','vibeboss_memory_outbox',
         'vibeboss_taste_settlements',
         'vibeboss_sync_group','vibeboss_sync_items','vibeboss_sync_log',
@@ -79,7 +81,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         AS hasSceneChecked
   `;
   if (
-    schema?.tableCount !== 21 ||
+    schema?.tableCount !== 28 ||
     schema.hasDeliveryId !== 1 ||
     schema.hasSelectionMeta !== 1 ||
     schema.hasSceneChecked !== 1
@@ -105,6 +107,32 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
         endpoint TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, p256dh TEXT NOT NULL,
         auth TEXT NOT NULL, created_at TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'zh'
       )`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_task_cards (
+        id TEXT PRIMARY KEY NOT NULL, number INTEGER UNIQUE NOT NULL, project_id TEXT, lead_thread_id TEXT,
+        stage TEXT NOT NULL, settled_at TEXT, updated_at TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL
+      )`;
+      yield* sql`CREATE INDEX IF NOT EXISTS vibeboss_cards_lead ON vibeboss_task_cards(lead_thread_id)`;
+      yield* sql`CREATE INDEX IF NOT EXISTS vibeboss_cards_settled ON vibeboss_task_cards(settled_at)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_task_card_threads (
+        task_id TEXT PRIMARY KEY NOT NULL, card_id TEXT NOT NULL, thread_id TEXT, environment_id TEXT,
+        step_id TEXT, role TEXT NOT NULL, ended_at TEXT, created_at TEXT NOT NULL
+      )`;
+      yield* sql`CREATE INDEX IF NOT EXISTS vibeboss_card_threads_by_thread ON vibeboss_task_card_threads(thread_id)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_task_card_log (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, at TEXT NOT NULL, kind TEXT NOT NULL,
+        request_id TEXT UNIQUE, fingerprint TEXT, state TEXT NOT NULL, result TEXT, body TEXT NOT NULL
+      )`;
+      yield* sql`CREATE INDEX IF NOT EXISTS vibeboss_card_log_state ON vibeboss_task_card_log(state,at)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_task_card_outbox (
+        id TEXT PRIMARY KEY NOT NULL, card_id TEXT NOT NULL, target TEXT NOT NULL, body TEXT NOT NULL,
+        not_before TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+      )`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_task_card_prefs (scope TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_super_agent_peer (
+        peer TEXT PRIMARY KEY, sent INTEGER NOT NULL DEFAULT 0, received INTEGER NOT NULL DEFAULT 0,
+        replica TEXT, linked_at TEXT, decision TEXT, pending TEXT
+      )`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_super_agent (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_proposals (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, body TEXT NOT NULL, pending INTEGER NOT NULL, revision INTEGER NOT NULL)`;
       yield* sql`CREATE INDEX IF NOT EXISTS vibeboss_memory_proposals_thread ON vibeboss_memory_proposals(thread_id,pending)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_actions (id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL, body TEXT NOT NULL, done INTEGER NOT NULL)`;

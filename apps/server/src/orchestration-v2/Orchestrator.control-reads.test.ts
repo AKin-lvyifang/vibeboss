@@ -5632,3 +5632,62 @@ it.effect("a wake reads a delegated child's history only to join an open follow-
     assert.lengthOf(yield* tasks, 4);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("records a task card once and ignores older timeline revisions", () =>
+  Effect.gen(function* () {
+    const engine = yield* Orchestrator.OrchestratorV2;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:task-card");
+    yield* engine.dispatch({
+      type: "thread.create",
+      threadId,
+      projectId: ProjectId.make("p"),
+      commandId: CommandId.make("card-create"),
+      title: "Work",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* engine.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("card-start"),
+      threadId,
+      messageId: MessageId.make("start"),
+      text: "Work",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const run = (yield* store.getThreadRecords(threadId, ["runs"])).runs[0]!;
+    const record = (revision: number) =>
+      engine.dispatch({
+        type: "task_card.record",
+        commandId: CommandId.make("card-" + revision),
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId!,
+        record: {
+          threadId,
+          revision,
+          recordId: "question",
+          body: { kind: "wantCard", state: revision === 2 ? "declined" : "asking" },
+        },
+      });
+    yield* record(0);
+    yield* record(2);
+    yield* record(1);
+    const items = (yield* store.getThreadRecords(threadId, ["turnItems"], {
+      turnItemTypes: ["task_card"],
+    })).turnItems;
+    assert.lengthOf(items, 1);
+    const item = items[0];
+    assert.equal(item?.type, "task_card");
+    if (item?.type === "task_card")
+      assert.deepEqual(item.record.body, { kind: "wantCard", state: "declined" });
+  }).pipe(Effect.provide(layerTest)),
+);

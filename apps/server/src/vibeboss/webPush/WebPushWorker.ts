@@ -1,5 +1,6 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
+import { isSuperAgent, isSuperAgentFollowUp } from "@t3tools/contracts/vibebossSuperAgent";
 import {
   projectThreadAwarenessV2,
   subagentUserWait,
@@ -55,7 +56,7 @@ function waitForUser(thread: AgentAwarenessThread) {
 
 type Source = Pick<
   ThreadManagement.ThreadManagementServiceShape,
-  "streamDomainEvents" | "getAgentAwarenessSnapshot"
+  "streamDomainEvents" | "getAgentAwarenessSnapshot" | "getThreadShell"
 >;
 type Sink = Pick<WebPush.WebPush["Service"], "hasSubscriptions" | "notify">;
 
@@ -116,6 +117,10 @@ export const listen = Effect.fn("WebPushWorker.listen")(function* (
     const at = thread.latestRunCompletedAt?.epochMilliseconds;
     if (!thread.latestRunId || at == null || at < started) return;
     if (state.phase === "completed") {
+      if (isSuperAgent({ threadId: thread.id })) {
+        const shell = yield* threads.getThreadShell(thread.id);
+        if (shell && isSuperAgentFollowUp(shell)) return;
+      }
       // A child can resolve while there are no subscriptions and its events are skipped.
       for (const [childId, parentId] of waitingChildren) {
         if (parentId !== id) continue;

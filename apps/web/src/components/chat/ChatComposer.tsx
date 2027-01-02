@@ -533,6 +533,8 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  /** Instead of the usual words in an empty composer. */
+  placeholder?: string | undefined;
   /** Shown as a side chat or workflow thread in another thread's panel. */
   embedded: boolean;
   /** Runs on each edit of the message, but not of an answer to a question. */
@@ -3373,7 +3375,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isComposerApprovalState &&
     !activePendingProgress &&
     !projectSelectionRequired &&
-    !showProviderUnavailable
+    !showProviderUnavailable &&
+    props.placeholder === undefined
       ? promptSuggestion
       : null;
   const offeredPromptSuggestion = offer?.text ?? null;
@@ -5337,7 +5340,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {offeredPromptSuggestion}
                     </span>
                   ) : (
-                    gt`Ask anything...`
+                    (props.placeholder ?? gt`Ask anything...`)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
@@ -5539,7 +5542,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : (offeredPromptSuggestion ??
+                                props.placeholder ??
+                                m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     offerId={offer?.runId ?? null}
                     placeholderSuffix={

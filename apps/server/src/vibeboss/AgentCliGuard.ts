@@ -51,6 +51,50 @@ export function agentCliInCommand(command: string): string | null {
   return null;
 }
 
+const mergeRefusal = "此任务请用 pull_request_merge，先核对任务卡和验收结果。";
+export const mergeMarker = (stateDir: string, id: string) =>
+  stateDir + "/vibeboss/agent-cli-guard/cards/card-" + id.replaceAll("/", "_");
+export const cardCliGuard =
+  (blocked: () => Promise<boolean>): HookCallback =>
+  async (input, id, options) => {
+    const tool = input.hook_event_name === "PreToolUse" ? input.tool_input : undefined;
+    const command = tool && typeof tool === "object" ? Reflect.get(tool, "command") : undefined;
+    if (
+      typeof command === "string" &&
+      /(?:^|[;&|\n(])\s*(?:\S+\/)?gh\s+pr\s+merge(?:\s|$)/u.test(command) &&
+      (await blocked())
+    ) {
+      return {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: mergeRefusal,
+        },
+      };
+    }
+    return claudeAgentCliGuard(input, id, options);
+  };
+export const ghGuardScript = [
+  "#!/bin/sh",
+  "here=${0%/*}",
+  'if [ "$1" = pr ] && [ "$2" = merge ] && [ -n "$T3CODE_THREAD_ID" ]; then',
+  '  thread=$(printf "%s" "$T3CODE_THREAD_ID" | tr "/" "_")',
+  '  if [ -f "$here/cards/card-$thread" ]; then',
+  '    echo "' + mergeRefusal + '" >&2',
+  "    exit 126",
+  "  fi",
+  "fi",
+  'rest="$PATH"; PATH=""',
+  'while [ -n "$rest" ]; do',
+  "  part=${rest%%:*}",
+  '  if [ "$rest" = "$part" ]; then rest=""; else rest=${rest#*:}; fi',
+  '  if [ "$part" != "$here" ]; then PATH="${PATH:+$PATH:}$part"; fi',
+  "done",
+  "export PATH",
+  'exec gh "$@"',
+  "",
+].join("\n");
+
 /** Claude PreToolUse hook: refuses a Bash call that starts another agent's CLI. */
 export const claudeAgentCliGuard: HookCallback = (input) => {
   const toolInput = input.hook_event_name === "PreToolUse" ? input.tool_input : undefined;
@@ -87,6 +131,8 @@ export const ensureAgentCliGuard = Effect.fn("AgentCliGuard.ensure")(function* (
     yield* fs.writeFileString(file, `#!/bin/sh\necho '${agentCliRefusal(name)}' >&2\nexit 126\n`);
     yield* fs.chmod(file, 0o755);
   }
+  yield* fs.writeFileString(dir + "/gh", ghGuardScript);
+  yield* fs.chmod(dir + "/gh", 0o755);
   return dir;
 });
 

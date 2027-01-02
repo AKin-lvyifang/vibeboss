@@ -46,6 +46,7 @@ import {
   Files,
   Globe2,
   LayoutGrid,
+  LayoutList,
   MessagesSquare,
   Plus,
   TerminalSquare,
@@ -74,6 +75,7 @@ import { linkedThreadTitle } from "~/linkedThreadSurface";
 import { PluginPanelItems, type PluginAction } from "./vibeboss/plugins/PluginActions";
 import { PluginIcon } from "./vibeboss/plugins/PluginNavigation";
 import { MemoryFolderTitle } from "./vibeboss/MergedProjectMemory";
+import { TasksWaitingCount } from "./vibeboss/taskCards/TasksWaitingCount";
 import { isPreviewFileSurface, type RightPanelSurface } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
@@ -190,6 +192,8 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** VibeBoss Demo panel; absent where it is not offered. */
   onAddDemo?: (() => void) | undefined;
+  /** VibeBoss tasks of every computer; absent where they are not offered. */
+  onAddSuperWorkstation?: (() => void) | undefined;
   pluginActions?: readonly PluginAction[] | undefined;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
@@ -391,6 +395,8 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** VibeBoss Demo panel; absent where it is not offered. */
   onAddDemo?: (() => void) | undefined;
+  /** VibeBoss tasks of every computer; absent where they are not offered. */
+  onAddSuperWorkstation?: (() => void) | undefined;
   pluginActions?: readonly PluginAction[] | undefined;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
@@ -414,6 +420,18 @@ function RightPanelEmptyState(props: {
   const rows = useRef(new Map<string, HTMLElement>());
 
   const actions = [
+    ...(props.onAddSuperWorkstation
+      ? [
+          {
+            label: msg`Super Workstation`,
+            icon: LayoutList,
+            shortcut: "O",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddSuperWorkstation,
+          },
+        ]
+      : []),
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -709,6 +727,8 @@ function surfaceTitle(
       return surface.title;
     case "demo":
       return resolve(msg`Demo`);
+    case "super-workstation":
+      return resolve(msg`Super Workstation`);
     case "memory-proposal":
       return resolve(msg`Memory preview`);
     case "files":
@@ -815,6 +835,8 @@ function SurfaceIcon({
       return <PluginIcon plugin={{ id: surface.pluginId }} className="size-3 shrink-0" />;
     case "demo":
       return <LayoutGrid className="size-3 shrink-0" />;
+    case "super-workstation":
+      return <LayoutList className="size-3 shrink-0" />;
     case "memory-proposal":
       return <BookmarkPlus className="size-3 shrink-0" />;
     case "file":
@@ -1344,6 +1366,8 @@ function RightPanelTabContent(
                 >
                   {props.annotationCount}
                 </span>
+              ) : surface.kind === "super-workstation" ? (
+                <TasksWaitingCount />
               ) : null}
             </button>
           }
@@ -1381,6 +1405,8 @@ function RightPanelTabContent(
       style={{ transform: translation, transition }}
       className={cn(
         "cursor-pointer group/tab relative isolate flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+        // Its name and count do not fit the width of the other tabs.
+        surface.kind === "super-workstation" && "max-w-50",
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
           ? "bg-accent text-foreground"
@@ -1482,6 +1508,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   };
 
   const addSurfaceActions = [
+    ...(props.onAddSuperWorkstation
+      ? [
+          {
+            label: msg`Super Workstation`,
+            icon: LayoutList,
+            shortcut: "O",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddSuperWorkstation,
+          },
+        ]
+      : []),
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -2162,6 +2200,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddDevice={props.onAddDevice}
             pluginActions={props.pluginActions}
             onAddDemo={props.onAddDemo}
+            onAddSuperWorkstation={props.onAddSuperWorkstation}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}

@@ -43,6 +43,7 @@ import {
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
+import { VIBEBOSS_DEMO_PAGE_SCRIPT } from "@t3tools/shared/vibebossDemoPage";
 
 import { openMediaFile } from "./assets/MediaFile.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -143,6 +144,12 @@ describe("workspace page preview responses", () => {
         String(new TextEncoder().encode(expected).byteLength),
       );
       expect(yield* Effect.promise(() => response.text())).toBe(expected);
+      // Only the Demo panel asks for the script that tells notes what they point at.
+      const demo = { path: page, demoNotes: true };
+      expect(yield* read({ ...demo, renderIntent: "file-preview" })).toBe(
+        expected + VIBEBOSS_DEMO_PAGE_SCRIPT,
+      );
+      expect(yield* read({ ...demo, renderIntent: "file-preview", download: true })).toBe(html);
       expect(yield* read({ path: page, renderIntent: "file-preview", download: true })).toBe(html);
       expect(yield* read({ path: page })).toBe(html);
       expect(yield* read({ path: style, renderIntent: "file-preview" })).toBe("body{}");

@@ -1,9 +1,17 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import { use } from "react";
 import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { useThreadPreviewState } from "../../previewStateStore";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
+import { CoveredThreadContext } from "./backgroundThread";
+
+const SUPER_WORKSTATION_DEFAULT_WIDTH = 480;
+/** Fits the question, the note and the button below a draft on one line. */
+const SUPER_AGENT_DEMO_DEFAULT_WIDTH = 576;
+const SUPER_AGENT_DEMO_WIDTH_STORAGE_KEY = "vibeboss:super-agent-demo-width";
 
 type ChatRightPanelProps = Omit<
   RightPanelTabsProps,
@@ -41,9 +49,15 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     layoutControls,
     ...tabs
   } = props;
+  const covered = use(CoveredThreadContext);
+  const besideSuperAgent = tabs.activeSurfaceId === "demo" && isSuperAgent(threadRef);
   const inlineSize = usePreviewPanelInlineSize({
     container: workspaceLayoutElement,
-    widthStorageKey,
+    widthStorageKey: besideSuperAgent ? SUPER_AGENT_DEMO_WIDTH_STORAGE_KEY : widthStorageKey,
+    ...(besideSuperAgent && { tabDefaultWidth: SUPER_AGENT_DEMO_DEFAULT_WIDTH }),
+    ...(tabs.activeSurfaceId === "super-workstation" && {
+      tabDefaultWidth: SUPER_WORKSTATION_DEFAULT_WIDTH,
+    }),
   });
   const previewState = useThreadPreviewState(threadRef);
   const resolvePreviewRuntimeTabId = (tabId: string) =>
@@ -64,8 +78,9 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
   return (
     <RightPanelSheet
       animationDurationMs={sheetAnimationDurationMs}
-      open={tabs.open === true}
+      open={tabs.open === true && !covered}
       onClose={onCloseSheet}
+      taskList={tabs.activeSurfaceId === "super-workstation"}
     >
       <RightPanelTabs
         {...tabs}

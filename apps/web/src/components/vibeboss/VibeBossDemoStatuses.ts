@@ -8,7 +8,6 @@ import {
   sameDemoSlots,
   sameDemoSnapshot,
   VIBEBOSS_DEMO_SLOTS,
-  type SlotStatus,
   type VibeBossDemoSnapshot,
 } from "@t3tools/contracts/vibebossDemo";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -29,9 +28,11 @@ interface CachedSnapshot {
   readonly snapshot: VibeBossDemoSnapshot;
 }
 
+type LegacySlotStatus = VibeBossDemoSnapshot["slots"][number];
+
 interface CachedDemos {
   readonly key: string;
-  readonly slots: readonly SlotStatus[];
+  readonly slots: VibeBossDemoSnapshot["slots"];
 }
 
 function useLegacyDemoStatuses(
@@ -48,7 +49,7 @@ function useLegacyDemoStatuses(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       const results = await Promise.all(
-        VIBEBOSS_DEMO_SLOTS.map(async (slot): Promise<SlotStatus | null | undefined> => {
+        VIBEBOSS_DEMO_SLOTS.map(async (slot): Promise<LegacySlotStatus | null | undefined> => {
           const result = await executeAtomQuery(
             appAtomRegistry,
             projectEnvironment.readFile({

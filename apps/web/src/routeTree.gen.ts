@@ -21,6 +21,7 @@ import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$proje
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatTodayRouteImport } from './routes/_chat.today'
+import { Route as ChatSuperAgentRouteImport } from './routes/_chat.super-agent'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatRulesRouteImport } from './routes/_chat.rules'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
@@ -36,6 +37,7 @@ import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settin
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
 import { Route as ChatSettingsToolsRouteImport } from './routes/_chat.settings.tools'
 import { Route as ChatSettingsThreadsRouteImport } from './routes/_chat.settings.threads'
+import { Route as ChatSettingsSuperAgentRouteImport } from './routes/_chat.settings.super-agent'
 import { Route as ChatSettingsStorageRouteImport } from './routes/_chat.settings.storage'
 import { Route as ChatSettingsSourceControlRouteImport } from './routes/_chat.settings.source-control'
 import { Route as ChatSettingsSnapShotRouteImport } from './routes/_chat.settings.snap-shot'
@@ -127,6 +129,11 @@ const ChatTodayRoute = ChatTodayRouteImport.update({
   path: '/today',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatSuperAgentRoute = ChatSuperAgentRouteImport.update({
+  id: '/super-agent',
+  path: '/super-agent',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatSettingsRoute = ChatSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -202,6 +209,11 @@ const ChatSettingsToolsRoute = ChatSettingsToolsRouteImport.update({
 const ChatSettingsThreadsRoute = ChatSettingsThreadsRouteImport.update({
   id: '/threads',
   path: '/threads',
+  getParentRoute: () => ChatSettingsRoute,
+} as any)
+const ChatSettingsSuperAgentRoute = ChatSettingsSuperAgentRouteImport.update({
+  id: '/super-agent',
+  path: '/super-agent',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
 const ChatSettingsStorageRoute = ChatSettingsStorageRouteImport.update({
@@ -386,6 +398,7 @@ export interface FileRoutesByFullPath {
   '/pull-requests': typeof ChatPullRequestsRoute
   '/rules': typeof ChatRulesRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/super-agent': typeof ChatSuperAgentRoute
   '/today': typeof ChatTodayRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
@@ -420,6 +433,7 @@ export interface FileRoutesByFullPath {
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+  '/settings/super-agent': typeof ChatSettingsSuperAgentRoute
   '/settings/threads': typeof ChatSettingsThreadsRoute
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
@@ -444,6 +458,7 @@ export interface FileRoutesByTo {
   '/pull-requests': typeof ChatPullRequestsRoute
   '/rules': typeof ChatRulesRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/super-agent': typeof ChatSuperAgentRoute
   '/today': typeof ChatTodayRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
@@ -479,6 +494,7 @@ export interface FileRoutesByTo {
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+  '/settings/super-agent': typeof ChatSettingsSuperAgentRoute
   '/settings/threads': typeof ChatSettingsThreadsRoute
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
@@ -505,6 +521,7 @@ export interface FileRoutesById {
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
   '/_chat/rules': typeof ChatRulesRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
+  '/_chat/super-agent': typeof ChatSuperAgentRoute
   '/_chat/today': typeof ChatTodayRoute
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
@@ -540,6 +557,7 @@ export interface FileRoutesById {
   '/_chat/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/_chat/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/_chat/settings/storage': typeof ChatSettingsStorageRoute
+  '/_chat/settings/super-agent': typeof ChatSettingsSuperAgentRoute
   '/_chat/settings/threads': typeof ChatSettingsThreadsRoute
   '/_chat/settings/tools': typeof ChatSettingsToolsRoute
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
@@ -567,6 +585,7 @@ export interface FileRouteTypes {
     | '/pull-requests'
     | '/rules'
     | '/settings'
+    | '/super-agent'
     | '/today'
     | '/usage'
     | '/workflows'
@@ -601,6 +620,7 @@ export interface FileRouteTypes {
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/super-agent'
     | '/settings/threads'
     | '/settings/tools'
     | '/settings/voice'
@@ -625,6 +645,7 @@ export interface FileRouteTypes {
     | '/pull-requests'
     | '/rules'
     | '/settings'
+    | '/super-agent'
     | '/today'
     | '/usage'
     | '/workflows'
@@ -660,6 +681,7 @@ export interface FileRouteTypes {
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/super-agent'
     | '/settings/threads'
     | '/settings/tools'
     | '/settings/voice'
@@ -685,6 +707,7 @@ export interface FileRouteTypes {
     | '/_chat/pull-requests'
     | '/_chat/rules'
     | '/_chat/settings'
+    | '/_chat/super-agent'
     | '/_chat/today'
     | '/_chat/usage'
     | '/_chat/workflows'
@@ -720,6 +743,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/snap-shot'
     | '/_chat/settings/source-control'
     | '/_chat/settings/storage'
+    | '/_chat/settings/super-agent'
     | '/_chat/settings/threads'
     | '/_chat/settings/tools'
     | '/_chat/settings/voice'
@@ -827,6 +851,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatTodayRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/super-agent': {
+      id: '/_chat/super-agent'
+      path: '/super-agent'
+      fullPath: '/super-agent'
+      preLoaderRoute: typeof ChatSuperAgentRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/settings': {
       id: '/_chat/settings'
       path: '/settings'
@@ -930,6 +961,13 @@ declare module '@tanstack/react-router' {
       path: '/threads'
       fullPath: '/settings/threads'
       preLoaderRoute: typeof ChatSettingsThreadsRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
+    '/_chat/settings/super-agent': {
+      id: '/_chat/settings/super-agent'
+      path: '/super-agent'
+      fullPath: '/settings/super-agent'
+      preLoaderRoute: typeof ChatSettingsSuperAgentRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
     '/_chat/settings/storage': {
@@ -1180,6 +1218,7 @@ interface ChatSettingsRouteChildren {
   ChatSettingsSnapShotRoute: typeof ChatSettingsSnapShotRoute
   ChatSettingsSourceControlRoute: typeof ChatSettingsSourceControlRoute
   ChatSettingsStorageRoute: typeof ChatSettingsStorageRoute
+  ChatSettingsSuperAgentRoute: typeof ChatSettingsSuperAgentRoute
   ChatSettingsThreadsRoute: typeof ChatSettingsThreadsRoute
   ChatSettingsToolsRoute: typeof ChatSettingsToolsRoute
   ChatSettingsVoiceRoute: typeof ChatSettingsVoiceRoute
@@ -1214,6 +1253,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsSnapShotRoute: ChatSettingsSnapShotRoute,
   ChatSettingsSourceControlRoute: ChatSettingsSourceControlRoute,
   ChatSettingsStorageRoute: ChatSettingsStorageRoute,
+  ChatSettingsSuperAgentRoute: ChatSettingsSuperAgentRoute,
   ChatSettingsThreadsRoute: ChatSettingsThreadsRoute,
   ChatSettingsToolsRoute: ChatSettingsToolsRoute,
   ChatSettingsVoiceRoute: ChatSettingsVoiceRoute,
@@ -1234,6 +1274,7 @@ interface ChatRouteChildren {
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
   ChatRulesRoute: typeof ChatRulesRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
+  ChatSuperAgentRoute: typeof ChatSuperAgentRoute
   ChatTodayRoute: typeof ChatTodayRoute
   ChatUsageRoute: typeof ChatUsageRoute
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
@@ -1255,6 +1296,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatPullRequestsRoute: ChatPullRequestsRoute,
   ChatRulesRoute: ChatRulesRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
+  ChatSuperAgentRoute: ChatSuperAgentRoute,
   ChatTodayRoute: ChatTodayRoute,
   ChatUsageRoute: ChatUsageRoute,
   ChatWorkflowsRoute: ChatWorkflowsRoute,

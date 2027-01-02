@@ -35,6 +35,7 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/super-agent"
   | "/settings/memory"
   | "/settings/tools"
   | "/settings/threads"
@@ -127,6 +128,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
+  "/settings/super-agent": "Super Agent",
   "/settings/memory": msg({ context: "settings page about agent memory, not RAM" })`Memory`,
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
@@ -181,6 +183,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/super-agent",
       "/settings/memory",
       "/settings/tools",
       "/settings/threads",
@@ -287,6 +290,52 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .join(" ");
 
 const SETTINGS_ROWS = [
+  {
+    id: "super-agent-model",
+    title: msg`Super Agent model`,
+    to: "/settings/super-agent",
+    searchTerms: [msg("super agent model provider reasoning effort routing summary")],
+  },
+  {
+    id: "super-agent-auto-start",
+    title: msg`Start tasks automatically`,
+    to: "/settings/super-agent",
+    searchTerms: [msg("super agent overnight waiting tasks hours quota at once pause")],
+  },
+  {
+    id: "super-agent-memory",
+    title: msg`Manage global memory`,
+    to: "/settings/super-agent",
+    searchTerms: [msg("super agent global memory profile")],
+  },
+  {
+    id: "task-card-gates",
+    title: msg`Which steps ask you first`,
+    to: "/settings/super-agent",
+    searchTerms: [
+      msg(
+        "task cards confirm approve start plan design review conflicts merge release go live small medium large",
+      ),
+    ],
+  },
+  {
+    id: "task-card-direct",
+    title: msg`When you go straight to a project's lead`,
+    to: "/settings/super-agent",
+    searchTerms: [msg("task cards create card automatically ask")],
+  },
+  {
+    id: "task-card-retries",
+    title: msg`Retry a failed step automatically`,
+    to: "/settings/super-agent",
+    searchTerms: [msg("task cards retry attempts problem")],
+  },
+  {
+    id: "super-agent-host",
+    title: msg`Super Agent host`,
+    to: "/settings/connections",
+    searchTerms: [msg("computers host super agent offline switch runs on")],
+  },
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -2383,6 +2432,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/super-agent": null,
   "/settings/memory": null,
   "/settings/threads": null,
   "/settings/browser": null,

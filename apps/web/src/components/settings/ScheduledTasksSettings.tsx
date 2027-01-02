@@ -201,6 +201,7 @@ import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
 } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { AutoStartRow } from "../vibeboss/superAgent/settings/AutoStartRow";
 
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 const WEEKDAY_SHORT = [
@@ -544,6 +545,7 @@ export function ScheduledTasksSettings(target: {
           </Button>
         }
       >
+        {scope.kind === "unavailable" ? null : <AutoStartRow />}
         {scope.kind === "unavailable" ? (
           <SettingsSection title={gt`Unavailable selection`}>
             <SettingsRow title={scope.message} />

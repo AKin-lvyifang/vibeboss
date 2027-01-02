@@ -2,6 +2,8 @@ import { createPluginAtoms } from "./vibebossPlugins.ts";
 import { createCommunityAtoms } from "./vibebossCommunity.ts";
 import { createMarketAtoms } from "./vibebossMarket.ts";
 import { createSyncAtoms } from "./vibebossSync.ts";
+import { createSuperAgentAtoms } from "./vibebossSuperAgent.ts";
+import { createTaskCardAtoms } from "./vibebossTaskCards.ts";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { VIBE_BOSS_KNOWLEDGE_CACHE_MS } from "@t3tools/contracts/vibebossKnowledge";
 import * as Option from "effect/Option";
@@ -23,6 +25,8 @@ export function createVibeBossEnvironmentAtoms<R, E>(
     community: createCommunityAtoms(runtime),
     market: createMarketAtoms(runtime),
     sync: createSyncAtoms(runtime),
+    superAgent: createSuperAgentAtoms(runtime),
+    taskCards: createTaskCardAtoms(runtime),
     tasteCreate: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:taste.create",
       tag: WS_METHODS.vibebossTasteCreate,
@@ -174,6 +178,14 @@ export function createVibeBossEnvironmentAtoms<R, E>(
     demoArrange: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:demo-arrange",
       tag: WS_METHODS.vibebossDemoArrange,
+    }),
+    demoAdopt: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:demo-adopt",
+      tag: WS_METHODS.vibebossDemoAdopt,
+    }),
+    demoAnnotate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:demo-annotate",
+      tag: WS_METHODS.vibebossDemoAnnotate,
     }),
     bailianUsageGet: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:bailian-usage-get",

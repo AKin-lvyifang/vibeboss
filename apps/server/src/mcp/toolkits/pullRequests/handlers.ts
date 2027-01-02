@@ -53,6 +53,7 @@ import {
   type ResolvedTarget,
 } from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
+import { Runtime as CardRuntime } from "../../../vibeboss/taskCards/TaskCardRuntime.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import { reviewPositionsInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
 import {
@@ -507,6 +508,7 @@ const make = Effect.gen(function* () {
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
   const watches = yield* PullRequestWatchService.PullRequestWatchService;
   const pullRequests = yield* PullRequestService.PullRequestService;
+  const cards = Option.getOrUndefined(yield* Effect.serviceOption(CardRuntime));
   const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
   const git = yield* GitManager.GitManager;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
@@ -1528,6 +1530,14 @@ const make = Effect.gen(function* () {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
         const cwd = yield* pullRequestCwd(thread, project);
+        if (cards && input.card !== undefined) {
+          const caller = yield* cards
+            .caller(thread.id)
+            .pipe(Effect.mapError((e) => new PullRequestForgeError({ detail: e.detail })));
+          yield* cards.tools
+            .resolve(caller, { card: input.card })
+            .pipe(Effect.mapError((e) => new PullRequestForgeError({ detail: e.detail })));
+        }
         const create = (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]
@@ -1619,6 +1629,22 @@ const make = Effect.gen(function* () {
           });
         }
         const target = yield* resolveTarget({ url: created.url }, project);
+        const cardNote =
+          cards && input.card !== undefined
+            ? yield* cards.merge
+                .sync(
+                  thread.id,
+                  { ...identityOf(target), projectId: project.id },
+                  false,
+                  input.card,
+                )
+                .pipe(
+                  Effect.asVoid,
+                  Effect.catch((e) =>
+                    Effect.succeed("PR 已创建，任务卡暂未同步，请勿重复创建。" + e.detail),
+                  ),
+                )
+            : undefined;
         yield* linkToThread(thread, target);
         // Best effort: the PR is open either way, and a plain chain still merges layer by layer.
         // A PR just opened into the default branch has nothing below it to stack on.
@@ -1636,6 +1662,7 @@ const make = Effect.gen(function* () {
                 .pipe(Effect.result);
         const stack = stacked !== null && Result.isSuccess(stacked) ? stacked.success : null;
         const notes = [
+          ...(cardNote ? [cardNote] : []),
           ...(stacked !== null && Result.isFailure(stacked)
             ? [`It is open, but not in a native stack: ${stacked.failure.message}`]
             : []),
@@ -1802,6 +1829,7 @@ const make = Effect.gen(function* () {
         let layers: ReadonlyArray<{ readonly number: number }> = stack?.expectedStackHeads ?? [
           target,
         ];
+        let unreadable = false;
         if (landsStack) {
           // Without a choice, a failed read must not refuse the merge.
           const implicit = yield* pullRequests
@@ -1809,7 +1837,10 @@ const make = Effect.gen(function* () {
             .pipe(
               Effect.catch((error) =>
                 input.settleThread === undefined
-                  ? Effect.succeed(null)
+                  ? Effect.sync(() => {
+                      unreadable = true;
+                      return null;
+                    })
                   : Effect.fail(forgeFailure(error)),
               ),
             );
@@ -1820,6 +1851,36 @@ const make = Effect.gen(function* () {
               target,
             ];
           }
+        }
+        if (cards) {
+          if (thread.delegatedFrom?.taskCard !== undefined)
+            return yield* new PullRequestForgeError({
+              detail: "请交回派工电脑，由任务卡所属主控发起合并。",
+            });
+          const handled = yield* cards.merge
+            .before(thread.id, {
+              ...(input.card !== undefined ? { card: input.card } : {}),
+              projectId: ref.projectId,
+              host: target.host,
+              repository: target.repository,
+              number: target.number,
+              expectedHeadSha: input.expectedHeadSha,
+              unreadable,
+              ...(layers.length > 1
+                ? { numbers: layers.map((l) => l.number), implicit: landsStack }
+                : {}),
+              ...(stack ? { stackNumber: stack.stackNumber } : {}),
+              ...(input.method ? { mergeMethod: input.method } : {}),
+              ...(input.settleThread !== undefined ? { settleThread: input.settleThread } : {}),
+              auto: input.auto === true,
+            })
+            .pipe(Effect.mapError((e) => new PullRequestForgeError({ detail: e.detail })));
+          if (handled)
+            return {
+              ...identityOf(target),
+              state: handled,
+              next: handled === "merged" ? "已合并。" : "已提交，请等平台同步合并状态。",
+            };
         }
         const summary = yield* pullRequests
           .runAction({

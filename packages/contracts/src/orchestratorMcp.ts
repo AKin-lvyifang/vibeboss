@@ -44,6 +44,7 @@ import {
 import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
+import { TaskCardId, TaskCardStepId } from "./vibebossTaskCards.ts";
 import {
   ThreadGroup,
   OrchestrationV2Actor,
@@ -207,6 +208,18 @@ export const OrchestratorMcpTerminalDelegatedTaskStatus = Schema.Literals([
 export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
+/** VibeBoss: which task card and step the work belongs to. */
+const OrchestratorMcpTaskCardFields = {
+  card: Schema.optional(
+    Schema.Union([PositiveInt, TaskCardId]).annotate({
+      description: "This thread's task card, such as 12. Needed only if it has several open ones.",
+    }),
+  ),
+  step: Schema.optional(
+    TaskCardStepId.annotate({ description: 'Step of that card the work is for, such as "s2".' }),
+  ),
+} as const;
+
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
   brief: OrchestratorMcpBrief,
@@ -216,6 +229,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
+  ...OrchestratorMcpTaskCardFields,
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
@@ -380,6 +394,7 @@ export const OrchestratorMcpTaskCancelInput = Schema.Struct({
 export type OrchestratorMcpTaskCancelInput = typeof OrchestratorMcpTaskCancelInput.Type;
 
 export const OrchestratorMcpTaskCancelResult = Schema.Struct({
+  taskCardReminder: Schema.optionalKey(Schema.String),
   taskId: NodeId,
   status: Schema.Literals(["cancel_requested", "completed", "failed", "cancelled", "interrupted"]),
 });
@@ -759,6 +774,7 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   threadId: ThreadId,
   message: OrchestratorMcpPrompt,
   brief: OrchestratorMcpBrief,
+  ...OrchestratorMcpTaskCardFields,
   mode: Schema.optional(Schema.Literals(["auto", "queue", "steer", "restart"])),
   freshContext: Schema.optional(
     Schema.Boolean.annotate({
@@ -793,6 +809,7 @@ export const orchestratorMcpQueueSendNext = (
     : "The thread was idle, so this started at once and `queue` had no effect. Omit `mode` on your next message, unless it is later work: `queue` hides it from a running turn until that turn ends.";
 
 export const OrchestratorMcpThreadSendResult = Schema.Struct({
+  taskCardReminder: Schema.optionalKey(Schema.String),
   threadId: ThreadId,
   link: Schema.optional(Schema.String),
   messageId: MessageId,

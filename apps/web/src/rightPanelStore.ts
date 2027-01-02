@@ -38,6 +38,7 @@ const RIGHT_PANEL_KINDS = [
   "demo",
   "memory-proposal",
   "workflow-run",
+  "super-workstation",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -66,6 +67,8 @@ export type RightPanelSurface =
     }
   | { id: "diff"; kind: "diff" }
   | { id: "demo"; kind: "demo" }
+  /** VibeBoss: the tasks of every connected computer. */
+  | { id: "super-workstation"; kind: "super-workstation" }
   /** VibeBoss: a memory proposal item's landing spot; which one lives in its own store. */
   | { id: "memory-proposal"; kind: "memory-proposal" }
   | {
@@ -264,6 +267,8 @@ interface RightPanelStoreState {
       | "plugin"
       | "workflow-run"
     >,
+    /** The page opens it, not the user, so keyboard focus stays where it is. */
+    automatic?: boolean,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
@@ -430,6 +435,8 @@ const singletonSurface = (
       return { id: "device", kind };
     case "demo":
       return { id: "demo", kind };
+    case "super-workstation":
+      return { id: "super-workstation", kind };
     case "memory-proposal":
       return { id: "memory-proposal", kind };
   }
@@ -1273,9 +1280,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         });
         return opened;
       },
-      open: (ref, kind) =>
+      open: (ref, kind, automatic = false) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
             if (kind === "preview") {
               const existing = current.surfaces.find((surface) => surface.kind === "preview");
               return upsertSurface(current, existing ?? browserSurface(null));

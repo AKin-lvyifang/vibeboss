@@ -1,3 +1,5 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import { taskCardRecordText } from "@t3tools/contracts/vibebossTaskCards";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
   CommandId,
@@ -125,6 +127,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import { Runtime as CardRuntime } from "../vibeboss/taskCards/TaskCardRuntime.ts";
+import { failure as cardFailure } from "./toolkits/taskCards/access.ts";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -1686,6 +1690,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return `Forked to thread ${item.targetThreadId}.`;
     case "thread_created":
       return `Created thread ${item.targetThreadId} with ${item.targetProviderInstanceId} (${item.targetModel}).`;
+    case "task_card":
+      return taskCardRecordText(item.record);
     case "memory_proposal":
       return item.proposal.items.map((row) => row.state + " · " + row.text).join("\n");
     case "secret_request":
@@ -1939,6 +1945,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const prepareDemo = yield* DemoDelegation.make;
+  const cards = Option.getOrUndefined(yield* Effect.serviceOption(CardRuntime));
   const sql = yield* SqlClient.SqlClient;
 
   const requireProject = (projectId: ProjectId) =>
@@ -3815,6 +3822,16 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+      const owner =
+        cards && callerScope.thread
+          ? yield* cards
+              .caller(callerScope.thread.threadId, callerScope.thread.subagent)
+              .pipe(Effect.mapError(cardFailure))
+          : undefined;
+      const binding =
+        cards && owner?.role === "lead"
+          ? yield* cards.tools.resolve(owner, input).pipe(Effect.mapError(cardFailure))
+          : undefined;
       const title = firstLineTitle(input.title);
       const name = namedMember(title);
       const check = rosterCheck.get(stateDir);
@@ -3831,11 +3848,38 @@ const make = Effect.gen(function* () {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
+        const reference =
+          cards && binding?.card
+            ? (yield* cards.store.get(binding.card).pipe(Effect.mapError(cardFailure))).number
+            : cards &&
+                owner?.role === "lead" &&
+                input.role !== "review" &&
+                input.role !== "research" &&
+                (yield* cards.store.thread(owner.threadId).pipe(Effect.mapError(cardFailure)))
+                  .choice !== "declined"
+              ? null
+              : undefined;
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
+          ...(reference !== undefined ? { taskCard: reference } : {}),
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
         });
+        if (cards && owner && binding) {
+          const record = (yield* loadTasks(owner.threadId, [taskId]))[0];
+          const child = record?.remoteChild;
+          yield* cards.tools
+            .attach(owner, binding, {
+              taskId,
+              role: input.role,
+              name: title,
+              brief: input.brief,
+              record,
+              environmentId,
+              ...(child ? { threadId: child.threadId } : {}),
+            })
+            .pipe(Effect.mapError(cardFailure));
+        }
         const receipt = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, "delegate_task");
@@ -4077,6 +4121,17 @@ const make = Effect.gen(function* () {
           }
           const taskId = taskEvent.event.payload.id;
           const childThreadId = taskEvent.event.payload.childThreadId;
+          if (cards && owner && binding)
+            yield* cards.tools
+              .attach(owner, binding, {
+                taskId,
+                role: input.role,
+                name: title,
+                brief: input.brief,
+                record: taskEvent.event.payload,
+                ...(childThreadId ? { threadId: childThreadId } : {}),
+              })
+              .pipe(Effect.mapError(cardFailure));
           const childRunEvent = result.storedEvents.find(
             (stored) =>
               stored.event.type === "run.created" && stored.event.threadId === childThreadId,
@@ -4687,6 +4742,7 @@ const make = Effect.gen(function* () {
         const maySnooze = ({ snoozedUntil }: ActiveThreadListEntry) =>
           snoozedUntil != null && DateTime.toEpochMillis(snoozedUntil) > nowMs;
         const candidates = listing
+          .filter((t) => !isSuperAgent({ threadId: t.id }))
           .filter(
             (thread) =>
               input.settled === undefined || threadSettlement(thread).settled === input.settled,

@@ -92,6 +92,8 @@ import {
   VibeBossDemoVersionsResult,
   VibeBossDemoArrangeInput,
   VibeBossDemoArrangeResult,
+  VibeBossDemoAnnotateInput,
+  VibeBossDemoAdoptInput,
 } from "./vibebossDemo.ts";
 import { VibeBossBailianUsageInput, VibeBossBailianUsageSnapshot } from "./vibebossBailianUsage.ts";
 import { VibeBossPlanUsageInput, VibeBossPlanUsageSnapshot } from "./vibebossPlanUsage.ts";
@@ -161,7 +163,9 @@ import {
 import { PLUGIN_METHODS, pluginRpcs } from "./vibebossPlugins.ts";
 import { COMMUNITY_METHODS, communityRpcs } from "./vibebossCommunity.ts";
 import { MARKET_METHODS, marketRpcs } from "./vibebossMarket.ts";
+import { SUPER_AGENT_METHODS, superAgentRpcs } from "./vibebossSuperAgent.ts";
 import { SYNC_METHODS, syncRpcs } from "./vibebossSync.ts";
+import { TASK_CARD_METHODS, taskCardRpcs } from "./vibebossTaskCards.ts";
 import * as Proposal from "./vibebossMemoryProposal.ts";
 import * as Taste from "./vibebossTaste.ts";
 import { ClaudeEgressCheckResult } from "./vibebossClaudeEgress.ts";
@@ -677,6 +681,8 @@ export const WS_METHODS = {
   ...COMMUNITY_METHODS,
   ...MARKET_METHODS,
   ...SYNC_METHODS,
+  ...TASK_CARD_METHODS,
+  ...SUPER_AGENT_METHODS,
   ...Proposal.MEMORY_PROPOSAL_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
@@ -745,6 +751,8 @@ export const WS_METHODS = {
   vibebossDemoSubscribe: "vibeboss.demo.subscribe",
   vibebossDemoVersions: "vibeboss.demo.versions",
   vibebossDemoArrange: "vibeboss.demo.arrange",
+  vibebossDemoAnnotate: "vibeboss.demo.annotate",
+  vibebossDemoAdopt: "vibeboss.demo.adopt",
   vibebossBailianUsageGet: "vibeboss.bailianUsage.get",
   vibebossPlanUsageGet: "vibeboss.planUsage.get",
   vibebossKnowledgeGetState: "vibeboss.knowledge.getState",
@@ -2538,6 +2546,18 @@ const WsVibeBossDemoVersionsRpc = Rpc.make(WS_METHODS.vibebossDemoVersions, {
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossDemoAdoptRpc = Rpc.make(WS_METHODS.vibebossDemoAdopt, {
+  payload: VibeBossDemoAdoptInput,
+  success: VibeBossDemoSnapshot,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossDemoAnnotateRpc = Rpc.make(WS_METHODS.vibebossDemoAnnotate, {
+  payload: VibeBossDemoAnnotateInput,
+  success: VibeBossDemoSnapshot,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossDemoArrangeRpc = Rpc.make(WS_METHODS.vibebossDemoArrange, {
   payload: VibeBossDemoArrangeInput,
   success: VibeBossDemoArrangeResult,
@@ -3885,6 +3905,8 @@ export const WsRpcGroup = RpcGroup.make(
   ...communityRpcs,
   ...marketRpcs,
   ...syncRpcs,
+  ...taskCardRpcs,
+  ...superAgentRpcs,
   WsVibeBossTasteListRpc,
   WsVibeBossTasteDetailRpc,
   WsVibeBossTasteSetRelationRpc,
@@ -3922,6 +3944,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossRulesOverwriteFileRpc,
   WsVibeBossDemoVersionsRpc,
   WsVibeBossDemoArrangeRpc,
+  WsVibeBossDemoAnnotateRpc,
+  WsVibeBossDemoAdoptRpc,
   WsVibeBossDemoSubscribeRpc,
   WsVibeBossBailianUsageGetRpc,
   WsVibeBossPlanUsageGetRpc,

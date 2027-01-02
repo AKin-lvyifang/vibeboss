@@ -3,6 +3,7 @@ import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { WorkLogBlock } from "./WorkLog";
 import { Fragment, use } from "react";
 import { delegatedMemberName, TasteInjectionLine } from "../vibeboss/TasteInjectionLine";
+import { TaskCardRecordRow } from "../vibeboss/superAgent/chat/TaskCardRecordRow";
 import { MemoryProposalCard } from "../vibeboss/MemoryProposalCard";
 import { V2LifecycleRow } from "./V2LifecycleRow";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
@@ -94,6 +95,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       />
     );
   }
+  if (item.type === "task_card") return <TaskCardRecordRow record={item.record} />;
   if (item.type === "link_request") {
     return (
       <LinkRequestCard

@@ -127,6 +127,8 @@
         "src/epubPreviewMain.tsx!",
         "src/components/wrapped/mobileWrappedEntry.tsx!",
         "src/components/wrapped/mobileWrappedUtilsShim.ts!",
+        // Standalone Vite comparison pages, never production entries.
+        "dev/*.tsx",
         "scripts/warm-dep-cache.ts",
         "test/fixtures/**/*.mjs",
       ],

@@ -177,6 +177,8 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { TaskWaitingMark, useLedTask } from "../vibeboss/superAgent/TaskWaitingMark";
+import { TaskSizeLights } from "../vibeboss/taskCards/parts";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -1717,6 +1719,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     splitClass?.category === "attention" || (splitClass?.category === "unread" && !isWoke)
       ? splitClass.dotClass
       : null;
+  const task = useLedTask(thread.environmentId, thread.id);
+  const taskSize =
+    task === null ? null : (
+      // Beside the first line of a title that wraps.
+      <span className="flex h-5 shrink-0 items-center">
+        <TaskSizeLights size={task.size} />
+      </span>
+    );
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
@@ -1735,6 +1745,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </span>
   ) : topStatus ? (
     <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+  ) : task !== null && task.waitsUntil !== null ? (
+    <TaskWaitingMark until={task.waitsUntil} />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -1818,6 +1830,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
+            {taskSize}
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
@@ -2079,6 +2092,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
+            {taskSize}
             {title}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.

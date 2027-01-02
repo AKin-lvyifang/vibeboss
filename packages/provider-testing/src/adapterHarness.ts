@@ -198,6 +198,7 @@ export interface OpenHarnessOptions {
 }
 
 export interface StartTurnOptions {
+  readonly leadRules?: string;
   /** The thread as the server stored it, when that is behind the adapter's latest event. */
   readonly providerThread?: OrchestrationV2ProviderThread;
   readonly runId?: RunId;
@@ -766,6 +767,7 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
           }),
           modelSelection: turnModel,
           runtimePolicy: turnPolicy,
+          ...(turnOptions.leadRules === undefined ? {} : { leadRules: turnOptions.leadRules }),
           ...(turnOptions.appContext === undefined ? {} : { appContext: turnOptions.appContext }),
           ...(turnOptions.inlineContextLength === undefined
             ? {}

@@ -3,6 +3,7 @@ import {
   authScopeRequiredResponse,
   AuthAccessReadScope,
   AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
   AuthProvidersManageScope,
   AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
@@ -235,6 +236,17 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.attachmentsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.providerUploadFeedback]: AuthOrchestrationOperateScope,
   [WS_METHODS.mcpAppsCallTool]: AuthOrchestrationOperateScope,
+  [WS_METHODS.vibebossTaskCardsGet]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossTaskCardsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossTaskCardsThread]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossTaskCardsStats]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossTaskCardsFinished]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossSuperAgentEarlierThreads]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossTaskCardsSettings]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossSuperAgentSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossSuperAgentProfile]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSuperAgentProfileHistory]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossSuperAgentCitation]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossMemoryProposalListForThread]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossMemoryProposalPreview]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossSyncGetState]: AuthSettingsWriteScope,
@@ -443,6 +455,9 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   }
 };
 
+const changesReleaseGate = Schema.is(
+  Schema.Struct({ target: Schema.Struct({ gate: Schema.Literals(["merge", "ship"]) }) }),
+);
 const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
@@ -478,6 +493,8 @@ const requiredScopesForRpcCall = (
         : AuthOrchestrationReadScope,
     ];
   }
+  if (method === WS_METHODS.vibebossTaskCardsSetAsk && changesReleaseGate(payload))
+    return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
   if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);
   if (
     method === WS_METHODS.serverListImageGeneratorModels ||

@@ -570,6 +570,15 @@ const seedLaptopThreads = Layer.effectDiscard(
  */
 const makeLaptop = Effect.gen(function* () {
   const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
+  const forwarded: unknown[] = [];
+  const client = Context.get(linking, PeerMcpClient.PeerMcpClient);
+  const local = Context.add(linking, PeerMcpClient.PeerMcpClient, {
+    ...client,
+    call: (input) => {
+      if (input.tool === "t3_thread_send") forwarded.push(input.arguments);
+      return client.call(input);
+    },
+  });
   const layerLaptopCore = layerOrchestrationCore("peer-forwarding-laptop").pipe(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
@@ -584,7 +593,7 @@ const makeLaptop = Effect.gen(function* () {
     Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
     Layer.provide(seedLaptopThreads),
     Layer.provide(FetchHttpClient.layer),
-    Layer.provide(Layer.succeedContext(linking)),
+    Layer.provide(Layer.succeedContext(local)),
     Layer.provide(layerLaptopCore),
     Layer.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-forwarding-laptop-" }).pipe(
@@ -642,6 +651,7 @@ const makeLaptop = Effect.gen(function* () {
     );
   return {
     links: Context.get(linking, PeerLinks.PeerLinks),
+    forwarded,
     peers: Context.get(linking, PeerMcpClient.PeerMcpClient),
     call,
     callAsClient,
@@ -743,6 +753,8 @@ it.effect("an agent here works on a linked environment's threads within its own 
         threadId: boxThread,
         message: "Carry on there.",
         brief: "Local panel only",
+        card: 1,
+        step: "s1",
         clientRequestId: "send-1",
       });
       expect(sent.isError).toBe(false);
@@ -750,6 +762,9 @@ it.effect("an agent here works on a linked environment's threads within its own 
       // Older boxes reject unknown arguments. Only the sending thread travels with the message.
       const received = (yield* Ref.get(seen)).sends[0]!;
       expect(received).not.toHaveProperty("brief");
+      expect(a.forwarded[0]).toBeDefined();
+      expect(a.forwarded[0]).not.toHaveProperty("card");
+      expect(a.forwarded[0]).not.toHaveProperty("step");
       expect(received.linkedSender).toEqual({
         environmentId: laptop.environmentId,
         threadId: "thread:laptop-full",

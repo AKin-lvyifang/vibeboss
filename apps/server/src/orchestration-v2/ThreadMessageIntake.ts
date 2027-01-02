@@ -1,3 +1,5 @@
+import { isSuperAgent } from "@t3tools/contracts/vibebossSuperAgent";
+import * as SuperRuntime from "../vibeboss/superAgent/Runtime.ts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
@@ -139,16 +141,30 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
  * has already checked every command whose payload shows a provider sign-out; a queued edit
  * that keeps its attachments is the one case decided here.
  */
-export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
+const dispatch = Effect.fn("ThreadMessageIntake.dispatch")(function* (
   incoming: OrchestrationV2Command,
   sender: { readonly managesProviders: boolean },
 ) {
-  const command =
+  let command =
     incoming.type === "message.dispatch"
       ? yield* withGuestAttachments(incoming)
       : incoming.type === "queued-run.edit" && !sender.managesProviders
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
         : incoming;
+  if (command.type === "message.dispatch" && isSuperAgent(command)) {
+    const host = SuperRuntime.get((yield* ServerConfig.ServerConfig).stateDir);
+    if (!host)
+      return yield* new AttachmentClaims.AttachmentClaimError({
+        message: "Super Agent 尚未就绪。",
+      });
+    command = yield* host
+      .intake(command)
+      .pipe(
+        Effect.mapError(
+          (cause) => new AttachmentClaims.AttachmentClaimError({ message: cause.detail }),
+        ),
+      );
+  }
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
@@ -324,6 +340,17 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       ),
     );
 }, Effect.scoped);
+
+// Do not let a handover freeze the timeline between admission and the command receipt.
+export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
+  incoming: OrchestrationV2Command,
+  sender: { readonly managesProviders: boolean },
+) {
+  const send = dispatch(incoming, sender);
+  if (incoming.type !== "message.dispatch" || !isSuperAgent(incoming)) return yield* send;
+  const host = SuperRuntime.get((yield* ServerConfig.ServerConfig).stateDir);
+  return yield* host ? host.admission(send) : send;
+});
 
 class AttachmentSendConflictError extends Schema.TaggedError<AttachmentSendConflictError>()(
   "AttachmentSendConflictError",

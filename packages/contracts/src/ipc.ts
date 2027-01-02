@@ -26,6 +26,7 @@ import type { DesktopCommunityCommand, CommunityReply } from "./vibebossCommunit
 import type { VibeBossHudAction, VibeBossHudSnapshot } from "./vibebossHud.ts";
 import type { VibeBossAppIcon } from "./vibebossAppIcon.ts";
 import { VibeBossLocalizedReleaseNote, type VibeBossWhatsNew } from "./vibebossWhatsNew.ts";
+import type { VibeBossWindowCaptureInput } from "./vibebossWindowCapture.ts";
 import type {
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
@@ -1178,6 +1179,8 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
+  /** A PNG of what an app window shows in an area; null once that window is gone. */
+  captureVibeBossWindow?: (input: VibeBossWindowCaptureInput) => Promise<Uint8Array | null>;
   getVibeBossAppIcon?: () => Promise<VibeBossAppIcon | null>;
   getVibeBossNotices?: () => Promise<VibeBossNoticesResult>;
   setVibeBossAppIcon?: (icon: VibeBossAppIcon | null) => Promise<void>;

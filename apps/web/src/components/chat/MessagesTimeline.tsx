@@ -96,6 +96,8 @@ import { Skeleton } from "../ui/skeleton";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { RulesGuideTimelineRow } from "../vibeboss/RulesGuideCards";
 import { useTasteInjections } from "../vibeboss/TasteInjectionLine";
+import { ChatDayRow, useChatDays } from "../vibeboss/superAgent/chat/ChatDays";
+import { TaskThreadFoot, TaskThreadTop } from "../vibeboss/superAgent/chat/TaskThread";
 import { useMemoryProposalJump } from "../vibeboss/useMemoryProposalJump";
 import type { AssistantCitationRequest } from "./AssistantCitationSource";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
@@ -180,6 +182,7 @@ import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
 import {
   holdTimelineRowTarget,
   lastUserMessageRowIndex,
+  startsFromTaskCard,
   resolveTimelineOpeningTarget,
   startTimelinePositionRestore,
   type TimelineRowTarget,
@@ -871,9 +874,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const rows = useStableRows(rawRows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
-    openAtLastUserMessage &&
-    rememberedPosition?.atEnd !== false &&
-    lastUserMessageRowIndex(rows) >= 0;
+    (openAtLastUserMessage &&
+      rememberedPosition?.atEnd !== false &&
+      lastUserMessageRowIndex(rows) >= 0) ||
+    (rememberedPosition === undefined && startsFromTaskCard(rows));
+  // The list can be up before the thread is loaded, so its card may only turn up now.
+  const [awaitsFirstRow, setAwaitsFirstRow] = useState(true);
+  if (awaitsFirstRow && rows.length > 0) {
+    setAwaitsFirstRow(false);
+    if (rememberedPosition === undefined && startsFromTaskCard(rows)) setPositionedThreadKey(null);
+  }
   const opensAwayFromEnd = rememberedPosition?.atEnd === false || anchorLastUserMessage;
   // A shrinking bottom inset is a layout settle: it can reveal an earlier row whose measured
   // height the animated follow only chases, so the end follows instantly until new rows land.
@@ -1003,6 +1013,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // release follow where nothing listens.
   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const chatDays = useChatDays(citationThreadRef, rows);
   const unreadDividerRowId = useVibeBossUnreadDivider({
     snapshot: vibebossUnreadSnapshot,
     listIdentityKey,
@@ -1805,6 +1816,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       {parentThreadLink === null ? listHeaderLeadingContent : null}
       {historyControls ? <TimelineHistoryControl {...historyControls} /> : null}
       {parentThreadLink !== null ? listHeaderLeadingContent : null}
+      <TaskThreadTop />
     </>
   );
 
@@ -1988,6 +2000,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
+      {chatDays.has(item.id) ? <ChatDayRow day={chatDays.get(item.id)!} /> : null}
       {unreadDividerRowId === item.id ? <VibeBossUnreadDividerRow /> : null}
       <div
         className="messages-timeline-row-frame"
@@ -2028,6 +2041,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         <div ref={observeLaneWidth} className="chat-content-lane h-0" />
       </div>
       {gapControls(null)}
+      <TaskThreadFoot working={isWorking} awaitsApproval={awaitingUser === "approval"} />
       {footer}
       {unmatchedPendingApprovals.length > 0 ? (
         <TimelineRowCtx value={sharedState}>

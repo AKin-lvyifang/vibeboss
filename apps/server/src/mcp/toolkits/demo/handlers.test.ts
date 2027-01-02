@@ -1,6 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { AuthFilesystemReadScope, AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
+import {
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthOrchestrationOperateScope,
+} from "@t3tools/contracts/auth";
 import {
   CommandId,
   EnvironmentId,
@@ -21,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -28,10 +33,16 @@ import * as Stream from "effect/Stream";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Deferred from "effect/Deferred";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import {
+  createAttachmentId,
+  createPendingAttachmentId,
+  parseThreadSegmentFromAttachmentId,
+} from "../../../attachmentStore.ts";
 import * as RpcAuthorization from "../../../auth/RpcAuthorization.ts";
 import * as Config from "../../../config.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DemoDelegation from "../../../vibeboss/DemoDelegation.ts";
 import * as Library from "../../../vibeboss/DemoLibrary.ts";
@@ -40,6 +51,9 @@ import { settle } from "../../../vibeboss/DemoWorker.ts";
 import { backfillQuestions } from "../../../vibeboss/TasteQuestions.ts";
 import * as Recall from "../../../vibeboss/TasteRecall.ts";
 import * as Store from "../../../vibeboss/TasteStore.ts";
+import * as CardActions from "../../../vibeboss/taskCards/TaskCardActions.ts";
+import * as CardStore from "../../../vibeboss/taskCards/TaskCardStore.ts";
+import * as CardTools from "../../../vibeboss/taskCards/TaskCardTools.ts";
 import * as DemoStatus from "../../../vibeboss/VibeBossDemoStatus.ts";
 import { ensureVibeBossSchema } from "../../../vibeboss/VibeBossSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -90,6 +104,7 @@ const provider = (instanceId: ProviderInstanceId, driver: string, displayName: s
   }) as unknown as ServerProvider;
 
 const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, family = shells) => {
+  const sent: ThreadManagement.ThreadManagementSendInput[] = [];
   const dependencies = Layer.mergeAll(
     Config.layerTest(workspaceRoot, workspaceRoot).pipe(Layer.provide(NodeServices.layer)),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
@@ -105,6 +120,12 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, famil
       capabilities: new Set<McpInvocationContext.McpCapability>(),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      sendToThread: (input) =>
+        Effect.sync(() => {
+          sent.push(input);
+          const message = { attachments: input.attachments };
+          return { delivery: "queued", message } as ThreadManagement.ThreadManagementSendResult;
+        }),
       getThreadShell: (threadId) =>
         Effect.succeed(
           caller.id === threadId
@@ -123,6 +144,7 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, famil
         provider(codex, "codex", "Codex"),
       ]),
     }),
+    Layer.mock(DocumentText.DocumentText)({ ensure: () => Effect.undefined }),
     NodeServices.layer,
   );
   return DemoToolkit.pipe(
@@ -138,7 +160,11 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, famil
           Effect.provide(dependencies),
         ),
       toolkit,
+      sent,
+      withCards: (adopt: Parameters<typeof DemoStatus.makeWithAdoption>[0]) =>
+        DemoStatus.makeWithAdoption(adopt).pipe(Effect.provide(dependencies)),
       rpc: DemoStatus.make.pipe(Effect.provide(dependencies)),
+      config: Config.ServerConfig.pipe(Effect.provide(dependencies)),
     })),
   );
 };
@@ -349,7 +375,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { asLead, assign, fs, path, panel, db } = yield* designRound;
-      for (const id of ["one", "two", "three"]) {
+      for (const id of Array.from({ length: 10 }, (_, i) => String(i))) {
         const member = yield* assign(id, codex);
         yield* fs.writeFileString((yield* open(member)).page, id);
         yield* submit(member);
@@ -377,7 +403,7 @@ it.effect(
       expect(yield* Library.load(panel)).toMatchObject({
         slots: before.slots,
         layoutRevision: before.layoutRevision,
-        libraryRevision: 5,
+        libraryRevision: 12,
       });
       expect((yield* Slots.binding(db, another.id))?.state).toBe("submitted");
       const latest = yield* submit(another);
@@ -391,9 +417,9 @@ it.effect(
       yield* settle(db, task, "completed", another.cwd);
       expect(yield* Library.load(panel)).toMatchObject({
         slots: [null, null, null],
-        libraryRevision: 6,
+        libraryRevision: 13,
       });
-      expect(yield* Library.versions(panel)).toHaveLength(6);
+      expect(yield* Library.versions(panel)).toHaveLength(13);
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
 
@@ -442,16 +468,26 @@ it.effect(
       yield* fs.writeFileString(draft.page, "<title>Worktree demo</title>");
       const result = yield* submit(actor, { draftId: draft.draftId });
       const rpc = yield* actor.rpc;
-      const { vibebossDemoSubscribe, vibebossDemoVersions, vibebossDemoArrange } = WS_METHODS;
+      const {
+        vibebossDemoSubscribe,
+        vibebossDemoVersions,
+        vibebossDemoArrange,
+        vibebossDemoAdopt,
+        vibebossDemoAnnotate,
+      } = WS_METHODS;
       type DemoMethod =
         | typeof vibebossDemoSubscribe
         | typeof vibebossDemoVersions
+        | typeof vibebossDemoAdopt
+        | typeof vibebossDemoAnnotate
         | typeof vibebossDemoArrange;
       const group = WsRpcGroup.omit(
         ...[...WsRpcGroup.requests.keys()].filter(
-          (tag): tag is Exclude<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES, DemoMethod> =>
+          (tag): tag is Exclude<RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"], DemoMethod> =>
             tag !== vibebossDemoSubscribe &&
             tag !== vibebossDemoVersions &&
+            tag !== vibebossDemoAdopt &&
+            tag !== vibebossDemoAnnotate &&
             tag !== vibebossDemoArrange,
         ),
       );
@@ -459,6 +495,8 @@ it.effect(
         [vibebossDemoSubscribe]: rpc.subscribe,
         [vibebossDemoVersions]: rpc.versions,
         [vibebossDemoArrange]: rpc.arrange,
+        [vibebossDemoAdopt]: (input) => rpc.adopt(input),
+        [vibebossDemoAnnotate]: rpc.annotate,
       });
       const reader = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthFilesystemReadScope]))),
@@ -483,6 +521,20 @@ it.effect(
       const writer = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthFilesystemWriteScope]))),
       );
+      const feedback = { threadId: lead, versionId: result.versionId, requestId: "a" };
+      expect(yield* Effect.flip(writer[vibebossDemoAdopt](feedback))).toMatchObject({
+        requiredPermission: AuthOrchestrationOperateScope,
+      });
+      expect(
+        yield* Effect.flip(
+          reader[vibebossDemoAnnotate]({
+            ...feedback,
+            slot: 1,
+            points: [{ x: 0, y: 100, text: "label" }],
+          }),
+        ),
+      ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+      expect(actor.sent).toHaveLength(0);
       const placed = yield* writer[vibebossDemoArrange](request);
       expect(placed).toMatchObject({
         status: "applied",
@@ -779,4 +831,370 @@ it.effect(
       yield* noNote();
       expect(yield* db`SELECT 1 FROM vibeboss_taste_design_attempts`).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(designServices)),
+);
+
+it.effect(
+  "queues adoption changes and annotations on the owning lead once, including after reload",
+  () =>
+    Effect.gen(function* () {
+      const { asLead, assign, fs, panel } = yield* designRound;
+      const versions: string[] = [];
+      for (const id of ["first", "second"]) {
+        const author = yield* assign(id, codex);
+        yield* fs.writeFileString((yield* open(author)).page, id);
+        versions.push((yield* submit(author)).versionId);
+      }
+      const rpc = yield* asLead.rpc;
+      const chosen = {
+        threadId: lead,
+        versionId: versions[1]!,
+        requestId: "choose",
+        text: "保留原配色",
+      };
+      const again = { ...chosen, versionId: versions[0]!, requestId: "change", text: "" };
+      yield* Effect.all([rpc.adopt(chosen), rpc.adopt(chosen)], { concurrency: 2 });
+      const result = yield* rpc.adopt(again);
+      expect(result.adoptions).toMatchObject([
+        {
+          versionId: chosen.versionId,
+          text: chosen.text,
+          slot: 2,
+          rejectedVersionIds: [again.versionId],
+        },
+        { versionId: again.versionId, text: "", slot: 1, rejectedVersionIds: [chosen.versionId] },
+      ]);
+      const reloaded = yield* asLead.rpc;
+      expect((yield* reloaded.adopt(chosen)).adoptions).toEqual(result.adoptions);
+      const screenshot = {
+        type: "image" as const,
+        id: createAttachmentId(lead)!,
+        mimeType: "image/png",
+        sizeBytes: 37,
+        name: "demo.png",
+      };
+      const points = [
+        { x: 23.5, y: 91, text: "靠左" },
+        { x: 0, y: 100, text: "放大" },
+      ];
+      const annotation = {
+        threadId: lead,
+        versionId: chosen.versionId,
+        slot: 2 as const,
+        points,
+        screenshot,
+        requestId: "mark",
+      };
+      yield* reloaded.annotate(annotation);
+      expect((yield* rpc.annotate(annotation)).annotations).toMatchObject([
+        { versionId: chosen.versionId, points, count: 2 },
+      ]);
+      expect(asLead.sent).toHaveLength(3);
+      for (const input of asLead.sent)
+        expect(input).toMatchObject({ threadId: lead, mode: "queue", projectId });
+      for (const text of [
+        chosen.text,
+        "第 2 格",
+        "codex",
+        "第 2 稿",
+        "v1",
+        demoVersionPagePath(lead, chosen.versionId),
+        "第 1 稿 v1",
+      ])
+        expect(asLead.sent[0]!.text).toContain(text);
+      expect(asLead.sent[1]!.text).toContain("改为采用");
+      expect(asLead.sent[2]!.attachments).toEqual([screenshot]);
+      expect(asLead.sent[2]!.text).toContain("第 2 格");
+      expect(asLead.sent[2]!.text.split("\n").slice(-2)).toEqual([
+        "1. 位置 23.5%, 91%：靠左",
+        "2. 位置 0%, 100%：放大",
+      ]);
+      const missing = yield* Effect.flip(
+        rpc.adopt({ ...chosen, threadId: ThreadId.make("unknown") }),
+      );
+      expect(missing.detail).toContain("找不到");
+      yield* Effect.flip(
+        rpc.annotate({
+          ...annotation,
+          requestId: "bad",
+          screenshot: { ...screenshot, id: createAttachmentId(member)! },
+        }),
+      );
+      expect((yield* Library.load(panel)).annotations).toHaveLength(1);
+      expect(asLead.sent).toHaveLength(3);
+
+      const target = {
+        tag: "li",
+        text: "Fdesign-demo",
+        selector: "li:nth-of-type(1)",
+        offset: { x: 0.5, y: 0.5 },
+        scroll: { x: 0, y: 0 },
+      };
+      const pointed = [
+        { x: 30, y: 22, text: "字再大一点", target },
+        {
+          x: 60,
+          y: 80,
+          text: "换一张",
+          target: {
+            ...target,
+            tag: "div",
+            text: "",
+            selector: "#list > div",
+            scroll: { x: 0, y: 640.4 },
+            areaScroll: { x: 0, y: 32 },
+          },
+        },
+      ];
+      // A fresh upload belongs to no thread; sending files it under the draft's.
+      const upload = createPendingAttachmentId();
+      const { attachmentsDir } = yield* asLead.config;
+      yield* fs.writeFile(`${attachmentsDir}/${upload}.png`, new Uint8Array(37));
+      const noted = yield* rpc.annotate({
+        ...annotation,
+        requestId: "pointed",
+        points: pointed,
+        screenshot: { ...screenshot, id: upload },
+      });
+      expect(noted.annotations?.at(-1)?.points).toEqual(pointed);
+      const message = asLead.sent.at(-1)!;
+      expect(message.text.split("\n").slice(-2)).toEqual([
+        "1. 「Fdesign-demo」这一行（li:nth-of-type(1)），位置 30%, 22%：字再大一点",
+        "2. 这一处（#list > div），位置 60%, 80%（页面已下滚 640px，所在区域已下滚 32px）：换一张",
+      ]);
+      const [filed] = message.attachments;
+      expect(parseThreadSegmentFromAttachmentId(filed!.id)).toBe(
+        parseThreadSegmentFromAttachmentId(screenshot.id),
+      );
+      expect(yield* fs.exists(`${attachmentsDir}/${filed!.id}.png`)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+const cardRound = Effect.gen(function* () {
+  const round = yield* designRound;
+  const { asLead, fs, panel } = round;
+  const store = yield* CardStore.make;
+  const messages: CardActions.Message[] = [];
+  const stopped: string[] = [];
+  const demo = yield* asLead.rpc;
+  const io: CardActions.Ports = {
+    environmentId: EnvironmentId.make("local"),
+    projects: Effect.succeed([]),
+    origin: () => Effect.succeed({ messages: [] }),
+    prepare: () => Effect.die("unexpected dispatch"),
+    record: () => Effect.void,
+    send: (message) =>
+      Effect.sync(() => {
+        messages.push(message);
+      }),
+    stop: (_card, tasks, interrupt) =>
+      Effect.sync(() => {
+        stopped.push(...tasks, ...(interrupt ? ["lead"] : []));
+      }),
+    versions: (threadId, cardId) =>
+      demo
+        .versionsForCard(threadId, cardId)
+        .pipe(Effect.mapError((e) => CardActions.error("unavailable", e.detail))),
+  };
+  const ops = yield* CardActions.make(store, io);
+  const api = CardTools.make(store, ops, io);
+  const rpc = yield* asLead.withCards(ops.adopt);
+  const create = (id: string) =>
+    store.create({
+      id,
+      projectId,
+      leadThreadId: lead,
+      projectTitle: "Test",
+      title: "Design",
+      description: "Compare drafts",
+      kind: "feature",
+      size: "medium",
+      origin: "superAgent",
+      stage: "active",
+    });
+  const ask = (card: string) =>
+    api.update(
+      { threadId: lead, projectId, role: "lead", title: "Lead" },
+      { card, ask: { gate: "pick", question: "选哪一稿？" } },
+    );
+  const publish = Effect.fn(function* (actor: Actor) {
+    const draft = yield* open(actor);
+    yield* fs.writeFileString(draft.page, "<title>Same title</title>");
+    const version = yield* submit(actor, { draftId: draft.draftId });
+    return yield* Library.readMeta(panel, version.versionId);
+  });
+  return { ...round, store, rpc, create, ask, publish, messages, stopped, io };
+});
+
+it.effect("card drafts use the member binding or one lead card and keep it only while open", () =>
+  Effect.gen(function* () {
+    const { create, assign, asLead, publish, store } = yield* cardRound;
+    yield* create("a");
+    expect((yield* publish(asLead)).taskCardId).toBe("a");
+    yield* create("b");
+    const member = yield* assign("bound", codex);
+    const task = yield* assign("task", codex);
+    yield* store.change({ kind: "bind", input: { id: "b" } }, (s) => ({
+      ...s,
+      roles: [
+        { name: "design", threadId: member.id, taskId: "another-run", state: "running" },
+        { name: "design", taskId: task.demoDraft.draftId, state: "running" },
+      ],
+    }));
+    expect((yield* publish(member)).taskCardId).toBe("b");
+    expect((yield* publish(task)).taskCardId).toBe("b");
+    expect((yield* publish(yield* assign("ambiguous", codex))).taskCardId).toBeUndefined();
+    expect((yield* publish(asLead)).taskCardId).toBe("a");
+    yield* store.change({ kind: "close", input: { id: "a" } }, (s) => ({ ...s, stage: "done" }));
+    expect((yield* publish(asLead)).taskCardId).toBe("b");
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "card drafts claim only displayed versions in slot order and never mix another card",
+  () =>
+    Effect.gen(function* () {
+      const { create, assign, publish, store, ask, panel } = yield* cardRound;
+      const early = yield* assign("early", codex);
+      const hidden = yield* publish(early);
+      const old = yield* publish(early);
+      const second = yield* publish(yield* assign("second", gemini));
+      const first = yield* publish(early);
+      yield* create("other");
+      const other = yield* publish(yield* assign("other", codex));
+      yield* create("a");
+      yield* Library.arrange(panel, {
+        threadId: lead,
+        expectedLayoutRevision: (yield* Library.load(panel)).layoutRevision,
+        slots: [old.id, second.id, other.id],
+        extraSlots: [first.id],
+      });
+      yield* ask("a");
+      expect((yield* store.get("a")).ask?.demoVersions).toEqual([
+        { threadId: lead, versionId: second.id, label: "第 2 稿", draftNumber: 2 },
+        { threadId: lead, versionId: first.id, label: "第 1 稿", draftNumber: 1 },
+      ]);
+      expect((yield* Library.readMeta(panel, first.id)).taskCardId).toBe("a");
+      expect((yield* Library.readMeta(panel, old.id)).taskCardId).toBeUndefined();
+      expect((yield* Library.readMeta(panel, hidden.id)).taskCardId).toBeUndefined();
+      expect((yield* Library.readMeta(panel, other.id)).taskCardId).toBe("other");
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "card drafts answer once, stop only rejected running designers and preserve a merge question on repick",
+  () =>
+    Effect.gen(function* () {
+      const { create, assign, asLead, rpc, publish, store, ask, messages, stopped } =
+        yield* cardRound;
+      yield* create("a");
+      const authors = yield* Effect.forEach(["one", "two", "three"], (name) => assign(name, codex));
+      yield* store.change({ kind: "bind", input: { id: "a" } }, (s) => ({
+        ...s,
+        roles: [
+          ...authors.map((a, i) => ({
+            name: "design",
+            threadId: a.id,
+            taskId: a.demoDraft.draftId,
+            state: i === 2 ? ("done" as const) : ("running" as const),
+          })),
+          { name: "qa", taskId: "qa", state: "running" },
+        ],
+      }));
+      const drafts = yield* Effect.forEach(authors, (author) => publish(author));
+      yield* ask("a");
+      const chosen = {
+        threadId: lead,
+        versionId: drafts[0]!.id,
+        requestId: "choose",
+        text: "保留原配色",
+      };
+      yield* rpc.adopt(chosen);
+      const first = yield* store.get("a");
+      expect(first).toMatchObject({
+        stage: "active",
+        ask: null,
+        picks: [{ versionId: chosen.versionId, chosen: "第 1 稿" }],
+      });
+      expect(first.roles).toMatchObject([
+        { state: "running" },
+        { state: "stopped", notPicked: true },
+        { state: "done", notPicked: true },
+        { state: "running" },
+      ]);
+      expect(first.roles[0]?.notPicked).toBeUndefined();
+      expect(first.roles[3]?.notPicked).toBeUndefined();
+      expect(stopped).toEqual([authors[1]!.demoDraft.draftId]);
+      yield* rpc.adopt(chosen);
+      expect(yield* store.get("a")).toEqual(first);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]?.threadId).toBe(lead);
+      expect(messages[0]?.text).toContain(chosen.text);
+      const waiting = yield* store.change({ kind: "merge", input: { id: "a" } }, (s) => ({
+        ...s,
+        stage: "waiting",
+        ask: {
+          id: "merge",
+          gate: "merge",
+          question: "是否合并？",
+          askedAt: s.updatedAt,
+          options: [],
+        },
+      }));
+      const change = { ...chosen, versionId: drafts[1]!.id, requestId: "change" };
+      yield* rpc.adopt(change);
+      const second = yield* store.get("a");
+      expect(second.ask).toEqual(waiting.ask);
+      expect(second.grants).toEqual(waiting.grants);
+      expect(second.stage).toBe(waiting.stage);
+      expect(second.picks.at(-1)).toMatchObject({ versionId: change.versionId, chosen: "第 2 稿" });
+      expect(second.roles[1]?.notPicked).toBeUndefined();
+      expect(second.roles[1]?.state).toBe("stopped");
+      expect(second.roles[0]).toMatchObject({ state: "stopped", notPicked: true });
+      expect(stopped).toEqual([authors[1]!.demoDraft.draftId, authors[0]!.demoDraft.draftId]);
+      expect(messages).toHaveLength(2);
+      expect(messages[1]?.text).toContain("改为采用第 2 稿");
+      expect(asLead.sent).toHaveLength(0);
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("card drafts leave unrelated work running for an ordinary adoption", () =>
+  Effect.gen(function* () {
+    const { assign, publish, rpc, asLead, messages, stopped } = yield* cardRound;
+    const first = yield* publish(yield* assign("one", codex));
+    yield* publish(yield* assign("two", gemini));
+    yield* rpc.adopt({ threadId: lead, versionId: first.id, requestId: "plain" });
+    expect(messages).toHaveLength(0);
+    expect(stopped).toHaveLength(0);
+    expect(asLead.sent).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("card drafts still record the choice if stopping fails and no question is pending", () =>
+  Effect.gen(function* () {
+    const { create, assign, publish, store, asLead, io, messages } = yield* cardRound;
+    yield* create("a");
+    const chosen = yield* publish(asLead);
+    const other = yield* assign("other", codex);
+    yield* publish(other);
+    const before = yield* store.change({ kind: "bind", input: { id: "a" } }, (s) => ({
+      ...s,
+      stage: "waiting",
+      roles: [{ name: "design", taskId: other.demoDraft.draftId, state: "running" }],
+    }));
+    const ops = yield* CardActions.make(store, {
+      ...io,
+      stop: () => Effect.fail(CardActions.error("unreachable", "offline")),
+    });
+    const rpc = yield* asLead.withCards(ops.adopt);
+    const request = { threadId: lead, versionId: chosen.id, requestId: "choose" };
+    yield* rpc.adopt(request);
+    yield* rpc.adopt(request);
+    const after = yield* store.get("a");
+    expect(after.stage).toBe(before.stage);
+    expect(after.grants).toEqual(before.grants);
+    expect(after.picks).toMatchObject([{ versionId: chosen.id }]);
+    expect(after.roles[0]?.notPicked).toBe(true);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.text).toContain("改为采用第 1 稿");
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );

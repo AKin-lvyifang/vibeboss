@@ -79,9 +79,14 @@ function rowTargetOffset(
 export const lastUserMessageRowIndex = (rows: ReadonlyArray<MessagesTimelineRow>) =>
   rows.findLastIndex((row) => row.kind === "message" && row.message.role === "user");
 
+/** A lead's thread the Super Agent opened. It is read from its card on, the first time. */
+export const startsFromTaskCard = (
+  rows: ReadonlyArray<{ readonly kind: string; readonly message?: { readonly id: string } }>,
+) => rows[0]?.kind === "message" && rows[0].message?.id.startsWith("card:") === true;
+
 /**
- * Where a thread opens: the remembered reading position, else (when enabled)
- * the last user message at the top, else the end.
+ * Where a thread opens: the remembered reading position, else its task card, else (when
+ * enabled) the last user message at the top, else the end.
  */
 export function resolveTimelineOpeningTarget(
   rows: ReadonlyArray<MessagesTimelineRow>,
@@ -95,7 +100,11 @@ export function resolveTimelineOpeningTarget(
       offsetWithinRow: position.offsetWithinRow,
     };
   }
-  const index = anchorLastUserMessage ? lastUserMessageRowIndex(rows) : -1;
+  const index = !anchorLastUserMessage
+    ? -1
+    : position === undefined && startsFromTaskCard(rows)
+      ? 0
+      : lastUserMessageRowIndex(rows);
   const row = rows[index];
   return row ? { index, rowId: row.id, offsetWithinRow: -CHAT_LIST_ANCHOR_OFFSET } : null;
 }
@@ -155,8 +164,14 @@ export function startTimelinePositionRestore({
   const target = resolveTimelineOpeningTarget(rows, position, anchorLastUserMessage);
   const anchorsUserMessage = target !== null && position?.atEnd !== false;
   const index = target?.index ?? -1;
-  // Reading history or finding: follow lets go before the restore claims the viewport.
-  if (position?.atEnd === false || releaseForFind) viewport.navigate({ releasesFollow: true });
+  // Reading history, a task card or finding: follow lets go before the restore claims the viewport.
+  if (
+    position?.atEnd === false ||
+    releaseForFind ||
+    (position === undefined && startsFromTaskCard(rows))
+  ) {
+    viewport.navigate({ releasesFollow: true });
+  }
   const releaseScrollHold = viewport.holdProgrammaticScroll();
   const stop = () => {
     cancelled = true;

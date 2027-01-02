@@ -19,6 +19,7 @@ import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import {
   BackgroundThreadContext,
+  CoveredThreadContext,
   HiddenThreadContext,
   useDeferredBackgroundInert,
 } from "./chat/backgroundThread";
@@ -95,9 +96,12 @@ export function useThreadLoadFailure(
 export function ThreadRouteView({
   target,
   background = false,
+  cover,
 }: {
   target: ThreadRouteTarget;
   background?: boolean;
+  /** Lies over the thread, which is inert below it. Null on a page that has none right now. */
+  cover?: React.ReactNode;
 }) {
   const navigate = useNavigate();
   const inert = useDeferredBackgroundInert(background);
@@ -335,9 +339,22 @@ export function ThreadRouteView({
       inert={inert}
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+        <HiddenThreadContext value={background}>
+          {cover === undefined ? (
+            view
+          ) : (
+            <div
+              className="contents"
+              inert={cover !== null}
+              data-covered={cover !== null || undefined}
+            >
+              <CoveredThreadContext value={cover !== null}>{view}</CoveredThreadContext>
+            </div>
+          )}
+        </HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
+      {cover}
     </SidebarInset>
   );
 }

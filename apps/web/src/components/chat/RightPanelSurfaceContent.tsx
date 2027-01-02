@@ -54,8 +54,14 @@ const DevicePanel = lazyPanel(async () => ({
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 import type { AddMarkdownSelectionToChat } from "../vibeboss/markdownSelectionQuote";
 const PluginPanel = lazyPanel(() => import("../vibeboss/plugins/PluginPanel"));
+const TaskPlanBar = lazyPanel(async () => ({
+  default: (await import("../vibeboss/taskCards/TaskPlanBar")).TaskPlanBar,
+}));
+const LiveSuperWorkstation = lazyPanel(async () => ({
+  default: (await import("../vibeboss/taskCards/LiveSuperWorkstation")).LiveSuperWorkstation,
+}));
 const DemoPanel = lazyPanel(async () => ({
-  default: (await import("../vibeboss/DemoPanel")).DemoPanel,
+  default: (await import("../vibeboss/DemoPanel")).LiveDemoPanel,
 }));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
@@ -206,6 +212,9 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
                     : keptWorkspace.map((candidate) => candidate.relativePath).toSorted()
                 }
               />
+              {shown && panel.kind === "file" && attachment === undefined && (
+                <TaskPlanBar threadRef={props.threadRef} path={panel.relativePath} />
+              )}
             </Suspense>
           </div>
         );
@@ -283,6 +292,12 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
             serverThreadRef={props.serverThreadRef}
             projectId={props.files.projectId}
           />
+        </Suspense>
+      ) : null;
+    case "super-workstation":
+      return visible ? (
+        <Suspense fallback={null}>
+          <LiveSuperWorkstation threadRef={threadRef} />
         </Suspense>
       ) : null;
     case "demo":

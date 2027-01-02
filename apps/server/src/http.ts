@@ -19,6 +19,10 @@ import {
   VIBEBOSS_HTML_RENDER_SELECTION_PARAM,
   VIBEBOSS_HTML_RENDER_SELECTION_SCRIPT,
 } from "@t3tools/shared/htmlRender";
+import {
+  VIBEBOSS_DEMO_PAGE_PARAM,
+  VIBEBOSS_DEMO_PAGE_SCRIPT,
+} from "@t3tools/shared/vibebossDemoPage";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 import {
   injectMcpAppCookieBootstrap,
@@ -284,6 +288,8 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly mcpAppDocumentProof?: string;
     readonly htmlRenderScript?: string;
     readonly reportHtmlSelection?: boolean;
+    /** VibeBoss: the page is shown in the Demo panel, which takes notes on it. */
+    readonly demoNotes?: boolean;
   },
   rangeHeader?: string,
   ifRangeHeader?: string,
@@ -329,7 +335,9 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     const bytes = yield* readMcpAppHtml(asset.path);
     // A page too large to buffer falls through and is served as is, without scroll restoration.
     if (bytes !== null) {
-      const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT);
+      const script = new TextEncoder().encode(
+        FILE_PREVIEW_SCROLL_SCRIPT + (asset.demoNotes ? VIBEBOSS_DEMO_PAGE_SCRIPT : ""),
+      );
       const body = new Uint8Array(bytes.byteLength + script.byteLength);
       body.set(bytes);
       body.set(script, bytes.byteLength);
@@ -923,6 +931,7 @@ const assetRoute = HttpRouter.route(
       {
         ...asset,
         reportHtmlSelection: url.value.searchParams.has(VIBEBOSS_HTML_RENDER_SELECTION_PARAM),
+        demoNotes: url.value.searchParams.has(VIBEBOSS_DEMO_PAGE_PARAM),
         htmlRenderScript:
           (url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM)
             ? HTML_RENDER_ESCAPE_SCRIPT

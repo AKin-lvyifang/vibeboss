@@ -8,6 +8,7 @@ import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
 import { MemoryProposal } from "./vibebossMemoryProposal.ts";
+import { TaskCardRecord } from "./vibebossTaskCards.ts";
 
 import {
   AgentFeedbackPreview,
@@ -151,6 +152,8 @@ export const isMovedThreadId = (threadId: string) => threadId.startsWith("thread
  * this thread is that parent's subagent, run here instead of there.
  */
 export const OrchestrationV2DelegatedFrom = Schema.Struct({
+  /** Number on the parent computer. Null while it is deciding whether to create a card. */
+  taskCard: Schema.optionalKey(Schema.NullOr(PositiveInt)),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   title: Schema.String,
@@ -2570,6 +2573,11 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
     }),
     Schema.Struct({
       ...base,
+      type: Schema.Literal("task_card"),
+      record: TaskCardRecord,
+    }),
+    Schema.Struct({
+      ...base,
       ...OrchestrationV2LinkRequestFields,
     }),
     Schema.Struct({
@@ -4659,6 +4667,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     runId: RunId,
     nodeId: NodeId,
     proposal: MemoryProposal,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("task_card.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    record: TaskCardRecord,
   }),
   /**
    * Records or updates a link an agent asked the user to make. Internal so no

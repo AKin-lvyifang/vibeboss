@@ -864,6 +864,7 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
     "Push this thread's branch, or `head`, then open and link its PR or return its open PR. First check `head` out in a worktree.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    card: Schema.optional(Schema.Union([PositiveInt, TrimmedNonEmptyString])),
     head: Schema.optional(TrimmedNonEmptyString),
     title: TrimmedNonEmptyString,
     body: Schema.String,
@@ -975,6 +976,7 @@ const MergePullRequestTool = Tool.make("pull_request_merge", {
     "Merge a PR. Copy expectedHeadSha from pull_request_read headSha. Set settleThread false for work left, questions or a keep-open request, true when done.",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
+    card: Schema.optional(Schema.Union([PositiveInt, TrimmedNonEmptyString])),
     expectedHeadSha: TrimmedNonEmptyString,
     method: Schema.optional(PullRequestMergeMethod),
     settleThread: Schema.optional(Schema.Boolean),
